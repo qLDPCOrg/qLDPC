@@ -9,10 +9,14 @@ qubit 0 is the most significant bit of a basis-state index.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 import numpy.typing as npt
 import pytest
 import stim
+
+from .rotated_pauli_string import RotatedPauliString
 
 # The matrices of I, X, Y, and Z, indexed as in stim.PauliString.
 _PAULI_MATRICES = (
@@ -112,3 +116,26 @@ def equal_up_to_phase(first: npt.ArrayLike, second: npt.ArrayLike, atol: float =
     overlap = np.vdot(first, second)
     phase = overlap / abs(overlap) if abs(overlap) > atol else 1
     return bool(np.allclose(phase * first, second, rtol=0, atol=atol))
+
+
+def get_rotations_matrix(
+    core: stim.PauliString,
+    s_axes: Sequence[stim.PauliString],
+    t_axes: Sequence[stim.PauliString],
+    num_qubits: int,
+) -> npt.NDArray[np.complex128]:
+    """The matrix of ``R_{π/4}(t_k) ··· R_{π/4}(t_1) · R_{π/2}(s_j) ··· R_{π/2}(s_1) · P``."""
+    matrix = get_pauli_matrix(core, num_qubits)
+    for axes, angle in ((s_axes, np.pi / 2), (t_axes, np.pi / 4)):
+        for axis in axes:
+            matrix = get_rotation_matrix(axis, angle, num_qubits) @ matrix
+    return matrix
+
+
+def get_dense_matrix(
+    operator: RotatedPauliString, num_qubits: int | None = None
+) -> npt.NDArray[np.complex128]:
+    """The matrix of an operator, padded with identities to ``num_qubits`` qubits if given."""
+    if num_qubits is None:
+        num_qubits = operator.num_qubits
+    return get_rotations_matrix(operator.core, operator.s_axes, operator.t_axes, num_qubits)

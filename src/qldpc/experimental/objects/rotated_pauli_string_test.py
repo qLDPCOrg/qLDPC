@@ -5,11 +5,9 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Sequence
 from operator import mul
 
 import numpy as np
-import numpy.typing as npt
 import pytest
 import stim
 
@@ -17,10 +15,11 @@ from qldpc.experimental.conftest import get_circuit_unitary
 from qldpc.experimental.objects import RotatedPauliString, rotated_pauli_string
 from qldpc.experimental.objects.conftest import (
     equal_up_to_phase,
+    get_dense_matrix,
     get_pauli_matrix,
     get_random_clifford_t_circuit,
     get_random_pauli_string,
-    get_rotation_matrix,
+    get_rotations_matrix,
 )
 
 _KERNELS = (
@@ -47,27 +46,6 @@ def kernels(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> 
             )
 
 
-def _get_rotations_matrix(
-    core: stim.PauliString,
-    s_axes: Sequence[stim.PauliString],
-    t_axes: Sequence[stim.PauliString],
-    num_qubits: int,
-) -> npt.NDArray[np.complex128]:
-    """The matrix of ``R_{π/4}(t_k) ··· R_{π/4}(t_1) · R_{π/2}(s_j) ··· R_{π/2}(s_1) · P``."""
-    matrix = get_pauli_matrix(core, num_qubits)
-    for axes, angle in ((s_axes, np.pi / 2), (t_axes, np.pi / 4)):
-        for axis in axes:
-            matrix = get_rotation_matrix(axis, angle, num_qubits) @ matrix
-    return matrix
-
-
-def _get_matrix(operator: RotatedPauliString) -> npt.NDArray[np.complex128]:
-    """The matrix of an operator, built from its core and rotation axes."""
-    return _get_rotations_matrix(
-        operator.core, operator.s_axes, operator.t_axes, operator.num_qubits
-    )
-
-
 def _get_random_rotations(
     rng: np.random.Generator, num_qubits: int, *, clifford: bool = False
 ) -> _Rotations:
@@ -91,8 +69,8 @@ def test_simplification_preserves_operators(rng: np.random.Generator) -> None:
         for _ in range(10):
             core, s_axes, t_axes = _get_random_rotations(rng, num_qubits)
             operator = RotatedPauliString.from_rotations(core, s_axes=s_axes, t_axes=t_axes)
-            expected = _get_rotations_matrix(core, s_axes, t_axes, num_qubits)
-            assert equal_up_to_phase(_get_matrix(operator), expected)
+            expected = get_rotations_matrix(core, s_axes, t_axes, num_qubits)
+            assert equal_up_to_phase(get_dense_matrix(operator), expected)
             assert operator == RotatedPauliString.from_rotations(
                 operator.core, s_axes=operator.s_axes, t_axes=operator.t_axes
             )
@@ -109,7 +87,7 @@ def test_simplified_forms() -> None:
     )
     expected = RotatedPauliString.from_rotations("XY", s_axes=["+_X", "+_Z"], t_axes=["+X_"])
     assert operator == expected and hash(operator) == hash(expected)
-    assert equal_up_to_phase(_get_matrix(operator), _get_matrix(expected))
+    assert equal_up_to_phase(get_dense_matrix(operator), get_dense_matrix(expected))
 
     # merging R_{π/4}(X_) R_{π/4}(X_) = R_{π/2}(X_) conjugates the inner axis Z_ to -Y_
     operator = RotatedPauliString.from_rotations("__", t_axes=["+Z_", "+X_", "+X_"])
@@ -143,27 +121,27 @@ def test_propagation_through_circuits(rng: np.random.Generator) -> None:
 
         forward = RotatedPauliString(pauli).after(circuit)
         expected = unitary @ pauli_matrix @ unitary.conj().T
-        assert equal_up_to_phase(_get_matrix(forward), expected)
+        assert equal_up_to_phase(get_dense_matrix(forward), expected)
         circuit_matrix = get_circuit_unitary(forward.to_circuit(), num_qubits)
         assert equal_up_to_phase(circuit_matrix, expected)
 
         backward = RotatedPauliString(pauli).before(circuit)
         expected = unitary.conj().T @ pauli_matrix @ unitary
-        assert equal_up_to_phase(_get_matrix(backward), expected)
-        assert equal_up_to_phase(_get_matrix(forward.before(circuit)), pauli_matrix)
+        assert equal_up_to_phase(get_dense_matrix(backward), expected)
+        assert equal_up_to_phase(get_dense_matrix(forward.before(circuit)), pauli_matrix)
 
 
 def test_t_gates_make_cliffords_and_then_non_cliffords() -> None:
     """X → T gives a Clifford operator, and X → T, H, T gives (X - Y)/2 + Z/√2, which is not."""
     once = RotatedPauliString("X").after(stim.Circuit("S[T] 0"))
     assert once.is_clifford and not once.is_pauli
-    assert equal_up_to_phase(_get_matrix(once), np.array([[0, 1 - 1j], [1 + 1j, 0]]) / 2**0.5)
+    assert equal_up_to_phase(get_dense_matrix(once), np.array([[0, 1 - 1j], [1 + 1j, 0]]) / 2**0.5)
 
     twice = RotatedPauliString("X").after(stim.Circuit("S[T] 0\nH 0\nS[T] 0"))
     assert not twice.is_clifford
     pauli = {letter: get_pauli_matrix(stim.PauliString(letter), 1) for letter in "XYZ"}
     expected = (pauli["X"] - pauli["Y"]) / 2 + pauli["Z"] / 2**0.5
-    assert equal_up_to_phase(_get_matrix(twice), expected)
+    assert equal_up_to_phase(get_dense_matrix(twice), expected)
 
 
 @pytest.mark.usefixtures("kernels")
@@ -200,7 +178,7 @@ def test_clifford_operators_have_canonical_forms(rng: np.random.Generator) -> No
             other_s_axes = [*s_axes[:position], extra, -extra, *s_axes[position:]]
             for axes in (s_axes, other_s_axes):
                 operators.append(RotatedPauliString.from_rotations(core, s_axes=axes))
-                matrices.append(_get_rotations_matrix(core, axes, [], num_qubits))
+                matrices.append(get_rotations_matrix(core, axes, [], num_qubits))
 
         for operator, matrix in zip(operators, matrices):
             is_pauli = any(equal_up_to_phase(matrix, pauli) for pauli in paulis)
@@ -228,13 +206,13 @@ def test_products_and_adjoints(rng: np.random.Generator) -> None:
             )
 
     for first, second in pairs:
-        first_matrix = _get_matrix(first)
-        product = first_matrix @ _get_matrix(second)
-        assert equal_up_to_phase(_get_matrix(first * second), product)
-        assert first != second or equal_up_to_phase(first_matrix, _get_matrix(second))
-        assert equal_up_to_phase(_get_matrix(first.adjoint()), first_matrix.conj().T)
+        first_matrix = get_dense_matrix(first)
+        product = first_matrix @ get_dense_matrix(second)
+        assert equal_up_to_phase(get_dense_matrix(first * second), product)
+        assert first != second or equal_up_to_phase(first_matrix, get_dense_matrix(second))
+        assert equal_up_to_phase(get_dense_matrix(first.adjoint()), first_matrix.conj().T)
         identity = first * first.adjoint()
-        assert equal_up_to_phase(_get_matrix(identity), np.eye(len(first_matrix)))
+        assert equal_up_to_phase(get_dense_matrix(identity), np.eye(len(first_matrix)))
         if first.is_clifford:
             assert identity == RotatedPauliString(num_qubits=first.num_qubits)
 
@@ -249,8 +227,8 @@ def test_strings_and_widths() -> None:
 
     product = operator * RotatedPauliString("__Y")
     assert product.num_qubits == 3
-    expected = np.kron(_get_matrix(operator), get_pauli_matrix(stim.PauliString("Y"), 1))
-    assert equal_up_to_phase(_get_matrix(product), expected)
+    expected = np.kron(get_dense_matrix(operator), get_pauli_matrix(stim.PauliString("Y"), 1))
+    assert equal_up_to_phase(get_dense_matrix(product), expected)
     assert RotatedPauliString("Z", num_qubits=3) == RotatedPauliString("Z__")
     assert RotatedPauliString("Z") != RotatedPauliString("Z_")
 
