@@ -11,6 +11,7 @@ import numpy.typing as npt
 import pytest
 import stim
 
+from qldpc.experimental.circuits import transforms
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
     circuit_error_propagation,
@@ -125,6 +126,7 @@ def test_random_clifford_t_circuits(rng: np.random.Generator) -> None:
             table = get_circuit_error_propagation_table(circuit)
             _check_against_propagation(table)
             _check_factorization(table)
+            _check_discarded_qubits(circuit, table)
             _check_merging(table, rng)
     # Pauli rotations about axes on more than 64 qubits, which take several words
     prefix = stim.Circuit("H 65\nDEPOLARIZE1(0.01) 64 65 66\nSPP X0*Z65*Y66\nS[T] 66 65")
@@ -142,6 +144,7 @@ def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
     _check_against_propagation(table)
     _check_factorization(table)
     _check_fault_operators(table, rng)
+    assert table.discarded_qubits == ()
     representatives, classes = table.get_merged_circuit_errors()
     assert len(representatives) < table.num_circuit_errors
     np.testing.assert_array_equal(classes[representatives], np.arange(len(representatives)))
@@ -212,6 +215,24 @@ def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
         np.testing.assert_array_equal([xs[index], zs[index]], pauli.to_numpy())
         num_t_before = sum(t_location < location for t_location, _ in t_gates)
         assert table.num_t_before[index] == num_t_before
+
+
+def _check_discarded_qubits(circuit: stim.Circuit, table: CircuitErrorPropagationTable) -> None:
+    """Check that the discarded qubits are the fresh qubits that hold the states of resets.
+
+    ``transforms.defer_resets`` gives these fresh qubits the indices after those of the circuit,
+    and the later passes add qubits after them.  Nothing acts on them after their swaps.
+    """
+    num_qubits = circuit.num_qubits
+    discarded = tuple(range(num_qubits, transforms.defer_resets(circuit).num_qubits))
+    assert table.discarded_qubits == discarded
+    for qubit in discarded:
+        uses = [
+            instruction.name
+            for instruction in table.circuit
+            if qubit in [target.value for target in instruction.targets_copy()]
+        ]
+        assert set(uses[:-1]) <= {"H", "S"} and uses[-1] == "SWAP"  # preparation, then a swap
 
 
 def _check_factorization(table: CircuitErrorPropagationTable) -> None:

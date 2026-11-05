@@ -112,8 +112,12 @@ class CircuitErrorPropagationTable:
     detector error model.  The syntax is only a presentation: the printout does not merge circuit
     errors, and the S columns appear even for Clifford circuits.
 
-    Columns and Pauli strings act on all qubits of ``circuit``, including the fresh ancilla qubits
-    that rewriting adds for resets and mid-circuit measurements.
+    Rewriting a reset moves the previous state of the reset qubit, with any error on it, onto a
+    fresh *discarded* qubit, which nothing acts on afterward and which is never measured (see
+    ``transforms.defer_resets``).  The qubits that hold the output of the input circuit are those
+    that are neither measured nor discarded.  Columns and Pauli strings act on all qubits of
+    ``circuit``, including the discarded qubits and the fresh qubits that rewriting adds for
+    mid-circuit measurements.
 
     A table owns its arrays, which are read-only.  Its circuit and Pauli strings are mutable stim
     objects, which must not be modified.
@@ -140,6 +144,8 @@ class CircuitErrorPropagationTable:
             error, without its phase, as an array of shape ``(num_circuit_errors, 2 ceil(n / 64))``
             for ``n`` qubits, in the layout of ``qldpc.experimental.objects._packed_paulis``: the
             words of the X bits, then those of the Z bits.
+        discarded_qubits: The discarded qubits of ``circuit``, in increasing order: the qubits
+            that are not qubits of the input circuit, and are never measured.
     """
 
     circuit: stim.Circuit
@@ -153,6 +159,7 @@ class CircuitErrorPropagationTable:
     packed_t_gate_bits: npt.NDArray[np.uint64]
     skeleton_stabilizers: tuple[stim.PauliString, ...]
     packed_skeleton_paulis: npt.NDArray[np.uint64]
+    discarded_qubits: tuple[int, ...]
     # the supports of the Pauli strings of the circuit errors (see _get_supports)
     _error_qubits: npt.NDArray[np.int64]
     _error_letters: npt.NDArray[np.int64]
@@ -316,6 +323,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
             or heralded noise, or an instruction that ``transforms.to_deferred_measurement_form`` or
             the parsing of T gates does not support.
     """
+    num_input_qubits = circuit.num_qubits
     circuit = transforms.to_deferred_measurement_form(circuit)
     num_qubits = circuit.num_qubits
     packed_circuit, ops_before, op_locations, detectors, observables = _parse(circuit)
@@ -407,6 +415,12 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     )
 
     t_phases = packed_circuit.rotation_axis_phases[t_rotations]
+    measured_qubits = {
+        target.value
+        for instruction in circuit.flattened()
+        if instruction.name == "M"
+        for target in instruction.targets_copy()
+    }
     return CircuitErrorPropagationTable(
         circuit=circuit,
         error_locations=_read_only(np.array([error.location for error in errors], dtype=np.int64)),
@@ -421,6 +435,9 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         t_axes=_to_stim(packed_circuit.rotation_axes[t_rotations], t_phases, num_qubits),
         end_frame_t_axes=_to_stim(end_frame_t_axes, phases[num_qubits:], num_qubits),
         skeleton_stabilizers=_to_stim(stabilizers, phases[:num_qubits], num_qubits),
+        discarded_qubits=tuple(
+            qubit for qubit in range(num_input_qubits, num_qubits) if qubit not in measured_qubits
+        ),
         _error_qubits=_read_only(error_qubits),
         _error_letters=_read_only(error_letters),
         _error_starts=_read_only(error_starts),
