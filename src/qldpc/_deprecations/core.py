@@ -29,8 +29,8 @@ A future change, which makes the same call silently behave differently (rather t
 error, as deprecated usage eventually does), is likewise handled where its keyword is accepted: a
 keyword argument selects the old or the new behavior, and if the caller does not specify it, the old
 behavior is used and warn_future_change issues a FutureWarning.  Such blocks are marked with the
-comment "# FUTURE CHANGE: see qldpc._deprecations"; the "Deprecations and future changes" section
-of AGENTS.md describes the steps of a future change.
+comment "# FUTURE CHANGE: see qldpc._deprecations".  The deprecation standard in
+docs/source/contributing/standards/deprecations.rst describes the steps of a future change.
 """
 
 from __future__ import annotations
@@ -107,22 +107,26 @@ ALIASES: dict[str, dict[str, str]] = {
         ),
     },
     "qldpc.codes": {
+        "QCCode": "qldpc.codes.quantum:MBCode",
         "code_capacity": "qldpc.codes._code_capacity",
         "get_distance_css_brouwer_zimmermann": (
-            "qldpc.codes.distance._brouwer_zimmermann:get_distance_css_brouwer_zimmermann"
+            "qldpc.codes.distance.core:_get_distance_css_brouwer_zimmermann"
         ),
         "validate_distance_backend": "qldpc.codes.distance.core:_validate_distance_backend",
         "validate_distance_method": "qldpc.codes.distance.core:_validate_distance_method",
     },
     "qldpc.codes.distance": {
         "get_distance_css_brouwer_zimmermann": (
-            "qldpc.codes.distance._brouwer_zimmermann:get_distance_css_brouwer_zimmermann"
+            "qldpc.codes.distance.core:_get_distance_css_brouwer_zimmermann"
         ),
         "validate_distance_backend": "qldpc.codes.distance.core:_validate_distance_backend",
         "validate_distance_method": "qldpc.codes.distance.core:_validate_distance_method",
     },
     "qldpc.codes.monte_carlo": {
         "OneOrManyFloats": "qldpc._deprecations.core:OneOrManyFloats",
+    },
+    "qldpc.codes.quantum": {
+        "QCCode": "qldpc.codes.quantum:MBCode",
     },
     "qldpc.decoders": {
         "BatchDecoder": "qldpc.decoders.protocols:BatchErrorDecoder",

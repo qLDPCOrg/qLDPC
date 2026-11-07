@@ -6,13 +6,16 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable
-from typing import cast
+from typing import cast, get_args
+from unittest import mock
 
 import numpy as np
 import pytest
+from sympy.abc import x
 
 import qldpc
 
+from ..conftest import Tune
 from . import core
 from .conftest import get_random_full_rank_matrix, get_span
 
@@ -52,19 +55,55 @@ def test_brouwer_zimmermann_information_set_search() -> None:
     assert qldpc.codes.get_distance_classical([[1, 1, 0], [0, 1, 1], [1, 1, 1]], cutoff=1) == 1
 
 
+def test_css_brouwer_zimmermann_special_inputs() -> None:
+    """The joint CSS helper handles empty, trivial, and nontrivial quotient sectors.
+
+    A sector without nontrivial logical operators counts as one more than its width, so that it
+    never lowers the distance of the other sectors.
+    """
+    empty = np.empty((0, 4), dtype=np.uint8)
+    assert core._get_distance_css_brouwer_zimmermann([(empty, empty)], cutoff=0) == 5
+    trivial = ([[1, 0]], [[1, 0]])
+    assert core._get_distance_css_brouwer_zimmermann([trivial], cutoff=0) == 3
+    assert core._get_distance_css_brouwer_zimmermann([trivial, ([[1, 1]], [])], cutoff=0) == 2
+    # It is not the weight of an operator, so it does not end the search even at the cutoff.
+    assert core._get_distance_css_brouwer_zimmermann([trivial, ([[1, 1]], [])], cutoff=3) == 2
+
+    # The result is the minimum of the upper bound and the distances of the supplied sectors.
+    assert core._get_distance_css_brouwer_zimmermann([([[1, 1]], [])], cutoff=0) == 2
+    sectors: list[tuple[list[list[int]], list[list[int]]]] = [([[1, 1]], [])]
+    assert core._get_distance_css_brouwer_zimmermann(sectors, cutoff=0, upper_bound=3) == 2
+    assert core._get_distance_css_brouwer_zimmermann(sectors, cutoff=0, upper_bound=1) == 1
+
+    # A known operator at the cutoff ends the search before it starts.
+    assert core._get_distance_css_brouwer_zimmermann(sectors, cutoff=1, upper_bound=1) == 1
+    assert core._get_distance_css_brouwer_zimmermann([], cutoff=0, upper_bound=4) == 4
+    with pytest.raises(ValueError, match="at least one sector or an upper bound"):
+        core._get_distance_css_brouwer_zimmermann([], cutoff=0)
+
+
 def test_brouwer_zimmermann_special_inputs() -> None:
-    """Brouwer-Zimmermann validates matrix shapes and preserves quotient edge cases."""
-    assert qldpc.codes.get_distance_classical(np.empty((0, 4), dtype=np.uint8), cutoff=0) == 4
+    """Brouwer-Zimmermann validates matrix shapes and preserves quotient edge cases.
+
+    Inputs on n bits or qubits without nontrivial words have no distance and give n + 1, whether
+    they have no logical rows or only logical rows in the stabilizer span.
+    """
+    assert qldpc.codes.get_distance_classical(np.empty((0, 4), dtype=np.uint8), cutoff=0) == 5
     assert (
         qldpc.codes.get_distance_quantum(
             np.empty((0, 4), dtype=np.uint8),
             np.empty((0, 4), dtype=np.uint8),
             homogeneous=True,
         )
-        == 4
+        == 5
     )
-    assert qldpc.codes.get_distance_quantum([[1, 0]], [[1, 0]], homogeneous=True) == 0
-    assert qldpc.codes.get_distance_quantum(np.empty((0, 4), dtype=np.uint8), [[1, 0, 0, 0]]) == 2
+    for method in ("brouwer_zimmermann", "brute_force"):
+        distance = qldpc.codes.get_distance_quantum(
+            [[1, 0]], [[1, 0]], homogeneous=True, method=method
+        )
+        assert distance == 3
+    assert qldpc.codes.get_distance_quantum(np.empty((0, 4), dtype=np.uint8), [[1, 0, 0, 0]]) == 3
+    assert qldpc.codes.get_distance_quantum([[1, 0, 0, 0]], [[1, 0, 0, 0]]) == 3
 
     with pytest.raises(ValueError, match="incompatible widths"):
         qldpc.codes.get_distance_quantum([[1, 0, 0]], [[1, 0]], homogeneous=True)
@@ -130,7 +169,7 @@ def test_get_distance_quantum_css_codes(code: qldpc.codes.CSSCode, expected_dist
         code.get_stabilizer_ops(),
         homogeneous=True,
     )
-    assert min(distance_x, distance_z, distance_all) == expected_distance
+    assert distance_x == distance_z == distance_all == expected_distance
 
     # CSSCode.forget_distance clears the X-sector and Z-sector distance caches before recomputation.
     # Assigning only CSSCode._distance would leave cached sector distances available to the method.
@@ -157,6 +196,36 @@ def test_get_distance_quantum_noncss_codes(
 
     code._distance = None
     assert code.get_distance_exact() == expected_distance
+
+
+@pytest.mark.usefixtures("force_information_sets")
+def test_quantum_distances_use_qubit_automorphisms(tune: Tune) -> None:
+    """Searches use qubit permutations for homogeneous operators, and lift them for Pauli operators.
+
+    Hadamards on the second block of this [[14, 6, 3]] multivariate bicycle code make a code that is
+    not CSS, which translations of both blocks still preserve.  A wrong permutation fails loudly.
+    """
+    tune(automorphism_minimum_layer_work=0)
+    bicycle_code = qldpc.codes.MBCode([7], 1 + x + x**3, 1 + x**2 + x**3 + x**4)
+    translations = bicycle_code._get_qudit_automorphisms()
+    transposition = np.arange(len(bicycle_code))
+    transposition[[0, 1]] = [1, 0]
+    code = bicycle_code.conjugated(range(7, 14))
+    problems = [
+        (code.get_logical_ops(), code.get_stabilizer_ops(), False),
+        (bicycle_code.get_logical_ops("X"), bicycle_code.get_stabilizer_ops("X"), True),
+    ]
+    for logical_ops, stabilizers, homogeneous in problems:
+        search = functools.partial(
+            core._get_distance_quantum, logical_ops, stabilizers, homogeneous=homogeneous
+        )
+        expected = search(method="brute_force")
+        for automorphisms in (translations, None):
+            get_automorphisms = mock.Mock(return_value=automorphisms)
+            assert search(get_automorphisms=get_automorphisms) == expected == 3
+            get_automorphisms.assert_called()
+        with pytest.raises(ValueError, match="not an automorphism"):
+            search(get_automorphisms=lambda: transposition[None])
 
 
 @pytest.mark.usefixtures("force_information_sets", "compilation_mode")
@@ -235,6 +304,7 @@ def test_max_weight_conventions_and_validation() -> None:
     assert qldpc.codes.get_distance_classical([[0, 0, 0]], max_weight=1) == 2
     no_logical_ops = np.zeros((0, 4), dtype=int)
     assert qldpc.codes.get_distance_quantum(no_logical_ops, [[1, 1, 0, 0]], max_weight=0) == 1
+    assert qldpc.codes.get_distance_quantum([[1, 1, 0, 0]], [[1, 1, 0, 0]], max_weight=1) == 2
     with pytest.raises(ValueError, match="max_weight must be nonnegative"):
         qldpc.codes.get_distance_classical([[1, 1]], max_weight=-1)
     with pytest.raises(ValueError, match="max_weight must be nonnegative"):
@@ -246,7 +316,7 @@ def test_max_weight_conventions_and_validation() -> None:
         with pytest.raises(TypeError):
             qldpc.codes.get_distance_classical([[1, 1]], max_weight=cast(int, not_an_integer))
     distance = qldpc.codes.get_distance_classical(
-        [[1, 1, 1, 1]], max_weight=cast(int, np.int64(1)), method="brute_force"
+        [[1, 1, 1, 1]], max_weight=np.int64(1), method="brute_force"
     )
     assert distance == 2 and type(distance) is int
 
@@ -263,3 +333,7 @@ def test_distance_backend_validation() -> None:
     assert core._validate_distance_method("information_sets") == "brouwer_zimmermann"
     with pytest.raises(ValueError, match="Unknown distance method"):
         core._validate_distance_method("other")  # type: ignore[arg-type]
+
+    # The types of method names agree with the table that validates them.
+    assert set(get_args(core.DistanceMethod)) == set(core._DISTANCE_METHODS)
+    assert set(get_args(core._CanonicalDistanceMethod)) == set(core._DISTANCE_METHODS.values())

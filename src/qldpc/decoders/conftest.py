@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Shared pytest fixtures for decoders tests."""
+"""Shared pytest fixtures and test helpers for decoders tests."""
 
 from __future__ import annotations
 

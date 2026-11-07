@@ -38,10 +38,12 @@ Choose tools for the task
      - :ref:`Additional decoders <installation-decoders>`.
    * - Use algebra tools, named-code lookups, or distance estimates that require GAP
      - :ref:`GAP integration <installation-gap>`.
+   * - Find symmetries of parity check matrices, as for some balanced product codes, or to speed up exact distances of symmetric codes
+     - :ref:`Matrix automorphisms <installation-bliss>`.
    * - Estimate binary CSS code distances with the GPU-based ``sqetch`` backend
      - :ref:`GPU distance estimation <installation-sqetch>`.
    * - Modify qLDPC itself
-     - :ref:`Development installation <development-installation>` and the :doc:`contributor reference <contributing>`.
+     - :ref:`Development installation <development-installation>` and the :doc:`contributing guide <contributing/index>`.
 
 .. _installation-decoders:
 
@@ -65,7 +67,7 @@ Alternatively, install only the extra needed for a specific decoder:
 The `Tesseract <https://github.com/quantumlib/tesseract-decoder>`_ decoder requires CPython 3.12--3.14 on macOS arm64 or Linux x86-64.
 `Frontier <https://github.com/aleverrier/frontier>`_ is not published on PyPI and is not included in an extra.
 Building a Frontier decoder without Frontier installed raises an error that shows how to install the version that qLDPC is tested against.
-See :doc:`Choosing a decoder <decoders>` for backend capabilities.
+See the :doc:`decoder reference <decoders/reference>` for backend capabilities.
 
 .. _installation-gap:
 
@@ -84,6 +86,21 @@ The in-process binding requires Python 3.13 on a non-Windows platform.
 Without that binding, qLDPC can call a GAP executable on ``PATH`` (possibly obtainable with ``conda install -c conda-forge gap``), or offer a manual copy/paste fallback for operations that support it.
 GAP integration on Windows remains limited; see `issue #294 <https://github.com/qLDPCOrg/qLDPC/issues/294>`_.
 See the :doc:`library map <library_map>` for GAP calls, prompts, other side effects, and caching.
+
+.. _installation-bliss:
+
+Matrix automorphisms
+--------------------
+
+Finding the automorphisms (symmetries) of a parity check matrix, as needed to construct some balanced product codes, requires the optional `pybliss <https://pypi.org/project/pybliss/>`_ package:
+
+.. code-block:: bash
+
+   python -m pip install 'qldpc[bliss]'
+
+With ``pybliss`` installed, exact distance calculations of binary quantum codes also find and use the symmetries of these codes, which can make the calculations much faster.
+``pybliss`` publishes wheels for macOS arm64 and Linux x86-64; on other platforms, ``pip`` attempts to build it from source.
+Unlike qLDPC, ``pybliss`` is distributed under the GPL/LGPL v3 licenses.
 
 .. _installation-sqetch:
 
@@ -116,4 +133,4 @@ For a Conda-managed environment, install ``cvxpy`` with:
 Working on qLDPC
 ----------------
 
-Follow the :ref:`development installation <development-installation>` instructions in the contributor reference for an editable checkout and the project's validation tools.
+Follow the :ref:`development installation <development-installation>` instructions in the contributing guide for an editable checkout and the project's validation tools.
