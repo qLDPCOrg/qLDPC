@@ -16,6 +16,8 @@ import numpy as np
 import numpy.typing as npt
 import stim
 
+from qldpc._compilation import always_compiled
+
 from . import _packed_paulis as packed
 
 # Instructions with no action on the state.
@@ -133,6 +135,18 @@ def get_packed_circuit(
     if circuit.num_qubits > num_qubits:
         raise ValueError(f"The circuit acts on {circuit.num_qubits} > {num_qubits} qubits")
     return _get_packed_circuit(str(circuit), num_qubits, inverse)
+
+
+@always_compiled(inline=True)
+def get_gate_qubits(
+    operation_qubits: npt.NDArray[np.int64], operation: int
+) -> npt.NDArray[np.int64]:
+    """The qubits of the local gate ``operation`` of a packed circuit, from ``operation_qubits``.
+
+    The row of a single-qubit gate ends in -1, which the result omits.
+    """
+    num_gate_qubits = 1 if operation_qubits[operation, 1] < 0 else 2
+    return operation_qubits[operation, :num_gate_qubits]
 
 
 ####################################################################################################

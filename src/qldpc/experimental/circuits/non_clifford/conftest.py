@@ -9,8 +9,11 @@ import stim
 
 from qldpc.experimental.objects.conftest import get_random_clifford_t_circuit
 
-# A preparation of the logical |T> state of the Steane code on qubits 0 to 6, with a flag qubit (7),
-# a measurement of a logical Clifford operator (8, 9), and syndrome extraction (10, 11).
+# A preparation of a logical |T>-type state of the Steane code on qubits 0 to 6: an encoder with a
+# π/4 rotation, checked by a flag qubit (7); a check of a logical Clifford operator of which the
+# state is an eigenstate, through the Bell pair of qubits 8 and 9 and π/4 rotations about Y on all
+# data qubits; and the extraction of two syndrome bits onto qubits 10 and 11.  Without noise, X of
+# qubits 7, 8, and 11 and Z of qubits 9 and 10 are deterministic at the end.
 _STEANE_T_STATE = """
     H 1 2 3
     CX 1 0 3 5
@@ -43,13 +46,23 @@ _STEANE_T_STATE = """
 
 
 def get_noisy_steane_t_state_preparation() -> stim.Circuit:
-    """``_STEANE_T_STATE`` with gate noise, noisy measurements, a detector, and an observable."""
+    """``_STEANE_T_STATE`` with gate noise, noisy measurements, a detector, and an observable.
+
+    The measurements of qubits 7 to 11 are in their deterministic bases, the detector is the
+    measurement of the flag qubit 7, and the observable is that of the syndrome qubit 11.
+    """
     circuit = stim.Circuit()
     for instruction in stim.Circuit(_STEANE_T_STATE):
         circuit.append(instruction)
         if instruction.name in ("CX", "CZ"):
             circuit.append("DEPOLARIZE2", instruction.targets_copy(), 0.001)
-    circuit += stim.Circuit("M(0.01) 7 8 9 10 11\nDETECTOR rec[-5]\nOBSERVABLE_INCLUDE(0) rec[-1]")
+    circuit += stim.Circuit("""
+        MX(0.01) 7 8
+        M(0.01) 9 10
+        MX(0.01) 11
+        DETECTOR rec[-5]
+        OBSERVABLE_INCLUDE(0) rec[-1]
+    """)
     return circuit
 
 

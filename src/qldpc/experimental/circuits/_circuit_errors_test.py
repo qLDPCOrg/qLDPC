@@ -21,15 +21,8 @@ DETECTOR rec[-1]
 """
 
 
-def _get_detectors(error: CircuitError) -> frozenset[int]:
-    """The detectors of ``_CHECKS`` that a circuit error on the data qubits flips."""
-    detectors = set()
-    for qubit, letter in zip(error.qubits, error.pauli):
-        if letter in "YZ":  # flips the XX check
-            detectors.add(2 * qubit)
-        if letter in "XY":  # flips the ZZ check
-            detectors.add(2 * qubit + 1)
-    return frozenset(detectors)
+####################################################################################################
+# tests
 
 
 @pytest.mark.parametrize(
@@ -55,11 +48,13 @@ def test_circuit_errors_match_detector_error_models(noise: str) -> None:
             expected[detectors] = error.args_copy()[0]
 
     errors = get_circuit_errors(circuit)
+    # the noise instructions come after the 2 instructions of the preparation and before the 5 of
+    # the checks
     noise_locations = range(2, len(circuit.flattened()) - 5)
     assert {error.location for error in errors} <= set(noise_locations)
     for error in errors:
         assert list(error.qubits) == sorted(set(error.qubits)) and set(error.qubits) <= {0, 1}
-        assert len(error.pauli) == len(error.qubits) and set(error.pauli) <= set("XYZ")
+        assert len(error.letters) == len(error.qubits) and set(error.letters) <= set("XYZ")
     probabilities = {_get_detectors(error): error.probability for error in errors}
     assert len(probabilities) == len(errors)
     assert probabilities.keys() == expected.keys()
@@ -123,4 +118,19 @@ def test_products_and_pauli_strings() -> None:
     """Letters on a repeated qubit multiply up to phase, and qubits are sorted."""
     circuit = stim.Circuit("E(0.1) Z3 X0 Y3 Z0\nE(0.1) X2 X2 Z1")
     errors = get_circuit_errors(circuit)
-    assert [(error.qubits, error.pauli) for error in errors] == [((0, 3), "YX"), ((1,), "Z")]
+    assert [(error.qubits, error.letters) for error in errors] == [((0, 3), "YX"), ((1,), "Z")]
+
+
+####################################################################################################
+# helpers
+
+
+def _get_detectors(error: CircuitError) -> frozenset[int]:
+    """The detectors of ``_CHECKS`` that a circuit error on the data qubits flips."""
+    detectors = set()
+    for qubit, letter in zip(error.qubits, error.letters):
+        if letter in "YZ":  # flips the XX check
+            detectors.add(2 * qubit)
+        if letter in "XY":  # flips the ZZ check
+            detectors.add(2 * qubit + 1)
+    return frozenset(detectors)

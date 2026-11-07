@@ -42,8 +42,10 @@ def get_circuit_state(circuit: stim.Circuit, num_qubits: int) -> npt.NDArray[np.
     """The state vector ``U|0...0>`` of a Clifford+T circuit with unitary ``U``, up to a phase.
 
     The circuit is read as in ``get_circuit_unitary``, but gates act on a state vector, at a cost of
-    about ``2^n`` per gate.  The state is exact up to double-precision rounding, since the entries
-    of the matrices of Clifford gates are rounded to their exact values.
+    about ``2^n`` per gate.  Stim gives the matrices of Clifford gates in single precision, so their
+    entries are snapped to the nearest of the exact values in ``_EXACT_PARTS``, and the state is
+    exact up to double-precision rounding, as tests of stabilizers and expectation values of ±1
+    need.
     """
     state = np.zeros(2**num_qubits, dtype=np.complex128)
     state[0] = 1
@@ -52,16 +54,53 @@ def get_circuit_state(circuit: stim.Circuit, num_qubits: int) -> npt.NDArray[np.
             continue
         if not stim.gate_data(instruction.name).is_unitary:
             raise ValueError(f"Instruction is not unitary: {instruction}")  # pragma: no cover
-        is_t_gate = instruction.tag == "T" or instruction.tag.startswith("T:")
+        is_t_gate = has_t_tag(instruction)
         if is_t_gate or instruction.name in ("SPP", "SPP_DAG"):
             angle = np.pi / 4 if is_t_gate else np.pi / 2
-            for axis in _get_t_axes(instruction):
-                rotated = _apply_pauli(state, axis)
-                state = np.cos(angle / 2) * state - 1j * np.sin(angle / 2) * rotated
+            for axis in get_rotation_axes(instruction):
+                axis_state = apply_pauli(state, axis)
+                state = np.cos(angle / 2) * state - 1j * np.sin(angle / 2) * axis_state
             continue
         gate = _get_exact_gate_matrix(instruction.name)
         for group in instruction.target_groups():
             state = _apply_local(state, gate, [target.value for target in group])
+    return state
+
+
+def has_t_tag(instruction: stim.CircuitInstruction) -> bool:
+    """Whether an instruction is tagged as π/4 rotations, with the tag ``T`` or ``T:<label>``."""
+    return instruction.tag == "T" or instruction.tag.startswith("T:")
+
+
+def get_rotation_axes(instruction: stim.CircuitInstruction) -> list[stim.PauliString]:
+    """The signed Hermitian axes of the Pauli rotations of an instruction, in order.
+
+    The instruction is ``S``, ``S_DAG``, ``SPP``, or ``SPP_DAG``, whose rotations are π/2 or, with a
+    T tag, π/4 rotations; ``S`` and ``S_DAG`` rotate about ``Z`` on each target.
+    """
+    sign = -1 if instruction.name.endswith("_DAG") else 1
+    if instruction.name in ("S", "S_DAG"):
+        return [
+            sign * stim.PauliString({target.value: "Z"}) for target in instruction.targets_copy()
+        ]
+    if instruction.name not in ("SPP", "SPP_DAG"):
+        raise ValueError(f"Instruction is not a Pauli rotation: {instruction}")  # pragma: no cover
+    axes = []
+    for group in instruction.target_groups():
+        axis = stim.PauliString({target.value: target.pauli_type for target in group})
+        inversions = sum(target.is_inverted_result_target for target in group)
+        axes.append((-1) ** inversions * sign * axis)
+    return axes
+
+
+def apply_pauli(
+    state: npt.NDArray[np.complex128], string: stim.PauliString
+) -> npt.NDArray[np.complex128]:
+    """Apply a Pauli string, including its sign, to a state vector."""
+    state = complex(string.sign) * state
+    for qubit in string.pauli_indices():
+        matrix = get_pauli_matrix(stim.PauliString("_XYZ"[string[qubit]]), 1)
+        state = _apply_local(state, matrix, [qubit])
     return state
 
 
@@ -70,9 +109,9 @@ def _get_instruction_unitary(
 ) -> npt.NDArray[np.complex128]:
     """The unitary matrix of an instruction, which may be a π/4 rotation, up to a global phase."""
     # a T-tagged instruction applies the π/4 rotations about its axes in order
-    if instruction.tag == "T" or instruction.tag.startswith("T:"):
+    if has_t_tag(instruction):
         unitary = np.eye(2**num_qubits, dtype=np.complex128)
-        for axis in _get_t_axes(instruction):
+        for axis in get_rotation_axes(instruction):
             unitary = get_rotation_matrix(axis, np.pi / 4, num_qubits) @ unitary
         return unitary
 
@@ -83,23 +122,6 @@ def _get_instruction_unitary(
     padded_circuit.append("I", [num_qubits - 1])
     tableau = padded_circuit.to_tableau()
     return np.asarray(tableau.to_unitary_matrix(endian="big"), dtype=np.complex128)
-
-
-def _get_t_axes(instruction: stim.CircuitInstruction) -> list[stim.PauliString]:
-    """The Hermitian axes of the π/4 rotations of a T-tagged instruction, in order."""
-    sign = -1 if instruction.name.endswith("_DAG") else 1
-    if instruction.name in ("S", "S_DAG"):
-        return [
-            sign * stim.PauliString({target.value: "Z"}) for target in instruction.targets_copy()
-        ]
-    if instruction.name not in ("SPP", "SPP_DAG"):
-        raise ValueError(f"Instruction cannot be a π/4 rotation: {instruction}")  # pragma: no cover
-    axes = []
-    for group in instruction.target_groups():
-        axis = stim.PauliString({target.value: target.pauli_type for target in group})
-        inversions = sum(target.is_inverted_result_target for target in group)
-        axes.append((-1) ** inversions * sign * axis)
-    return axes
 
 
 def _get_exact_gate_matrix(name: str) -> npt.NDArray[np.complex128]:
@@ -123,14 +145,3 @@ def _apply_local(
     shape = tensor.shape
     tensor = (np.asarray(matrix) @ tensor.reshape(2 ** len(qubits), -1)).reshape(shape)
     return np.moveaxis(tensor, range(len(qubits)), qubits).reshape(-1)
-
-
-def _apply_pauli(
-    state: npt.NDArray[np.complex128], string: stim.PauliString
-) -> npt.NDArray[np.complex128]:
-    """Apply a Pauli string, including its sign, to a state vector."""
-    state = complex(string.sign) * state
-    for qubit in string.pauli_indices():
-        matrix = get_pauli_matrix(stim.PauliString("_XYZ"[string[qubit]]), 1)
-        state = _apply_local(state, matrix, [qubit])
-    return state

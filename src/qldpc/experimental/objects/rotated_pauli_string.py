@@ -436,11 +436,9 @@ def _apply_packed_circuit(
     for operation in range(len(operation_types)):
         operation_type = operation_types[operation]
         if operation_type == _packed_circuits.LOCAL_GATE:
-            # conjugate by a local gate through its conjugation table; the row of qubits of a
-            # single-qubit gate ends in -1
+            # conjugate by a local gate through its conjugation table
             gate_index = operation_indices[operation]
-            num_gate_qubits = 1 if operation_qubits[operation, 1] < 0 else 2
-            qubits = operation_qubits[operation, :num_gate_qubits]
+            qubits = _packed_circuits.get_gate_qubits(operation_qubits, operation)
             images = conjugation_table_images[gate_index]
             image_phases = conjugation_table_image_phases[gate_index]
             packed.conjugate_by_local_gate(core, 0, qubits, images, image_phases)

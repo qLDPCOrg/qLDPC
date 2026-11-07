@@ -124,7 +124,10 @@ def get_rotations_matrix(
     t_axes: Sequence[stim.PauliString],
     num_qubits: int,
 ) -> npt.NDArray[np.complex128]:
-    """The matrix of ``R_{π/4}(t_k) ··· R_{π/4}(t_1) · R_{π/2}(s_j) ··· R_{π/2}(s_1) · P``."""
+    """The matrix of ``R_{π/4}(t_k) ··· R_{π/4}(t_1) · R_{π/2}(s_j) ··· R_{π/2}(s_1) · P``.
+
+    Here ``P`` is ``core``, the ``s_i`` are ``s_axes``, and the ``t_i`` are ``t_axes``.
+    """
     matrix = get_pauli_matrix(core, num_qubits)
     for axes, angle in ((s_axes, np.pi / 2), (t_axes, np.pi / 4)):
         for axis in axes:

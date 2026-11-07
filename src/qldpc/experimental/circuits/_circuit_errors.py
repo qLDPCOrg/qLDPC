@@ -5,10 +5,10 @@
 A stochastic Pauli noise instruction of stim applies an independent Pauli channel to each of its
 target groups: for example, ``DEPOLARIZE1(p) 0 1`` applies one channel to qubit 0 and another to
 qubit 1.  Each channel applies one Pauli string, chosen at random, at its location in the circuit.
-A *circuit error* is one outcome of one channel whose Pauli string is not the identity: the Pauli
-string, its location, its channel, and its probability.  The circuit errors of one channel are
-mutually exclusive, and the probability that the channel applies none of them is one minus the sum
-of their probabilities.  Different channels are independent.
+A *circuit error* is one outcome of one channel whose Pauli string is not the identity, and it is
+recorded by its Pauli string, its location, its channel, and its probability.  The circuit errors
+of one channel are mutually exclusive, and the probability that the channel applies none of them is
+one minus the sum of their probabilities.  Different channels are independent.
 """
 
 from __future__ import annotations
@@ -19,11 +19,14 @@ import stim
 
 # The two-qubit Pauli strings in the order of the arguments of PAULI_CHANNEL_2.
 _PAIRS = tuple(first + second for first in "IXYZ" for second in "IXYZ")[1:]
-# The X and Z bits (1 and 2) of Pauli letters, and the letters of bits.
-_LETTER_BITS = {"I": 0, "X": 1, "Y": 3, "Z": 2}
-_BITS_TO_LETTER = "IXZY"
+# The X and Z bits of each Pauli letter, as the values 1 (X), 2 (Z), and 3 (both), and the letter of
+# each such value.
+LETTER_BITS = {"I": 0, "X": 1, "Y": 3, "Z": 2}
+BITS_TO_LETTER = "IXZY"
 # Noise channels that have no effect.
 _IDENTITY_CHANNELS = frozenset({"I_ERROR", "II_ERROR"})
+# Noise instructions whose outcomes are not independent Pauli channels: they depend on earlier
+# outcomes, or are flagged by measurement records.
 _UNSUPPORTED = frozenset({"ELSE_CORRELATED_ERROR", "HERALDED_ERASE", "HERALDED_PAULI_CHANNEL_1"})
 
 ####################################################################################################
@@ -34,8 +37,8 @@ _UNSUPPORTED = frozenset({"ELSE_CORRELATED_ERROR", "HERALDED_ERASE", "HERALDED_P
 class CircuitError:
     """One outcome of one noise channel of a circuit, whose Pauli string is not the identity.
 
-    The circuit error applies the Pauli string with the letters ``pauli`` on the qubits ``qubits``,
-    up to phase, after the instructions before its location.
+    The circuit error applies, up to phase, the Pauli string with the letters ``letters`` on the
+    qubits ``qubits``, after the instructions before its location.
 
     Attributes:
         location: The index of the noise instruction in the flattened circuit, as in
@@ -46,14 +49,14 @@ class CircuitError:
             channel are mutually exclusive, and different channels are independent.
         probability: The probability of this outcome of its channel.
         qubits: The qubits on which the Pauli string acts, in increasing order.
-        pauli: The letter, ``X``, ``Y``, or ``Z``, of the Pauli string on each of ``qubits``.
+        letters: The letter, ``X``, ``Y``, or ``Z``, of the Pauli string on each of ``qubits``.
     """
 
     location: int
     channel: int
     probability: float
     qubits: tuple[int, ...]
-    pauli: str
+    letters: str
 
 
 def get_circuit_errors(circuit: stim.Circuit) -> list[CircuitError]:
@@ -113,14 +116,12 @@ def get_circuit_errors(circuit: stim.Circuit) -> list[CircuitError]:
                 outcomes = _get_outcomes(name, arguments)
             for probability, letters in outcomes:
                 if probability:
-                    support, pauli = _multiply_letters(qubits, letters)
+                    support, product = _multiply_letters(qubits, letters)
                     if support:
-                        errors.append(CircuitError(location, channel, probability, support, pauli))
+                        errors.append(
+                            CircuitError(location, channel, probability, support, product)
+                        )
     return errors
-
-
-####################################################################################################
-# helpers
 
 
 def _get_outcomes(name: str, arguments: list[float]) -> list[tuple[float, str]]:
@@ -141,8 +142,10 @@ def _multiply_letters(qubits: list[int], letters: str) -> tuple[tuple[int, ...],
 
     Returns the qubits on which the product acts, in increasing order, and its letter on each.
     """
-    products: dict[int, int] = {}  # the X and Z bits (1 and 2) of the product on each qubit
+    products: dict[
+        int, int
+    ] = {}  # the X and Z bits of the product on each qubit, as in LETTER_BITS
     for qubit, letter in zip(qubits, letters):
-        products[qubit] = products.get(qubit, 0) ^ _LETTER_BITS[letter]
+        products[qubit] = products.get(qubit, 0) ^ LETTER_BITS[letter]
     support = tuple(sorted(qubit for qubit, bits in products.items() if bits))
-    return support, "".join(_BITS_TO_LETTER[products[qubit]] for qubit in support)
+    return support, "".join(BITS_TO_LETTER[products[qubit]] for qubit in support)
