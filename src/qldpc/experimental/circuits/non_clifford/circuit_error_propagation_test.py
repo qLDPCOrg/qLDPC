@@ -24,6 +24,7 @@ from qldpc.experimental.circuits.non_clifford.conftest import (
 )
 from qldpc.experimental.conftest import (
     apply_pauli,
+    apply_rotation,
     get_circuit_state,
     get_rotation_axes,
     has_t_tag,
@@ -101,7 +102,7 @@ def test_columns_of_detectors_and_observables() -> None:
 def test_circuit_errors() -> None:
     """The table records the location, channel, probability, and Pauli string of circuit errors."""
     table = get_circuit_error_propagation_table(
-        stim.Circuit("E(0.1) Z1 X0 Y1\nI_ERROR(0.2) 0\nPAULI_CHANNEL_1(0, 0.3, 0) 0 1")
+        stim.Circuit("E(0.1) Z1 Y0 Y1\nI_ERROR(0.2) 0\nPAULI_CHANNEL_1(0, 0.3, 0) 0 1")
     )
     instructions = table.circuit.flattened()
     assert [instructions[location].name for location in table.error_locations] == [
@@ -112,7 +113,7 @@ def test_circuit_errors() -> None:
     np.testing.assert_array_equal(table.error_channels, [0, 1, 2])
     np.testing.assert_array_equal(table.error_probabilities, [0.1, 0.3, 0.3])
     paulis = [table.get_error_pauli(index) for index in range(table.num_circuit_errors)]
-    assert paulis == [stim.PauliString("XX"), stim.PauliString("Y_"), stim.PauliString("_Y")]
+    assert paulis == [stim.PauliString("YX"), stim.PauliString("Y_"), stim.PauliString("_Y")]
     assert table.get_error_pauli(-1) == paulis[-1]
     with pytest.raises(IndexError):
         table.get_error_pauli(table.num_circuit_errors)
@@ -201,6 +202,11 @@ def test_merging(rng: np.random.Generator) -> None:
     np.testing.assert_array_equal(classes, [0, 1, 2, 2])
     _check_merging(table, rng)
 
+    # the X errors leave states that are not proportional, which the oracle of _check_merging sees
+    state = get_circuit_state(_get_suffix(table.circuit, -1, t_gates=True), 2)
+    first, second = (_apply_operator(state, _get_end_operator(table, index)) for index in (0, 1))
+    assert not equal_up_to_phase(first, second)
+
 
 def test_observables_with_qubit_targets_are_rejected() -> None:
     """Observables must be parities of measurement records, without qubit targets."""
@@ -268,8 +274,8 @@ def _check_end_operators(table: CircuitErrorPropagationTable, rng: np.random.Gen
     A circuit error ``E`` at location ``t`` propagates through the unitary ``U_{>t}`` of the rest of
     the noiseless circuit to ``W_{>t} P W_{>t}†``, where ``P = D_{>t} E D_{>t}†`` and ``W_{>t}``
     applies the π/4 rotations about the end-frame axes of the later T gates, in order.  Operators
-    whose forms differ are compared by their action on a random state, which is proportional for
-    both only if they are equal up to a phase, except with probability zero.
+    whose forms differ are compared by their action on a random state: the two images are
+    proportional only if the operators are equal up to a phase, except with probability zero.
     """
 
     @functools.cache
@@ -290,10 +296,10 @@ def _check_end_operators(table: CircuitErrorPropagationTable, rng: np.random.Gen
         pauli = table.get_error_pauli(index)
         expected = _get_end_operator(table, index)
         result = RotatedPauliString(pauli.after(skeleton_suffix)).after(rotations)
-        if result != expected:  # non-Clifford operators need not have equal forms
-            assert equal_up_to_phase(
-                _apply_operator(state, result), _apply_operator(state, expected)
-            )
+        # non-Clifford operators need not have equal forms
+        assert result == expected or equal_up_to_phase(
+            _apply_operator(state, result), _apply_operator(state, expected)
+        )
 
 
 def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> None:
@@ -462,7 +468,7 @@ def _apply_operator(
     state = apply_pauli(state, operator.core)
     for axes, angle in ((operator.s_axes, np.pi / 2), (operator.t_axes, np.pi / 4)):
         for axis in axes:
-            state = np.cos(angle / 2) * state - 1j * np.sin(angle / 2) * apply_pauli(state, axis)
+            state = apply_rotation(state, axis, angle)
     return state
 
 

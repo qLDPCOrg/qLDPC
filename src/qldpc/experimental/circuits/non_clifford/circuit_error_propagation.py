@@ -3,11 +3,11 @@
 """Commutation bits that describe how circuit errors of Clifford+T circuits propagate to the end.
 
 The operator that a fault of a noisy Clifford+T circuit leaves at the end of the circuit is
-determined by the skeleton Pauli strings of its circuit errors, defined below, and by their
-commutation bits with the end-frame axes of later T gates.  ``get_circuit_error_propagation_table``
-computes these Pauli strings and bits for all circuit errors of a circuit at once, as a
-``CircuitErrorPropagationTable``, which is the starting point for analyzing the faults of the
-circuit.
+determined by the skeleton Pauli strings of its circuit errors and by their commutation bits with
+the end-frame axes of later T gates, terms that this docstring defines below.
+``get_circuit_error_propagation_table`` computes these Pauli strings and bits for all circuit errors
+of a circuit at once, as a ``CircuitErrorPropagationTable``, which is the starting point for
+analyzing the faults of the circuit.
 
 Following tsim, π/4 rotations about Pauli strings are encoded as ``S``, ``S_DAG``, ``SPP``, and
 ``SPP_DAG`` instructions with the tag ``T``, as described in the docstring of
@@ -44,26 +44,26 @@ the *flip set* of the circuit error: the T gates after ``t`` whose end-frame axe
 For an axis ``a`` that anticommutes with ``P``, ``R_{π/4}(a) P R_{π/4}(a)† = P R_{π/2}(-a)``.  When
 the end-frame axes commute with each other, the rotations about the other axes cancel in
 ``W'_{>t} W_{>t}†``, so ``E' ∝ P · ∏_{l ∈ L} R_{π/2}(-a'_l)``, where ``L`` is the flip set.  A
-fault leaves the product of the operators of its circuit errors in time order.  Moving the skeleton
-Pauli string of each circuit error to the left, past the π/2 rotations of the later circuit errors,
-negates the axes of the rotations that it anticommutes with, and these sign changes cancel the
-products of axes that appear where flip sets overlap.  So the fault leaves
-``P_F · ∏_{l ∈ L_F} R_{π/2}(-a'_l)`` up to a phase, where ``P_F`` is the product of the skeleton
-Pauli strings of its circuit errors and ``L_F`` is the symmetric difference of their flip sets, and
-the commutation bits of ``P_F`` and the flip set ``L_F`` are the sums modulo 2 of those of its
-circuit errors.
+fault leaves the product of the operators of its circuit errors, with later circuit errors to the
+left.  The flip set of a later circuit error holds only T gates after an earlier one, so moving the
+skeleton Pauli string of the earlier circuit error to the left, past the π/2 rotations of the later
+one, negates exactly the axes in both flip sets, and the two π/2 rotations about each such axis then
+cancel.  So the fault leaves ``P_F · ∏_{l ∈ L_F} R_{π/2}(-a'_l)`` up to a phase, where ``P_F`` is
+the product of the skeleton Pauli strings of its circuit errors and ``L_F`` is the symmetric
+difference of their flip sets, and the commutation bits of ``P_F`` and the flip set ``L_F`` are the
+sums modulo 2 of those of its circuit errors.
 
 A ``CircuitErrorPropagationTable`` holds the skeleton Pauli strings of all circuit errors.  It also
 holds their commutation bits, and those of the end-frame axes, with Pauli operators at the end of
 the circuit: the end-frame axes, the detectors and observables, and the stabilizers of the output
 of the skeleton.  ``get_circuit_error_propagation_table`` computes them with a forward pass over the
 skeleton and one backward sweep, like the one with which stim computes detector error models.
-Stim's detector error models do not provide these bits, for two reasons.  The end-frame axes need
-not be deterministic measurements of the output of the skeleton, so stim rejects them as detectors,
-or, if gauge detectors are allowed, reports them as ``error(0.5)`` mechanisms, which leaves the bits
-of circuit errors with them defined only up to those mechanisms.  Detector error models also merge
-circuit errors with equal effects, which loses the channel and the Pauli string of each circuit
-error.
+Stim's detector error models do not provide these bits, for two reasons.  The bits of the T gates
+would need a detector for a measurement of each end-frame axis at the end of the skeleton, which
+need not be deterministic on ``D|0>``.  Stim then rejects the detector, or, if gauge detectors are
+allowed, reports an ``error(0.5)`` mechanism for it, and the bits of circuit errors with the
+detector are then defined only up to that mechanism.  Detector error models also merge circuit
+errors with equal effects, which loses the channel and the Pauli string of each circuit error.
 """
 
 from __future__ import annotations
@@ -104,8 +104,8 @@ class CircuitErrorPropagationTable:
     3. ``L0, L1, ...``: the observables, in the same way.
     4. ``S0, S1, ...``: the stabilizers ``S_q = D Z_q D†`` of the output ``D|0>`` of the Clifford
        skeleton ``D``, for each qubit ``q``.  The noiseless circuit prepares ``W D|0>``, where
-       ``W = R_{π/4}(a'_m) ··· R_{π/4}(a'_1)`` applies the rotations about the end-frame axes, so
-       its stabilizers are the operators ``W S_q W†``, which need not be Pauli strings.
+       ``W = R_{π/4}(a'_{m-1}) ··· R_{π/4}(a'_0)`` applies the rotations about the end-frame axes,
+       so its stabilizers are the operators ``W S_q W†``, which need not be Pauli strings.
 
     The table has a *row* of bits for each T gate and for each circuit error of ``circuit``.  The
     bit of a circuit error and a column ``O`` is 1 if its skeleton Pauli string
@@ -116,8 +116,9 @@ class CircuitErrorPropagationTable:
     of each channel in the order of the instruction's arguments.  The table refers to a circuit
     error by its index in this order, and ``get_error_pauli`` gives its Pauli string ``E``.
 
-    A circuit error meets only the T gates after it, and its *signature* is its row with the bits
-    of the T gates before it set to 0, so the T bits of its signature are its flip set.  If two
+    Only the T gates after a circuit error act on its Pauli string, and its *signature* is its row
+    with the bits of the T gates before it set to 0, so the T bits of its signature are its flip
+    set.  If two
     circuit errors have equal rows, the product of their skeleton Pauli strings commutes with every
     column: with the S columns, so it stabilizes ``D|0>`` up to phase, and with the T columns, so it
     commutes with ``W`` and stabilizes the noiseless output ``W D|0>`` up to phase.  If they also
@@ -126,8 +127,8 @@ class CircuitErrorPropagationTable:
     circuit errors are interchangeable in faults, like primitive faults with equal signatures in
     ``qldpc/circuits/certification/fault_propagation.md``, and ``get_merged_circuit_errors`` groups
     them.  Equal signatures alone do not suffice: in ``H 0``, ``S[T] 0``, an ``X`` error on qubit 0
-    after the T gate has the all-zero signature of a ``Z`` error on an idle qubit, but changes the
-    output.
+    after the T gate has the all-zero signature of a ``Z`` error on an idle qubit 1, but changes
+    the output.
 
     Bits are stored in 64-bit words, with column ``c`` in bit ``c % 64`` of word ``c // 64`` of
     each row.
@@ -333,12 +334,13 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
       rotation (untagged ``SPP`` and ``SPP_DAG``);
     * the backward sweep: ``(c + 2n) / 64`` per local gate, and ``n / 64 + w (c + 2n) / 64`` per
       π/2 rotation, per circuit error, and per T gate, whose bits it reads off at the end;
-    * setting up the columns: ``n c / 64``.
+    * setting up the columns: about ``n c``, a bit at a time.
 
     The sweep keeps ``n (c + 2n) / 4`` bytes of qubit rows and ``(N + m) (c + 2n) / 8`` bytes of
-    read-off bits, which the table copies, and temporary boolean arrays take ``2 n c`` bytes.
-    Enumerating circuit errors and rewriting the circuit run in
-    Python, at a cost per instruction and per circuit error.
+    read-off bits, which the table copies, the packed Pauli strings of the circuit errors and T
+    gates take ``(N + m) n / 4`` bytes, of which the table keeps ``N n / 4``, and temporary arrays
+    take about ``3 n c`` bytes.  Enumerating circuit errors and rewriting the circuit run in Python,
+    at a cost per instruction and per circuit error.
 
     Args:
         circuit: A noisy Clifford+T circuit, with π/4 rotations encoded as described in the module
@@ -360,7 +362,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     num_input_qubits = circuit.num_qubits
     circuit = transforms.to_deferred_measurement_form(circuit)
     num_qubits = circuit.num_qubits
-    packed_circuit, num_operations_before, operation_locations = _parse(circuit)
+    packed_circuit, num_operations_before, operation_locations = _pack_unitary_part(circuit)
     measured_qubits, detector_qubits, observable_qubits = _get_measurements(circuit)
     t_operations = np.flatnonzero(packed_circuit.operation_types == _packed_circuits.T_ROTATION)
     num_t_gates = len(t_operations)
@@ -402,12 +404,13 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
 
     # The qubit rows of the sweep hold, for each qubit q, the bits with which X_q and Z_q, applied
     # at the current position and pushed through the rest of the skeleton, anticommute with the
-    # table's columns and with 2n extra columns, Z_q and then X_q for each qubit q, which give the
-    # X and Z bits of a Pauli string.  The table's columns take num_column_words words of each half
-    # of a qubit row, and the extra columns start at the next word, so that the bits of a Pauli
-    # string are the words of its table bits followed by the words of the packed string.  At the
-    # end, X_q anticommutes with the columns that have Z or Y on q and with the extra column Z_q,
-    # and Z_q with the columns that have X or Y on q and with the extra column X_q.
+    # table's columns and with 2n extra columns.  The extra columns are the Z_q of all qubits, then
+    # the X_q of all qubits, and they give the X and Z bits of a Pauli string.  The table's columns
+    # take num_column_words words of each half of a qubit row, and the extra columns start at the
+    # next word, so that the bits of a Pauli string are the words of its table bits followed by the
+    # words of the packed string.  At the end, X_q anticommutes with the columns that have Z or Y on
+    # q and with the extra column Z_q, and Z_q with the columns that have X or Y on q and with the
+    # extra column X_q.
     num_column_words = packed.get_num_words(num_columns)
     num_half_words = num_column_words + 2 * num_qubit_words
     qubit_rows = np.zeros((num_qubits, 2, num_half_words), dtype=np.uint64)
@@ -416,9 +419,9 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     qubit_rows[qubits, 0, num_column_words + qubit_words] = qubit_masks
     qubit_rows[qubits, 1, num_column_words + num_qubit_words + qubit_words] = qubit_masks
 
-    # list the circuit errors, then the T gates, with the Pauli strings whose bits the sweep reads
-    # off: those of the circuit errors at their positions, the numbers of operations before them,
-    # and the end-frame axes of the T gates at the end of the circuit
+    # list the Pauli strings whose bits the sweep reads off, with their positions: those of the
+    # circuit errors at the numbers of operations before their locations, then the end-frame axes
+    # of the T gates at the end
     errors = get_circuit_errors(circuit)
     num_errors = len(errors)
     error_paulis, _ = packed.pack_axes(
@@ -466,7 +469,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     )
 
 
-def _parse(
+def _pack_unitary_part(
     circuit: stim.Circuit,
 ) -> tuple[_packed_circuits.PackedCircuit, npt.NDArray[np.int64], npt.NDArray[np.int64]]:
     """Pack the unitary instructions of a flat circuit into a packed circuit.
@@ -501,24 +504,28 @@ def _get_measurements(circuit: stim.Circuit) -> tuple[set[int], list[list[int]],
     Raises:
         ValueError: If an observable has qubit targets.
     """
-    records: list[int] = []
+    record_qubits: list[int] = []
     detectors: list[list[int]] = []
     observables: dict[int, list[int]] = {}
     for instruction in circuit:
         name = instruction.name
         targets = instruction.targets_copy()
         if name == "M":
-            records.extend(target.value for target in targets)
+            record_qubits.extend(target.value for target in targets)
         elif name == "DETECTOR":
-            detectors.append([records[len(records) + target.value] for target in targets])
+            detectors.append(
+                [record_qubits[len(record_qubits) + target.value] for target in targets]
+            )
         elif name == "OBSERVABLE_INCLUDE":
             if not all(target.is_measurement_record_target for target in targets):
                 raise ValueError(f"Observables with qubit targets are not supported: {instruction}")
             observable = observables.setdefault(int(instruction.gate_args_copy()[0]), [])
-            observable.extend(records[len(records) + target.value] for target in targets)
+            observable.extend(
+                record_qubits[len(record_qubits) + target.value] for target in targets
+            )
     num_observables = max(observables, default=-1) + 1
     return (
-        set(records),
+        set(record_qubits),
         detectors,
         [observables.get(index, []) for index in range(num_observables)],
     )
@@ -604,10 +611,11 @@ def _sweep_backward(
 ) -> None:
     """Pull qubit rows back through the Clifford skeleton, and read off the bits of Pauli strings.
 
-    The *qubit row* ``q`` of ``qubit_rows`` holds the bits with which ``X_q`` (its first half of
-    words) and ``Z_q`` (its second half), applied at the current position and pushed through the
-    rest of the skeleton, anticommute with the columns, and the sweep starts with their values at
-    the end of the circuit.  A *position* counts the operations of the packed circuit before it.
+    A *position* counts the operations of the packed circuit before it.  The *qubit row* ``q`` of
+    ``qubit_rows`` holds the bits with which ``X_q`` (its first half of words) and ``Z_q`` (its
+    second half), applied at the current position and pushed through the rest of the skeleton,
+    anticommute with the columns, and the sweep starts with their values at the end of the
+    circuit.
     When the sweep reaches the position ``item_positions[i]`` of the packed Pauli string
     ``item_paulis[i]``, it sets the row ``item_rows[i]`` to the bits of the string, which are the
     XOR of the qubit rows of its letters (see ``_read_off_pauli``).  The positions must not

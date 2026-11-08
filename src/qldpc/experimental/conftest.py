@@ -58,8 +58,7 @@ def get_circuit_state(circuit: stim.Circuit, num_qubits: int) -> npt.NDArray[np.
         if is_t_gate or instruction.name in ("SPP", "SPP_DAG"):
             angle = np.pi / 4 if is_t_gate else np.pi / 2
             for axis in get_rotation_axes(instruction):
-                axis_state = apply_pauli(state, axis)
-                state = np.cos(angle / 2) * state - 1j * np.sin(angle / 2) * axis_state
+                state = apply_rotation(state, axis, angle)
             continue
         gate = _get_exact_gate_matrix(instruction.name)
         for group in instruction.target_groups():
@@ -102,6 +101,13 @@ def apply_pauli(
         matrix = get_pauli_matrix(stim.PauliString("_XYZ"[string[qubit]]), 1)
         state = _apply_local(state, matrix, [qubit])
     return state
+
+
+def apply_rotation(
+    state: npt.NDArray[np.complex128], axis: stim.PauliString, angle: float
+) -> npt.NDArray[np.complex128]:
+    """Apply the rotation ``exp(-i angle axis/2)`` about a Hermitian Pauli ``axis`` to a state."""
+    return np.cos(angle / 2) * state - 1j * np.sin(angle / 2) * apply_pauli(state, axis)
 
 
 def _get_instruction_unitary(
