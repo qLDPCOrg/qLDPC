@@ -9,11 +9,12 @@ import stim
 
 from qldpc.experimental.objects.conftest import get_random_clifford_t_circuit
 
-# A preparation of a logical |T>-type state of the Steane code on qubits 0 to 6: an encoder with a
-# π/4 rotation, checked by a flag qubit (7); a check of a logical Clifford operator of which the
-# state is an eigenstate, through the Bell pair of qubits 8 and 9 and π/4 rotations about Y on all
-# data qubits; and the extraction of two syndrome bits onto qubits 10 and 11.  Without noise, X of
-# qubits 7, 8, and 11 and Z of qubits 9 and 10 are deterministic at the end.
+# A circuit adapted from a preparation of a logical |T>-type state of the Steane code on qubits 0 to
+# 6, for context: an encoder with a π/4 rotation, checked by a flag qubit (7); a check of a logical
+# Clifford operator, through the Bell pair of qubits 8 and 9 and π/4 rotations about Y on all data
+# qubits; and the extraction of two syndrome bits onto qubits 10 and 11.  Tests rely only on what
+# they check: without noise, X of qubits 7, 8, and 11 and Z of qubits 9 and 10 are deterministic at
+# the end, and the end-frame axes of the π/4 rotations commute.
 _STEANE_T_STATE = """
     H 1 2 3
     CX 1 0 3 5

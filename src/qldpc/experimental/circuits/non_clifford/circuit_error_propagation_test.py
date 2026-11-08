@@ -30,12 +30,11 @@ from qldpc.experimental.conftest import (
 )
 from qldpc.experimental.objects import RotatedPauliString
 from qldpc.experimental.objects import _packed_paulis as packed
-from qldpc.experimental.objects.conftest import equal_up_to_phase, get_dense_matrix
+from qldpc.experimental.objects.conftest import equal_up_to_phase
 
 _KERNELS = (
     "_propagate_forward",
     "_sweep_backward",
-    "_read_off_paulis",
     "_read_off_pauli",
     "_undo_s_rotation",
     "_xor_row",
@@ -121,11 +120,7 @@ def test_circuit_errors() -> None:
 
 @pytest.mark.usefixtures("kernels")
 def test_clifford_circuits_against_stim_simulation() -> None:
-    """Without T gates, the bits of circuit errors are the flips of a stim simulation.
-
-    The bits of each circuit error are the detectors, observables, and skeleton stabilizers that it
-    flips.
-    """
+    """Without T gates, the bits of circuit errors are their flips in a stim simulation."""
     noise = {
         "after_clifford_depolarization": 0.01,
         "before_measure_flip_probability": 0.02,
@@ -151,7 +146,7 @@ def test_random_clifford_t_circuits(rng: np.random.Generator) -> None:
             circuit = get_random_noisy_circuit(rng, num_qubits, 12)
             table = get_circuit_error_propagation_table(circuit)
             _check_against_propagation(table)
-            _check_end_operators(table)
+            _check_end_operators(table, rng)
             _check_discarded_qubits(circuit, table)
             _check_merging(table, rng)
             np.testing.assert_array_equal(
@@ -162,6 +157,9 @@ def test_random_clifford_t_circuits(rng: np.random.Generator) -> None:
     _check_against_propagation(
         get_circuit_error_propagation_table(prefix + get_random_noisy_circuit(rng, 67, 6))
     )
+    # more columns than 64, on fewer qubits, so the columns take more words than the qubits
+    layer = "S[T] 0\nH 0\nCX 0 1\nDEPOLARIZE2(0.01) 0 1\n"
+    _check_against_propagation(get_circuit_error_propagation_table(stim.Circuit(layer * 70)))
 
 
 def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
@@ -173,7 +171,7 @@ def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
     # 27 pairs of qubits with DEPOLARIZE2, and 5 readouts
     assert table.num_circuit_errors == 27 * 15 + 5
     _check_against_propagation(table)
-    _check_end_operators(table)
+    _check_end_operators(table, rng)
     _check_fault_operators(table, rng)
     assert table.discarded_qubits == ()
     representatives, classes = table.get_merged_circuit_errors()
@@ -246,7 +244,7 @@ def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
 
 
 def _check_discarded_qubits(circuit: stim.Circuit, table: CircuitErrorPropagationTable) -> None:
-    """Check that the discarded qubits are the fresh qubits that hold the previous states of resets.
+    """Check that the discarded qubits are the fresh qubits that hold the states of reset qubits.
 
     ``transforms.defer_resets`` gives these fresh qubits the indices after those of the circuit,
     and the later passes add qubits after them.  Nothing acts on them after their swaps, and they
@@ -264,12 +262,14 @@ def _check_discarded_qubits(circuit: stim.Circuit, table: CircuitErrorPropagatio
         assert uses[-1] == "SWAP" and "M" not in uses
 
 
-def _check_end_operators(table: CircuitErrorPropagationTable) -> None:
+def _check_end_operators(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> None:
     """Check the operators of circuit errors pushed through the skeleton and later T gates.
 
     A circuit error ``E`` at location ``t`` propagates through the unitary ``U_{>t}`` of the rest of
     the noiseless circuit to ``W_{>t} P W_{>t}†``, where ``P = D_{>t} E D_{>t}†`` and ``W_{>t}``
-    applies the π/4 rotations about the end-frame axes of the later T gates, in order.
+    applies the π/4 rotations about the end-frame axes of the later T gates, in order.  Operators
+    whose forms differ are compared by their action on a random state, which is proportional for
+    both only if they are equal up to a phase, except with probability zero.
     """
 
     @functools.cache
@@ -282,6 +282,7 @@ def _check_end_operators(table: CircuitErrorPropagationTable) -> None:
         return _get_suffix(table.circuit, location, t_gates=False), rotations
 
     num_qubits = table.circuit.num_qubits
+    state = rng.normal(size=2**num_qubits) + 1j * rng.normal(size=2**num_qubits)
     for index, (location, num_t_gates_before) in enumerate(
         zip(table.error_locations, table.num_t_gates_before)
     ):
@@ -291,7 +292,7 @@ def _check_end_operators(table: CircuitErrorPropagationTable) -> None:
         result = RotatedPauliString(pauli.after(skeleton_suffix)).after(rotations)
         if result != expected:  # non-Clifford operators need not have equal forms
             assert equal_up_to_phase(
-                get_dense_matrix(result, num_qubits), get_dense_matrix(expected, num_qubits)
+                _apply_operator(state, result), _apply_operator(state, expected)
             )
 
 
@@ -320,9 +321,7 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
         for index in sorted(indices, key=lambda index: table.error_locations[index]):
             operator = _get_end_operator(table, index) * operator
             pauli *= packed.to_stim(table.packed_skeleton_paulis[index], 0, num_qubits)
-            flips ^= table.error_bits[index, : table.num_t_gates] & (
-                np.arange(table.num_t_gates) >= table.num_t_gates_before[index]
-            )
+            flips ^= table._signature_bits[index, : table.num_t_gates]
         rotations = [-axes[flip] for flip in np.flatnonzero(flips)]
         expected = RotatedPauliString(pauli) * RotatedPauliString.from_rotations(
             stim.PauliString(num_qubits), s_axes=rotations
@@ -333,23 +332,19 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
 def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> None:
     """Check that merged circuit errors leave proportional states, alone and with another one.
 
-    The oracle is the dense state of the noiseless circuit, to which the end-frame operators of
-    circuit errors are applied in time order.  The other circuit error comes from a channel of
-    neither merged circuit error, so that both sets are faults.
+    The oracle is the dense state of the noiseless circuit, to which the operators that the circuit
+    errors leave at the end are applied in time order.  The other circuit error comes from a
+    channel of neither merged circuit error, so that both sets are faults.
     """
     num_qubits = table.circuit.num_qubits
     state = get_circuit_state(_get_suffix(table.circuit, -1, t_gates=True), num_qubits)
-
-    @functools.cache
-    def get_matrix(index: int) -> npt.NDArray[np.complex128]:
-        """The dense matrix of the operator that a circuit error leaves at the end."""
-        return get_dense_matrix(_get_end_operator(table, index), num_qubits)
+    get_operator = functools.cache(functools.partial(_get_end_operator, table))
 
     def get_faulty_state(indices: list[int]) -> npt.NDArray[np.complex128]:
         """The noiseless output with the operators of circuit errors applied in time order."""
         result = state
         for index in sorted(indices, key=lambda index: table.error_locations[index]):
-            result = get_matrix(index) @ result
+            result = _apply_operator(result, get_operator(index))
         return result
 
     representatives, classes = table.get_merged_circuit_errors()
@@ -458,6 +453,17 @@ def _get_end_operator(table: CircuitErrorPropagationTable, index: int) -> Rotate
     suffix = _get_suffix(table.circuit, int(table.error_locations[index]), t_gates=True)
     pauli = table.get_error_pauli(index)
     return RotatedPauliString(pauli, num_qubits=table.circuit.num_qubits).after(suffix)
+
+
+def _apply_operator(
+    state: npt.NDArray[np.complex128], operator: RotatedPauliString
+) -> npt.NDArray[np.complex128]:
+    """Apply an operator to a state vector: its core, then its π/2 rotations, then its π/4 ones."""
+    state = apply_pauli(state, operator.core)
+    for axes, angle in ((operator.s_axes, np.pi / 2), (operator.t_axes, np.pi / 4)):
+        for axis in axes:
+            state = np.cos(angle / 2) * state - 1j * np.sin(angle / 2) * apply_pauli(state, axis)
+    return state
 
 
 def _get_t_gates(circuit: stim.Circuit) -> list[tuple[int, stim.PauliString]]:

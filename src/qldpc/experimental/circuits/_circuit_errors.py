@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Enumerate the circuit errors of a noisy circuit: the Pauli outcomes of its noise channels.
+"""Enumerate the circuit errors of a noisy circuit: the non-identity outcomes of its noise channels.
 
 A stochastic Pauli noise instruction of stim applies an independent Pauli channel to each of its
 target groups: for example, ``DEPOLARIZE1(p) 0 1`` applies one channel to qubit 0 and another to
@@ -21,8 +21,8 @@ import stim
 _PAIRS = tuple(first + second for first in "IXYZ" for second in "IXYZ")[1:]
 # The X and Z bits of each Pauli letter, as the values 1 (X), 2 (Z), and 3 (both), and the letter of
 # each such value.
-LETTER_BITS = {"I": 0, "X": 1, "Y": 3, "Z": 2}
-BITS_TO_LETTER = "IXZY"
+_LETTER_BITS = {"I": 0, "X": 1, "Y": 3, "Z": 2}
+_BITS_TO_LETTER = "IXZY"
 # Noise channels that have no effect.
 _IDENTITY_CHANNELS = frozenset({"I_ERROR", "II_ERROR"})
 # Noise instructions whose outcomes are not independent Pauli channels: they depend on earlier
@@ -45,8 +45,7 @@ class CircuitError:
             ``circuit.flattened()[location]``.
         channel: The index of the channel of the circuit error among all channels of the circuit,
             which are the target groups of its noise instructions other than ``I_ERROR`` and
-            ``II_ERROR``, in the order of ``get_circuit_errors``.  Circuit errors of the same
-            channel are mutually exclusive, and different channels are independent.
+            ``II_ERROR``, in the order of ``get_circuit_errors``.
         probability: The probability of this outcome of its channel.
         qubits: The qubits on which the Pauli string acts, in increasing order.
         letters: The letter, ``X``, ``Y``, or ``Z``, of the Pauli string on each of ``qubits``.
@@ -72,13 +71,13 @@ def get_circuit_errors(circuit: stim.Circuit) -> list[CircuitError]:
     Supported noise instructions are ``X_ERROR``, ``Y_ERROR``, ``Z_ERROR``, ``DEPOLARIZE1`` (each
     outcome with probability ``p/3``), ``PAULI_CHANNEL_1``, ``DEPOLARIZE2`` (each outcome with
     probability ``p/15``), ``PAULI_CHANNEL_2``, and ``E`` (``CORRELATED_ERROR``).  The Pauli string
-    of an outcome is the product of its letters, which may act on the same qubit, as in ``E(p) X0
-    Z0``, up to phase.  Outcomes with probability zero, or whose Pauli string is the identity, as in
+    of an outcome is the product, up to phase, of its letters, which may act on the same qubit, as
+    in ``E(p) X0 Z0``.  Outcomes with probability zero, or whose Pauli string is the identity, as in
     ``E(p) X0 X0``, are skipped, and ``I_ERROR`` and ``II_ERROR`` have no circuit errors.
 
     Args:
-        circuit: A stim circuit.  Its noiseless measurements, and all other instructions, are
-            ignored.
+        circuit: A stim circuit.  Instructions other than noise, including noiseless measurements,
+            are ignored.
 
     Returns:
         The circuit errors of the circuit.
@@ -142,10 +141,9 @@ def _multiply_letters(qubits: list[int], letters: str) -> tuple[tuple[int, ...],
 
     Returns the qubits on which the product acts, in increasing order, and its letter on each.
     """
-    products: dict[
-        int, int
-    ] = {}  # the X and Z bits of the product on each qubit, as in LETTER_BITS
+    # the X and Z bits of the product on each qubit, as in _LETTER_BITS
+    products: dict[int, int] = {}
     for qubit, letter in zip(qubits, letters):
-        products[qubit] = products.get(qubit, 0) ^ LETTER_BITS[letter]
+        products[qubit] = products.get(qubit, 0) ^ _LETTER_BITS[letter]
     support = tuple(sorted(qubit for qubit, bits in products.items() if bits))
-    return support, "".join(BITS_TO_LETTER[products[qubit]] for qubit in support)
+    return support, "".join(_BITS_TO_LETTER[products[qubit]] for qubit in support)

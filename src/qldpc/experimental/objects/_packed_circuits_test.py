@@ -72,7 +72,8 @@ def test_local_gates_of_packed_circuits(inverse: bool) -> None:
     circuit = stim.Circuit()
     for name, gate_data in stim.gate_data().items():
         if gate_data.is_unitary and (gate_data.is_single_qubit_gate or gate_data.is_two_qubit_gate):
-            circuit.append(name, [0] if gate_data.is_single_qubit_gate else [0, 1])
+            # the second qubit of a two-qubit gate is 0, which get_gate_qubits must keep
+            circuit.append(name, [0] if gate_data.is_single_qubit_gate else [1, 0])
     packed_circuit = packed_circuits.get_packed_circuit(circuit, 2, inverse=inverse)
     gate_indices = packed.get_conjugation_tables().gate_indices
 
