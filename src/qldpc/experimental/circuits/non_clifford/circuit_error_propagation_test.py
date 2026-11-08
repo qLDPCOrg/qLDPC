@@ -221,7 +221,6 @@ def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
     get_suffix = functools.cache(functools.partial(_get_suffix, circuit, t_gates=False))
     t_gates = _get_t_gates(circuit)
     assert table.t_locations.tolist() == [location for location, _ in t_gates]
-    assert table.t_axes == tuple(axis for _, axis in t_gates)
 
     end_frame_axes = [axis.after(get_suffix(location)) for location, axis in t_gates]
     assert table.end_frame_t_axes == tuple(end_frame_axes)
@@ -242,8 +241,8 @@ def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
         pauli = table.get_error_pauli(index).after(get_suffix(location))
         np.testing.assert_array_equal(table.error_bits[index], get_bits(pauli))
         np.testing.assert_array_equal([xs[index], zs[index]], pauli.to_numpy())
-        num_t_before = sum(t_location < location for t_location, _ in t_gates)
-        assert table.num_t_before[index] == num_t_before
+        num_t_gates_before = sum(t_location < location for t_location, _ in t_gates)
+        assert table.num_t_gates_before[index] == num_t_gates_before
 
 
 def _check_discarded_qubits(circuit: stim.Circuit, table: CircuitErrorPropagationTable) -> None:
@@ -274,19 +273,19 @@ def _check_end_operators(table: CircuitErrorPropagationTable) -> None:
     """
 
     @functools.cache
-    def get_suffixes(location: int, num_t_before: int) -> tuple[stim.Circuit, stim.Circuit]:
+    def get_suffixes(location: int, num_t_gates_before: int) -> tuple[stim.Circuit, stim.Circuit]:
         """The skeleton suffix and the end-frame rotations after a location."""
         rotations = stim.Circuit()
-        for axis in table.end_frame_t_axes[num_t_before:]:
+        for axis in table.end_frame_t_axes[num_t_gates_before:]:
             name = "SPP" if axis.sign == 1 else "SPP_DAG"
             rotations.append(name, stim.target_combined_paulis(axis * axis.sign), tag="T")
         return _get_suffix(table.circuit, location, t_gates=False), rotations
 
     num_qubits = table.circuit.num_qubits
-    for index, (location, num_t_before) in enumerate(
-        zip(table.error_locations, table.num_t_before)
+    for index, (location, num_t_gates_before) in enumerate(
+        zip(table.error_locations, table.num_t_gates_before)
     ):
-        skeleton_suffix, rotations = get_suffixes(int(location), int(num_t_before))
+        skeleton_suffix, rotations = get_suffixes(int(location), int(num_t_gates_before))
         pauli = table.get_error_pauli(index)
         expected = _get_end_operator(table, index)
         result = RotatedPauliString(pauli.after(skeleton_suffix)).after(rotations)
@@ -322,7 +321,7 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
             operator = _get_end_operator(table, index) * operator
             pauli *= packed.to_stim(table.packed_skeleton_paulis[index], 0, num_qubits)
             flips ^= table.error_bits[index, : table.num_t_gates] & (
-                np.arange(table.num_t_gates) >= table.num_t_before[index]
+                np.arange(table.num_t_gates) >= table.num_t_gates_before[index]
             )
         rotations = [-axes[flip] for flip in np.flatnonzero(flips)]
         expected = RotatedPauliString(pauli) * RotatedPauliString.from_rotations(

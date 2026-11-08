@@ -149,7 +149,6 @@ class CircuitErrorPropagationTable:
         packed_error_bits: The bits of the circuit errors with the columns, as an array of shape
             ``(num_circuit_errors, ceil(num_columns / 64))``.
         t_locations: For each T gate, the location of its instruction.
-        t_axes: The axis ``a_j`` of each T gate, with its sign, where it is in the circuit.
         end_frame_t_axes: The end-frame axis ``a'_j`` of each T gate, with its sign.
         packed_t_gate_bits: The bits of the T gates with the columns, as an array of shape
             ``(num_t_gates, ceil(num_columns / 64))``.
@@ -169,7 +168,6 @@ class CircuitErrorPropagationTable:
     error_probabilities: npt.NDArray[np.float64]
     packed_error_bits: npt.NDArray[np.uint64]
     t_locations: npt.NDArray[np.int64]
-    t_axes: tuple[stim.PauliString, ...]
     end_frame_t_axes: tuple[stim.PauliString, ...]
     packed_t_gate_bits: npt.NDArray[np.uint64]
     skeleton_stabilizers: tuple[stim.PauliString, ...]
@@ -188,7 +186,7 @@ class CircuitErrorPropagationTable:
     @property
     def num_t_gates(self) -> int:
         """The number of T gates, counting each target group of a T-tagged instruction."""
-        return len(self.t_axes)
+        return len(self.t_locations)
 
     @property
     def num_detectors(self) -> int:
@@ -201,7 +199,7 @@ class CircuitErrorPropagationTable:
         return self.circuit.num_observables
 
     @property
-    def num_t_before(self) -> npt.NDArray[np.int64]:
+    def num_t_gates_before(self) -> npt.NDArray[np.int64]:
         """For each circuit error, the number of T gates before its location."""
         return np.searchsorted(self.t_locations, self.error_locations).astype(np.int64)
 
@@ -282,7 +280,7 @@ class CircuitErrorPropagationTable:
         # key each circuit error by its row and the T bits of its signature, its flip set
         bits = self.error_bits
         flip_sets = bits[:, : self.num_t_gates] & (
-            np.arange(self.num_t_gates) >= self.num_t_before[:, None]
+            np.arange(self.num_t_gates) >= self.num_t_gates_before[:, None]
         )
         keys = np.concatenate([bits, flip_sets], axis=1)
         _, first, labels = np.unique(keys, axis=0, return_index=True, return_inverse=True)
@@ -296,11 +294,11 @@ class CircuitErrorPropagationTable:
     def __str__(self) -> str:
         labels = self.column_labels
         lines = []
-        for probability, bits, num_t_before in zip(
-            self.error_probabilities, self.error_bits, self.num_t_before
+        for probability, bits, num_t_gates_before in zip(
+            self.error_probabilities, self.error_bits, self.num_t_gates_before
         ):
             # T columns come first, so the filter skips the T gates before the circuit error
-            columns = [column for column in np.flatnonzero(bits) if column >= num_t_before]
+            columns = [column for column in np.flatnonzero(bits) if column >= num_t_gates_before]
             lines.append(
                 " ".join([f"error({float(probability)!r})"] + [labels[c] for c in columns])
             )
@@ -359,7 +357,6 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         observables,
     ) = _parse(circuit)
     t_operations = np.flatnonzero(packed_circuit.operation_types == _packed_circuits.T_ROTATION)
-    t_axis_indices = packed_circuit.operation_indices[t_operations]
     num_t_gates = len(t_operations)
     conjugation_tables = packed.get_conjugation_tables()
 
@@ -439,7 +436,6 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     )
 
     # convert the axes and stabilizers to stim, and assemble the read-only table
-    t_phases = packed_circuit.rotation_axis_phases[t_axis_indices]
     return CircuitErrorPropagationTable(
         circuit=circuit,
         error_locations=_read_only(error_locations),
@@ -451,7 +447,6 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         t_locations=_read_only(operation_locations[t_operations]),
         packed_t_gate_bits=_read_only(t_gate_bits[:, :num_column_words].copy()),
         packed_skeleton_paulis=_read_only(error_bits[:, num_column_words:].copy()),
-        t_axes=_to_stim(packed_circuit.rotation_axes[t_axis_indices], t_phases, num_qubits),
         end_frame_t_axes=_to_stim(end_frame_t_axes, phases[num_qubits:], num_qubits),
         skeleton_stabilizers=_to_stim(stabilizers, phases[:num_qubits], num_qubits),
         discarded_qubits=tuple(
