@@ -568,24 +568,6 @@ def _search(
     (``problems.md#sec-choosing-a-method``).
     """
     width = sectors[0][1].shape[1]
-    nested_bases: list[tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]] = []
-
-    # Brute force and the Brouwer-Zimmermann method search nested bases of the words of the sectors.
-    # get_sector_basis returns None for a sector without nontrivial words, and get_sector_bases
-    # builds the bases of the sectors left to search.
-    def get_sector_basis(index: int) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]] | None:
-        matrix, excluded = sectors[index]
-        if from_generators:
-            return _get_nested_basis(matrix, excluded)
-        kernel = get_kernel(swap_pauli_halves(matrix) if symplectic else matrix)
-        return _get_nested_basis(kernel, excluded)
-
-    def get_sector_bases() -> list[tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]]:
-        for index in range(len(nested_bases), len(sectors)):
-            nested = get_sector_basis(index)
-            assert nested is not None
-            nested_bases.append(nested)
-        return nested_bases
 
     # Return NO_DISTANCE if the first sector has no nontrivial word.  The nontrivial words of the
     # sectors of one code, modulo trivial ones, span spaces of one dimension (the number of logical
@@ -593,20 +575,23 @@ def _search(
     # search builds no nested basis.  The words that satisfy the checks span a space of dimension
     # width - rank(checks), which holds the row space of the excluded rows, so equal dimensions
     # leave no nontrivial word.
+    first_basis = None
     if method == "connected_cluster":
         checks, excluded = sectors[0]
         if width - len(get_independent_rows(checks)) == len(get_independent_rows(excluded)):
             return NO_DISTANCE
     else:
-        nested = get_sector_basis(0)
-        if nested is None:
+        first_basis = _get_sector_basis(
+            sectors[0], from_generators=from_generators, symplectic=symplectic
+        )
+        if first_basis is None:
             return NO_DISTANCE
-        nested_bases.append(nested)
 
     # "auto" enumerates the words if that is cheap.  The basis of the first sector is built, and the
     # others are measured by rank, since a sector map may leave them unsearched.
     if method == "auto":
-        dimensions = [len(nested_bases[0][0])]
+        assert first_basis is not None
+        dimensions = [len(first_basis[0])]
         dimensions += [width - len(get_independent_rows(checks)) for checks, _ in sectors[1:]]
         if is_cheap_to_enumerate(dimensions, width, tuning):
             method = "brute_force"
@@ -626,6 +611,15 @@ def _search(
         )
         method = "connected_cluster" if by_cost else "brouwer_zimmermann"
 
+    # Brute force, the Brouwer-Zimmermann method, and a search by cost take the nested bases of the
+    # sectors left to search.
+    # Only a connected-cluster search that "auto" did not choose has no basis of the first sector.
+    def get_sector_bases() -> list[tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]]:
+        assert first_basis is not None
+        return _get_sector_bases(
+            first_basis, sectors[1:], from_generators=from_generators, symplectic=symplectic
+        )
+
     # Search the sectors at once, except by brute force, which searches each in turn.
     if method == "brute_force":
         return min(
@@ -640,19 +634,14 @@ def _search(
             for basis, labels in get_sector_bases()
         )
     if method == "brouwer_zimmermann":
-        problem = _get_brouwer_zimmermann_problem(
-            get_sector_bases(), symplectic=symplectic, get_automorphisms=get_automorphisms
-        )
-        scale = problem.weight_scale
-        distance = get_distance_brouwer_zimmermann(
-            problem.sectors,
-            cutoff=cutoff * scale,
-            weight_divisor=problem.weight_divisor,
-            upper_bound=None if upper_bound is None else upper_bound * scale,
-            get_automorphisms=problem.get_automorphisms,
+        return _search_by_brouwer_zimmermann(
+            _get_brouwer_zimmermann_problem(
+                get_sector_bases(), symplectic=symplectic, get_automorphisms=get_automorphisms
+            ),
+            cutoff=cutoff,
+            upper_bound=upper_bound,
             tuning=tuning,
         )
-        return distance // scale
 
     # Connected-cluster searches, alone or within a search by cost, take the checks of
     # get_cluster_sectors.
@@ -742,6 +731,68 @@ def _get_sparser_stabilizers(
     max_sparser_weight = get_row_weights(rows, symplectic=symplectic).max(initial=0)
     light = get_row_weights(kept_stabilizers, symplectic=symplectic) <= max_sparser_weight
     return np.vstack([kept_stabilizers[light], rows])
+
+
+def _get_sector_basis(
+    sector: tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]],
+    *,
+    from_generators: bool,
+    symplectic: bool,
+) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]] | None:
+    """The nested basis of the words of a sector and its labels, or None if every word is trivial.
+
+    The sector is a pair ``(checks, excluded)``, whose words satisfy the checks, or with
+    ``from_generators`` a pair ``(generators, excluded)``, whose words are the sums of rows of both
+    matrices.  With ``symplectic``, the rows are Pauli strings, which satisfy a check if they
+    commute with it.  The words in the row space of ``excluded`` are trivial.  The basis and its
+    labels are those of ``_get_nested_basis``.
+    """
+    matrix, excluded = sector
+    if from_generators:
+        return _get_nested_basis(matrix, excluded)
+    kernel = get_kernel(swap_pauli_halves(matrix) if symplectic else matrix)
+    return _get_nested_basis(kernel, excluded)
+
+
+def _get_sector_bases(
+    first_basis: tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]],
+    other_sectors: Sequence[tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]],
+    *,
+    from_generators: bool,
+    symplectic: bool,
+) -> list[tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]]:
+    """The nested bases of the words of sectors and their labels, given the basis of the first.
+
+    The other sectors are those of the same code as the first, which has nontrivial words, so they
+    have some too.  The other arguments are as for ``_get_sector_basis``.
+    """
+    bases = [first_basis]
+    for sector in other_sectors:
+        basis = _get_sector_basis(sector, from_generators=from_generators, symplectic=symplectic)
+        assert basis is not None
+        bases.append(basis)
+    return bases
+
+
+def _search_by_brouwer_zimmermann(
+    problem: BrouwerZimmermannProblem, *, cutoff: int, upper_bound: int | None, tuning: SearchTuning
+) -> int:
+    """Search a BZ problem, and return the distance in the weights of the original words.
+
+    The BZ words weigh ``problem.weight_scale`` times the original words that they stand for, so
+    the cutoff and the upper bound are scaled up, and the distance that the search returns is scaled
+    down.  Otherwise the arguments and the result are as for ``get_distance_brouwer_zimmermann``.
+    """
+    scale = problem.weight_scale
+    distance = get_distance_brouwer_zimmermann(
+        problem.sectors,
+        cutoff=cutoff * scale,
+        weight_divisor=problem.weight_divisor,
+        upper_bound=None if upper_bound is None else upper_bound * scale,
+        get_automorphisms=problem.get_automorphisms,
+        tuning=tuning,
+    )
+    return distance // scale
 
 
 def _search_by_brute_force(

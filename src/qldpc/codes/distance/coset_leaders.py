@@ -10,7 +10,6 @@ circuit leave errors that are too heavy.
 
 from __future__ import annotations
 
-import functools
 from typing import Literal, SupportsIndex, cast
 
 import numpy as np
@@ -37,7 +36,7 @@ from ._code_matrices import as_binary_matrix, as_integer, swap_pauli_halves
 from ._connected_cluster.coset import ConnectedClusterCosetSearch
 from ._cosets import xor_selected, xor_selected_rows
 from ._methods import validate_method
-from ._tuning import get_tuning
+from ._tuning import SearchTuning, get_tuning
 from .min_weight_bounds import MinWeightBound
 
 CosetMethod = Literal["auto", "brouwer_zimmermann", "connected_cluster"]
@@ -132,7 +131,7 @@ class CosetLeaderSearch:
         css_weight = bool(css_weight)
         self._css_weight = css_weight
         matrix = _as_state_stabilizers(stabilizers)
-        self._num_qubits = n = len(matrix)
+        self._num_qubits = len(matrix)
 
         # Read the active tuning, and prepare the searches.
         tuning = get_tuning()
@@ -142,13 +141,6 @@ class CosetLeaderSearch:
         num_threads = _threads.get_num_threads(tuning.num_threads)
         split_work = min(num_threads << tuning.search_chunk_exponent, _threads.NO_WORK_LIMIT)
         self._thread_options = {"num_threads": num_threads, "split_work": split_work}
-        cluster_search = functools.partial(
-            ConnectedClusterCosetSearch,
-            max_rounds=tuning.max_coset_sparsifying_rounds,
-            rounds_without_improvement=tuning.sparsifying_rounds_without_improvement,
-            restrict_viable_symbols=tuning.restrict_viable_symbols,
-            stabilizer_overlap_cuts=tuning.stabilizer_overlap_cuts,
-        )
         # Exactly one of the BZ searches and the connected-cluster searches is nonempty.
         self._brouwer_zimmermann_searches: tuple[BrouwerZimmermannCosetSearch, ...] = ()
         self._connected_cluster_searches: tuple[ConnectedClusterCosetSearch, ...] = ()
@@ -165,58 +157,20 @@ class CosetLeaderSearch:
                     " use css_weight=False or the default method"
                 )
             else:
-                # The stabilizers commute with each other, so the sparser stabilizers have a zero
-                # syndrome and are known words for the overlap cuts
-                # (``connected_cluster.md#sec-syndromes``).
-                search = cluster_search(matrix, symplectic=True)
-                search.use_query_overlap_words(search.checks)
-                self._connected_cluster_searches = (search,)
+                self._connected_cluster_searches = (_get_cluster_pauli_search(matrix, tuning),)
             return
 
-        # Row-reduce the X parts of the pure-X stabilizers and the Z parts of the pure-Z ones.  The
-        # reduced rows depend only on the stabilizer group, so they key the cache of BZ searches.
-        x_combinations, z_combinations = combinations
-        x_rows, x_transform, _ = row_reduce_binary(
-            multiply_binary(x_combinations, matrix[:, :n]),
-            np.eye(len(x_combinations), dtype=np.uint8),
+        # Search the X parts and the Z parts of the errors, and map each syndrome to the syndromes
+        # of its X and Z parts.  The rows of the parts depend only on the stabilizer group, so they
+        # key the cache of BZ searches.
+        x_rows, z_rows, x_syndrome_map, z_syndrome_map = _split_css_stabilizers(
+            matrix, *combinations
         )
-        z_rows, z_transform, _ = row_reduce_binary(
-            multiply_binary(z_combinations, matrix[:, n:]),
-            np.eye(len(z_combinations), dtype=np.uint8),
-        )
-        assert x_transform is not None and z_transform is not None
         if coset_search_method == "connected_cluster":
-            # The Z parts of the pure-Z stabilizers check X parts, and vice versa.
-            x_part_search = cluster_search(z_rows, symplectic=False)
-            z_part_search = cluster_search(x_rows, symplectic=False)
-            # The X parts of the pure-X stabilizers, which the other search checks with, commute
-            # with the pure-Z stabilizers, so they have a zero syndrome and are known words for the
-            # overlap cuts, and likewise for Z parts (``connected_cluster.md#sec-syndromes``).
-            x_part_search.use_query_overlap_words(z_part_search.checks)
-            z_part_search.use_query_overlap_words(x_part_search.checks)
-            self._connected_cluster_searches = (x_part_search, z_part_search)
+            self._connected_cluster_searches = _get_cluster_part_searches(x_rows, z_rows, tuning)
         else:
             self._brouwer_zimmermann_searches = get_css_searches(x_rows, z_rows, tuning)
-
-        # Row ``j`` of ``x_syndrome_map`` selects the given stabilizers whose product is the pure-Z
-        # stabilizer with Z part ``z_rows[j]``, so the map takes the syndrome of an error to that of
-        # its X part (``problems.md#sec-coset-leader-search``), and likewise for Z.
-        x_syndrome_map = multiply_binary(z_transform, z_combinations)
-        z_syndrome_map = multiply_binary(x_transform, x_combinations)
-        # The batch queries read the packed columns of the maps.
-        self._map_columns = (
-            pack_bits(np.ascontiguousarray(x_syndrome_map.T)),
-            pack_bits(np.ascontiguousarray(z_syndrome_map.T)),
-        )
-
-        # Entry ``i`` of ``_joint_map_columns`` holds column ``i`` of the X map in its low
-        # ``_num_x_syndrome_bits`` bits, and that of the Z map above them.  So ``_split_syndrome``
-        # maps the syndrome of a single query by XORing the entries of its set bits, which is cheap
-        # for few set bits.
-        self._num_x_syndrome_bits = len(z_rows)
-        self._joint_map_columns = row_ints(
-            np.ascontiguousarray(np.vstack([x_syndrome_map, z_syndrome_map]).T)
-        )
+        self._pack_syndrome_maps(x_syndrome_map, z_syndrome_map)
 
     @property
     def num_qubits(self) -> int:
@@ -441,6 +395,28 @@ class CosetLeaderSearch:
         if num_bits and np.any(syndromes[:, -1] >> np.uint64(num_bits)):
             raise ValueError("A syndrome of the batch is out of range")
 
+    def _pack_syndrome_maps(
+        self, x_syndrome_map: npt.NDArray[np.uint8], z_syndrome_map: npt.NDArray[np.uint8]
+    ) -> None:
+        """Keep the maps of syndromes to the syndromes of X and Z parts, packed for the queries.
+
+        The maps are those of ``_split_css_stabilizers``.
+        """
+        # The batch queries read the packed columns of the maps.
+        self._map_columns = (
+            pack_bits(np.ascontiguousarray(x_syndrome_map.T)),
+            pack_bits(np.ascontiguousarray(z_syndrome_map.T)),
+        )
+
+        # Entry ``i`` of ``_joint_map_columns`` holds column ``i`` of the X map in its low
+        # ``_num_x_syndrome_bits`` bits, and that of the Z map above them.  So ``_split_syndrome``
+        # maps the syndrome of a single query by XORing the entries of its set bits, which is cheap
+        # for few set bits.
+        self._num_x_syndrome_bits = len(x_syndrome_map)
+        self._joint_map_columns = row_ints(
+            np.ascontiguousarray(np.vstack([x_syndrome_map, z_syndrome_map]).T)
+        )
+
     def _split_syndrome(self, syndrome: int) -> tuple[int, int]:
         """Map a syndrome for the given stabilizers to the syndromes of the parts of its errors."""
         part_syndromes = xor_selected(self._joint_map_columns, syndrome)
@@ -523,6 +499,90 @@ def _get_css_combinations(
     if len(x_combinations) + len(z_combinations) != num_qubits:
         return None
     return x_combinations, z_combinations
+
+
+def _split_css_stabilizers(
+    stabilizers: npt.NDArray[np.uint8],
+    x_combinations: npt.NDArray[np.uint8],
+    z_combinations: npt.NDArray[np.uint8],
+) -> tuple[
+    npt.NDArray[np.uint8], npt.NDArray[np.uint8], npt.NDArray[np.uint8], npt.NDArray[np.uint8]
+]:
+    """Split the stabilizers of a CSS state into pure-X and pure-Z rows, which check Z and X parts.
+
+    The combinations are those of ``_get_css_combinations``.
+
+    Returns:
+        ``(x_rows, z_rows, x_syndrome_map, z_syndrome_map)``.  ``x_rows`` holds the X parts of the
+        pure-X stabilizers, which check the Z parts of errors, and ``z_rows`` the Z parts of the
+        pure-Z ones, which check the X parts.  Each is row reduced, so that it depends only on the
+        stabilizer group.  ``x_syndrome_map`` maps the syndrome of an error, for the given
+        stabilizers, to the syndrome of its X part for the checks ``z_rows``, and
+        ``z_syndrome_map`` likewise for Z parts.
+    """
+    num_qubits = len(stabilizers)
+    x_rows, x_transform, _ = row_reduce_binary(
+        multiply_binary(x_combinations, stabilizers[:, :num_qubits]),
+        np.eye(len(x_combinations), dtype=np.uint8),
+    )
+    z_rows, z_transform, _ = row_reduce_binary(
+        multiply_binary(z_combinations, stabilizers[:, num_qubits:]),
+        np.eye(len(z_combinations), dtype=np.uint8),
+    )
+    assert x_transform is not None and z_transform is not None
+
+    # Row ``j`` of ``x_syndrome_map`` selects the given stabilizers whose product is the pure-Z
+    # stabilizer with Z part ``z_rows[j]``, so the map takes the syndrome of an error to that of
+    # its X part (``problems.md#sec-coset-leader-search``), and likewise for Z.
+    x_syndrome_map = multiply_binary(z_transform, z_combinations)
+    z_syndrome_map = multiply_binary(x_transform, x_combinations)
+    return x_rows, z_rows, x_syndrome_map, z_syndrome_map
+
+
+def _get_cluster_pauli_search(
+    stabilizers: npt.NDArray[np.uint8], tuning: SearchTuning
+) -> ConnectedClusterCosetSearch:
+    """The connected-cluster search of the Pauli errors on the state of the stabilizers.
+
+    The search's checks are sparser combinations of the stabilizers.  Since stabilizers commute,
+    these checks have a zero syndrome and are known words for the overlap cuts
+    (``connected_cluster.md#sec-syndromes``).
+    """
+    search = _get_cluster_search(stabilizers, symplectic=True, tuning=tuning)
+    search.use_query_overlap_words(search.checks)
+    return search
+
+
+def _get_cluster_part_searches(
+    x_rows: npt.NDArray[np.uint8], z_rows: npt.NDArray[np.uint8], tuning: SearchTuning
+) -> tuple[ConnectedClusterCosetSearch, ConnectedClusterCosetSearch]:
+    """The connected-cluster searches of the X parts and of the Z parts of errors on a CSS state.
+
+    The rows are those of ``_split_css_stabilizers``.  The search of Z parts checks with the X
+    parts of the pure-X stabilizers.  These commute with the pure-Z stabilizers, so they have a zero
+    syndrome in the search of X parts, and are known words for its overlap cuts; likewise with X and
+    Z exchanged (``connected_cluster.md#sec-syndromes``).
+    """
+    # The Z parts of the pure-Z stabilizers check X parts, and vice versa.
+    x_part_search = _get_cluster_search(z_rows, symplectic=False, tuning=tuning)
+    z_part_search = _get_cluster_search(x_rows, symplectic=False, tuning=tuning)
+    x_part_search.use_query_overlap_words(z_part_search.checks)
+    z_part_search.use_query_overlap_words(x_part_search.checks)
+    return x_part_search, z_part_search
+
+
+def _get_cluster_search(
+    checks: npt.NDArray[np.uint8], *, symplectic: bool, tuning: SearchTuning
+) -> ConnectedClusterCosetSearch:
+    """A connected-cluster coset search of the checks, with the settings of the tuning."""
+    return ConnectedClusterCosetSearch(
+        checks,
+        symplectic=symplectic,
+        max_rounds=tuning.max_coset_sparsifying_rounds,
+        rounds_without_improvement=tuning.sparsifying_rounds_without_improvement,
+        restrict_viable_symbols=tuning.restrict_viable_symbols,
+        stabilizer_overlap_cuts=tuning.stabilizer_overlap_cuts,
+    )
 
 
 ####################################################################################################

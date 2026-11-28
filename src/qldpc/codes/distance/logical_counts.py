@@ -290,6 +290,9 @@ class CSSLogicalCounter:
             self._validate_macwilliams_request(count_pauli)
         # Every search of this count uses one tuning.
         tuning = get_tuning()
+        # Full Pauli counts, and counts within the distance, raise an error at a nontrivial word
+        # lighter than the weight.
+        reject_lighter = count_pauli or within_distance
 
         # A code without logicals needs no scan, and the MacWilliams method needs no sectors.
         if not self.dimension:
@@ -301,83 +304,13 @@ class CSSLogicalCounter:
             return self._count_with_macwilliams(
                 weight,
                 count_pauli=count_pauli,
-                reject_lighter=count_pauli or within_distance,
+                reject_lighter=reject_lighter,
                 shared_walk_rank=tuning.macwilliams_shared_walk_rank,
                 chunk_size=tuning.macwilliams_chunk_size,
             )
-
-        sector_x, sector_z = self._get_sectors()
-        # The two sectors of a self-dual code are the same, so one of them suffices.
-        sectors = [sector_x] if self._self_dual else [sector_x, sector_z]
-        # The distance search and the scans start from the disjoint basis families of this counter.
-        get_disjoint_basis_families = [
-            functools.partial(
-                self._get_disjoint_basis_family, index, tuning.disjoint_random_column_orders
-            )
-            for index in range(2)
-        ]
-        # Each search method remembers its own distance, so that brute force stays an independent
-        # reference for the Brouwer-Zimmermann search.
-        if weight is not None:
-            target = int(weight)
-        elif method in self._distances:
-            target = self._distances[method]
-        else:
-            target = _get_distance(sectors, method, get_disjoint_basis_families, tuning)
-            self._distances[method] = target
-
-        # Full Pauli counts raise an error at a nontrivial word lighter than the weight.  Unless the
-        # counter knows its code to be self-dual, they also need the rank of the checks restricted
-        # to the support of each counted word, or to its complement
-        # (``brouwer_zimmermann.md#sec-pauli-counts``).
-        count_masked_ranks = count_pauli and not self._self_dual
-        reject_lighter = count_pauli or within_distance
-        no_rows = self._gauge_x[:0]
-
-        # Scan each sector, or only the X sector of a self-dual code.
-        counts_x = scan.count_words(
-            *sector_x,
-            target,
-            pack_bits(self._stabilizers_x if count_masked_ranks else no_rows),
-            brute_force=method == "brute_force",
-            complement=False,
-            max_exponent=target if count_masked_ranks else 0,
-            reject_lighter=reject_lighter,
-            get_disjoint_basis_family=get_disjoint_basis_families[0],
-            tuning=tuning,
+        return self._count_by_scan(
+            weight, method, count_pauli=count_pauli, reject_lighter=reject_lighter, tuning=tuning
         )
-        if counts_x is None:
-            raise _get_above_distance_error(target)
-        counts_z: npt.NDArray[np.int64] | None
-        if self._self_dual:
-            counts_z = counts_x
-        else:
-            counts_z = scan.count_words(
-                *sector_z,
-                target,
-                pack_bits(self._gauge_x if count_masked_ranks else no_rows),
-                brute_force=method == "brute_force",
-                complement=True,
-                max_exponent=len(self._gauge_x) if count_masked_ranks else 0,
-                reject_lighter=reject_lighter,
-                get_disjoint_basis_family=get_disjoint_basis_families[1],
-                tuning=tuning,
-            )
-        if counts_z is None:
-            raise _get_above_distance_error(target)
-
-        # Sum the histograms, and derive the full Pauli count.
-        count_x, count_z = int(counts_x.sum()), int(counts_z.sum())
-        num_pauli = None
-        if count_pauli and self._self_dual:
-            num_pauli = 3 * count_x
-        elif count_pauli:
-            num_pauli = sum(
-                int(count) << exponent
-                for counts in (counts_x, counts_z)
-                for exponent, count in enumerate(counts)
-            )
-        return CSSLogicalCounts(target, count_x, count_z, num_pauli)
 
     def deformed(self, targets: Sequence[int], matrix_x: npt.ArrayLike) -> CSSLogicalCounter:
         """Return a counter for this code deformed by a local CSS-preserving Clifford.
@@ -610,6 +543,105 @@ class CSSLogicalCounter:
 
         count_x, count_z = enumerators.count_logical_ops(target)
         return CSSLogicalCounts(target, count_x, count_z, 3 * count_x if count_pauli else None)
+
+    def _count_by_scan(
+        self,
+        weight: int | None,
+        method: _CountDistanceMethod,
+        *,
+        count_pauli: bool,
+        reject_lighter: bool,
+        tuning: SearchTuning,
+    ) -> CSSLogicalCounts:
+        """Count logical operators by scanning the sectors, by Brouwer-Zimmermann or brute force.
+
+        Brute force scans the whole basis of a sector, and the Brouwer-Zimmermann method scans
+        basis families (``brouwer_zimmermann.md#sec-counting``).  Without a weight, the count is at
+        the distance, which a search by the same method finds.
+        """
+        sector_x, sector_z = self._get_sectors()
+        # The distance search and the scans start from the disjoint basis families of this counter.
+        get_disjoint_basis_families = [
+            functools.partial(
+                self._get_disjoint_basis_family, index, tuning.disjoint_random_column_orders
+            )
+            for index in range(2)
+        ]
+        target = self._get_weight_to_count(weight, method, get_disjoint_basis_families, tuning)
+
+        # Unless the counter knows its code to be self-dual, full Pauli counts need the rank of the
+        # checks restricted to the support of each counted word, or to its complement
+        # (``brouwer_zimmermann.md#sec-pauli-counts``).
+        count_masked_ranks = count_pauli and not self._self_dual
+        no_rows = self._gauge_x[:0]
+
+        # Scan each sector, or only the X sector of a self-dual code.
+        counts_x = scan.count_words(
+            *sector_x,
+            target,
+            pack_bits(self._stabilizers_x if count_masked_ranks else no_rows),
+            brute_force=method == "brute_force",
+            complement=False,
+            max_exponent=target if count_masked_ranks else 0,
+            reject_lighter=reject_lighter,
+            get_disjoint_basis_family=get_disjoint_basis_families[0],
+            tuning=tuning,
+        )
+        if counts_x is None:
+            raise _get_above_distance_error(target)
+        counts_z: npt.NDArray[np.int64] | None
+        if self._self_dual:
+            counts_z = counts_x
+        else:
+            counts_z = scan.count_words(
+                *sector_z,
+                target,
+                pack_bits(self._gauge_x if count_masked_ranks else no_rows),
+                brute_force=method == "brute_force",
+                complement=True,
+                max_exponent=len(self._gauge_x) if count_masked_ranks else 0,
+                reject_lighter=reject_lighter,
+                get_disjoint_basis_family=get_disjoint_basis_families[1],
+                tuning=tuning,
+            )
+        if counts_z is None:
+            raise _get_above_distance_error(target)
+
+        # Sum the histograms, and derive the full Pauli count.
+        count_x, count_z = int(counts_x.sum()), int(counts_z.sum())
+        num_pauli = None
+        if count_pauli and self._self_dual:
+            num_pauli = 3 * count_x
+        elif count_pauli:
+            num_pauli = sum(
+                int(count) << exponent
+                for counts in (counts_x, counts_z)
+                for exponent, count in enumerate(counts)
+            )
+        return CSSLogicalCounts(target, count_x, count_z, num_pauli)
+
+    def _get_weight_to_count(
+        self,
+        weight: int | None,
+        method: _CountDistanceMethod,
+        get_disjoint_basis_families: Sequence[Callable[[], basis_families.BasisFamily]],
+        tuning: SearchTuning,
+    ) -> int:
+        """The weight that a scan counts: the given weight, or else the distance by the method.
+
+        Each search method remembers its own distance, so that brute force stays an independent
+        reference for the Brouwer-Zimmermann search.
+        """
+        if weight is not None:
+            return int(weight)
+        if method not in self._distances:
+            # The two sectors of a self-dual code are the same, so one of them suffices.
+            sector_x, sector_z = self._get_sectors()
+            sectors = [sector_x] if self._self_dual else [sector_x, sector_z]
+            self._distances[method] = _get_distance(
+                sectors, method, get_disjoint_basis_families, tuning
+            )
+        return self._distances[method]
 
     def _get_sectors(self) -> tuple[_Sector, _Sector]:
         """The X and Z sectors: normalizer bases whose first rows span the gauge operators."""
