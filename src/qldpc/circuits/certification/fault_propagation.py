@@ -441,15 +441,6 @@ def _validate_output_qubits(output_qubits: Sequence[int], num_qubits: int) -> tu
     return tuple(map(int, qubits))
 
 
-def _check_coset_search_method(method: CosetMethod) -> None:
-    """Check that a method names a search of residual weights.
-
-    Raises:
-        ValueError: If the method is unknown.
-    """
-    validate_method(method, CosetMethod, "coset")
-
-
 def _is_css_state(stabilizers: npt.NDArray[np.uint8]) -> bool:
     """Test whether a complete rank-n stabilizer space is CSS in the physical basis."""
     n = len(stabilizers)
