@@ -1286,6 +1286,9 @@ def _search_supports(
     num_counted = 0
     for item in range(len(roots)):
         root = roots[item]
+        # Take the path of the item, or the path to resume.  This stays inline: an inlined helper
+        # would count references to the arrays of the work items, which threads share, and the code
+        # applies no rule that a test of its own would check.
         if item == 0 and len(resume):
             path_length = len(resume)
             route[:path_length] = resume
@@ -1327,10 +1330,7 @@ def _search_supports(
             num_restrictions += restricts[0]
         else:
             # Block the variables of lower rank than the root, and branch on its available values.
-            for variable in range(num_variables):
-                if ranks[variable] < ranks[root]:
-                    for value in range(num_values):
-                        levels[value * num_variables + variable] += _BLOCKED
+            _shift_lower_ranks(levels, ranks, root, _BLOCKED)
             num_branches[0] = 0
             for value in range(num_values):
                 if levels[value * num_variables + root] == 0:
@@ -1357,7 +1357,9 @@ def _search_supports(
 
             # Leave the state once it has tried every branch, or every branch before its limit on
             # the path of the item, and release the symbols that it tried or did not allow.  The
-            # states that its parent enters next do not replay the path, so they are counted.
+            # states that its parent enters next do not replay the path, so they are counted.  This
+            # stays inline: an inlined helper would count references to the arrays of the stack as
+            # each state leaves, and the code applies no rule that a test of its own would check.
             if cursors[depth] >= min(num_branches[depth], limits[depth]):
                 for index in range(cursors[depth]):
                     levels[branches[depth, index]] -= _BLOCKED
@@ -1380,9 +1382,7 @@ def _search_supports(
             # Stop once enough states are counted, outside the replay of the path, and return the
             # branch of each state of the stack and the next branch of the last state as a path.
             if num_counted >= max_states and depth + 1 >= replay_depth:
-                stop_path = cursors[: depth + 1].copy()
-                stop_path[:depth] -= 1
-                stop_ends = np.minimum(limits[: depth + 1], num_branches[: depth + 1])
+                stop_path, stop_ends = _get_stop_path(cursors, limits, num_branches, depth)
                 return (
                     np.empty(0, dtype=np.int64),
                     item_states[: item + 1],
@@ -1418,12 +1418,7 @@ def _search_supports(
 
             # At the frontier depth, list the state rather than enter it.
             if depth + 1 == frontier_depth:
-                if num_listed == len(frontier):
-                    larger = np.empty((2 * len(frontier) + 16, frontier.shape[1]), dtype=np.int64)
-                    larger[:num_listed] = frontier[:num_listed]
-                    frontier = larger
-                frontier[num_listed, 0] = item
-                frontier[num_listed, 1:] = cursors[:frontier_depth] - 1
+                frontier = _list_frontier_state(frontier, num_listed, item, cursors)
                 num_listed += 1
                 continue
 
@@ -1478,10 +1473,7 @@ def _search_supports(
 
         # Unblock the variables of lower rank than the root.
         if root >= 0:
-            for variable in range(num_variables):
-                if ranks[variable] < ranks[root]:
-                    for value in range(num_values):
-                        levels[value * num_variables + variable] -= _BLOCKED
+            _shift_lower_ranks(levels, ranks, root, -_BLOCKED)
     return (
         np.empty(0, dtype=np.int64),
         item_states,
@@ -1716,6 +1708,68 @@ def _get_branches(
         branch_repairs[index] = repair
         num_branches += 1
     return num_branches
+
+
+@always_compiled(inline=True)
+def _shift_lower_ranks(
+    levels: npt.NDArray[np.int64],
+    ranks: npt.NDArray[np.int64],
+    root: int,
+    change: int,
+) -> None:
+    """Add ``change`` to the level of each value of each variable of lower rank than a root.
+
+    This blocks or unblocks the variables that the search from the root forbids
+    (``connected_cluster.md#sec-depth-first-search``).
+    """
+    num_variables = len(ranks)
+    num_values = len(levels) // num_variables
+    for variable in range(num_variables):
+        if ranks[variable] < ranks[root]:
+            for value in range(num_values):
+                levels[value * num_variables + variable] += change
+
+
+@always_compiled(inline=True)
+def _get_stop_path(
+    cursors: npt.NDArray[np.int64],
+    limits: npt.NDArray[np.int64],
+    num_branches: npt.NDArray[np.int64],
+    depth: int,
+) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+    """The path and ends from which a search that stops at ``depth`` goes on.
+
+    The cursors of the states at smaller depths point past their branches, so the path holds each of
+    those cursors less one, followed by the cursor of the state at ``depth``, which is its next
+    branch.  The end of each state is the lesser of its limit and its number of branches.
+    """
+    stop_path = cursors[: depth + 1].copy()
+    stop_path[:depth] -= 1
+    stop_ends = np.minimum(limits[: depth + 1], num_branches[: depth + 1])
+    return stop_path, stop_ends
+
+
+@always_compiled(inline=True)
+def _list_frontier_state(
+    frontier: npt.NDArray[np.int64],
+    num_listed: int,
+    item: int,
+    cursors: npt.NDArray[np.int64],
+) -> npt.NDArray[np.int64]:
+    """List a state at the frontier depth in ``frontier``, and return the frontier.
+
+    ``frontier`` has a column for the index of an item, and one for each depth smaller than that of
+    the state.  Row ``num_listed`` gets the index of the item of the state, and the branch of the
+    state at each smaller depth, whose cursor points past that branch.  A full ``frontier`` is first
+    copied to a larger one, which is returned instead.
+    """
+    if num_listed == len(frontier):
+        larger = np.empty((2 * len(frontier) + 16, frontier.shape[1]), dtype=np.int64)
+        larger[:num_listed] = frontier[:num_listed]
+        frontier = larger
+    frontier[num_listed, 0] = item
+    frontier[num_listed, 1:] = cursors[: frontier.shape[1] - 1] - 1
+    return frontier
 
 
 @always_compiled(inline=True)
