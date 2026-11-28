@@ -2540,6 +2540,22 @@ def test_a_syndrome_query_leaves_no_state_for_later_roots() -> None:
         assert search_from([-1, root], syndrome) == search_from([root], no_syndrome)
 
 
+def test_each_root_leaves_the_variables_below_it_unblocked_for_later_roots() -> None:
+    """Roots in decreasing rank visit the states that each visits alone.
+
+    A root blocks the variables of lower rank than its own, and unblocks them before the next root,
+    which may rank lower and so branch on them (``connected_cluster.md#sec-depth-first-search``).
+    Distance searches take their roots in increasing rank, so the roots here are sorted by
+    decreasing rank.  The X sector of the toric code of distance 4 has no witness within limit 3.
+    """
+    search = get_search(*get_sectors(codes.ToricCode(4))[0])
+    roots = search._roots[np.argsort(search._ranks[search._roots])[::-1]]
+    support, item_states, *_ = run_search_supports(search, roots, 3)
+    assert not len(support)
+    alone = [int(run_search_supports(search, [root], 3)[1][0]) for root in roots]
+    assert item_states.tolist() == alone and sum(alone) > 0
+
+
 @pytest.mark.parametrize("name", ["nested-restrictions", "five-qubit-state"])
 def test_memoizing_changes_no_result_or_count_of_states(name: str) -> None:
     """Memoizing changes neither the support that a query returns nor its number of states.
