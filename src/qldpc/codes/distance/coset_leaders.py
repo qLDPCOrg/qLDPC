@@ -11,7 +11,7 @@ circuit leave errors that are too heavy.
 from __future__ import annotations
 
 import functools
-from typing import Literal, SupportsIndex, cast, get_args
+from typing import Literal, SupportsIndex, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -36,6 +36,7 @@ from ._brouwer_zimmermann.coset import (
 from ._code_matrices import as_binary_matrix, as_integer, swap_pauli_halves
 from ._connected_cluster.coset import ConnectedClusterCosetSearch
 from ._cosets import xor_selected, xor_selected_rows
+from ._methods import validate_method
 from ._tuning import get_tuning
 from .min_weight_bounds import MinWeightBound
 
@@ -466,11 +467,7 @@ def _get_coset_search_method(
 
     ``"auto"`` takes the Brouwer-Zimmermann method (``problems.md#sec-choosing-a-method``).
     """
-    if not isinstance(method, str) or method not in get_args(CosetMethod):
-        raise ValueError(
-            f"Unknown coset method {method!r}; choose from"
-            f" {', '.join(map(repr, get_args(CosetMethod)))}."
-        )
+    validate_method(method, CosetMethod, "coset")
     return "brouwer_zimmermann" if method == "auto" else method
 
 

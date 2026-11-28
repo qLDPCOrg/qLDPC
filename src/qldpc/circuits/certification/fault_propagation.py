@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import typing
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
@@ -15,6 +14,7 @@ import stim
 from qldpc import math
 from qldpc._binary import get_rank_packed, pack_bits
 from qldpc.codes.distance import CosetMethod, MinWeightBound
+from qldpc.codes.distance._methods import validate_method
 
 from .._post_selection import get_flag_detectors, get_selected_detectors, is_integer
 from ..bookkeeping import DetectorRecord
@@ -133,7 +133,8 @@ def certify_bounded_fault_propagation(
             is ``"connected_cluster"`` and errors on a state that is not CSS are weighed by their
             CSS weight.
     """
-    _check_coset_search_method(method)
+    # CosetLeaderSearch checks the method too, but only after the costly analysis of the circuit.
+    validate_method(method, CosetMethod, "coset")
     if max_weight is not None:
         if not is_integer(max_weight):
             raise TypeError("max_weight must be an integer or None")
@@ -443,16 +444,10 @@ def _validate_output_qubits(output_qubits: Sequence[int], num_qubits: int) -> tu
 def _check_coset_search_method(method: CosetMethod) -> None:
     """Check that a method names a search of residual weights.
 
-    ``CosetLeaderSearch`` checks its method too, but only after the costly analysis of the circuit.
-
     Raises:
         ValueError: If the method is unknown.
     """
-    if not isinstance(method, str) or method not in typing.get_args(CosetMethod):
-        raise ValueError(
-            f"Unknown coset method {method!r}; choose from"
-            f" {', '.join(map(repr, typing.get_args(CosetMethod)))}."
-        )
+    validate_method(method, CosetMethod, "coset")
 
 
 def _is_css_state(stabilizers: npt.NDArray[np.uint8]) -> bool:

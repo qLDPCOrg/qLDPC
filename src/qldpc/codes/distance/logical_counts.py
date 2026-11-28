@@ -16,7 +16,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, SupportsIndex, get_args
+from typing import TYPE_CHECKING, Literal, SupportsIndex
 
 import numpy as np
 import numpy.typing as npt
@@ -34,6 +34,7 @@ from ._code_matrices import (
 )
 from ._counting import local_cliffords, macwilliams, scan
 from ._information_sets import basis_families
+from ._methods import validate_method
 from ._tuning import DEFAULT_TUNING, SearchTuning, get_tuning
 from .distances import NO_DISTANCE, NoDistance
 
@@ -708,11 +709,7 @@ def _get_logical_count_method(method: LogicalCountMethod) -> _ChosenLogicalCount
 
     ``"auto"`` takes the Brouwer-Zimmermann method (``problems.md#sec-choosing-a-method``).
     """
-    if not isinstance(method, str) or method not in get_args(LogicalCountMethod):
-        raise ValueError(
-            f"Unknown logical-count method {method!r}; choose from"
-            f" {', '.join(map(repr, get_args(LogicalCountMethod)))}."
-        )
+    validate_method(method, LogicalCountMethod, "logical-count")
     return "brouwer_zimmermann" if method == "auto" else method
 
 

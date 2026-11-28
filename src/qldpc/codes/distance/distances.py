@@ -8,7 +8,7 @@ import enum
 import functools
 import math
 from collections.abc import Callable, Sequence
-from typing import Literal, SupportsIndex, get_args
+from typing import Literal, SupportsIndex
 
 import numpy as np
 import numpy.typing as npt
@@ -31,6 +31,7 @@ from ._code_matrices import (
 )
 from ._connected_cluster.search import get_distance_connected_cluster
 from ._connected_cluster.sparse_checks import get_row_weights, get_sparser_rows
+from ._methods import validate_method
 from ._sector_maps import get_sector_map
 from ._tuning import SearchTuning, get_tuning
 
@@ -948,11 +949,7 @@ def _get_coset_weight(
 
 def _validate_distance_method(method: DistanceMethod) -> DistanceMethod:
     """Validate the name of a distance method, and return it."""
-    if not isinstance(method, str) or method not in get_args(DistanceMethod):
-        raise ValueError(
-            f"Unknown distance method {method!r}; choose from"
-            f" {', '.join(map(repr, get_args(DistanceMethod)))}."
-        )
+    validate_method(method, DistanceMethod, "distance")
     return method
 
 
