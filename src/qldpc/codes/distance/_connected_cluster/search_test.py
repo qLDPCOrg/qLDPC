@@ -2546,13 +2546,14 @@ def test_each_root_leaves_the_variables_below_it_unblocked_for_later_roots() -> 
     A root blocks the variables of lower rank than its own, and unblocks them before the next root,
     which may rank lower and so branch on them (``connected_cluster.md#sec-depth-first-search``).
     Distance searches take their roots in increasing rank, so the roots here are sorted by
-    decreasing rank.  The X sector of the toric code of distance 4 has no witness within limit 3.
+    decreasing rank.  The X sector of the surface code of distance 3 has no witness within limit 2,
+    so every root runs.
     """
-    search = get_search(*get_sectors(codes.ToricCode(4))[0])
+    search = get_search(*get_sectors(codes.SurfaceCode(3))[0])
     roots = search._roots[np.argsort(search._ranks[search._roots])[::-1]]
-    support, item_states, *_ = run_search_supports(search, roots, 3)
+    support, item_states, *_ = run_search_supports(search, roots, 2)
     assert not len(support)
-    alone = [int(run_search_supports(search, [root], 3)[1][0]) for root in roots]
+    alone = [int(run_search_supports(search, [root], 2)[1][0]) for root in roots]
     assert item_states.tolist() == alone and sum(alone) > 0
 
 
