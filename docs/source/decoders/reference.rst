@@ -1,8 +1,8 @@
 Decoder reference
 =================
 
-The examples on this page reuse ``dem`` and ``events`` from the observable-decoding example in the :doc:`decoder guide <index>`.
-The generated :doc:`API reference </autoapi/index>` documents concrete backend classes and low-level adapters.
+The examples on this page reuse ``dem`` and ``events`` from the observable-decoding example in the `decoder guide <index.rst>`__.
+The `qldpc.decoders` API reference documents concrete backend classes and low-level adapters.
 Import backend classes from ``qldpc.decoders.custom`` or ``qldpc.decoders.external``, as in ``from qldpc.decoders.custom import ErrorLookupDecoder``.
 Import compiled Sinter decoders from ``qldpc.decoders.sinter``.
 
@@ -48,7 +48,7 @@ Its specification builds an observable decoder with ``.build_observable_decoder(
 By default, Frontier reorders error mechanisms so that detectors are resolved early; ``column_order="time_order"`` keeps the order of the detector error model.
 ``committee=True`` also scans the error mechanisms in reverse order, and keeps the better-supported of the two predictions.
 If no error that Frontier keeps is consistent with a syndrome, it predicts no observable flips; with ``add_erasure_bit=True``, it also sets an erasure flag.
-See :func:`decoders.frontier <qldpc.decoders.frontier>` for all options.
+See `qldpc.decoders.frontier` for all options.
 
 Frontier is not published on PyPI, so it is not a qLDPC dependency or an installable extra.
 If it is missing, building a Frontier decoder raises an error that shows how to install the version that qLDPC is tested against.
@@ -86,8 +86,8 @@ These methods return a detailed result for one syndrome, while ``decode_errors``
 
 Relay-BP and PyMatching decoders also have ``decode_errors_detailed_batch`` and ``decode_observables_detailed_batch`` methods, which use their native batch decoding and return a tuple of detailed results in syndrome order.
 
-A :class:`decoders.ErrorDecodeResult <qldpc.decoders.protocols.ErrorDecodeResult>` contains ``error``.
-An :class:`decoders.ObservableDecodeResult <qldpc.decoders.protocols.ObservableDecodeResult>` contains ``observable_flips``.
+A `qldpc.decoders.ErrorDecodeResult` contains ``error``.
+A `qldpc.decoders.ObservableDecodeResult` contains ``observable_flips``.
 Both also contain an ``erasure`` boolean and a namespaced ``diagnostics`` dictionary.
 Each detailed-result prediction is the array that the corresponding hard method returns, which ends with an erasure bit only if erasure signaling is enabled.
 The ``erasure`` field reports whether the decoder signals erasure, whether or not erasure signaling is enabled.
@@ -103,7 +103,7 @@ The available diagnostics depend on the decoder:
 
 An observable decoder built from an error decoder, for example by ``decoders.bp_osd().build_observable_decoder(dem)``, forwards the diagnostics of a detailed error decoder.
 These values are deliberately not normalized into a common ``confidence`` field because posterior ratios, logical-class gaps, convergence flags, and optimization costs have different meanings and calibration.
-A custom decoder can implement the optional :class:`decoders.DetailedErrorDecoder <qldpc.decoders.protocols.DetailedErrorDecoder>` or :class:`decoders.DetailedObservableDecoder <qldpc.decoders.protocols.DetailedObservableDecoder>` protocol.
+A custom decoder can implement the optional `qldpc.decoders.DetailedErrorDecoder` or `qldpc.decoders.DetailedObservableDecoder` protocol.
 Sinter's compiled decoder interface returns observable arrays.
 
 Lookup-table outputs

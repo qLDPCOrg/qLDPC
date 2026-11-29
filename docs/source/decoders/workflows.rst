@@ -26,12 +26,12 @@ To use a built-in decoder family, you can pass a specification such as ``decoder
 An integer ``seed`` starts a repeatable local sampling stream; a supplied NumPy ``Generator`` is advanced.
 With ``seed=None``, sampling uses NumPy's global RNG; decoder randomness is configured separately.
 
-To use your own decoder, see :doc:`custom`.
+To use your own decoder, see `Using your own decoder <custom.rst>`__.
 
 Using decoders with Sinter
 --------------------------
 
-Pass a built-in specification to a :class:`decoders.SinterDecoder <qldpc.decoders.sinter.core.SinterDecoder>` or a subclass such as the :class:`decoders.SlidingWindowDecoder <qldpc.decoders.sinter.window.SlidingWindowDecoder>`:
+Pass a built-in specification to a `qldpc.decoders.SinterDecoder` or a subclass such as the `qldpc.decoders.SlidingWindowDecoder`:
 
 .. code-block:: python
 
@@ -66,7 +66,7 @@ Pass the configured decoder to Sinter under the same name used by the task:
    )
 
 A ``SinterDecoder`` uses native observable prediction when its specification supports it, so the ``decoder`` attribute of the compiled decoder predicts observable flips for specifications such as ``decoders.mwpm()`` and ``decoders.lookup(...)``.
-See the :doc:`quantum-memory notebook </examples/logical_error_rates/2_quantum_memory_x_or_z>` for a circuit-level sampling example.
+See the `quantum-memory notebook <../examples/logical_error_rates/2_quantum_memory_x_or_z.ipynb>`__ for a circuit-level sampling example.
 
 Note that the ``SlidingWindowDecoder`` must infer and commit physical corrections in each window, so an observable-only decoder such as Frontier will not work.
 Use a built-in error-decoding specification or a custom error-decoder factory that accepts each window's DEM.
