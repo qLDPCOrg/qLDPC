@@ -21,7 +21,7 @@ from qldpc.objects import Pauli
 
 from . import _auto, distances
 from ._brouwer_zimmermann.distance import BrouwerZimmermannSearch
-from ._code_matrices import get_nested_code_basis
+from ._code_matrices import get_nested_code_basis, symplectic_to_hamming
 from ._connected_cluster.search import ConnectedClusterSearch, SupportSearch
 from ._information_sets import basis_families
 from ._tuning import DEFAULT_TUNING, MAX_VALUE, use_tuning
@@ -304,6 +304,26 @@ def test_a_switch_takes_the_probe_bound_and_finds_the_distance(routes: Routes) -
     assert with_max_weight == 12
     assert all(bound >= 14 and bound % 2 == 0 for bound in (plain, with_cutoff))
     assert all(switch_tuning == tuning for switch_tuning in routes.switch_tunings)
+
+
+def test_a_search_of_pauli_strings_scales_its_cutoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A BZ search of a problem of Pauli strings takes the cutoff in the weights of their images.
+
+    The images of Pauli strings under ``symplectic_to_hamming`` weigh twice as much as the strings.
+    """
+    basis, labels = get_sector(qldpc.codes.SteaneCode(), Pauli.X)
+    images = symplectic_to_hamming(np.hstack([basis, np.zeros_like(basis)]))
+    problem = _auto.BrouwerZimmermannProblem([(images, labels)], weight_scale=2, weight_divisor=2)
+    cutoffs: list[int] = []
+    get_distance = _auto.get_distance_brouwer_zimmermann
+
+    def recording(sectors: Any, **kwargs: Any) -> int:
+        cutoffs.append(kwargs["cutoff"])
+        return get_distance(sectors, **kwargs)
+
+    monkeypatch.setattr(_auto, "get_distance_brouwer_zimmermann", recording)
+    _auto.search_by_brouwer_zimmermann(problem, cutoff=2, upper_bound=None, tuning=DEFAULT_TUNING)
+    assert cutoffs == [4]
 
 
 def test_a_switch_searches_every_sector(routes: Routes) -> None:
