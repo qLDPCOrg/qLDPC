@@ -34,7 +34,7 @@ from ._code_matrices import (
 )
 from ._counting import local_cliffords, macwilliams, scan
 from ._information_sets import basis_families
-from ._methods import validate_method
+from ._method_names import validate_method
 from ._tuning import DEFAULT_TUNING, SearchTuning, get_tuning
 from .distances import NO_DISTANCE, NoDistance
 

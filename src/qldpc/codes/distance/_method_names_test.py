@@ -12,7 +12,7 @@ import pytest
 
 from qldpc.codes.distance import CosetMethod, DistanceMethod, LogicalCountMethod
 
-from ._methods import validate_method
+from ._method_names import validate_method
 
 
 def test_validate_method_accepts_exactly_the_names() -> None:

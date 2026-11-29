@@ -31,7 +31,7 @@ from ._code_matrices import (
 )
 from ._connected_cluster.search import get_distance_connected_cluster
 from ._connected_cluster.sparse_checks import get_row_weights, get_sparser_rows
-from ._methods import validate_method
+from ._method_names import validate_method
 from ._sector_maps import get_sector_map
 from ._tuning import SearchTuning, get_tuning
 

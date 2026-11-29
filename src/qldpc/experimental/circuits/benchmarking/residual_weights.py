@@ -42,7 +42,7 @@ from qldpc.circuits.certification.fault_propagation import (
     _is_css_state,
 )
 from qldpc.codes.distance import CosetLeaderSearch, CosetMethod
-from qldpc.codes.distance._methods import validate_method
+from qldpc.codes.distance._method_names import validate_method
 from qldpc.objects import Pauli, PauliXZ, PauliXZLike
 
 from .consumer_profiles import ConsumerProfile

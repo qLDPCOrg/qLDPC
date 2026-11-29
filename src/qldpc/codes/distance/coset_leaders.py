@@ -35,7 +35,7 @@ from ._brouwer_zimmermann.coset import (
 from ._code_matrices import as_binary_matrix, as_integer, swap_pauli_halves
 from ._connected_cluster.coset import ConnectedClusterCosetSearch
 from ._cosets import xor_selected, xor_selected_rows
-from ._methods import validate_method
+from ._method_names import validate_method
 from ._tuning import SearchTuning, get_tuning
 from .min_weight_bounds import MinWeightBound
 

@@ -123,7 +123,7 @@ The documentation cites the other names at `qldpc.codes.distance`.
 - `_tuning.py` holds the settings of the searches.
 - `_threads.py` runs the work items of a search, or the blocks of a batch of queries, on several threads.
 - `_code_matrices.py` holds the binary input checks, nested bases, the stabilizers of subsystem codes, and the symplectic-to-Hamming map.
-- `_methods.py` checks a method's name against a problem's `Literal` method type.
+- `_method_names.py` checks a method's name against a problem's `Literal` method type.
 
 <a name="sec-where-to-look"></a>
 ## Where to look
@@ -133,7 +133,7 @@ It is not a list of every module: the docstring of each module says what it hold
 
 | To change… | Start in (this directory) |
 | --- | --- |
-| The methods that a problem takes, or how their names are validated | `distances.py`, `coset_leaders.py`, and `logical_counts.py`, which define the method type of each problem, and `_methods.py`, which checks the names.  Code elsewhere in qLDPC branches on or validates the method names too; before you add a method or change how names are validated, grep `src/qldpc` for the method types and for the method's name |
+| The methods that a problem takes, or how their names are validated | `distances.py`, `coset_leaders.py`, and `logical_counts.py`, which define the method type of each problem, and `_method_names.py`, which checks the names.  Code elsewhere in qLDPC branches on or validates the method names too; before you add a method or change how names are validated, grep `src/qldpc` for the method types and for the method's name |
 | The automatic choice of a method (`method="auto"`) | `distances.py` and `_auto.py`, and `coset_leaders.py` and `logical_counts.py` for coset searches and counts, after [Choosing a method](problems.md#sec-choosing-a-method) in `problems.md` |
 | Which sectors a distance search of a CSS code searches | `distances.py`, after [Searching one sector of a CSS code](problems.md#sec-one-sector) in `problems.md` |
 | The counts, the deformed counters, or `compile_search_setup` | `logical_counts.py`, and `_counting/` |
@@ -157,7 +157,7 @@ The main levels of the package, from the top:
 4. The methods `_brouwer_zimmermann/`, `_connected_cluster/`, `_counting/`, and `_brute_force.py`.
 5. `_information_sets/`, `_cosets.py`, and `min_weight_bounds.py`, which the methods build on, and `_sector_maps.py`, which `distances.py` uses.
 6. `_tuning.py`.
-7. `_code_matrices.py`, `_methods.py`, and `_threads.py`.
+7. `_code_matrices.py`, `_method_names.py`, and `_threads.py`.
 
 A top-level module or subpackage imports only from lower levels.
 A module in a subpackage may also import modules below it in the order that the subpackage's `_layering_test.py` lists.

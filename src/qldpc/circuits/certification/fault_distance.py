@@ -12,7 +12,7 @@ import stim
 from qldpc import decoders
 from qldpc._binary import get_kernel
 from qldpc.codes.distance import DistanceMethod, NoDistance, get_distance_from_checks
-from qldpc.codes.distance._methods import validate_method
+from qldpc.codes.distance._method_names import validate_method
 
 ####################################################################################################
 # exact circuit fault distance

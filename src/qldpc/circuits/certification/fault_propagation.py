@@ -14,7 +14,7 @@ import stim
 from qldpc import math
 from qldpc._binary import get_rank_packed, pack_bits
 from qldpc.codes.distance import CosetMethod, MinWeightBound
-from qldpc.codes.distance._methods import validate_method
+from qldpc.codes.distance._method_names import validate_method
 
 from .._post_selection import get_flag_detectors, get_selected_detectors, is_integer
 from ..bookkeeping import DetectorRecord
