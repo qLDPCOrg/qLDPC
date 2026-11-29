@@ -1246,12 +1246,13 @@ def _search_supports(
     for symbol in cut_blocked_symbols:
         levels[symbol] += _BLOCKED
 
-    # The state at each depth has a syndrome, branches, and the cursor of its next branch.  A state
-    # that restricts its subtree sets restricts[depth], since it may allow no symbols, and allows
-    # allowances[allowance_starts[depth] : allowance_starts[depth + 1]].  Room for every state to
-    # allow every symbol would be large under a large cutoff, so allowances grows as needed.  A
-    # state may also write one entry past the symbols that it allows (see _allow_viable_symbols), so
-    # allowances keeps room for one more.
+    # Row depth of syndromes and of branches holds the syndrome, in num_words 64-bit words, and the
+    # branches of the state at that depth, and cursors[depth] the cursor of its next branch.  A
+    # state that restricts its subtree sets restricts[depth], since it may allow no symbols, and
+    # allows allowances[allowance_starts[depth] : allowance_starts[depth + 1]].  Room for every
+    # state to allow every symbol would be large under a large cutoff, so allowances grows as
+    # needed.  A state may also write one entry past the symbols that it allows (see
+    # _allow_viable_symbols), so allowances keeps room for one more.
     syndromes = np.zeros((max_weight + 1, num_words), dtype=np.uint64)
     support = np.empty(max_weight + 1, dtype=np.int64)
     branches = np.empty((max_weight + 1, max_branches), dtype=np.int64)
@@ -1522,24 +1523,20 @@ def _get_branches(
         check_starts: As in ``_CheckTables``.
         check_symbols: As in ``_CheckTables``.
         symbol_masks: As in ``_CheckTables``.
-        levels: The level of each symbol.  No symbol has the level ``available_level + 1``.
-        available_level: The level of an available symbol.
-        syndromes: The syndrome of the state at each depth, as a row of ``num_words`` 64-bit words.
-        num_words: The number of words of a row of ``syndromes``.
-        branches: The branches of the state at each depth, a row for each.
-        restricts: Whether the state at each depth restricts its subtree.
-        allowance_starts: Where the symbols that the state at each depth allows start in
-            ``allowances``.
-        allowances: The symbols that the states of the stack allow, with room from
-            ``allowance_starts[depth]`` for an entry for each distinct symbol of the unsatisfied
-            checks, and one more.
+        levels: As in ``_search_supports``, and as ``_allow_viable_symbols`` requires.
+        available_level: The level of an available symbol (see ``_search_supports``).
+        syndromes: As in ``_search_supports``.
+        num_words: As in ``_search_supports``.
+        branches: As in ``_search_supports``.
+        restricts: As in ``_search_supports``.
+        allowance_starts: As in ``_search_supports``.
+        allowances: As in ``_search_supports``, with the room that ``_allow_viable_symbols``
+            requires.
         depth: The depth of the state.
-        slack: The number of variables that the support can still take.
-        inverse_overlaps: Entry ``k`` is ``1 / k`` in units of ``1 / inverse_overlaps[1]``, rounded
-            down.  The weights of the unsatisfied checks are in these units.
-        workspace: The scratch arrays of the state.  Its memos have no columns to turn
-            memoizing off.
-        stamp: The stamp of this call, which is not zero, and which no other call uses.
+        slack: As for ``_weigh_unsatisfied_checks``.
+        inverse_overlaps: As in ``_search_supports``.
+        workspace: As in ``_BranchWorkspace``.
+        stamp: As for ``_weigh_unsatisfied_checks``.
         restrict_viable_symbols: Whether a state may allow only viable symbols in its subtree.
 
     Returns:
@@ -1645,15 +1642,15 @@ def _weigh_unsatisfied_checks(
         check_starts: As in ``_CheckTables``.
         check_symbols: As in ``_CheckTables``.
         symbol_masks: As in ``_CheckTables``.
-        levels: The level of each symbol.
-        available_level: The level of an available symbol.
-        syndromes: The syndrome of the state at each depth, as a row of ``num_words`` 64-bit words.
-        num_words: The number of words of a row of ``syndromes``.
+        levels: As in ``_search_supports``.
+        available_level: The level at which a symbol is available.
+        syndromes: As in ``_search_supports``.
+        num_words: As in ``_search_supports``.
         depth: The depth of the state, whose syndrome is not empty.
         slack: The number of variables that the support can still take.
-        inverse_overlaps: Entry ``k`` is ``1 / k`` in units of ``1 / inverse_overlaps[1]``, rounded
-            down.  The weights of the unsatisfied checks are in these units.
-        workspace: The scratch arrays of the state.
+        inverse_overlaps: As in ``_search_supports``.  The weights of the checks are in its units
+            of ``1 / inverse_overlaps[1]``.
+        workspace: As in ``_BranchWorkspace``.
         stamp: The stamp of this call, which is not zero, and which no other call uses.
 
     Returns:
@@ -1767,20 +1764,18 @@ def _allow_viable_symbols(
     Args:
         check_starts: As in ``_CheckTables``.
         check_symbols: As in ``_CheckTables``.
-        levels: The level of each symbol.  No symbol has the level ``available_level + 1``.
-        available_level: The level of an available symbol.
-        syndromes: The syndrome of the state at each depth, as a row of ``num_words`` 64-bit words.
-        num_words: The number of words of a row of ``syndromes``.
-        depth: The depth of the state.
-        allowance_starts: Where the symbols that the state at each depth allows start in
-            ``allowances``.
-        allowances: The symbols that the states of the stack allow, with room from
-            ``allowance_starts[depth]`` for an entry for each distinct symbol of the unsatisfied
-            checks, and one more.
+        levels: As in ``_search_supports``.  No symbol has the level ``available_level + 1``.
+        available_level: The level of an available symbol before any symbol is allowed.
+        syndromes: As in ``_search_supports``.
+        num_words: As in ``_search_supports``.
+        depth: The depth of the state, whose allowances this lists.
+        allowance_starts: As in ``_search_supports``.
+        allowances: As in ``_search_supports``, with room from ``allowance_starts[depth]`` for an
+            entry for each distinct symbol of the unsatisfied checks, and one more.
         least_repair: The least repair of a viable symbol.
         num_entries: The number of entries of the unsatisfied checks, which the caller has
             counted, and which decides whether to clear the repairs of all symbols.
-        workspace: The scratch arrays of the state, with the weights of the unsatisfied checks.
+        workspace: As in ``_BranchWorkspace``, with the weights of the unsatisfied checks.
 
     Returns:
         The chosen check, or -1 if the state is pruned.
@@ -1865,16 +1860,17 @@ def _order_branches_by_repair(
         check_starts: As in ``_CheckTables``.
         check_symbols: As in ``_CheckTables``.
         symbol_masks: As in ``_CheckTables``.
-        levels: The level of each symbol.
-        available_level: The level of an available symbol.
-        syndromes: The syndrome of the state at each depth, as a row of ``num_words`` 64-bit words.
-        num_words: The number of words of a row of ``syndromes``.
-        depth: The depth of the state.
+        levels: As in ``_search_supports``.
+        available_level: The level of the symbols that may be branches.
+        syndromes: As in ``_search_supports``.
+        num_words: As in ``_search_supports``.
+        depth: The depth of the state, whose row of ``branches`` this writes.
         branch_check: The check on which the state branches.
-        branches: The branches of the state at each depth, a row for each.
+        branches: As in ``_search_supports``.
         restricted: Whether the repairs of the symbols of the check are in
             ``workspace.symbol_repairs``.
-        workspace: The scratch arrays of the state.
+        workspace: As in ``_BranchWorkspace``, with the weights of the unsatisfied checks, and the
+            repairs of the symbols if ``restricted``.
 
     Returns:
         The number of branches.
