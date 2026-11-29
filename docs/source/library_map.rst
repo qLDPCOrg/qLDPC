@@ -245,7 +245,7 @@ How much a residual error costs depends on the circuit that uses the block next,
 The experimental :func:`qldpc.experimental.circuits.get_steane_swap_consumer <qldpc.experimental.circuits.benchmarking.consumers.get_steane_swap_consumer>` builds one such consumer: a short run of swap-type Steane quantum error-correction steps, which a freshly prepared block enters.
 A calibration of this consumer scores a preparation circuit by :math:`\Phi`, the change in the consumer's failure probability per preparation that passes post-selection, relative to an ideal block.
 It estimates :math:`\Phi` from residual-weight histograms of the circuit, without simulating the consumer again.
-The `consumer-calibration guide <https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/experimental/circuits/benchmarking/consumer_calibration.md>`_ defines this estimate and its approximations, and the :doc:`benchmarking notebook <examples/experimental/logical_state_preparation>` demonstrates the workflow.
+The :guide:`consumer-calibration guide <experimental/circuits/benchmarking/consumer_calibration.md>` defines this estimate and its approximations, and the :doc:`benchmarking notebook <examples/experimental/logical_state_preparation>` demonstrates the workflow.
 
 Support and limitations
 -----------------------
