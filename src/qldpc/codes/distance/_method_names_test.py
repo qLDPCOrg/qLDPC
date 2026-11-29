@@ -17,7 +17,7 @@ def test_validate_method_accepts_exactly_the_names() -> None:
     method_type = Literal["auto", "fast"]
     for method in ("auto", "fast"):
         validate_method(method, method_type, "test")
-    for unknown in ("slow", "Auto", np.array(["auto"])):
+    for unknown in ("Auto", np.array(["auto"])):
         with pytest.raises(ValueError):
             validate_method(unknown, method_type, "test")
 

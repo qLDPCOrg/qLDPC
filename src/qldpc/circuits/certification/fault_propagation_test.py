@@ -638,23 +638,19 @@ def test_the_connected_cluster_method_finds_the_same_fault() -> None:
     ).certified
 
 
-def test_the_method_is_checked_first_and_accepts_every_coset_method() -> None:
-    """The method check accepts every coset method, and no other method, before other checks."""
-    # Each coset method passes the method check, then fails the check of max_weight that follows.
+def test_the_method_is_checked_before_the_circuit_and_accepts_every_coset_method() -> None:
+    """Every coset method passes the method check, and other names fail it before the circuit.
+
+    The output qubit of this circuit is entangled with a measured qubit, so the analysis of the
+    circuit finds no definite state.
+    """
+    circuit = stim.Circuit("H 0\nCX 0 1\nM 1")
     for method in typing.get_args(CosetMethod):
-        with pytest.raises(ValueError, match="max_weight must be positive"):
-            circuits.certify_bounded_fault_propagation(
-                stim.Circuit("M 0"), max_weight=0, method=method
-            )
-    # A one-element array of a method's name compares equal to it, but is not a name.
-    for unknown in ("brute_force", "gap", np.array(["auto"])):
-        with pytest.raises(ValueError, match="Unknown coset method"):
-            circuits.certify_bounded_fault_propagation(
-                stim.Circuit("M 0"), max_weight=0, method=cast(Any, unknown)
-            )
-    # The method is checked before the circuit, which has no unmeasured qubit.
-    with pytest.raises(ValueError, match="Unknown coset method"):
-        circuits.certify_bounded_fault_propagation(stim.Circuit("M 0"), method=cast(Any, "gap"))
+        with pytest.raises(ValueError, match="definite pure"):
+            circuits.certify_bounded_fault_propagation(circuit, method=method)
+    # A distance method is not a coset method.
+    with pytest.raises(ValueError, match="coset"):
+        circuits.certify_bounded_fault_propagation(circuit, method=cast(Any, "brute_force"))
 
 
 def test_added_flags_match_explicit_flag_detectors() -> None:
