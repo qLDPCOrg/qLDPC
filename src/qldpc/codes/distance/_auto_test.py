@@ -307,7 +307,7 @@ def test_a_switch_takes_the_probe_bound_and_finds_the_distance(routes: Routes) -
 
 
 def test_a_search_of_pauli_strings_scales_its_cutoff(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A BZ search of a problem of Pauli strings takes the cutoff in the weights of their images.
+    """A search of Pauli strings scales its cutoff to the weights of the images that BZ searches.
 
     The images of Pauli strings under ``symplectic_to_hamming`` weigh twice as much as the strings.
     """
