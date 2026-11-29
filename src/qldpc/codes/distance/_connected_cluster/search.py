@@ -1246,13 +1246,14 @@ def _search_supports(
     for symbol in cut_blocked_symbols:
         levels[symbol] += _BLOCKED
 
-    # Row depth of syndromes and of branches holds the syndrome, in num_words 64-bit words, and the
-    # branches of the state at that depth, and cursors[depth] the cursor of its next branch.  A
-    # state that restricts its subtree sets restricts[depth], since it may allow no symbols, and
-    # allows allowances[allowance_starts[depth] : allowance_starts[depth + 1]].  Room for every
-    # state to allow every symbol would be large under a large cutoff, so allowances grows as
-    # needed.  A state may also write one entry past the symbols that it allows (see
-    # _allow_viable_symbols), so allowances keeps room for one more.
+    # For the state at each depth, syndromes[depth] holds its syndrome as num_words 64-bit words.
+    # The first num_branches[depth] entries of branches[depth] hold its branches, and
+    # cursors[depth] points to its next branch.  A state that restricts its subtree sets
+    # restricts[depth], since it may allow no symbols, and allows
+    # allowances[allowance_starts[depth] : allowance_starts[depth + 1]].  Room for every state to
+    # allow every symbol would be large under a large cutoff, so allowances grows as needed.  A
+    # state may also write one entry past the symbols that it allows (see _allow_viable_symbols), so
+    # allowances keeps room for one more.
     syndromes = np.zeros((max_weight + 1, num_words), dtype=np.uint64)
     support = np.empty(max_weight + 1, dtype=np.int64)
     branches = np.empty((max_weight + 1, max_branches), dtype=np.int64)
