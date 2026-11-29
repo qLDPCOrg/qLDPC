@@ -100,5 +100,11 @@ def validate_rendered_docstrings() -> int:
 if __name__ == "__main__":
     ensure_sphinx_on_path()
     ensure_pandoc_on_path()
+    # build from scratch: an incremental build skips the warnings of unchanged pages, and keeps the
+    # stale AutoAPI pages that validate_rendered_docstrings scans
+    try:
+        shutil.rmtree(pathlib.Path(__file__).parents[1] / "docs" / "build")
+    except FileNotFoundError:
+        pass
     build_result = checks.build_docs.run(*sys.argv[1:])
     sys.exit(build_result or validate_rendered_docstrings())
