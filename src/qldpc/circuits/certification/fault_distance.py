@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, get_args
+from typing import Literal
 
 import numpy as np
 import stim
@@ -12,6 +12,7 @@ import stim
 from qldpc import decoders
 from qldpc._binary import get_kernel
 from qldpc.codes.distance import DistanceMethod, NoDistance, get_distance_from_checks
+from qldpc.codes.distance._method_names import validate_method
 
 ####################################################################################################
 # exact circuit fault distance
@@ -58,11 +59,7 @@ def get_fault_distance(
         ValueError: If the method is unknown, or if Stim cannot convert the circuit to a DEM.
     """
     # Check the method before the costly analysis of the circuit.
-    if not isinstance(method, str) or method not in get_args(DistanceMethod):
-        raise ValueError(
-            f"Unknown distance method {method!r}; choose from"
-            f" {', '.join(map(repr, get_args(DistanceMethod)))}."
-        )
+    validate_method(method, DistanceMethod, "distance")
     dem_arrays = decoders.DetectorErrorModelArrays(circuit)
     detectors = dem_arrays.detector_flip_matrix.toarray().astype(np.uint8)
     observables = dem_arrays.observable_flip_matrix.toarray().astype(np.uint8)

@@ -37,12 +37,12 @@ from qldpc import math as qldpc_math
 from qldpc.circuits._post_selection import get_flag_detectors, get_selected_detectors, is_integer
 from qldpc.circuits.bookkeeping import DetectorRecord
 from qldpc.circuits.certification.fault_propagation import (
-    _check_coset_search_method,
     _get_primitive_fault_signatures,
     _get_unmeasured_qubits,
     _is_css_state,
 )
 from qldpc.codes.distance import CosetLeaderSearch, CosetMethod
+from qldpc.codes.distance._method_names import validate_method
 from qldpc.objects import Pauli, PauliXZ, PauliXZLike
 
 from .consumer_profiles import ConsumerProfile
@@ -412,7 +412,7 @@ def estimate_residual_weight_histogram(
             ``"connected_cluster"`` and errors on a state that is not CSS are weighed by their CSS
             weight.
     """
-    _check_coset_search_method(method)
+    validate_method(method, CosetMethod, "coset")
     max_residual_weight = _check_integer(max_residual_weight, "max_residual_weight", 0)
     num_samples = _check_integer(num_samples, "num_samples", 0)
     max_exact_faults = _check_integer(max_exact_faults, "max_exact_faults", 0)

@@ -10,7 +10,7 @@ from qldpc.conftest import check_import_layering
 # subpackages; ``README.md#sec-layers`` gives only the main levels.  Add each new top-level module
 # or subpackage to one.
 _LAYERS = (
-    ("_code_matrices", "_threads"),
+    ("_code_matrices", "_method_names", "_threads"),
     ("_tuning",),
     ("_information_sets", "_cosets", "min_weight_bounds", "_sector_maps"),
     ("_brouwer_zimmermann", "_connected_cluster", "_counting", "_brute_force"),
