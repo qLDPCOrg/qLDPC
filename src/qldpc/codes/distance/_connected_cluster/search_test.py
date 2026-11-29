@@ -2598,7 +2598,7 @@ def test_memoized_weights_of_unsatisfied_checks_give_the_bound_y(
     below ``Y`` and the least slack at or above it.  Most symbols are in no check, so that each
     state takes the overlap of each symbol of its unsatisfied checks on its own, and memoizes it.
     The states share their memos, with a new stamp for each call, so a memo reused across calls
-    would likely fail the test.  The other tests catch such a memo only for some seeds.
+    would likely fail the test.
     """
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     num_checks, num_symbols, num_unpadded = 12, 60, 10
