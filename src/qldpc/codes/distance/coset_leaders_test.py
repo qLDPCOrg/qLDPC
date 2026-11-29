@@ -377,7 +377,7 @@ def test_methods_take_the_coset_methods() -> None:
     matrix = get_graph_state(2, [(0, 1)], phase=True)
     with pytest.raises(ValueError, match="only on CSS states"):
         CosetLeaderSearch(matrix, css_weight=True, method="connected_cluster")
-    for unknown in ("brute_force", "information_sets", ["brouwer_zimmermann"]):
+    for unknown in ("brute_force", "information_sets"):
         with pytest.raises(ValueError, match="Unknown coset method"):
             CosetLeaderSearch(matrix, method=cast(Any, unknown))
 

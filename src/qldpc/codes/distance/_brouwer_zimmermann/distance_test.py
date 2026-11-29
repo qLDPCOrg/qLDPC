@@ -8,6 +8,7 @@ import collections
 import dataclasses
 import functools
 import gc
+import inspect
 import itertools
 import math
 import threading
@@ -42,6 +43,11 @@ from ..conftest import (
 )
 from . import affine_instance, affine_search
 from . import distance as bz
+
+# The signatures of the scans whose arguments wrappers read by name, taken before any test wraps the
+# scans.
+SCAN_SET = inspect.signature(affine_search.scan_set)
+SCAN_SET_ITEMS = inspect.signature(affine_search.scan_set_items)
 
 # A tuning that never uses completion tables, for searches built directly.
 TABLES_DISABLED = dataclasses.replace(
@@ -1339,9 +1345,10 @@ def test_layers_of_several_sets_scan_each_set_with_its_tables(
         scanned_index = index
         return scan_set_method(search, index, weight)
 
-    def checking_scan(*args: Any) -> tuple[int, int, int, int, int]:
+    def checking_scan(*args: Any, **kwargs: Any) -> tuple[int, int, int, int, int]:
         nonlocal returns_with_tables
-        basis, tables = args[0], args[7]
+        arguments = _get_arguments(SCAN_SET, args, kwargs)
+        basis, tables = arguments["basis"], arguments["tables"]
         if scanned_index:
             later_scans["with tables" if len(tables.tables) else "without tables"] += 1
         if len(tables.tables):
@@ -1350,7 +1357,7 @@ def test_layers_of_several_sets_scan_each_set_with_its_tables(
                 basis.rows[:, : basis.width], tables.block_bits
             )
             assert np.array_equal(tables.tables, own.tables)
-        return scan_set(*args)
+        return scan_set(*args, **kwargs)
 
     monkeypatch.setattr(completion_bounds, "select_completion_tables", mixing_select)
     monkeypatch.setattr(bz._SectorSearch, "_scan_set", recording_scan_set)
@@ -1527,11 +1534,13 @@ def item_scans(monkeypatch: pytest.MonkeyPatch) -> list[ItemScan]:
     scans: list[ItemScan] = []
     scan_set_items = affine_search.scan_set_items
 
-    def recording_scan(*args: Any) -> tuple[int, int, int, int, int]:
-        result = scan_set_items(*args)
+    def recording_scan(*args: Any, **kwargs: Any) -> tuple[int, int, int, int, int]:
+        result = scan_set_items(*args, **kwargs)
+        arguments = _get_arguments(SCAN_SET_ITEMS, args, kwargs)
         counts = (int(result[2]), int(result[3]), int(result[4]))
-        lowered = bool(result[0] < args[4])
-        scans.append(ItemScan(threading.get_ident(), len(args[7].tables), counts, lowered))
+        lowered = bool(result[0] < arguments["best"])
+        table_bytes = len(arguments["tables"].tables)
+        scans.append(ItemScan(threading.get_ident(), table_bytes, counts, lowered))
         return result
 
     monkeypatch.setattr(affine_search, "scan_set_items", recording_scan)
@@ -1764,10 +1773,11 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
     witness_items: list[tuple[int, ...]] = []
     scan_set = affine_search.scan_set
 
-    def recording_scan(*args: Any) -> tuple[int, int, int, int, int]:
-        result = scan_set(*args)
+    def recording_scan(*args: Any, **kwargs: Any) -> tuple[int, int, int, int, int]:
+        result = scan_set(*args, **kwargs)
         if result[0] <= cutoff and not witness_items:
-            witness_items.append(tuple(args[1][: items.length].tolist()))
+            support = _get_arguments(SCAN_SET, args, kwargs)["support"]
+            witness_items.append(tuple(support[: items.length].tolist()))
         return result
 
     with monkeypatch.context() as patch, use_tuning(num_threads=1):
@@ -1891,16 +1901,16 @@ def test_an_error_on_a_thread_stops_a_search_on_threads(
     scanning, failed = threading.Event(), threading.Event()
     scan_set_items = affine_search.scan_set_items
 
-    def failing_scan(*args: Any) -> tuple[int, int, int, int, int]:
+    def failing_scan(*args: Any, **kwargs: Any) -> tuple[int, int, int, int, int]:
         if threading.get_ident() != calling_thread:
             assert scanning.wait(timeout=THREAD_TIMEOUT)
             failed.set()
             raise ValueError("failed")
         # The scan from depth -1 before the threads start returns at once.
-        if args[3] >= 0:
+        if _get_arguments(SCAN_SET_ITEMS, args, kwargs)["depth"] >= 0:
             scanning.set()
             assert failed.wait(timeout=THREAD_TIMEOUT)
-        return scan_set_items(*args)
+        return scan_set_items(*args, **kwargs)
 
     monkeypatch.setattr(affine_search, "scan_set_items", failing_scan)
     threads = set(threading.enumerate())
@@ -1960,6 +1970,13 @@ def test_searches_resolve_their_number_of_threads_once(monkeypatch: pytest.Monke
     while not search.finished:
         search.advance()
     assert thread_counts and set(thread_counts) == {3}
+
+
+def _get_arguments(
+    signature: inspect.Signature, args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> dict[str, Any]:
+    """The arguments of a call of a function of ``signature``, by the names of its parameters."""
+    return signature.bind(*args, **kwargs).arguments
 
 
 def _no_labels(basis: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:

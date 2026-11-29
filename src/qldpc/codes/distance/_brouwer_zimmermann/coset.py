@@ -885,9 +885,12 @@ def _search_coset_for_min_weight(
     at most ``floor``, which must be at most ``max_weight``, ends the search.  The search keeps
     ``U``, the lesser of ``max_weight + 1`` and its best weight, and stops after the first step
     whose bound reaches ``U``, or within a step once ``U`` is at most ``floor`` or the bound of the
-    step before.  Its scans keep only the words lighter than an incumbent, and its tables skip only
-    at the incumbent or at the weight of a lighter word that a scan has found.  So it gives the
-    weight that a search of whole words gives (``brouwer_zimmermann.md#sec-coset-min-weights``).
+    step before.  Its scans keep only the words lighter than an incumbent, and it passes them as
+    ``skip_bound`` the bound that ``_get_skip_bound`` gives for the cutoff
+    ``max(1, scale) * max_weight``, which is at least the incumbent.  So its tables skip only at the
+    incumbent or at the weight of a lighter word that a scan has found, and it gives the weight that
+    a search of whole words gives
+    (``brouwer_zimmermann.md#sec-coset-min-weights``).
 
     Returns:
         ``U`` when the search stops: the lesser of the minimum weight of the coset and
@@ -1098,30 +1101,31 @@ def _scan_step(
         # The offset is zero on the pivot columns, so its tail has its Hamming weight.
         weight, ones = _get_weight(offsets[set_index], tables.x_mask, scale)
         return weight if scale == 0 else ones, 1, 0
-    support = workspace.support[:layer]
+    layer_workspace = affine_search.ScanWorkspace(
+        workspace.support[:layer],
+        workspace.prefixes,
+        workspace.representative,
+        workspace.best_support,
+    )
     if tails is None:
         if scale == 0:
             found, count = affine_search.scan_coset_layer_by_css_weight(
                 offsets[set_index],
                 tables.generators[set_index],
                 width,
-                support,
-                workspace.prefixes,
+                layer_workspace,
                 incumbent,
                 cutoff,
                 tables.x_mask,
-                workspace.representative,
             )
         else:
             found, count = affine_search.scan_coset_layer(
                 offsets[set_index],
                 tables.generators[set_index],
                 width,
-                support,
-                workspace.prefixes,
+                layer_workspace,
                 incumbent,
                 cutoff,
-                workspace.representative,
             )
         return found, count, 0
     layout = tails.layout
@@ -1137,24 +1141,20 @@ def _scan_step(
             tails.tails[set_index],
             ranks[set_index],
             width,
-            support,
-            workspace.prefixes,
+            layer_workspace,
             incumbent,
             cutoff,
             skip_bound,
             CompletionTables(tails.completion_tables[start:end], block_offsets, tails.block_bits),
-            workspace.best_support,
         )
     found, count = affine_search.scan_coset_layer_by_tails(
         offsets[set_index],
         tails.tails[set_index],
         ranks[set_index],
         width,
-        support,
-        workspace.prefixes,
+        layer_workspace,
         incumbent,
         cutoff,
-        workspace.best_support,
     )
     return found, count, 0
 

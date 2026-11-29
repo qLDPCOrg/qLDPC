@@ -217,7 +217,7 @@ def install_wrappers() -> None:
         (affine_search, "scan_set", wrap_scan_set),
         (completion_bounds, "considers_tables", wrap_considers),
         (completion_bounds, "is_within_cost_limit", wrap_limit),
-        (distances, "get_distance_brouwer_zimmermann", wrap_sectors),
+        (distances, "search_by_brouwer_zimmermann", wrap_sectors),
         (distances, "get_distance_connected_cluster", wrap_sectors),
         (logical_counts, "get_distance_brouwer_zimmermann", wrap_sectors),
         (distance, "_prepare_sector_search", wrap_prepare),
@@ -234,7 +234,7 @@ def install_wrappers() -> None:
 def wrap_sectors(function: Callable[..., Any]) -> Callable[..., Any]:
     """Number the sectors of each call of the wrapped distance search from zero.
 
-    The wrapped function, ``get_distance_brouwer_zimmermann`` or
+    The wrapped function, ``get_distance_brouwer_zimmermann``, ``search_by_brouwer_zimmermann``, or
     ``get_distance_connected_cluster``, prepares a search of each of its sectors in the order in
     which it receives them, and ``wrap_prepare`` and ``wrap_support_search`` record the index of the
     sector of each search.  So a call with one sector has only sector 0.  ``distances._search_css``

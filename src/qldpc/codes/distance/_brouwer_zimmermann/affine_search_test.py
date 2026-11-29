@@ -256,23 +256,14 @@ def test_coset_layer_scans_keep_the_first_lightest_word(
                     break
 
             representative = np.full(width, 7, dtype=np.uint64)
-            support = np.empty(layer, dtype=np.int64)
-            prefixes = np.empty((layer, width), dtype=np.uint64)
+            workspace = _get_workspace(layer, width, representative=representative)
             if css_weight:
                 best, weighed = affine_search.scan_coset_layer_by_css_weight(
-                    offset,
-                    rows,
-                    width,
-                    support,
-                    prefixes,
-                    initial_best,
-                    cutoff,
-                    x_mask,
-                    representative,
+                    offset, rows, width, workspace, initial_best, cutoff, x_mask
                 )
             else:
                 best, weighed = affine_search.scan_coset_layer(
-                    offset, rows, width, support, prefixes, initial_best, cutoff, representative
+                    offset, rows, width, workspace, initial_best, cutoff
                 )
             assert (best, weighed) == (expected_best, expected_weighed)
             if expected_word is None:
@@ -285,22 +276,15 @@ def test_coset_layer_scans_keep_the_first_lightest_word(
 def test_coset_layer_scans_keep_the_first_of_equally_light_words(css_weight: bool) -> None:
     """A scan keeps the first of equally light words."""
     rows = np.array([[0b001], [0b010], [0b100]], dtype=np.uint64)
-    arguments = (
-        np.zeros(1, dtype=np.uint64),
-        rows,
-        1,
-        np.empty(1, dtype=np.int64),
-        np.empty((1, 1), dtype=np.uint64),
-        5,
-        -1,
-    )
     representative = np.zeros(1, dtype=np.uint64)
+    workspace = _get_workspace(1, 1, representative=representative)
+    arguments = (np.zeros(1, dtype=np.uint64), rows, 1, workspace, 5, -1)
     if css_weight:
         result = affine_search.scan_coset_layer_by_css_weight(
-            *arguments, np.full(1, 0b111, dtype=np.uint64), representative
+            *arguments, np.full(1, 0b111, dtype=np.uint64)
         )
     else:
-        result = affine_search.scan_coset_layer(*arguments, representative)
+        result = affine_search.scan_coset_layer(*arguments)
     assert result == (1, 3)
     assert representative[0] == 0b001
 
@@ -316,11 +300,9 @@ def test_coset_layer_scans_reach_their_last_support() -> None:
                 offset,
                 rows,
                 1,
-                np.empty(layer, dtype=np.int64),
-                np.empty((layer, 1), dtype=np.uint64),
+                _get_workspace(layer, 1, representative=representative),
                 num_rows + 1,
                 0,
-                representative,
             )
             assert (best, weighed) == (0, math.comb(num_rows, layer))
             assert representative[0] == 0
@@ -358,20 +340,17 @@ def test_coset_tail_scans_weigh_words_by_their_pivot_rows_and_tails(
                     packed_tails,
                     rank,
                     width,
-                    np.empty(layer, dtype=np.int64),
-                    np.empty((layer, width), dtype=np.uint64),
+                    _get_workspace(layer, width, best_support=best_support),
                     initial_best,
                     cutoff,
                 )
                 if pair_steps:
                     best, weighed, skipped = affine_search.scan_coset_layer_by_tails_with_tables(
-                        *arguments, 0, no_tables, best_support
+                        *arguments, 0, no_tables
                     )
                     assert not skipped
                 else:
-                    best, weighed = affine_search.scan_coset_layer_by_tails(
-                        *arguments, best_support
-                    )
+                    best, weighed = affine_search.scan_coset_layer_by_tails(*arguments)
                 assert (best, weighed) == (expected_best, expected_weighed)
                 if expected_support is None:
                     assert np.all(best_support == -1)
@@ -412,13 +391,11 @@ def test_coset_tail_scans_with_tables_skip_only_completions_that_reach_the_skip_
                     packed_tails,
                     rank,
                     width,
-                    np.empty(layer, dtype=np.int64),
-                    np.empty((layer, width), dtype=np.uint64),
+                    _get_workspace(layer, width, best_support=best_support),
                     num_columns + num_rows + 1,
                     skip_bound - 1,
                     skip_bound,
                     tables,
-                    best_support,
                 )
                 assert (best < skip_bound) == (least < skip_bound)
                 if best <= num_columns + num_rows:
@@ -457,17 +434,16 @@ def test_coset_tail_scans_below_the_best_skip_only_completions_that_cannot_lower
             weights = dict(_get_tail_weights(offset_tail, tails, rank, layer))
             least = min(weights.values())
             for best in (least - 1, least, num_columns + num_rows + 1):
+                best_support = np.full(layer, -1, dtype=np.int64)
                 arguments = (
                     packed_offset,
                     packed_tails,
                     rank,
                     width,
-                    np.empty(layer, dtype=np.int64),
-                    np.empty((layer, width), dtype=np.uint64),
+                    _get_workspace(layer, width, best_support=best_support),
                 )
-                best_support = np.full(layer, -1, dtype=np.int64)
                 found, weighed, skipped = affine_search.scan_coset_layer_by_tails_with_tables(
-                    *arguments, best, -1, best, tables, best_support
+                    *arguments, best, -1, best, tables
                 )
                 assert weighed + skipped == math.comb(num_rows, layer)
                 if best > least:
@@ -475,11 +451,29 @@ def test_coset_tail_scans_below_the_best_skip_only_completions_that_cannot_lower
                 else:
                     assert found == best
                     _, *expected = affine_search.scan_coset_layer_by_tails_with_tables(
-                        *arguments, best, best - 1, best, tables, best_support
+                        *arguments, best, best - 1, best, tables
                     )
                     assert [weighed, skipped] == expected
                 total_skipped += skipped
     assert total_skipped
+
+
+def _get_workspace(
+    layer: int,
+    width: int,
+    representative: npt.NDArray[np.uint64] | None = None,
+    best_support: npt.NDArray[np.int64] | None = None,
+) -> affine_search.ScanWorkspace:
+    """A workspace for a scan of a layer of ``layer`` rows, with words of ``width`` packed words.
+
+    A coset scan writes one of its records of the lightest word, so the other may be left out.
+    """
+    return affine_search.ScanWorkspace(
+        np.empty(layer, dtype=np.int64),
+        np.empty((layer, width), dtype=np.uint64),
+        np.empty(width, dtype=np.uint64) if representative is None else representative,
+        np.empty(layer, dtype=np.int64) if best_support is None else best_support,
+    )
 
 
 def _get_tail_weights(
