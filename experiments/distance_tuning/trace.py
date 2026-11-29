@@ -21,10 +21,12 @@ named in parentheses as in its output, and the wrapper of each event says what t
   whether the X and Z checks span the same space (``self-dual test``).
 
 Each layer and weight limit numbers its sector, such as the X-type logical operators of a CSS code,
-in a ``sector`` field (see ``wrap_sectors``).  The script prints the events, and with ``--output``
-saves them as JSON with the tuning and a fingerprint of the qLDPC source.  With ``--setup-only``, it
-ends a ``distance`` or ``hadamard`` workload before the first layer of its search, after setup;
-workloads of other kinds run in full.
+in a ``sector`` field (see ``wrap_sectors``).  Within an "auto" search by cost, the layers of the
+probe and the weight limits of the connected-cluster search have sector None, and only the layers of
+the BZ search to which it switches are numbered.  The script prints the events, and with
+``--output`` saves them as JSON with the tuning and a fingerprint of the qLDPC source.  With
+``--setup-only``, it ends a ``distance`` or ``hadamard`` workload before the first layer of its
+search, after setup; workloads of other kinds run in full.
 
 With ``--compare``, the script instead says whether two saved traces of one workload, such as traces
 under two tunings or of two checkouts, make the same decisions, and prints the first that differs,
