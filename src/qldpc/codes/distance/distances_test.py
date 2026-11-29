@@ -25,7 +25,7 @@ from qldpc.external import _bliss
 from qldpc.objects import Pauli
 
 from ..conftest import Tune
-from . import _brute_force, distances
+from . import _auto, _brute_force, distances
 from ._code_matrices import get_css_stabilizers
 from ._connected_cluster.search import SupportSearch
 from ._tuning import use_tuning
@@ -155,7 +155,7 @@ def test_auto_takes_the_method_of_its_rule(monkeypatch: pytest.MonkeyPatch) -> N
     sectors of which only some exclude nothing.
     """
     taken: list[str] = []
-    for name in ("get_nested_distance_brute_force", "get_distance_brouwer_zimmermann"):
+    for name in ("get_nested_distance_brute_force", "search_by_brouwer_zimmermann"):
         monkeypatch.setattr(distances, name, _record_call(taken, name, getattr(distances, name)))
     monkeypatch.setattr(
         distances, "search_by_cost", _record_call(taken, "by cost", distances.search_by_cost)
@@ -169,19 +169,19 @@ def test_auto_takes_the_method_of_its_rule(monkeypatch: pytest.MonkeyPatch) -> N
     searches: list[tuple[Callable[[], Any], str, int]] = [
         (
             lambda: distances.get_distance_from_checks(hamming_code.matrix),
-            "get_distance_brouwer_zimmermann",
+            "search_by_brouwer_zimmermann",
             3,
         ),
         (
             lambda: distances.get_distance_from_generators(hamming_code.generator),
-            "get_distance_brouwer_zimmermann",
+            "search_by_brouwer_zimmermann",
             3,
         ),
         (
             lambda: distances.get_distance_from_generators(
                 steane_code.get_logical_ops(Pauli.X), steane_code.get_stabilizer_ops(Pauli.X)
             ),
-            "get_distance_brouwer_zimmermann",
+            "search_by_brouwer_zimmermann",
             3,
         ),
         (
@@ -204,7 +204,7 @@ def test_auto_takes_the_method_of_its_rule(monkeypatch: pytest.MonkeyPatch) -> N
         ),
         (
             lambda: distances.get_distance_css(np.zeros((0, 7), int), hamming_code.matrix, "X"),
-            "get_distance_brouwer_zimmermann",
+            "search_by_brouwer_zimmermann",
             3,
         ),
         (
@@ -265,18 +265,18 @@ def test_css_searches_search_one_sector_if_a_permutation_maps_it_onto_the_other(
     """
     searched: list[int] = []
 
-    def record(name: str) -> None:
-        function = getattr(distances, name)
+    def record(owner: Any, name: str) -> None:
+        function = getattr(owner, name)
 
         def recording(sectors: Any, *args: Any, **kwargs: Any) -> Any:
             searched.append(len(sectors))
             return function(sectors, *args, **kwargs)
 
-        monkeypatch.setattr(distances, name, recording)
+        monkeypatch.setattr(owner, name, recording)
 
-    for name in ("get_distance_brouwer_zimmermann", "get_distance_connected_cluster"):
-        record(name)
-    record("search_by_cost")
+    record(_auto, "get_distance_brouwer_zimmermann")
+    record(distances, "get_distance_connected_cluster")
+    record(distances, "search_by_cost")
     looked: list[str] = []
     monkeypatch.setattr(
         distances, "get_sector_map", _record_call(looked, "", distances.get_sector_map)

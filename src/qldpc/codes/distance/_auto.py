@@ -9,7 +9,8 @@ and its estimates.  This module holds the test of whether brute force is cheap,
 that switches to a Brouwer-Zimmermann (BZ) search once that is predicted to cost less.  The rule
 decides only from results that are the same on any number of threads, since both searches can run
 on several threads (``brouwer_zimmermann_code.md#sec-requirements`` and
-``connected_cluster.md#sec-requirements``).
+``connected_cluster.md#sec-requirements``).  The module also holds ``search_by_brouwer_zimmermann``,
+a BZ search of a ``BrouwerZimmermannProblem`` in the weights of its searched words.
 """
 
 from __future__ import annotations
@@ -124,19 +125,35 @@ def search_by_cost(
             # Switch to a BZ search with the full tuning, which starts again, capped by the probe's
             # bound.
             if _should_switch(clusters, costs, probe_bound, state_cost):
-                return (
-                    get_distance_brouwer_zimmermann(
-                        brouwer_zimmermann_problem.sectors,
-                        cutoff=cutoff * scale,
-                        weight_divisor=brouwer_zimmermann_problem.weight_divisor,
-                        upper_bound=probe_bound * scale,
-                        get_automorphisms=brouwer_zimmermann_problem.get_automorphisms,
-                        tuning=tuning,
-                    )
-                    // scale
+                return search_by_brouwer_zimmermann(
+                    brouwer_zimmermann_problem,
+                    cutoff=cutoff,
+                    upper_bound=probe_bound,
+                    tuning=tuning,
                 )
         clusters.advance()
     return clusters.result
+
+
+def search_by_brouwer_zimmermann(
+    problem: BrouwerZimmermannProblem, *, cutoff: int, upper_bound: int | None, tuning: SearchTuning
+) -> int:
+    """Search a BZ problem, and return the distance in the weights of the searched words.
+
+    The BZ words weigh ``problem.weight_scale`` times the searched words that they stand for, so
+    the cutoff and the upper bound are scaled up, and the distance that the search returns is scaled
+    down.  Otherwise the arguments and the result are as for ``get_distance_brouwer_zimmermann``.
+    """
+    scale = problem.weight_scale
+    distance = get_distance_brouwer_zimmermann(
+        problem.sectors,
+        cutoff=cutoff * scale,
+        weight_divisor=problem.weight_divisor,
+        upper_bound=None if upper_bound is None else upper_bound * scale,
+        get_automorphisms=problem.get_automorphisms,
+        tuning=tuning,
+    )
+    return distance // scale
 
 
 class _BrouwerZimmermannCosts:

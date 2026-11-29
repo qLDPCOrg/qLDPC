@@ -16,8 +16,12 @@ import numpy.typing as npt
 from qldpc._binary import get_independent_rows, get_kernel, multiply_binary
 from qldpc.objects import PAULIS_XZ, Pauli, PauliXZ, PauliXZLike
 
-from ._auto import BrouwerZimmermannProblem, is_cheap_to_enumerate, search_by_cost
-from ._brouwer_zimmermann.distance import get_distance_brouwer_zimmermann
+from ._auto import (
+    BrouwerZimmermannProblem,
+    is_cheap_to_enumerate,
+    search_by_brouwer_zimmermann,
+    search_by_cost,
+)
 from ._brute_force import get_nested_distance_brute_force
 from ._code_matrices import (
     as_binary_matrix,
@@ -634,7 +638,7 @@ def _search(
             for basis, labels in get_sector_bases()
         )
     if method == "brouwer_zimmermann":
-        return _search_by_brouwer_zimmermann(
+        return search_by_brouwer_zimmermann(
             _get_brouwer_zimmermann_problem(
                 get_sector_bases(), symplectic=symplectic, get_automorphisms=get_automorphisms
             ),
@@ -772,27 +776,6 @@ def _get_sector_bases(
         assert basis is not None
         bases.append(basis)
     return bases
-
-
-def _search_by_brouwer_zimmermann(
-    problem: BrouwerZimmermannProblem, *, cutoff: int, upper_bound: int | None, tuning: SearchTuning
-) -> int:
-    """Search a BZ problem, and return the distance in the weights of the original words.
-
-    The BZ words weigh ``problem.weight_scale`` times the original words that they stand for, so
-    the cutoff and the upper bound are scaled up, and the distance that the search returns is scaled
-    down.  Otherwise the arguments and the result are as for ``get_distance_brouwer_zimmermann``.
-    """
-    scale = problem.weight_scale
-    distance = get_distance_brouwer_zimmermann(
-        problem.sectors,
-        cutoff=cutoff * scale,
-        weight_divisor=problem.weight_divisor,
-        upper_bound=None if upper_bound is None else upper_bound * scale,
-        get_automorphisms=problem.get_automorphisms,
-        tuning=tuning,
-    )
-    return distance // scale
 
 
 def _search_by_brute_force(
