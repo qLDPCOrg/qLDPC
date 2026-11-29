@@ -11,6 +11,7 @@ import math
 import threading
 import unittest.mock
 from collections.abc import Callable, Iterator
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -920,11 +921,11 @@ def test_taking_the_overlaps_of_all_symbols_at_once_changes_no_state(
     A state takes the overlaps of all symbols in one pass if its number of unsatisfied checks times
     the average number of entries of a check exceeds the number of symbols, and clears the repairs
     of all symbols if its unsatisfied checks have at least as many entries as there are symbols
-    (see ``_get_branches``).  The states of the Golay problem padded with one variable in no check
-    often do both, and those of the problem padded with as many such variables as the checks have
-    entries never do, as only the former take the overlaps of padded variables.  The padded
-    variables are excluded, and come last, so each adds a root whose one state has an empty
-    syndrome and no witness, and changes nothing else.
+    (see ``_weigh_unsatisfied_checks`` and ``_allow_viable_symbols``).  The states of the Golay
+    problem padded with one variable in no check often do both, and those of the problem padded with
+    as many such variables as the checks have entries never do, as only the former take the overlaps
+    of padded variables.  The padded variables are excluded, and come last, so each adds a root
+    whose one state has an empty syndrome and no witness, and changes nothing else.
 
     It checks "Reuse an overlap or a repair only within the state that computed it" of
     ``connected_cluster.md#sec-requirements``.
@@ -2539,6 +2540,23 @@ def test_a_syndrome_query_leaves_no_state_for_later_roots() -> None:
         assert search_from([-1, root], syndrome) == search_from([root], no_syndrome)
 
 
+def test_each_root_leaves_the_variables_below_it_unblocked_for_later_roots() -> None:
+    """Roots in decreasing rank visit the states that each visits alone.
+
+    A root blocks the variables of lower rank than its own, and unblocks them before the next root,
+    which may rank lower and so branch on them (``connected_cluster.md#sec-depth-first-search``).
+    Distance searches take their roots in increasing rank, so the roots here are sorted by
+    decreasing rank.  The X sector of the surface code of distance 3 has no witness within limit 2,
+    so every root runs.
+    """
+    search = get_search(*get_sectors(codes.SurfaceCode(3))[0])
+    roots = search._roots[np.argsort(search._ranks[search._roots])[::-1]]
+    support, item_states, *_ = run_search_supports(search, roots, 2)
+    assert not len(support)
+    alone = [int(run_search_supports(search, [root], 2)[1][0]) for root in roots]
+    assert item_states.tolist() == alone and sum(alone) > 0
+
+
 @pytest.mark.parametrize("name", ["nested-restrictions", "five-qubit-state"])
 def test_memoizing_changes_no_result_or_count_of_states(name: str) -> None:
     """Memoizing changes neither the support that a query returns nor its number of states.
@@ -2562,3 +2580,84 @@ def test_memoizing_changes_no_result_or_count_of_states(name: str) -> None:
             # Stale memos, such as those of a search from root 0, would likely change the count.
             assert results[0][0].tolist() == results[1][0].tolist()
             assert np.array_equal(results[0][1], results[1][1])
+
+
+####################################################################################################
+# branches of a state
+
+
+def test_memoized_weights_of_unsatisfied_checks_give_the_bound_y(
+    pytestconfig: pytest.Config,
+) -> None:
+    """The weights of the unsatisfied checks prune a state exactly when the bound Y does.
+
+    Each unsatisfied check ``c`` weighs ``1 / m_c``, for the largest overlap ``m_c`` of an available
+    symbol of ``c``, and a state is pruned if a check has no available symbol or the total ``Y`` of
+    the weights exceeds the slack (``connected_cluster.md#sec-pruning``).  The oracle counts
+    overlaps and sums the weights as fractions, and each state is weighed with the largest slack
+    below ``Y`` and the least slack at or above it.  Most symbols are in no check, so that each
+    state takes the overlap of each symbol of its unsatisfied checks on its own, and memoizes it.
+    The states share their memos, with a new stamp for each call, so a memo reused across calls
+    would likely fail the test.
+    """
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    num_checks, num_symbols, num_unpadded = 12, 60, 10
+    checks = np.zeros((num_checks, num_symbols), dtype=np.uint8)
+    checks[:, :num_unpadded] = rng.random((num_checks, num_unpadded)) < 0.3
+    checks[np.arange(num_checks), rng.integers(num_unpadded, size=num_checks)] = 1
+    positions = [np.flatnonzero(row) for row in checks]
+    check_starts = np.cumsum([0] + [len(row) for row in positions], dtype=np.int64)
+    check_symbols = np.concatenate(positions).astype(np.int64)
+    symbol_masks = pack_bits(checks.T.copy())
+    scale = math.lcm(*range(1, num_checks + 1))
+    inverse_overlaps = np.array(
+        [0] + [scale // k for k in range(1, num_checks + 1)], dtype=np.int64
+    )
+    workspace = cs._BranchWorkspace(
+        check_weights=np.zeros(num_checks, dtype=np.int64),
+        branch_repairs=np.zeros(num_symbols, dtype=np.int64),
+        symbol_overlaps=np.zeros(num_symbols, dtype=np.int64),
+        symbol_repairs=np.zeros(num_symbols, dtype=np.int64),
+        memos=np.zeros((2, num_symbols), dtype=np.int64),
+    )
+    stamp = 0
+    outcomes = set()
+    for _ in range(40):
+        # A state at depth 0 with a random nonempty syndrome, whose symbols are available (level 0)
+        # or blocked.
+        unsatisfied = np.zeros(num_checks, dtype=np.uint8)
+        while not unsatisfied.any():
+            unsatisfied = np.asarray(rng.random(num_checks) < 0.4, dtype=np.uint8)
+        syndromes = pack_bits(unsatisfied[None, :])
+        levels = np.where(rng.random(num_symbols) < 0.3, cs._BLOCKED, 0).astype(np.int64)
+
+        # Weigh each unsatisfied check by brute force.
+        rows = checks[unsatisfied == 1].astype(bool)
+        overlaps = rows.sum(axis=0)
+        available = [row & (levels == 0) for row in rows]
+        has_empty_check = not all(symbols.any() for symbols in available)
+        bound = sum(
+            Fraction(1, int(overlaps[symbols].max())) for symbols in available if symbols.any()
+        )
+
+        for slack in (math.ceil(bound) - 1, math.ceil(bound)):
+            stamp += 1
+            branch_check, total_weight, _ = cs._weigh_unsatisfied_checks(
+                check_starts,
+                check_symbols,
+                symbol_masks,
+                levels,
+                0,
+                syndromes,
+                1,
+                0,
+                slack,
+                inverse_overlaps,
+                workspace,
+                stamp,
+            )
+            pruned = has_empty_check or bound > slack
+            outcomes.add(pruned)
+            assert (branch_check < 0) == pruned
+            assert pruned or total_weight == bound * scale
+    assert outcomes == {False, True}

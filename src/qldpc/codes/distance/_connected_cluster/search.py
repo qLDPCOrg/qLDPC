@@ -150,9 +150,8 @@ class _BranchWorkspace(NamedTuple):
         symbol_repairs: An entry for each symbol, for its repair, which a state that restricts its
             subtree writes and reads.
         memos: The memos of overlaps, two rows with no columns if states do not memoize, or with
-            a column for each symbol.  For each symbol, row 0 holds the stamp of the call of
-            ``_get_branches`` that last computed its overlap, and row 1 that overlap.  Repairs have
-            no memos.
+            a column for each symbol.  For each symbol, row 0 holds the stamp of the last state that
+            computed its overlap, and row 1 that overlap.  Repairs have no memos.
     """
 
     check_weights: npt.NDArray[np.int64]
@@ -1251,7 +1250,7 @@ def _search_supports(
     # that restricts its subtree sets restricts[depth], since it may allow no symbols, and allows
     # allowances[allowance_starts[depth] : allowance_starts[depth + 1]].  Room for every state to
     # allow every symbol would be large under a large cutoff, so allowances grows as needed.  A
-    # state also writes one entry past the symbols that it allows (see _get_branches), so
+    # state may also write one entry past the symbols that it allows (see _allow_viable_symbols), so
     # allowances keeps room for one more.
     syndromes = np.zeros((max_weight + 1, num_words), dtype=np.uint64)
     support = np.empty(max_weight + 1, dtype=np.int64)
@@ -1286,6 +1285,9 @@ def _search_supports(
     num_counted = 0
     for item in range(len(roots)):
         root = roots[item]
+        # Take the path of the item, or the path to resume.  This stays inline: an inlined helper
+        # would count references to the arrays of the work items, which threads share, and the code
+        # applies no rule that a test of its own would check.
         if item == 0 and len(resume):
             path_length = len(resume)
             route[:path_length] = resume
@@ -1327,10 +1329,7 @@ def _search_supports(
             num_restrictions += restricts[0]
         else:
             # Block the variables of lower rank than the root, and branch on its available values.
-            for variable in range(num_variables):
-                if ranks[variable] < ranks[root]:
-                    for value in range(num_values):
-                        levels[value * num_variables + variable] += _BLOCKED
+            _shift_lower_ranks(levels, ranks, root, _BLOCKED)
             num_branches[0] = 0
             for value in range(num_values):
                 if levels[value * num_variables + root] == 0:
@@ -1357,7 +1356,9 @@ def _search_supports(
 
             # Leave the state once it has tried every branch, or every branch before its limit on
             # the path of the item, and release the symbols that it tried or did not allow.  The
-            # states that its parent enters next do not replay the path, so they are counted.
+            # states that its parent enters next do not replay the path, so they are counted.  This
+            # stays inline: an inlined helper would count references to the arrays of the stack as
+            # each state leaves, and the code applies no rule that a test of its own would check.
             if cursors[depth] >= min(num_branches[depth], limits[depth]):
                 for index in range(cursors[depth]):
                     levels[branches[depth, index]] -= _BLOCKED
@@ -1380,9 +1381,7 @@ def _search_supports(
             # Stop once enough states are counted, outside the replay of the path, and return the
             # branch of each state of the stack and the next branch of the last state as a path.
             if num_counted >= max_states and depth + 1 >= replay_depth:
-                stop_path = cursors[: depth + 1].copy()
-                stop_path[:depth] -= 1
-                stop_ends = np.minimum(limits[: depth + 1], num_branches[: depth + 1])
+                stop_path, stop_ends = _get_stop_path(cursors, limits, num_branches, depth)
                 return (
                     np.empty(0, dtype=np.int64),
                     item_states[: item + 1],
@@ -1418,12 +1417,7 @@ def _search_supports(
 
             # At the frontier depth, list the state rather than enter it.
             if depth + 1 == frontier_depth:
-                if num_listed == len(frontier):
-                    larger = np.empty((2 * len(frontier) + 16, frontier.shape[1]), dtype=np.int64)
-                    larger[:num_listed] = frontier[:num_listed]
-                    frontier = larger
-                frontier[num_listed, 0] = item
-                frontier[num_listed, 1:] = cursors[:frontier_depth] - 1
+                frontier = _list_frontier_state(frontier, num_listed, item, cursors)
                 num_listed += 1
                 continue
 
@@ -1478,10 +1472,7 @@ def _search_supports(
 
         # Unblock the variables of lower rank than the root.
         if root >= 0:
-            for variable in range(num_variables):
-                if ranks[variable] < ranks[root]:
-                    for value in range(num_values):
-                        levels[value * num_variables + variable] -= _BLOCKED
+            _shift_lower_ranks(levels, ranks, root, -_BLOCKED)
     return (
         np.empty(0, dtype=np.int64),
         item_states,
@@ -1491,11 +1482,13 @@ def _search_supports(
     )
 
 
-# Unlike the small helpers, _get_branches is long and has two call sites, but inlining it makes each
-# state up to about a tenth cheaper, for the cost of compiling its code at both sites.  It takes the
-# arrays of the check tables rather than their record.  At each state, reading the fields of a
-# record that is an argument of the search would count references to its arrays.  Reading those of
-# the workspace, which the search builds, counts none.
+# _get_branches has two call sites, but inlining it makes each state up to about a tenth cheaper,
+# for the cost of compiling its code at both sites.  It takes the arrays of the check tables rather
+# than their record, since reading a field of a record that is an argument of the search counts
+# references to its array.  Its helpers, one for each rule that it applies (the bound Y, viability,
+# and the order of branches) so that a test can check each rule alone, are inlined with it.  They
+# still count references to the arrays that they take at each state, including those of the check
+# tables, which threads share, at a cost of a few percent.
 @always_compiled(inline=True)
 def _get_branches(
     check_starts: npt.NDArray[np.int64],
@@ -1519,29 +1512,17 @@ def _get_branches(
     """Choose the branches of the state at ``depth``, whose syndrome is not empty, and count them.
 
     ``connected_cluster.md#sec-pruning`` says when the state is pruned, and when it allows only
-    viable symbols in its subtree.  A state that restricts its subtree raises the levels of the
-    symbols that it allows, lists them in ``allowances`` from ``allowance_starts[depth]``, and sets
-    ``restricts[depth]``.  It also writes the entry of ``allowances`` after the last symbol that it
-    allows.  The branches are the available symbols of the unsatisfied check with the fewest
-    available symbols, after any restriction.  They go to ``branches[depth]``, most repairing first.
-
-    A state visits each entry of its unsatisfied checks in passes that select rather than branch
-    where they can, since the processor would often mispredict a branch on whether a symbol is
-    available or viable (``connected_cluster.md#sec-cost``).  The state estimates the entries of its
-    unsatisfied checks as their number times the average number of entries of a check.  If the
-    estimate exceeds the number of symbols, it first takes the overlaps of all symbols in one pass
-    over the rows of ``symbol_masks``, and otherwise computes the overlap of each entry, once per
-    symbol if it memoizes.  A state that restricts its subtree clears the repairs of the symbols of
-    its unsatisfied checks, or of all symbols if these checks have at least as many entries as there
-    are symbols, and adds the weight of each unsatisfied check to the repair of each of its symbols.
-    Its branches reuse these repairs, and the branches of a state that does not restrict its subtree
-    compute their own.
+    viable symbols in its subtree.  The state weighs its unsatisfied checks with
+    ``_weigh_unsatisfied_checks``.  A state that restricts its subtree sets ``restricts[depth]``,
+    and allows the viable symbols with ``_allow_viable_symbols``.  The branches are the available
+    symbols of the unsatisfied check with the fewest available symbols, after any restriction.
+    ``_order_branches_by_repair`` writes them to ``branches[depth]``, most repairing first.
 
     Args:
         check_starts: As in ``_CheckTables``.
         check_symbols: As in ``_CheckTables``.
         symbol_masks: As in ``_CheckTables``.
-        levels: The level of each symbol (see the comment on levels in ``_search_supports``).
+        levels: The level of each symbol.  No symbol has the level ``available_level + 1``.
         available_level: The level of an available symbol.
         syndromes: The syndrome of the state at each depth, as a row of ``num_words`` 64-bit words.
         num_words: The number of words of a row of ``syndromes``.
@@ -1549,21 +1530,137 @@ def _get_branches(
         restricts: Whether the state at each depth restricts its subtree.
         allowance_starts: Where the symbols that the state at each depth allows start in
             ``allowances``.
-        allowances: The symbols that the states of the stack allow.
+        allowances: The symbols that the states of the stack allow, with room from
+            ``allowance_starts[depth]`` for an entry for each distinct symbol of the unsatisfied
+            checks, and one more.
         depth: The depth of the state.
         slack: The number of variables that the support can still take.
-        inverse_overlaps: As for ``_search_supports``.  The weights of the unsatisfied checks are
-            in units of ``1 / inverse_overlaps[1]``.
+        inverse_overlaps: Entry ``k`` is ``1 / k`` in units of ``1 / inverse_overlaps[1]``, rounded
+            down.  The weights of the unsatisfied checks are in these units.
         workspace: The scratch arrays of the state.  Its memos have no columns to turn
             memoizing off.
-        stamp: The stamp of this call, which no other call uses.
+        stamp: The stamp of this call, which is not zero, and which no other call uses.
         restrict_viable_symbols: Whether a state may allow only viable symbols in its subtree.
 
     Returns:
         The number of branches, which is zero if the state is pruned.
     """
-    check_weights, branch_repairs = workspace.check_weights, workspace.branch_repairs
-    symbol_overlaps, symbol_repairs = workspace.symbol_overlaps, workspace.symbol_repairs
+    # Weigh the unsatisfied checks, and choose the one with the fewest available symbols, unless the
+    # state is pruned.
+    branch_check, total_weight, num_entries = _weigh_unsatisfied_checks(
+        check_starts,
+        check_symbols,
+        symbol_masks,
+        levels,
+        available_level,
+        syndromes,
+        num_words,
+        depth,
+        slack,
+        inverse_overlaps,
+        workspace,
+        stamp,
+    )
+    if branch_check < 0:
+        return 0
+
+    # Symbols that flip no unsatisfied check repair nothing, so they are viable exactly when every
+    # symbol is.  If they are not, and restrict_viable_symbols is set, allow only the viable symbols
+    # of the unsatisfied checks, and choose the check with the fewest of them.
+    scale = inverse_overlaps[1]
+    restricted = restrict_viable_symbols and total_weight > (slack - 1) * scale
+    if restricted:
+        restricts[depth] = True
+        branch_check = _allow_viable_symbols(
+            check_starts,
+            check_symbols,
+            levels,
+            available_level,
+            syndromes,
+            num_words,
+            depth,
+            allowance_starts,
+            allowances,
+            total_weight - (slack - 1) * scale,
+            num_entries,
+            workspace,
+        )
+        if branch_check < 0:
+            return 0
+        # The allowed symbols are now the available ones.
+        available_level += 1
+
+    # Branch on the available symbols of the chosen check.
+    return _order_branches_by_repair(
+        check_starts,
+        check_symbols,
+        symbol_masks,
+        levels,
+        available_level,
+        syndromes,
+        num_words,
+        depth,
+        branch_check,
+        branches,
+        restricted,
+        workspace,
+    )
+
+
+@always_compiled(inline=True)
+def _weigh_unsatisfied_checks(
+    check_starts: npt.NDArray[np.int64],
+    check_symbols: npt.NDArray[np.int64],
+    symbol_masks: npt.NDArray[np.uint64],
+    levels: npt.NDArray[np.int64],
+    available_level: int,
+    syndromes: npt.NDArray[np.uint64],
+    num_words: int,
+    depth: int,
+    slack: int,
+    inverse_overlaps: npt.NDArray[np.int64],
+    workspace: _BranchWorkspace,
+    stamp: int,
+) -> tuple[int, int, int]:
+    """Weigh the unsatisfied checks at ``depth`` for the bound ``Y``, and return the chosen check.
+
+    The weights are those of the bound ``Y`` of ``connected_cluster.md#sec-pruning``: each
+    unsatisfied check ``c`` weighs ``inverse_overlaps[m_c]``, where ``m_c`` is the largest overlap
+    of an available symbol of ``c``, and an available symbol has the level ``available_level``.  The
+    state is pruned if an unsatisfied check has no available symbol, or if the total weight exceeds
+    ``slack`` times ``inverse_overlaps[1]``.  The weights go to ``workspace.check_weights``, by
+    check.  The chosen check is the first unsatisfied check, by index, with the fewest available
+    symbols.
+
+    The state visits each entry of its unsatisfied checks in passes that select rather than branch
+    where they can, since the processor would often mispredict a branch on whether a symbol is
+    available (``connected_cluster.md#sec-cost``).  It estimates the entries of its unsatisfied
+    checks as their number times the average number of entries of a check.  If the estimate exceeds
+    the number of symbols, it first takes the overlaps of all symbols in one pass over the rows of
+    ``symbol_masks``, into ``workspace.symbol_overlaps``.  Otherwise it computes the overlap of each
+    entry, once per symbol if ``workspace.memos`` has a column for each symbol.  A memo is reused
+    only by the call that stamped it.
+
+    Args:
+        check_starts: As in ``_CheckTables``.
+        check_symbols: As in ``_CheckTables``.
+        symbol_masks: As in ``_CheckTables``.
+        levels: The level of each symbol.
+        available_level: The level of an available symbol.
+        syndromes: The syndrome of the state at each depth, as a row of ``num_words`` 64-bit words.
+        num_words: The number of words of a row of ``syndromes``.
+        depth: The depth of the state, whose syndrome is not empty.
+        slack: The number of variables that the support can still take.
+        inverse_overlaps: Entry ``k`` is ``1 / k`` in units of ``1 / inverse_overlaps[1]``, rounded
+            down.  The weights of the unsatisfied checks are in these units.
+        workspace: The scratch arrays of the state.
+        stamp: The stamp of this call, which is not zero, and which no other call uses.
+
+    Returns:
+        The chosen check, or -1 if the state is pruned; and, if it is not pruned, the total weight
+        of the unsatisfied checks, and their number of entries.
+    """
+    check_weights, symbol_overlaps = workspace.check_weights, workspace.symbol_overlaps
     memos = workspace.memos
     scale = inverse_overlaps[1]
     num_symbols = len(symbol_overlaps)
@@ -1626,78 +1723,164 @@ def _get_branches(
                     largest_overlap = max(largest_overlap, overlap if available else 0)
                     count += available
             if count == 0:
-                return 0
+                return -1, 0, 0
             num_entries += check_starts[check + 1] - check_starts[check]
             check_weights[check] = inverse_overlaps[largest_overlap]
             total_weight += check_weights[check]
             # The total weight only grows, so prune the state as soon as it exceeds the slack.
             if total_weight > slack * scale:
-                return 0
+                return -1, 0, 0
             if count < fewest:
                 branch_check, fewest = check, count
+    return branch_check, total_weight, num_entries
 
-    # Symbols that flip no unsatisfied check repair nothing, so they are viable exactly when every
-    # symbol is.  If they are not, and restrict_viable_symbols is set, allow only the viable symbols
-    # of the unsatisfied checks, and count them in each check.
-    restricted = restrict_viable_symbols and total_weight > (slack - 1) * scale
-    if restricted:
-        restricts[depth] = True
 
-        # The repair of a symbol is the total weight of the unsatisfied checks that hold it, so
-        # clear the repairs of the symbols of these checks, or of all symbols if there are fewer,
-        # and add the weight of each check to each of its symbols.
-        if num_symbols <= num_entries:
-            symbol_repairs[:] = 0
-        else:
-            for word in range(num_words):
-                bits = syndromes[depth, word]
-                while bits:
-                    check = 64 * word + int(trailing_zeros_word(bits))
-                    bits &= bits - np.uint64(1)
-                    for position in range(check_starts[check], check_starts[check + 1]):
-                        symbol_repairs[check_symbols[position]] = 0
+@always_compiled(inline=True)
+def _allow_viable_symbols(
+    check_starts: npt.NDArray[np.int64],
+    check_symbols: npt.NDArray[np.int64],
+    levels: npt.NDArray[np.int64],
+    available_level: int,
+    syndromes: npt.NDArray[np.uint64],
+    num_words: int,
+    depth: int,
+    allowance_starts: npt.NDArray[np.int64],
+    allowances: npt.NDArray[np.int64],
+    least_repair: int,
+    num_entries: int,
+    workspace: _BranchWorkspace,
+) -> int:
+    """Allow the viable symbols of the unsatisfied checks at ``depth``, and return the chosen check.
+
+    This forbids the symbols that are not viable, as ``connected_cluster.md#sec-pruning`` describes.
+    The repair of a symbol is the total weight, in ``workspace.check_weights``, of the unsatisfied
+    checks that hold it, and goes to ``workspace.symbol_repairs`` for each symbol of these checks.
+    The repairs of other symbols may be cleared.  A symbol is viable if its repair is at least
+    ``least_repair``.  Each available viable symbol of an unsatisfied check is allowed once: its
+    level rises by one from ``available_level``, and it is listed in ``allowances`` from
+    ``allowance_starts[depth]``.  The entry of ``allowances`` after the last symbol allowed may also
+    be written, and ``allowance_starts[depth + 1]`` ends the list.  The state is pruned if an
+    unsatisfied check has no allowed symbol, and then the symbols allowed so far stay allowed and
+    listed.  Otherwise the chosen check is the first unsatisfied check, by index, with the fewest
+    allowed symbols.
+
+    Args:
+        check_starts: As in ``_CheckTables``.
+        check_symbols: As in ``_CheckTables``.
+        levels: The level of each symbol.  No symbol has the level ``available_level + 1``.
+        available_level: The level of an available symbol.
+        syndromes: The syndrome of the state at each depth, as a row of ``num_words`` 64-bit words.
+        num_words: The number of words of a row of ``syndromes``.
+        depth: The depth of the state.
+        allowance_starts: Where the symbols that the state at each depth allows start in
+            ``allowances``.
+        allowances: The symbols that the states of the stack allow, with room from
+            ``allowance_starts[depth]`` for an entry for each distinct symbol of the unsatisfied
+            checks, and one more.
+        least_repair: The least repair of a viable symbol.
+        num_entries: The number of entries of the unsatisfied checks, which the caller has
+            counted, and which decides whether to clear the repairs of all symbols.
+        workspace: The scratch arrays of the state, with the weights of the unsatisfied checks.
+
+    Returns:
+        The chosen check, or -1 if the state is pruned.
+    """
+    check_weights, symbol_repairs = workspace.check_weights, workspace.symbol_repairs
+
+    # The repair of a symbol is the total weight of the unsatisfied checks that hold it, so clear
+    # the repairs of the symbols of these checks, or of all symbols if there are no more symbols
+    # than entries, and add the weight of each check to each of its symbols.
+    if len(symbol_repairs) <= num_entries:
+        symbol_repairs[:] = 0
+    else:
         for word in range(num_words):
             bits = syndromes[depth, word]
             while bits:
                 check = 64 * word + int(trailing_zeros_word(bits))
                 bits &= bits - np.uint64(1)
-                weight = check_weights[check]
                 for position in range(check_starts[check], check_starts[check + 1]):
-                    symbol_repairs[check_symbols[position]] += weight
+                    symbol_repairs[check_symbols[position]] = 0
+    for word in range(num_words):
+        bits = syndromes[depth, word]
+        while bits:
+            check = 64 * word + int(trailing_zeros_word(bits))
+            bits &= bits - np.uint64(1)
+            weight = check_weights[check]
+            for position in range(check_starts[check], check_starts[check + 1]):
+                symbol_repairs[check_symbols[position]] += weight
 
-        # A symbol is viable if its repair is at least least_repair.  Allow each available viable
-        # symbol, once, by writing every symbol to the next entry of allowances and keeping only
-        # those allowed.
-        least_repair = total_weight - (slack - 1) * scale
-        allowance_end = allowance_starts[depth]
-        branch_check = -1
-        fewest = check_starts[-1] + 1
-        for word in range(num_words):
-            bits = syndromes[depth, word]
-            while bits:
-                check = 64 * word + int(trailing_zeros_word(bits))
-                bits &= bits - np.uint64(1)
-                count = 0
-                for position in range(check_starts[check], check_starts[check + 1]):
-                    symbol = check_symbols[position]
-                    allow = (levels[symbol] == available_level) & (
-                        symbol_repairs[symbol] >= least_repair
-                    )
-                    levels[symbol] += allow
-                    allowances[allowance_end] = symbol
-                    allowance_end += allow
-                    count += levels[symbol] == available_level + 1
-                if count == 0:
-                    allowance_starts[depth + 1] = allowance_end
-                    return 0
-                if count < fewest:
-                    branch_check, fewest = check, count
-        allowance_starts[depth + 1] = allowance_end
-        # The allowed symbols are now the available ones.
-        available_level += 1
+    # Allow each available viable symbol, once, by writing every symbol to the next entry of
+    # allowances and keeping only those allowed, which selects rather than branches
+    # (connected_cluster.md#sec-cost).  Count the allowed symbols of each check.
+    allowance_end = allowance_starts[depth]
+    branch_check = -1
+    fewest = check_starts[-1] + 1
+    for word in range(num_words):
+        bits = syndromes[depth, word]
+        while bits:
+            check = 64 * word + int(trailing_zeros_word(bits))
+            bits &= bits - np.uint64(1)
+            count = 0
+            for position in range(check_starts[check], check_starts[check + 1]):
+                symbol = check_symbols[position]
+                allow = (levels[symbol] == available_level) & (
+                    symbol_repairs[symbol] >= least_repair
+                )
+                levels[symbol] += allow
+                allowances[allowance_end] = symbol
+                allowance_end += allow
+                count += levels[symbol] == available_level + 1
+            if count == 0:
+                allowance_starts[depth + 1] = allowance_end
+                return -1
+            if count < fewest:
+                branch_check, fewest = check, count
+    allowance_starts[depth + 1] = allowance_end
+    return branch_check
 
-    # Branch on the available symbols of the chosen check, most repairing first
-    # (connected_cluster.md#sec-depth-first-search).
+
+@always_compiled(inline=True)
+def _order_branches_by_repair(
+    check_starts: npt.NDArray[np.int64],
+    check_symbols: npt.NDArray[np.int64],
+    symbol_masks: npt.NDArray[np.uint64],
+    levels: npt.NDArray[np.int64],
+    available_level: int,
+    syndromes: npt.NDArray[np.uint64],
+    num_words: int,
+    depth: int,
+    branch_check: int,
+    branches: npt.NDArray[np.int64],
+    restricted: bool,
+    workspace: _BranchWorkspace,
+) -> int:
+    """Write the available symbols of a check to ``branches[depth]``, most repairing first.
+
+    This is the order of the children of ``connected_cluster.md#sec-depth-first-search``.  Symbols
+    of equal repair keep their order in the check.  The repair of a symbol is its entry of
+    ``workspace.symbol_repairs`` if the state is ``restricted``, and otherwise the total weight, in
+    ``workspace.check_weights``, of the unsatisfied checks that it flips at ``depth``.
+
+    Args:
+        check_starts: As in ``_CheckTables``.
+        check_symbols: As in ``_CheckTables``.
+        symbol_masks: As in ``_CheckTables``.
+        levels: The level of each symbol.
+        available_level: The level of an available symbol.
+        syndromes: The syndrome of the state at each depth, as a row of ``num_words`` 64-bit words.
+        num_words: The number of words of a row of ``syndromes``.
+        depth: The depth of the state.
+        branch_check: The check on which the state branches.
+        branches: The branches of the state at each depth, a row for each.
+        restricted: Whether the repairs of the symbols of the check are in
+            ``workspace.symbol_repairs``.
+        workspace: The scratch arrays of the state.
+
+    Returns:
+        The number of branches.
+    """
+    check_weights, branch_repairs = workspace.check_weights, workspace.branch_repairs
+    symbol_repairs = workspace.symbol_repairs
     num_branches = 0
     for position in range(check_starts[branch_check], check_starts[branch_check + 1]):
         symbol = check_symbols[position]
@@ -1716,6 +1899,68 @@ def _get_branches(
         branch_repairs[index] = repair
         num_branches += 1
     return num_branches
+
+
+@always_compiled(inline=True)
+def _shift_lower_ranks(
+    levels: npt.NDArray[np.int64],
+    ranks: npt.NDArray[np.int64],
+    root: int,
+    change: int,
+) -> None:
+    """Add ``change`` to the level of each value of each variable of lower rank than a root.
+
+    This blocks or unblocks the variables that the search from the root forbids
+    (``connected_cluster.md#sec-depth-first-search``).
+    """
+    num_variables = len(ranks)
+    num_values = len(levels) // num_variables
+    for variable in range(num_variables):
+        if ranks[variable] < ranks[root]:
+            for value in range(num_values):
+                levels[value * num_variables + variable] += change
+
+
+@always_compiled(inline=True)
+def _get_stop_path(
+    cursors: npt.NDArray[np.int64],
+    limits: npt.NDArray[np.int64],
+    num_branches: npt.NDArray[np.int64],
+    depth: int,
+) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+    """The path and ends from which a search that stops at ``depth`` goes on.
+
+    The cursors of the states at smaller depths point past their branches, so the path holds each of
+    those cursors less one, followed by the cursor of the state at ``depth``, which is its next
+    branch.  The end of each state is the lesser of its limit and its number of branches.
+    """
+    stop_path = cursors[: depth + 1].copy()
+    stop_path[:depth] -= 1
+    stop_ends = np.minimum(limits[: depth + 1], num_branches[: depth + 1])
+    return stop_path, stop_ends
+
+
+@always_compiled(inline=True)
+def _list_frontier_state(
+    frontier: npt.NDArray[np.int64],
+    num_listed: int,
+    item: int,
+    cursors: npt.NDArray[np.int64],
+) -> npt.NDArray[np.int64]:
+    """List a state at the frontier depth in ``frontier``, and return the frontier.
+
+    ``frontier`` has a column for the index of an item, and one for each depth smaller than that of
+    the state.  Row ``num_listed`` gets the index of the item of the state, and the branch of the
+    state at each smaller depth, whose cursor points past that branch.  A full ``frontier`` is first
+    copied to a larger one, which is returned instead.
+    """
+    if num_listed == len(frontier):
+        larger = np.empty((2 * len(frontier) + 16, frontier.shape[1]), dtype=np.int64)
+        larger[:num_listed] = frontier[:num_listed]
+        frontier = larger
+    frontier[num_listed, 0] = item
+    frontier[num_listed, 1:] = cursors[: frontier.shape[1] - 1] - 1
+    return frontier
 
 
 @always_compiled(inline=True)
