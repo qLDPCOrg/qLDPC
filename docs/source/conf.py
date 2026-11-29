@@ -44,13 +44,16 @@ extensions = [
 # for each entry, which duplicates the attribute that AutoAPI documents for the dataclass field.
 napoleon_use_ivar = True
 
-# Link to a Markdown document of the repository, so that the address of the repository is written
-# only here: a guide by its path under src/qldpc/, as in
+# the revision that the site documents: the commit that Read the Docs builds, or else main
+_REVISION = os.environ.get("READTHEDOCS_GIT_COMMIT_HASH") or "main"
+
+# Link to a document of the repository on GitHub, at the revision that the site documents, so that
+# the address of the repository is written only here: a guide by its path under src/qldpc/, as in
 # :guide:`codes/distance/brouwer_zimmermann.md#sec-completion-tables`, and any other document by its
 # path from the root of the repository, as in :repo:`experiments/README.md`.
 extlinks = {
-    "guide": ("https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/%s", "%s"),
-    "repo": ("https://github.com/qLDPCOrg/qLDPC/blob/main/%s", "%s"),
+    "guide": (f"https://github.com/qLDPCOrg/qLDPC/blob/{_REVISION}/src/qldpc/%s", "%s"),
+    "repo": (f"https://github.com/qLDPCOrg/qLDPC/blob/{_REVISION}/%s", "%s"),
 }
 
 # use the pre-executed outputs in notebooks

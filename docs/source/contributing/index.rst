@@ -21,7 +21,7 @@ AI-assisted changes must meet the same standards as other changes.
 :doc:`Decisions and recommendations <decisions>` describes how decisions are recommended and made.
 Maintainers and AI agents follow these pages; other contributors need not read them.
 The README states how :repo:`qLDPC uses AI assistants <README.md#sec-ai-usage>`.
-AI agents, including contributors' own, follow `AGENTS.md <https://github.com/qLDPCOrg/qLDPC/blob/main/AGENTS.md>`_.
+AI agents, including contributors' own, follow :repo:`AGENTS.md`.
 
 .. _kinds-of-change:
 
@@ -95,7 +95,7 @@ CI's exact environments and commands are in ``.github/workflows/``.
    * - ``python -m pytest src/qldpc/codes/distance --compile-search-setup``
      - Compiled run, as in CI: the distance tests, with the compiled-on-request functions compiled too
    * - ``python checks/build_docs.py``
-     - Strict Sphinx and notebook documentation build
+     - Strict Sphinx and notebook documentation build, from scratch
    * - ``python checks/all_.py``
      - Formatting, lint, mypy, ``coverage_.py``, and (on full runs) the docs build
 

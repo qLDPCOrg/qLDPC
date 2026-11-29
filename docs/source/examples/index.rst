@@ -1,7 +1,7 @@
 Examples
 ========
 
-These notebooks live in the `examples/ directory <https://github.com/qLDPCOrg/qLDPC/tree/main/examples>`_ of the repository.
+These notebooks live in the :repo:`examples/ directory <examples>` of the repository.
 They serve three purposes: an introduction to using ``qLDPC``, pedagogical material for learning about quantum error correction, and code you can copy and adapt for your own use case.
 
 Each notebook runs independently from a fresh kernel.
