@@ -170,7 +170,9 @@ class CosetLeaderSearch:
             self._connected_cluster_searches = _get_cluster_part_searches(x_rows, z_rows, tuning)
         else:
             self._brouwer_zimmermann_searches = get_css_searches(x_rows, z_rows, tuning)
-        self._pack_syndrome_maps(x_syndrome_map, z_syndrome_map)
+        self._map_columns, self._num_x_syndrome_bits, self._joint_map_columns = _pack_syndrome_maps(
+            x_syndrome_map, z_syndrome_map
+        )
 
     @property
     def num_qubits(self) -> int:
@@ -395,28 +397,6 @@ class CosetLeaderSearch:
         if num_bits and np.any(syndromes[:, -1] >> np.uint64(num_bits)):
             raise ValueError("A syndrome of the batch is out of range")
 
-    def _pack_syndrome_maps(
-        self, x_syndrome_map: npt.NDArray[np.uint8], z_syndrome_map: npt.NDArray[np.uint8]
-    ) -> None:
-        """Keep the maps of syndromes to the syndromes of X and Z parts, packed for the queries.
-
-        The maps are those of ``_split_css_stabilizers``.
-        """
-        # The batch queries read the packed columns of the maps.
-        self._map_columns = (
-            pack_bits(np.ascontiguousarray(x_syndrome_map.T)),
-            pack_bits(np.ascontiguousarray(z_syndrome_map.T)),
-        )
-
-        # Entry ``i`` of ``_joint_map_columns`` holds column ``i`` of the X map in its low
-        # ``_num_x_syndrome_bits`` bits, and that of the Z map above them.  So ``_split_syndrome``
-        # maps the syndrome of a single query by XORing the entries of its set bits, which is cheap
-        # for few set bits.
-        self._num_x_syndrome_bits = len(x_syndrome_map)
-        self._joint_map_columns = row_ints(
-            np.ascontiguousarray(np.vstack([x_syndrome_map, z_syndrome_map]).T)
-        )
-
     def _split_syndrome(self, syndrome: int) -> tuple[int, int]:
         """Map a syndrome for the given stabilizers to the syndromes of the parts of its errors."""
         part_syndromes = xor_selected(self._joint_map_columns, syndrome)
@@ -537,6 +517,30 @@ def _split_css_stabilizers(
     x_syndrome_map = multiply_binary(z_transform, z_combinations)
     z_syndrome_map = multiply_binary(x_transform, x_combinations)
     return x_rows, z_rows, x_syndrome_map, z_syndrome_map
+
+
+def _pack_syndrome_maps(
+    x_syndrome_map: npt.NDArray[np.uint8], z_syndrome_map: npt.NDArray[np.uint8]
+) -> tuple[tuple[npt.NDArray[np.uint64], npt.NDArray[np.uint64]], int, tuple[int, ...]]:
+    """Pack the maps of syndromes to the syndromes of X and Z parts.
+
+    The maps are those of ``_split_css_stabilizers``.
+
+    Returns:
+        ``(map_columns, num_x_syndrome_bits, joint_map_columns)``.  ``map_columns`` holds the
+        packed columns of the X map and of the Z map.  Entry ``i`` of ``joint_map_columns`` holds
+        column ``i`` of the X map in its low ``num_x_syndrome_bits`` bits, and that of the Z map
+        above them.  So XORing the entries of the set bits of a
+        syndrome maps it to the syndromes of both parts at once, which is cheap for few set bits.
+    """
+    map_columns = (
+        pack_bits(np.ascontiguousarray(x_syndrome_map.T)),
+        pack_bits(np.ascontiguousarray(z_syndrome_map.T)),
+    )
+    joint_map_columns = row_ints(
+        np.ascontiguousarray(np.vstack([x_syndrome_map, z_syndrome_map]).T)
+    )
+    return map_columns, len(x_syndrome_map), joint_map_columns
 
 
 def _get_cluster_pauli_search(
