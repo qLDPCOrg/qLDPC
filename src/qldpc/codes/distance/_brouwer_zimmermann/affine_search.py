@@ -243,33 +243,33 @@ def scan_coset_layer(
     offset: npt.NDArray[np.uint64],
     rows: npt.NDArray[np.uint64],
     width: int,
-    support: npt.NDArray[np.int64],
-    prefixes: npt.NDArray[np.uint64],
+    workspace: ScanWorkspace,
     best: int,
     cutoff: int,
-    representative: npt.NDArray[np.uint64],
 ) -> tuple[int, int]:
-    """Weigh the offset plus each sum of ``len(support)`` rows of one search basis of a coset.
+    """Weigh the offset plus each sum of ``len(workspace.support)`` rows of one basis of a coset.
 
     The words are packed with every column, and weigh their Hamming weight.  ``rows`` has shape
-    ``(num_rows, width)``, and ``1 <= len(support) <= num_rows``.  ``prefixes``, of at least
-    ``len(support)`` rows, and ``support`` are work space.  The scan copies each word lighter than
-    the best weight so far, which starts at ``best``, into ``representative``, and returns once that
-    weight is at most ``cutoff`` or the layer is complete.
+    ``(num_rows, width)``, and ``1 <= len(workspace.support) <= num_rows``.  ``workspace.prefixes``
+    has at least ``len(workspace.support)`` rows.  The scan copies each word lighter than the best
+    weight so far, which starts at ``best``, into ``workspace.representative``, and returns once
+    that weight is at most ``cutoff`` or the layer is complete.  It writes no
+    ``workspace.best_support``.
 
     Returns:
         The weight of the lightest word found, or ``best`` if none is lighter, and the number of
         words weighed.
     """
+    support, prefixes = workspace.support, workspace.prefixes
     prefixes[0] = offset
     support[0] = 0
     # Placeholders fill the arguments that ``_scan`` neither reads nor writes under the flags of
     # this call.
     best, _, weighed, _, _ = _scan(
         PackedBasis(rows, rows, 0, width),
-        ScanWorkspace(support, prefixes, representative, support),
+        workspace,
         NO_TABLES,
-        representative,
+        prefixes[0],
         support,
         0,
         best,
@@ -294,25 +294,24 @@ def scan_coset_layer_by_css_weight(
     offset: npt.NDArray[np.uint64],
     rows: npt.NDArray[np.uint64],
     width: int,
-    support: npt.NDArray[np.int64],
-    prefixes: npt.NDArray[np.uint64],
+    workspace: ScanWorkspace,
     best: int,
     cutoff: int,
     x_mask: npt.NDArray[np.uint64],
-    representative: npt.NDArray[np.uint64],
 ) -> tuple[int, int]:
     """Scan a layer as ``scan_coset_layer`` does, but weigh each word by its CSS weight.
 
     The CSS weight of a word is the larger of the Hamming weights of its X part, the bits that
     ``x_mask`` selects, and of its Z part, the other bits.
     """
+    support, prefixes = workspace.support, workspace.prefixes
     prefixes[0] = offset
     support[0] = 0
-    # Placeholders fill the arguments that ``_scan`` neither reads nor writes under the flags of
+    # A placeholder fills the argument that ``_scan`` neither reads nor writes under the flags of
     # this call.
     best, _, weighed, _, _ = _scan(
         PackedBasis(rows, rows, 0, width),
-        ScanWorkspace(support, prefixes, representative, support),
+        workspace,
         NO_TABLES,
         x_mask,
         support,
@@ -340,11 +339,9 @@ def scan_coset_layer_by_tails(
     tails: npt.NDArray[np.uint64],
     rank: int,
     width: int,
-    support: npt.NDArray[np.int64],
-    prefixes: npt.NDArray[np.uint64],
+    workspace: ScanWorkspace,
     best: int,
     cutoff: int,
-    best_support: npt.NDArray[np.int64],
 ) -> tuple[int, int]:
     """Scan a layer as ``scan_coset_layer`` does, but weigh each word by its pivot rows and tail.
 
@@ -352,21 +349,22 @@ def scan_coset_layer_by_tails(
     the tails of the rows, with shape ``(num_rows, width)``, and ``offset_tail`` that of the offset.
     A word weighs the number of its rows below ``rank`` plus the weight of its tail
     (``brouwer_zimmermann.md#sec-packed-enumeration``).  The scan copies the support of each lighter
-    word, rather than the word, into ``best_support``, of at least ``len(support)`` entries.  The
-    routes by tails of coset searches weigh words this way
+    word, rather than the word, into ``workspace.best_support``, and writes no
+    ``workspace.representative``.  The routes by tails of coset searches weigh words this way
     (``brouwer_zimmermann_code.md#sec-heuristics``).
 
     Returns:
         The weight of the lightest word found, or ``best`` if none is lighter, and the number of
         words weighed.
     """
+    support, prefixes = workspace.support, workspace.prefixes
     prefixes[0] = offset_tail
     support[0] = 0
     # Placeholders fill the arguments that ``_scan`` neither reads nor writes under the flags of
     # this call.
     best, _, weighed, _, _ = _scan(
         PackedBasis(tails, tails, rank, width),
-        ScanWorkspace(support, prefixes, prefixes[0], best_support),
+        workspace,
         NO_TABLES,
         prefixes[0],
         support,
@@ -394,19 +392,17 @@ def scan_coset_layer_by_tails_with_tables(
     tails: npt.NDArray[np.uint64],
     rank: int,
     width: int,
-    support: npt.NDArray[np.int64],
-    prefixes: npt.NDArray[np.uint64],
+    workspace: ScanWorkspace,
     best: int,
     cutoff: int,
     skip_bound: int,
     tables: CompletionTables,
-    best_support: npt.NDArray[np.int64],
 ) -> tuple[int, int, int]:
     """Scan a layer of one search basis of a coset by tails, skipping completions by tables.
 
     The scan weighs words as ``scan_coset_layer_by_tails`` does, in a layer of
-    ``2 <= len(support) <= num_rows`` rows, and ``scan_coset_layer_by_tails`` describes the shared
-    arguments.  ``tables`` are the completion tables of the tails of the rows, or
+    ``2 <= len(workspace.support) <= num_rows`` rows, and ``scan_coset_layer_by_tails`` describes
+    the shared arguments.  ``tables`` are the completion tables of the tails of the rows, or
     ``completion_bounds.NO_TABLES``, which skips nothing.  The scan skips the completions whose
     bound by the tables reaches the lesser of ``skip_bound`` and the best weight so far, as
     ``pair_steps`` of ``_scan`` describes (``brouwer_zimmermann.md#sec-completion-cosets``).  So it
@@ -418,13 +414,14 @@ def scan_coset_layer_by_tails_with_tables(
         The weight of the lightest word found, or ``best`` if none is lighter, and the numbers of
         words weighed and of supports skipped.
     """
+    support, prefixes = workspace.support, workspace.prefixes
     prefixes[0] = offset_tail
     support[0] = 0
     # Placeholders fill the arguments that ``_scan`` neither reads nor writes under the flags of
     # this call.
     best, _, weighed, _, skipped = _scan(
         PackedBasis(tails, tails, rank, width),
-        ScanWorkspace(support, prefixes, prefixes[0], best_support),
+        workspace,
         tables,
         prefixes[0],
         support,

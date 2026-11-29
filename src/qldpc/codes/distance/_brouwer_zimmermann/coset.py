@@ -1100,30 +1100,31 @@ def _scan_step(
         # The offset is zero on the pivot columns, so its tail has its Hamming weight.
         weight, ones = _get_weight(offsets[set_index], tables.x_mask, scale)
         return weight if scale == 0 else ones, 1, 0
-    support = workspace.support[:layer]
+    layer_workspace = affine_search.ScanWorkspace(
+        workspace.support[:layer],
+        workspace.prefixes,
+        workspace.representative,
+        workspace.best_support,
+    )
     if tails is None:
         if scale == 0:
             found, count = affine_search.scan_coset_layer_by_css_weight(
                 offsets[set_index],
                 tables.generators[set_index],
                 width,
-                support,
-                workspace.prefixes,
+                layer_workspace,
                 incumbent,
                 cutoff,
                 tables.x_mask,
-                workspace.representative,
             )
         else:
             found, count = affine_search.scan_coset_layer(
                 offsets[set_index],
                 tables.generators[set_index],
                 width,
-                support,
-                workspace.prefixes,
+                layer_workspace,
                 incumbent,
                 cutoff,
-                workspace.representative,
             )
         return found, count, 0
     layout = tails.layout
@@ -1139,24 +1140,20 @@ def _scan_step(
             tails.tails[set_index],
             ranks[set_index],
             width,
-            support,
-            workspace.prefixes,
+            layer_workspace,
             incumbent,
             cutoff,
             skip_bound,
             CompletionTables(tails.completion_tables[start:end], block_offsets, tails.block_bits),
-            workspace.best_support,
         )
     found, count = affine_search.scan_coset_layer_by_tails(
         offsets[set_index],
         tails.tails[set_index],
         ranks[set_index],
         width,
-        support,
-        workspace.prefixes,
+        layer_workspace,
         incumbent,
         cutoff,
-        workspace.best_support,
     )
     return found, count, 0
 
