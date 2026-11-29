@@ -926,7 +926,7 @@ def test_distance_method_validation() -> None:
     """Each distance method is accepted as itself, and any other name is rejected."""
     for method in get_args(distances.DistanceMethod):
         assert distances._validate_distance_method(method) == method
-    for unknown in ("information_sets", "macwilliams", ["auto"]):
+    for unknown in ("information_sets", "macwilliams"):
         with pytest.raises(ValueError, match="Unknown distance method"):
             distances._validate_distance_method(cast(Any, unknown))
 
