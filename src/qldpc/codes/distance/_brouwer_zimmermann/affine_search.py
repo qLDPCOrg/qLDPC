@@ -403,12 +403,12 @@ def scan_coset_layer_by_tails_with_tables(
     The scan weighs words as ``scan_coset_layer_by_tails`` does, in a layer of
     ``2 <= len(workspace.support) <= num_rows`` rows, and ``scan_coset_layer_by_tails`` describes
     the shared arguments.  ``tables`` are the completion tables of the tails of the rows, or
-    ``completion_bounds.NO_TABLES``, which skips nothing.  The scan skips the completions whose
-    bound by the tables reaches the lesser of ``skip_bound`` and the best weight so far, as
-    ``pair_steps`` of ``_scan`` describes (``brouwer_zimmermann.md#sec-completion-cosets``).  So it
-    skips no word lighter than both, but may skip words that weigh ``skip_bound`` or more, even if
-    they are lighter than the best weight.  With ``skip_bound`` at least ``best``, it skips only
-    completions that cannot lower the best weight.
+    ``completion_bounds.NO_TABLES``, which skips nothing.  Let the threshold be the lesser of
+    ``skip_bound`` and the current best weight, which starts at ``best``.  The scan skips the
+    completions whose lower bound, which the tables give as ``pair_steps`` of ``_scan`` describes,
+    reaches the threshold (``brouwer_zimmermann.md#sec-completion-cosets``).  If ``skip_bound`` is
+    at least ``best``, the threshold is always the current best weight, so the scan skips only
+    completions that cannot lower it.
 
     Returns:
         The weight of the lightest word found, or ``best`` if none is lighter, and the numbers of
