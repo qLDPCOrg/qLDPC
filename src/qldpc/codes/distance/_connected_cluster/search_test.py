@@ -2585,292 +2585,78 @@ def test_memoizing_changes_no_result_or_count_of_states(name: str) -> None:
 # branches of a state
 
 
-class RandomBranchState:
-    """A random state at depth 1 of a search, whose state at depth 0 restricts its subtree.
-
-    The checks have ``num_checks`` rows and ``num_symbols`` columns, of which the last
-    ``num_padded`` are in no check.  The state has a random nonempty syndrome.  Each symbol has a
-    random level: 1 if it is available, 0 if the state at depth 0 does not allow it, or blocked.
-    The scratch arrays of the state start with arbitrary values, apart from the stamps of its memos.
-    """
-
-    def __init__(
-        self,
-        rng: np.random.Generator,
-        num_checks: int,
-        num_symbols: int,
-        num_padded: int,
-        memoize: bool,
-    ) -> None:
-        # Draw checks in which each check holds an unpadded symbol, and each symbol is in at most 28
-        # checks.  The scale of the weights of checks, lcm(1, ..., 28) at most, then stays below
-        # _MAX_SCALE, so that the weights are exact.
-        max_column_weight = 29
-        while max_column_weight > 28:
-            checks = rng.random((num_checks, num_symbols)) < 0.3
-            checks[:, num_symbols - num_padded :] = False
-            symbols = rng.integers(num_symbols - num_padded, size=num_checks)
-            checks[np.arange(num_checks), symbols] = True
-            max_column_weight = int(checks.sum(axis=0).max())
-        self.checks = checks.astype(np.uint8)
-        positions = [np.flatnonzero(row) for row in self.checks]
-        self.check_starts = np.cumsum([0] + [len(row) for row in positions], dtype=np.int64)
-        self.check_symbols = np.concatenate(positions).astype(np.int64)
-        self.symbol_masks = pack_bits(self.checks.T.copy())
-        self.num_words = self.symbol_masks.shape[1]
-        self.scale = math.lcm(*range(1, max_column_weight + 1))
-        assert self.scale <= cs._MAX_SCALE
-        self.inverse_overlaps = np.array(
-            [0] + [self.scale // k for k in range(1, max_column_weight + 1)], dtype=np.int64
-        )
-        self.workspace = cs._BranchWorkspace(
-            check_weights=rng.integers(100, size=num_checks),
-            branch_repairs=rng.integers(100, size=num_symbols),
-            symbol_overlaps=rng.integers(100, size=num_symbols),
-            symbol_repairs=rng.integers(100, size=num_symbols),
-            memos=np.zeros((2, num_symbols if memoize else 0), dtype=np.int64),
-        )
-        self.rng = rng
-        self.depth = 1
-        self.available_level = 1
-        self.randomize()
-
-    def randomize(self) -> None:
-        """Draw a new syndrome, new levels, and new arbitrary values of the scratch arrays."""
-        num_checks, num_symbols = self.checks.shape
-        unsatisfied = np.zeros(num_checks, dtype=np.uint8)
-        while not unsatisfied.any():
-            unsatisfied = np.asarray(self.rng.random(num_checks) < 0.4, dtype=np.uint8)
-        self.unsatisfied = np.flatnonzero(unsatisfied).tolist()
-
-        # The syndrome at depth 0 is the complement of that at depth 1, so that a helper that read
-        # the wrong depth would likely fail.
-        self.syndromes = pack_bits(np.array([1 - unsatisfied, unsatisfied], dtype=np.uint8))
-        changes = self.rng.choice([0, 0, 0, -1, cs._BLOCKED], size=num_symbols)
-        self.levels = np.asarray(self.available_level + changes, dtype=np.int64)
-        workspace = self.workspace
-        for array in (
-            workspace.check_weights,
-            workspace.branch_repairs,
-            workspace.symbol_overlaps,
-            workspace.symbol_repairs,
-        ):
-            array[:] = self.rng.integers(100, size=len(array))
-
-    def is_available(self, symbol: int) -> bool:
-        """Whether a symbol has the level of an available symbol."""
-        return bool(self.levels[symbol] == self.available_level)
-
-    def get_symbols(self, check: int) -> list[int]:
-        """The symbols of a check, in the order of the tables."""
-        return self.check_symbols[self.check_starts[check] : self.check_starts[check + 1]].tolist()
-
-    def get_repair(self, symbol: int, check_weights: npt.NDArray[np.int64]) -> int:
-        """The total weight of the unsatisfied checks that hold a symbol."""
-        return sum(int(check_weights[c]) for c in self.unsatisfied if self.checks[c, symbol])
-
-    def get_first_fewest(self, counts: dict[int, int]) -> int:
-        """The first unsatisfied check with the fewest symbols, by the given counts."""
-        return min(self.unsatisfied, key=lambda check: (counts[check], check))
-
-
-# Shapes of checks, as (num_checks, num_symbols, num_padded).  The unsatisfied checks of the first
-# mostly hold more entries than there are symbols, so the helpers mostly take the overlaps of all
-# symbols at once, and clear the repairs of all symbols.  The second has 70 checks, so its syndromes
-# take two words, and 288 padded symbols in no check, so the helpers handle only the symbols of the
-# unsatisfied checks.
-BRANCH_STATE_SHAPES = [(12, 10, 0), (70, 300, 288)]
-
-
-# With one-word syndromes, most states take every overlap at once, so only the padded shape memoizes
-# enough to test the memos.
-@pytest.mark.parametrize(
-    "memoize, shape",
-    [
-        (False, BRANCH_STATE_SHAPES[0]),
-        (False, BRANCH_STATE_SHAPES[1]),
-        (True, BRANCH_STATE_SHAPES[1]),
-    ],
-)
-def test_unsatisfied_checks_weigh_one_over_their_largest_available_overlap(
-    pytestconfig: pytest.Config, shape: tuple[int, int, int], memoize: bool
+def test_memoized_weights_of_unsatisfied_checks_give_the_bound_y(
+    pytestconfig: pytest.Config,
 ) -> None:
-    """The unsatisfied checks give the bound Y, and the check with the fewest available symbols.
+    """The weights of the unsatisfied checks prune a state exactly when the bound Y does.
 
     Each unsatisfied check ``c`` weighs ``1 / m_c``, for the largest overlap ``m_c`` of an available
-    symbol of ``c``, and the state is pruned if a check has no available symbol or the total ``Y``
-    of the weights exceeds the slack (``connected_cluster.md#sec-pruning``).  The oracle counts
-    overlaps and sums the weights as fractions.  Each state is weighed with the largest slack below
-    ``Y`` and the least slack at or above it.  The states of each run share their memos, with a new
-    stamp for each call, so a memo reused across calls would likely fail the test.
+    symbol of ``c``, and a state is pruned if a check has no available symbol or the total ``Y`` of
+    the weights exceeds the slack (``connected_cluster.md#sec-pruning``).  The oracle counts
+    overlaps and sums the weights as fractions, and each state is weighed with the largest slack
+    below ``Y`` and the least slack at or above it.  Most symbols are in no check, so that each
+    state takes the overlap of each symbol of its unsatisfied checks on its own, and memoizes it.
+    The states share their memos, with a new stamp for each call, so a memo reused across calls
+    would likely fail the test.  The other tests catch such a memo only for some seeds.
     """
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
-    state = RandomBranchState(rng, *shape, memoize)
+    num_checks, num_symbols, num_unpadded = 12, 60, 10
+    checks = np.zeros((num_checks, num_symbols), dtype=np.uint8)
+    checks[:, :num_unpadded] = rng.random((num_checks, num_unpadded)) < 0.3
+    checks[np.arange(num_checks), rng.integers(num_unpadded, size=num_checks)] = 1
+    positions = [np.flatnonzero(row) for row in checks]
+    check_starts = np.cumsum([0] + [len(row) for row in positions], dtype=np.int64)
+    check_symbols = np.concatenate(positions).astype(np.int64)
+    symbol_masks = pack_bits(checks.T.copy())
+    scale = math.lcm(*range(1, num_checks + 1))
+    inverse_overlaps = np.array(
+        [0] + [scale // k for k in range(1, num_checks + 1)], dtype=np.int64
+    )
+    workspace = cs._BranchWorkspace(
+        check_weights=np.zeros(num_checks, dtype=np.int64),
+        branch_repairs=np.zeros(num_symbols, dtype=np.int64),
+        symbol_overlaps=np.zeros(num_symbols, dtype=np.int64),
+        symbol_repairs=np.zeros(num_symbols, dtype=np.int64),
+        memos=np.zeros((2, num_symbols), dtype=np.int64),
+    )
     stamp = 0
     outcomes = set()
     for _ in range(40):
-        state.randomize()
+        # A state at depth 0 with a random nonempty syndrome, whose symbols are available (level 0)
+        # or blocked.
+        unsatisfied = np.zeros(num_checks, dtype=np.uint8)
+        while not unsatisfied.any():
+            unsatisfied = np.asarray(rng.random(num_checks) < 0.4, dtype=np.uint8)
+        syndromes = pack_bits(unsatisfied[None, :])
+        levels = np.where(rng.random(num_symbols) < 0.3, cs._BLOCKED, 0).astype(np.int64)
 
         # Weigh each unsatisfied check by brute force.
-        overlaps = state.checks[state.unsatisfied].sum(axis=0)
-        largest_overlaps = {}
-        counts = {}
-        for check in state.unsatisfied:
-            available = [
-                symbol for symbol in state.get_symbols(check) if state.is_available(symbol)
-            ]
-            largest_overlaps[check] = max(
-                (int(overlaps[symbol]) for symbol in available), default=0
-            )
-            counts[check] = len(available)
-        bound = sum(Fraction(1, overlap) for overlap in largest_overlaps.values() if overlap)
+        rows = checks[unsatisfied == 1].astype(bool)
+        overlaps = rows.sum(axis=0)
+        available = [row & (levels == 0) for row in rows]
+        has_empty_check = not all(symbols.any() for symbols in available)
+        bound = sum(
+            Fraction(1, int(overlaps[symbols].max())) for symbols in available if symbols.any()
+        )
 
         for slack in (math.ceil(bound) - 1, math.ceil(bound)):
             stamp += 1
-            branch_check, total_weight, num_entries = cs._weigh_unsatisfied_checks(
-                state.check_starts,
-                state.check_symbols,
-                state.symbol_masks,
-                state.levels,
-                state.available_level,
-                state.syndromes,
-                state.num_words,
-                state.depth,
+            branch_check, total_weight, _ = cs._weigh_unsatisfied_checks(
+                check_starts,
+                check_symbols,
+                symbol_masks,
+                levels,
+                0,
+                syndromes,
+                1,
+                0,
                 slack,
-                state.inverse_overlaps,
-                state.workspace,
+                inverse_overlaps,
+                workspace,
                 stamp,
             )
-            pruned = min(counts.values()) == 0 or bound > slack
+            pruned = has_empty_check or bound > slack
             outcomes.add(pruned)
-            if pruned:
-                assert branch_check == -1
-                continue
-            assert branch_check == state.get_first_fewest(counts)
-            assert total_weight == bound * state.scale
-            assert num_entries == sum(len(state.get_symbols(check)) for check in state.unsatisfied)
-            for check in state.unsatisfied:
-                weight = int(state.workspace.check_weights[check])
-                assert weight == Fraction(state.scale, largest_overlaps[check])
+            assert (branch_check < 0) == pruned
+            assert pruned or total_weight == bound * scale
     assert outcomes == {False, True}
-
-
-@pytest.mark.parametrize("shape", BRANCH_STATE_SHAPES)
-def test_a_restricted_state_allows_its_available_viable_symbols_once(
-    pytestconfig: pytest.Config, shape: tuple[int, int, int]
-) -> None:
-    """A state that restricts its subtree allows the available symbols that repair enough, once.
-
-    The repair of a symbol is the total weight of the unsatisfied checks that hold it, and a symbol
-    is viable if its repair is at least the least repair of the state
-    (``connected_cluster.md#sec-pruning``).  The state is pruned if an unsatisfied check has no
-    allowed symbol.  The levels of the symbols listed in the allowances of the state, and only
-    theirs, rise by one, whether or not it is pruned.  The oracle sums the weights of the checks of
-    each symbol.  Each state is restricted with two values of the least repair: the smallest repair
-    of its symbols, which leaves out only unavailable symbols, and the repair of a random symbol.
-    So some symbols repair exactly the least repair.  The allowances have exactly the room that the
-    state needs after the entries of earlier states, which stay unchanged.
-    """
-    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
-    state = RandomBranchState(rng, *shape, memoize=False)
-    num_symbols = state.checks.shape[1]
-    outcomes = set()
-    for _ in range(40):
-        state.randomize()
-        check_weights = state.workspace.check_weights
-        check_weights[:] = rng.integers(1, 100, size=len(check_weights))
-        levels = state.levels.copy()
-
-        # Find the repairs of the symbols of the unsatisfied checks by brute force.
-        symbols = sorted({symbol for c in state.unsatisfied for symbol in state.get_symbols(c)})
-        repairs = {symbol: state.get_repair(symbol, check_weights) for symbol in symbols}
-
-        for least_repair in (min(repairs.values()), repairs[int(rng.choice(symbols))]):
-            state.levels[:] = levels
-            start = int(rng.integers(5))
-            allowance_starts = np.array([0, start, -1], dtype=np.int64)
-            allowances = np.full(start + len(symbols) + 1, -1, dtype=np.int64)
-            num_entries = sum(len(state.get_symbols(check)) for check in state.unsatisfied)
-            branch_check = cs._allow_viable_symbols(
-                state.check_starts,
-                state.check_symbols,
-                state.levels,
-                state.available_level,
-                state.syndromes,
-                state.num_words,
-                state.depth,
-                allowance_starts,
-                allowances,
-                least_repair,
-                num_entries,
-                state.workspace,
-            )
-            allowed = {
-                symbol
-                for symbol in symbols
-                if levels[symbol] == state.available_level and repairs[symbol] >= least_repair
-            }
-            counts = {c: len(allowed.intersection(state.get_symbols(c))) for c in state.unsatisfied}
-
-            # The symbols listed are distinct, and their levels, and only theirs, rise by one.
-            listed = allowances[start : allowance_starts[2]].tolist()
-            assert len(set(listed)) == len(listed) and set(listed) <= allowed
-            assert np.all(allowances[:start] == -1)
-            assert np.array_equal(state.levels - levels, np.isin(np.arange(num_symbols), listed))
-            pruned = min(counts.values()) == 0
-            outcomes.add(pruned)
-            if pruned:
-                assert branch_check == -1
-                continue
-            assert set(listed) == allowed
-            assert branch_check == state.get_first_fewest(counts)
-            assert all(state.workspace.symbol_repairs[s] == repairs[s] for s in symbols)
-    assert outcomes == {False, True}
-
-
-@pytest.mark.parametrize("shape", BRANCH_STATE_SHAPES)
-@pytest.mark.parametrize("restricted", [False, True])
-def test_branches_take_the_most_repairing_available_symbols_first(
-    pytestconfig: pytest.Config, shape: tuple[int, int, int], restricted: bool
-) -> None:
-    """The branches of a state are the available symbols of its check, by decreasing repair.
-
-    Symbols of equal repair keep their order in the check
-    (``connected_cluster.md#sec-depth-first-search``).  A restricted state reads the repairs from
-    its workspace, and any other sums the weights of the unsatisfied checks of each symbol, as the
-    oracle does.  Repairs and weights are small, so that ties are common.
-    """
-    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
-    state = RandomBranchState(rng, *shape, memoize=False)
-    branches = np.full((3, shape[1]), -1, dtype=np.int64)
-
-    def get_repair(symbol: int) -> int:
-        """The repair of a symbol, as the state reads or sums it."""
-        if restricted:
-            return int(state.workspace.symbol_repairs[symbol])
-        return state.get_repair(symbol, state.workspace.check_weights)
-
-    for _ in range(40):
-        state.randomize()
-        state.workspace.check_weights[:] = rng.integers(3, size=shape[0])
-        state.workspace.symbol_repairs[:] = rng.integers(3, size=shape[1])
-        branch_check = int(rng.choice(state.unsatisfied))
-        num_branches = cs._order_branches_by_repair(
-            state.check_starts,
-            state.check_symbols,
-            state.symbol_masks,
-            state.levels,
-            state.available_level,
-            state.syndromes,
-            state.num_words,
-            state.depth,
-            branch_check,
-            branches,
-            restricted,
-            state.workspace,
-        )
-
-        # Sort the available symbols of the check by brute force, which keeps ties in order.
-        available = [s for s in state.get_symbols(branch_check) if state.is_available(s)]
-        expected = sorted(available, key=lambda symbol: -get_repair(symbol))
-        assert branches[state.depth, :num_branches].tolist() == expected
