@@ -2,7 +2,7 @@ Writing standard
 ================
 
 This standard covers prose in comments, docstrings, documentation, and example notebooks, and where each kind of documentation belongs.
-The :ref:`code standard <simplicity-and-clarity>` covers names and the comments that outline long blocks of code.
+The `code standard <code.rst#simplicity-and-clarity>`__ covers names and the comments that outline long blocks of code.
 
 Prose style
 -----------
@@ -40,19 +40,19 @@ Prose style
 * Python comments and docstrings use ordinary paragraphs: separate sentences with two spaces and fill lines to the 100-column limit.
 * Keep one prose sentence per physical source line in repository ``.rst`` and ``.md`` files and notebook Markdown cells.
   Put ``First sentence.`` and ``Second sentence.`` on separate source lines; leave code blocks, equations, and table syntax intact.
-  For a pull request description, use the paragraph formatting in the :doc:`pull request standard <pull_requests>` instead.
+  For a pull request description, use the paragraph formatting in the `pull request standard <pull_requests.rst>`__ instead.
 
 .. _writing-documentation:
 
 Where documentation belongs
 ---------------------------
 
-* Put each rule that a change must satisfy in exactly one :doc:`standard <index>`; each standard covers one topic.
+* Put each rule that a change must satisfy in exactly one `standard <index.rst>`__; each standard covers one topic.
   In guides, which explain how qLDPC works and how to make a change, link to the relevant standard rather than restating its rules.
 * ``AGENTS.md`` holds how agents behave, such as when they act on their own and which changes need approval, and may remind agents of a rule elsewhere in one sentence that links to it.
   Put anything that people need in a guide or a standard, never only in ``AGENTS.md``.
 * Keep each page focused on one topic or task, and small enough to read whole; split a page that outgrows that.
-* Put explanations that span packages in the :doc:`library map </library_map>`, exact API behavior in docstrings, and executable workflows in ``examples/``.
+* Put explanations that span packages in the `library map <../../library_map.rst>`__, exact API behavior in docstrings, and executable workflows in ``examples/``.
 * Write each statement next to what it describes, and point references from the specific to the general, so that a change stays local.
   A docstring, comment, or guide explains its object without relying on the code or documents that extend or use that object.
   It may name one of them as an example, but only the library map and the guides to workarounds may list them.
@@ -63,15 +63,20 @@ Where documentation belongs
   Pages written under ``docs/source/`` are reStructuredText, which Sphinx renders; documents elsewhere, such as package guides and READMEs, are Markdown.
   Code and documents cite a section of a Markdown document by its label, as in ``brouwer_zimmermann.md#sec-completion-tables``.
   The label is an anchor ``<a name="sec-…"></a>`` alone on the line above the section's heading, and a change that cites an unlabeled section adds one.
-  Rendered reStructuredText, such as a public docstring or a page under ``docs/source/``, links to the label through the ``:guide:`` role with the path of a document under ``src/qldpc/``, or through the ``:repo:`` role with the path from the repository root of a document outside it.
+  A page under ``docs/source/`` links to the label by a relative link, and a public docstring through the ``:guide:`` role with the path of a document under ``src/qldpc/``, or through the ``:repo:`` role with the path from the repository root of a document outside it.
   Markdown links to it by a relative link or a GitHub URL, and comments and other docstrings cite it as in the example above.
   A section of an ``.rst`` document keeps its Sphinx label.
-  reStructuredText cites it with ``:ref:``, and Markdown by a relative link with the label as fragment, as in ``reviewing.rst#review-rounds``.
+  A docstring cites it with ``:ref:``, and a page under ``docs/source/`` or Markdown by a relative link with the label as fragment, as in ``reviewing.rst#review-rounds``; a page under ``docs/source/`` may also link to a label within itself, as in ```rounds <review-rounds_>`__``.
+* Pages under ``docs/source/`` use no roles or directives that only Sphinx knows, apart from ``toctree``, ``currentmodule``, and directives that document code, such as ``autofunction``, so that GitHub renders them too.
+  They link to the site's pages and to the repository's files and directories by anonymous relative links, as in ```library map <library_map.rst>`__``.
+  They name a Python object by its shortest public path in single backticks, as in ```qldpc.codes.CSSCode```, or after ``.. currentmodule::`` by its path in that module.
+  An index page links each of its subpages in its prose, and hides a ``toctree`` that repeats those links.
+  Each ``toctree`` stays at the end of the section whose navigation it defines.
 * Some guides explain how a package's code works, as those of ``codes/distance/`` and ``circuits/certification/`` do; the guides to workarounds do not.
   Such a guide, not the code, gives the correctness arguments for the package's code, such as why a bound holds.
   A function, class, or module of the package cites each section of such a guide that explains it, and any code cites each section that it relies on.
   Each citation sits once in the docstring, or in a comment at each step that relies on the section, and may state in a clause what the section proves.
-  Of qLDPC's code, such a guide names only modules, public API as the :doc:`code standard <code>` defines it, and settings, such as environment variables and the fields of ``SearchTuning`` in ``codes/distance/``.
+  Of qLDPC's code, such a guide names only modules, public API as the `code standard <code.rst>`__ defines it, and settings, such as environment variables and the fields of ``SearchTuning`` in ``codes/distance/``.
   To find the code that such a guide explains, search for its labels.
 * Mention a measurement that bears on a choice in the code only when it is the reason for the choice: when the code would do otherwise without it, as when one way of building stim circuits is much faster than another.
   Then give a rounded factor or figure, such as "about 10 times faster", without machines or pull requests.

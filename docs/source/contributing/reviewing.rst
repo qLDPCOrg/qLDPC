@@ -2,14 +2,14 @@ Reviewing changes
 =================
 
 Maintainers and agents review changes as this page describes; other contributors need not read it.
-In a review, reviewers who did not write a change examine it from several angles, and the change is revised in response, in :ref:`rounds <review-rounds>`.
+In a review, reviewers who did not write a change examine it from several angles, and the change is revised in response, in `rounds <review-rounds_>`__.
 A change is **high-risk** if it could alter results or behavior in a way that tests would likely miss, or if it adds or corrects a documented claim about results, guarantees, or limitations.
 Such changes are most common in code constructions, code-core algebra or cached state, decoders, circuit or tableau tools, external integrations, and caching.
 qLDPC has two kinds of review:
 
-* A **full review** gives each angle that the change can affect its own reviewer, except as the :ref:`grouping rules <review-grouping>` allow.
+* A **full review** gives each angle that the change can affect its own reviewer, except as the `grouping rules <review-grouping_>`__ allow.
   It suits a high-risk change, a change to what the rules for working on qLDPC require, a change too large for one reviewer to read in full, and a change to a public name, argument, mode, or default.
-* A :ref:`quick review <quick-review>` has at most two rounds, each with one reviewer.
+* A `quick review <quick-review_>`__ has at most two rounds, each with one reviewer.
   It suits every other change, such as one that changes only tests, renames private names, or rewords, moves, or cuts documentation without adding or correcting a claim.
 
 Run the kind of review that a request names, and otherwise the kind that the change suits.
@@ -21,7 +21,7 @@ Scope
 -----
 
 A review covers the changes of a pull request, or of a branch since its merge base with the main branch, including uncommitted changes.
-Find the merge base as the incremental (``-i``) mode of the :ref:`validation commands <validation-commands>` does.
+Find the merge base as the incremental (``-i``) mode of the `validation commands <index.rst#validation-commands>`__ does.
 Reviewers read changed files in full, not only the diff.
 
 Coordinator and reviewers
@@ -36,7 +36,7 @@ The coordinator gives each reviewer:
 * the reviewer's angles and the standards that define them;
 * the decisions made so far, so that reviewers do not reopen them;
 * the findings of earlier rounds and how each was handled;
-* the output of the :ref:`round's checks <review-rounds>`;
+* the output of the `round's checks <review-rounds_>`__;
 * these instructions:
 
   * Report findings without editing the change, each with a location, the problem, why it matters, and a suggested fix.
@@ -52,7 +52,7 @@ The coordinator gives each reviewer:
     For a change to the rules for working on qLDPC, a gap or ambiguity in the rules is significant exactly when a contributor who follows them in good faith would plausibly do something that a maintainer would have to correct.
   * Ask for documentation only where a standard calls for it; for a behavior that the writing standard says to state, name the reasonable expectation, its source, and the wrong result that it would give.
   * Report problems that existed before the change separately, as pre-existing problems; a problem that the change causes in unchanged code, such as a broken caller, is a finding about the change.
-  * Check whether the change needs updates elsewhere, such as to callers, to documents that repeat a changed limitation, or to the :doc:`library map </library_map>` and examples.
+  * Check whether the change needs updates elsewhere, such as to callers, to documents that repeat a changed limitation, or to the `library map <../library_map.rst>`__ and examples.
   * Do not rerun the checks whose output you were given, and run only the other drafting checks that your angles need, with ``format_.py`` only in ``--check`` mode.
     No angle requires a check beyond the drafting checks.
   * If you cannot read your share of the change in full, or check it as an angle requires, ask for a closer look, separately from your findings, and say what you could not read or check.
@@ -62,15 +62,15 @@ Angles
 
 A review covers each of these angles that the change can affect, and each angle covers only the changes in its area, even when a request asks for all angles:
 
-* **Correctness:** results, edge cases, error handling, and documented contracts, checked against independent oracles where possible; the :doc:`implementation <standards/implementation>` and :doc:`decoder <standards/decoders>` standards in their areas; and, for a refactor, unchanged behavior.
+* **Correctness:** results, edge cases, error handling, and documented contracts, checked against independent oracles where possible; the `implementation <standards/implementation.rst>`__ and `decoder <standards/decoders.rst>`__ standards in their areas; and, for a refactor, unchanged behavior.
   For a change to the rules for working on qLDPC, it also covers what a good-faith reader would do under them.
-* **Clarity:** names and commented paragraphs of code, as :ref:`simplicity and clarity <simplicity-and-clarity>` describes, and whether comments and docstrings match the code.
+* **Clarity:** names and commented paragraphs of code, as `simplicity and clarity <standards/code.rst#simplicity-and-clarity>`__ describes, and whether comments and docstrings match the code.
 * **Simplicity:** code only as complex as its uses require, as the same section describes.
-* **Code standard:** the rest of the :doc:`code standard <standards/code>`.
-* **Testing standard:** the :doc:`testing standard <standards/testing>`.
-* **Writing standard:** the :doc:`writing standard <standards/writing>`, for every changed comment, docstring, document, and notebook.
+* **Code standard:** the rest of the `code standard <standards/code.rst>`__.
+* **Testing standard:** the `testing standard <standards/testing.rst>`__.
+* **Writing standard:** the `writing standard <standards/writing.rst>`__, for every changed comment, docstring, document, and notebook.
   Read the changed prose cold first, as a reader who has not seen the code, and note each reference without an antecedent and each sentence that such a reader would have to reread; then check the prose against the code.
-* **Deprecations:** the :doc:`deprecation standard <standards/deprecations>`, for a change to a public name, argument, mode, or default.
+* **Deprecations:** the `deprecation standard <standards/deprecations.rst>`__, for a change to a public name, argument, mode, or default.
 
 .. _review-grouping:
 
@@ -90,7 +90,7 @@ Rounds
 ------
 
 A review runs in rounds until one has no significant finding, which passes the review, or until four rounds have run; minor findings and pre-existing problems start no round.
-Each round has fresh reviewers, who do not see each other's findings, and starts with the anytime checks and ``coverage_.py -i`` of the :ref:`validation commands <validation-commands>`, unless they already ran on the change as it stands.
+Each round has fresh reviewers, who do not see each other's findings, and starts with the anytime checks and ``coverage_.py -i`` of the `validation commands <index.rst#validation-commands>`__, unless they already ran on the change as it stands.
 The first two rounds review the whole change; later rounds review the revisions since the previous round started, and what they affect, and may skip an angle that those revisions cannot affect.
 A revision is local if it is not high-risk and changes no interface and no rule for working on qLDPC.
 
@@ -98,10 +98,10 @@ After each round, the coordinator:
 
 * fixes clear findings about the change, and verifies each fix with the drafting checks;
 * fixes a minor pre-existing problem in the change, such as a misleading message or an untested edge case, if the fix is local, evidently correct, and needs no decision;
-* leaves decisions to the person it works for, or settles them by :ref:`standard triage <decisions-standard-triage>` when asked to, presents each decision as :doc:`decisions and recommendations <decisions>` describes, and continues with the other fixes;
+* leaves decisions to the person it works for, or settles them by `standard triage <decisions.rst#decisions-standard-triage>`__ when asked to, presents each decision as `decisions and recommendations <decisions.rst>`__ describes, and continues with the other fixes;
 * if a significant problem needs a decision that is still open, or, from the third round on, needs a non-local fix outside the reviewed revisions, reports it and asks how to proceed before another round, such as by splitting the change.
 
-Decisions, unless already made, include design and public API changes, changes to the standards or to this page, disagreements with a reviewer, fixes that the rules on :ref:`adding process <decisions-adding-process>` make into decisions, and what to do about any other pre-existing problem that can give a wrong result or fail silently.
+Decisions, unless already made, include design and public API changes, changes to the standards or to this page, disagreements with a reviewer, fixes that the rules on `adding process <decisions.rst#decisions-adding-process>`__ make into decisions, and what to do about any other pre-existing problem that can give a wrong result or fail silently.
 No round reviews the final round's fixes, so in the final round make only local, evidently correct fixes, and report any other fix as a suggestion.
 Where possible, a final-round fix to prose keeps to wording that a reviewer saw.
 A coordinator who may not revise the change, as for another contributor's pull request, reports every fix as a suggestion and ends the review after one round.
