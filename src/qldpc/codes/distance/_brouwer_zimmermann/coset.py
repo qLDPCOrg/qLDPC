@@ -885,9 +885,11 @@ def _search_coset_for_min_weight(
     at most ``floor``, which must be at most ``max_weight``, ends the search.  The search keeps
     ``U``, the lesser of ``max_weight + 1`` and its best weight, and stops after the first step
     whose bound reaches ``U``, or within a step once ``U`` is at most ``floor`` or the bound of the
-    step before.  Its scans keep only the words lighter than an incumbent, and its tables skip only
-    at the incumbent or at the weight of a lighter word that a scan has found.  So it gives the
-    weight that a search of whole words gives (``brouwer_zimmermann.md#sec-coset-min-weights``).
+    step before.  Its scans keep only the words lighter than an incumbent, and skip completions at
+    the skip bound that ``_get_skip_bound`` gives for the cutoff ``max(1, scale) * max_weight``,
+    which is at least the incumbent.  So its tables skip only at the incumbent or at the weight of a
+    lighter word that a scan has found, and it gives the weight that a search of whole words gives
+    (``brouwer_zimmermann.md#sec-coset-min-weights``).
 
     Returns:
         ``U`` when the search stops: the lesser of the minimum weight of the coset and

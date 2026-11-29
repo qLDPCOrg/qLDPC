@@ -15,9 +15,7 @@ constant flags, so that no flag costs a branch for each word.
 - ``scan_coset_layer_by_tails`` does so by the tails of the words, and keeps the support of the
   lightest word.
 - ``scan_coset_layer_by_tails_with_tables`` also skips, in a layer of two or more rows, the
-  completions whose bound reaches the lesser of a skip bound and the best weight so far.  A query
-  skips at ``h(ω)`` (``brouwer_zimmermann.md#sec-completion-cosets``), and a search for minimum
-  weights at its incumbent (``brouwer_zimmermann.md#sec-coset-min-weights``).
+  completions whose bound reaches the lesser of a skip bound and the best weight so far.
 
 Threads run ``_scan`` at once, through ``scan_set_items`` and the batch loops of coset searches in
 ``coset.py``.  So a change to it must keep the requirements on threads of
@@ -409,12 +407,12 @@ def scan_coset_layer_by_tails_with_tables(
     The scan weighs words as ``scan_coset_layer_by_tails`` does, in a layer of
     ``2 <= len(support) <= num_rows`` rows, and ``scan_coset_layer_by_tails`` describes the shared
     arguments.  ``tables`` are the completion tables of the tails of the rows, or
-    ``completion_bounds.NO_TABLES``, which skips nothing.  The scan skips completions by the
-    tables as ``pair_steps`` of ``_scan`` describes
-    (``brouwer_zimmermann.md#sec-completion-cosets``).  A coset query passes as ``skip_bound`` the
-    least Hamming weight that proves a word of its coset heavier than the query's maximum weight
-    (see ``coset._get_skip_bound``).  A search for a minimum weight passes at least ``best`` as
-    ``skip_bound`` (``brouwer_zimmermann.md#sec-coset-min-weights``).
+    ``completion_bounds.NO_TABLES``, which skips nothing.  The scan skips the completions whose
+    bound by the tables reaches the lesser of ``skip_bound`` and the best weight so far, as
+    ``pair_steps`` of ``_scan`` describes (``brouwer_zimmermann.md#sec-completion-cosets``).  So it
+    skips no word lighter than both, but may skip words that weigh ``skip_bound`` or more, even if
+    they are lighter than the best weight.  With ``skip_bound`` at least ``best``, it skips only
+    completions that cannot lower the best weight.
 
     Returns:
         The weight of the lightest word found, or ``best`` if none is lighter, and the numbers of
