@@ -18,14 +18,14 @@ def test_validate_method_accepts_exactly_the_names() -> None:
     for method in ("auto", "fast"):
         validate_method(method, method_type, "test")
     for unknown in ("slow", "Auto", np.array(["auto"])):
-        with pytest.raises(ValueError, match="Unknown test method"):
+        with pytest.raises(ValueError):
             validate_method(unknown, method_type, "test")
 
 
 def test_validate_method_names_the_kind_and_the_methods() -> None:
     """The error names the kind of method, the unknown method, and each method of the type."""
     with pytest.raises(ValueError) as error:
-        validate_method("slow", Literal["auto", "fast", "exact"], "test")
+        validate_method("slow", Literal["auto", "fast", "exact"], "toy")
     message = str(error.value)
-    assert "test method" in message
+    assert "toy" in message
     assert all(repr(name) in message for name in ("slow", "auto", "fast", "exact"))

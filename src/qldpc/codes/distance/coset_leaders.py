@@ -527,11 +527,11 @@ def _pack_syndrome_maps(
     The maps are those of ``_split_css_stabilizers``.
 
     Returns:
-        ``(map_columns, num_x_syndrome_bits, joint_map_columns)``.  ``map_columns`` holds the
-        packed columns of the X map and of the Z map.  Entry ``i`` of ``joint_map_columns`` holds
-        column ``i`` of the X map in its low ``num_x_syndrome_bits`` bits, and that of the Z map
-        above them.  So XORing the entries of the set bits of a syndrome maps it to the syndromes
-        of both parts at once, which is cheap for few set bits.
+        ``(map_columns, num_x_syndrome_bits, joint_map_columns)``.  ``map_columns`` holds the packed
+        columns of the X map and of the Z map.  Entry ``i`` of ``joint_map_columns`` holds column
+        ``i`` of the X map in its low ``num_x_syndrome_bits`` bits, and that of the Z map above
+        them.  So XORing the entries of the set bits of a syndrome maps it to the syndromes of both
+        parts at once, which is cheap for few set bits.
     """
     map_columns = (
         pack_bits(np.ascontiguousarray(x_syndrome_map.T)),
