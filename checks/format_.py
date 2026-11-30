@@ -18,7 +18,8 @@ if __name__ == "__main__":
 
     returncode = checks_superstaq.format_.run(*args)
 
-    # Silence only runpy's benign RuntimeWarning about pyproject-fmt re-executing its __main__.
+    # Silence only runpy's benign RuntimeWarning that pyproject-fmt imports its own __main__ before
+    # -m runs it.
     returncode |= subprocess.run(
         [
             sys.executable,

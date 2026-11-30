@@ -34,7 +34,7 @@ def ensure_sphinx_on_path() -> None:
 def ensure_pandoc_on_path() -> None:
     """Put the pandoc of pypandoc-binary on PATH, if PATH has none.
 
-    nbsphinx finds pandoc on PATH, and pypandoc-binary installs its copy elsewhere.
+    nbsphinx finds pandoc on PATH, and pypandoc-binary installs its copy outside PATH.
     """
     if shutil.which("pandoc"):
         return

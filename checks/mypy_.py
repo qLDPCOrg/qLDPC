@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 
-"""Run mypy over the source and tests."""
+"""Run mypy over the repository's Python files."""
 
 import sys
 

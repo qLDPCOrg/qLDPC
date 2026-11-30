@@ -3,8 +3,9 @@
 
 """Download .test_durations from the latest successful run of the "Store test durations" workflow.
 
-CI balances its coverage shards by these durations.  The script reports the test files that the
-new file lacks, and the names in it that are not test files.
+CI balances its coverage shards by these durations.  The validation commands of
+``docs/source/contributing/index.rst`` say how to re-balance them.  The script reports the test
+files that the new file lacks, and the names in it that are not test files.
 
 Downloading needs a GitHub token, even from a public repository: GITHUB_TOKEN or GH_TOKEN if one is
 set, or else the token that git uses for github.com.
