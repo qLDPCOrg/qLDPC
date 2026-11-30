@@ -94,7 +94,7 @@ The nontrivial X logicals are the words of `ker(H_Z)` outside `row(H_X)`.
 Since `ker(H_Z)` is the dual of `row(H_Z)`, the MacWilliams identity ([References](#sec-references)) gives their number of weight `w`:
 
 $$
-N_X(w) = 2^{-\operatorname{rank}(H_Z)} \sum_j K_w(j)\,A_Z(j) - A_X(w),
+N_X(w) = 2^{-\mathrm{rank}(H_Z)} \sum_j K_w(j)\,A_Z(j) - A_X(w),
 $$
 
 where the [binary Krawtchouk polynomial](https://en.wikipedia.org/wiki/Kravchuk_polynomials) `K_w(j)` is the sum of `(-1)^(x·y)` over the words `x` of weight `w`, for any `y` of weight `j`.
