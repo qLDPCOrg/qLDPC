@@ -122,7 +122,7 @@ Questions, feedback, and ideas are welcome through [GitHub issues](https://githu
 
 AI assistants are used in qLDPC's development and maintenance.
 Human maintainers direct and approve changes, but may rely on AI-assisted review and automated checks rather than reviewing every implementation detail.
-AI-assisted contributions are held to the same [standards for scientific correctness, testing, documentation, and compatibility](https://qldpc.readthedocs.io/contributing/standards/index.html) as other contributions.
+AI-assisted contributions are held to the same [standards for scientific correctness, testing, documentation, and compatibility](docs/source/contributing/standards/index.rst) as other contributions.
 Project maintainers remain responsible for accepting contributions and communicating their assumptions and limitations.
 
 ## ⚓ Attribution
