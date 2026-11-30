@@ -121,8 +121,7 @@ class AbstractCode(abc.ABC):
     with their field read from the first row.  Unlike finite-field arrays, such rows need an
     explicit field unless they are over ``F_2``.  The code keeps a copy of an array that it is
     given, so later changes to the array do not change the code.  Over a field whose order is not
-    prime, matrix entries are field elements, not integers modulo the field order, so transform the
-    matrix of a code as an array of its ``galois`` field, not as a plain integer array.
+    prime, such as GF(4), matrix entries are field elements, not integers modulo the field order.
 
     If a code has a recorded distance, its distance methods return it without verifying it.  Call
     ``forget_distance`` to compute the distance instead.
@@ -1223,9 +1222,7 @@ class QuditCode(AbstractCode):
     all of these Pauli strings commute, then the QuditCode is a stabilizer code, and the rows of H
     are generators of the code's stabilizer group.  Otherwise, the QuditCode is a subsystem code,
     which is equivalent to a stabilizer code in which some logical qudits are promoted to "gauge
-    qudits".  In this case, the rows of H are generators of the code's gauge group, and the code's
-    stabilizer group is the center of the gauge group: the gauge operators that commute with every
-    gauge operator.
+    qudits".  In this case, the rows of H are generators of the code's gauge group.
 
     More specifically, for a QuditCode with block length num_qudits, each row of H is a symplectic
     vector P = ``[P_x|P_z]`` of length ``2 * num_qudits``, where each of ``P_x`` and ``P_z`` are

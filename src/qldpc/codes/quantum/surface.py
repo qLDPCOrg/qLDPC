@@ -392,10 +392,8 @@ class T4Code(CSSCode):
         ``F[vertices] <- F[edges] <- F[faces] <- F[cubes] <- F[tesseracts]``
 
     of ``T^4`` tiled by integer unit tesseracts.  Cubes have 6 faces on the boundary, and edges are
-    incident to 6 faces, so stabilizers have weight 6.  The code keeps the complex
-    ``F[vertices] <- F[edges] <- F[faces] <- F[cubes]`` as ``code.chain``, a
-    :class:`~qldpc.objects.ChainComplex`, whose boundary operators ``d_2`` and ``d_3^T`` are the
-    X-type and Z-type parity checks.
+    incident to 6 faces, so stabilizers have weight 6.  ``code.chain`` is the
+    :class:`~qldpc.objects.ChainComplex` ``F[vertices] <- F[edges] <- F[faces] <- F[cubes]``.
 
     The lattice must have at least two unit cells per period, that is ``abs(det(matrix)) >= 2``.  A
     unimodular basis tiles the torus with a single cell, for which every boundary operator vanishes

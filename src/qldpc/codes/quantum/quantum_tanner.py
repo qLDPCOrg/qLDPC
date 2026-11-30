@@ -194,10 +194,9 @@ class QTCode(_SquareComplexCode):
     where multiplying the vertex by a member of A or of B flips s.  Vertices of class 0 have X-type
     checks.  The bipartite complex needs A and B to satisfy the Total No Conjugacy condition of
     arXiv:2202.13641, Eq. (1): ``ag != gb`` for all a in A, b in B, and g in the group that A and B
-    generate.  QTCode keeps only the component of the complex that contains the identity.  The
-    complex is available as ``code.complex``.  For each vertex g with X-type checks, a in A, and b
-    in B, the complex has a face ``f(g,a,b) = {g, ag, gb, agb}``, whose corners ag and gb have
-    Z-type checks::
+    generate.  QTCode keeps only the component of the complex that contains the identity.  For each
+    vertex g with X-type checks, a in A, and b in B, the complex has a face
+    ``f(g,a,b) = {g, ag, gb, agb}``, whose corners ag and gb have Z-type checks::
 
          g ―――――――――― gb
 

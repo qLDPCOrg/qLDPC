@@ -2,7 +2,7 @@
 
 """Tools for constructing and analyzing quantum low density parity check (qLDPC) codes.
 
-Importing qLDPC can delete outdated directories of compiled code (see :mod:`qldpc.codes.distance`).
+Importing qLDPC can delete outdated compiled code from disk (see :mod:`qldpc.codes.distance`).
 """
 
 import importlib
