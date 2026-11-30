@@ -44,18 +44,18 @@ Code style and organization
   An experiment that reproduces a published paper, such as an arXiv preprint, may also commit the paper's small, final data in one subdirectory, such as ``experiments/code_annealing/paper_data/``.
   Its configuration files hold only its settings, which may pin a public source that it fetches or draws from, other than the data repository.
 * Numba code uses ``always_compiled`` or ``compiled_on_request`` from ``qldpc/_compilation.py``, never ``njit(cache=True)``; that module's docstring says which to use, and ``_compiled_code_rules_test.py`` enforces its rules.
-* In ``qldpc.codes.distance``, a value whose best choice depends on the user, the code, or the machine, and that changes no result that the API guarantees, is a field of ``SearchTuning`` in ``_tuning.py``, not an argument of a public function.
-  Where qLDPC fixes such a value at import, such as the size of a cache, it is a constant of ``_tuning.py``; other constants stay in the modules that use them.
-  A search reads the active tuning once and passes down the values that it needs, and a cache that outlives a search is keyed by the fields that it depends on.
-  Change a default only when its heuristic changes, or when a check shows that its assumption is off by a factor of more than about 3, never to gain a factor of two on particular codes.
-* Code that the workers of ``qldpc.codes.distance._threads`` run takes tuning values from its search, never from ``_tuning.get_tuning``, and calls no numba code compiled with ``parallel=True``.
-  A change to that code, to the data that it reads, or to a decision made from its results keeps the requirements on threads that the code's guide states, as ``brouwer_zimmermann_code.md#sec-requirements`` does for the Brouwer-Zimmermann method.
 * ``src/qldpc/_code_style_test.py`` checks license headers, section headers, and the order of plain and underscore names.
 * Give each feature that users or other packages use one home.
   The home is a module or subpackage that is named for the feature and holds its entry points, such as ``qldpc.codes.distance`` for exact distances of binary codes.
   Code elsewhere that offers the feature, such as a method of a code class, calls into its home rather than reimplementing it.
 * In each package that has a ``_layering_test.py``, such as ``qldpc.circuits``, ``qldpc.codes.distance``, and ``qldpc.decoders``, the top-level modules and subpackages import each other in layers, as ``check_import_layering`` in ``src/qldpc/conftest.py`` describes and enforces.
   Add each new top-level module or subpackage to a layer in the package's ``_LAYERS``, and layer another package by adding a ``_layering_test.py`` that calls ``check_import_layering``.
+* In ``qldpc.codes.distance``, a value whose best choice depends materially on the user, the code, or the machine, and that changes no result that the API guarantees, is a field of ``SearchTuning`` in ``_tuning.py``, not an argument of a public function.
+  If qLDPC fixes such a value at import, as it does the size of a cache, it is a constant of ``_tuning.py``.
+  A search reads the active tuning once and passes down the values that it needs, and a cache that outlives a search is keyed by the fields on which its entries depend.
+  Change a default only when its heuristic changes, or when a check shows that its assumption, such as the cost of a step, is off by more than a factor of about 3, never to gain a factor of two on particular codes.
+* Code that the workers of ``qldpc.codes.distance._threads`` run takes tuning values from its search, never from ``_tuning.get_tuning``, and calls no numba code compiled with ``parallel=True``, such as some functions of galois.
+  A change to that code, to the data that it reads, or to a decision made from its results keeps the requirements on threads that the code's guide states, as ``src/qldpc/codes/distance/brouwer_zimmermann_code.md#sec-requirements`` does for the Brouwer-Zimmermann method.
 * Do not weaken a failure with ``noqa``, ``type: ignore``, or coverage exclusions unless the exceptional condition is real and documented.
 
 .. _simplicity-and-clarity:
