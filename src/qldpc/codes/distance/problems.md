@@ -31,17 +31,6 @@ A search that misses a permutation searches both sectors, and its result stays t
 The lookup checks every candidate from bliss by rank tests over GF(2) before a search uses it.
 Brute force never looks, so that it searches each sector as given: it is meant for small codes and for independent checks of the other methods, and `auto` takes it only when enumerating the sectors is cheap.
 
-Cheap necessary tests come before the costly steps.
-Unequal ranks rule out every permutation.
-A few random words of `rowspan(G_Z)` test whether `rowspan(G_X)` may hold `rowspan(G_Z)` before the rank test of the identity, and the weights of the gauge generators and the X-degrees and Z-degrees of the qubits must match under swapped colors before bliss runs.
-If pybliss is installed, the lookup first tries the reversal of the qubits, a cyclic shift by half of them, and a quarter turn of a square grid of qubits, as fixed candidates, and takes the first that maps the two multisets of nonzero gauge generators onto each other.
-It tries them only with pybliss, since each stands in for a map that bliss would find.
-These fixed candidates skip the rank tests, since the lookup accepts one only if it maps the two multisets onto each other, which already makes it swap the row spaces.
-For bivariate bicycle and generalized bicycle codes, the reversal maps the two multisets onto each other, so for them the lookup does not run bliss.
-The lookup costs little next to a search, except a cheap search of a large code.
-The switch `sector_maps` of `SearchTuning` turns the lookup off (see the docstring of `_tuning.py`).
-Code classes that promise equal distances with `promise_equal_distance_xz`, such as `BBCode`, search one sector already through `CSSCode.get_distance_exact`; this lookup covers other codes, and the functions that take matrices.
-
 Other exact distance programs also search one sector under such a map ([References](#sec-references)).
 
 <a name="sec-choosing-a-method"></a>
@@ -49,9 +38,7 @@ Other exact distance programs also search one sector under such a map ([Referenc
 
 Each problem's method type has its own `"auto"`, which chooses among that problem's methods.
 For the coset searches of `CosetLeaderSearch` and for counts, `"auto"` takes the Brouwer-Zimmermann (BZ) method (`coset_leaders.py` and `logical_counts.py`).
-For distances, `method="auto"` is the default of the distance functions, and of the public functions and methods elsewhere in qLDPC that take a `DistanceMethod`, such as `get_distance` and `get_distance_exact` of the code classes.
-`distances.py` chooses a method for each search that a distance function runs.
-A code class that searches other codes, as `HGPCode` searches its seed codes, passes the method down, so each of those searches chooses too.
+For distances, `distances.py` chooses a method for each search that a distance function runs.
 The rule aims to avoid a method that is very slow on a search, not to find the fastest one, and it decides from the shapes of the sectors and from the progress of the searches, without fitted thresholds.
 
 1. Brute force runs if it examines at most `auto_brute_force_max_words` packed 64-bit integers.
@@ -87,7 +74,6 @@ Since `U` is the weight of a nontrivial word or the caller's upper bound, a sear
 When the connected-cluster search switches, a BZ search of the same sectors, in the same order, replaces it, with `U` as its upper bound, and takes nothing from it.
 For Pauli strings, that BZ search searches their images under the map `T` of [Pauli weight as Hamming weight](brouwer_zimmermann.md#sec-pauli-weight) in `brouwer_zimmermann.md`, and halves the weight that it finds.
 The tuning of the probe changes only its family of information sets and their certificate, which no result depends on.
-Which method runs can still change which word an early exit at `cutoff` finds, as can the timing of the threads of a BZ search ("Returns" of `get_distance_from_generators`).
 
 The estimates are crude.
 The connected-cluster search predicts the states of a limit from the states of the last two limits ([Symmetries](connected_cluster.md#sec-symmetries) in `connected_cluster.md`) until two successive limits without a witness have visited states from the same number of roots.
@@ -126,7 +112,6 @@ A refinement should never make a choice that is much slower, in absolute time, t
 
 `CosetLeaderSearch` weighs an error by its physical weight, the number of qubits that it acts on, or by its CSS weight `max(|x|, |z|)`, where `x` and `z` are its X and Z parts.
 It answers each query with one or two coset searches, each over the cosets of a binary code.
-For a single query, each coset search first looks up a word of weight at most one with the query's syndrome in a table.
 
 - In general, one search of the Pauli errors, modulo the stabilizers, answers a query.
 - On a CSS state, where pure-X and pure-Z stabilizers generate its stabilizer group, two classical searches answer a query by CSS weight, on `n` columns each rather than `2n`.
@@ -137,26 +122,13 @@ For a single query, each coset search first looks up a word of weight at most on
   Each pure-Z stabilizer is a product of given stabilizers, so the syndrome bit of `x` for it, which is that of the error, is the sum of the bits of the given syndrome for those factors, and likewise for `z`.
   `get_min_weights` searches the Z part of an error only if its X part is within `max_weight`, with the weight of the X part as the floor of that search.
 
-By default, each coset search is a BZ coset search of `_brouwer_zimmermann/coset.py`, which scans the search bases of its code ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches) in `brouwer_zimmermann_code.md`).
+By default, each coset search is a BZ coset search of `_brouwer_zimmermann/coset.py` ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches) in `brouwer_zimmermann_code.md`).
 For a single query, a BZ search by CSS weight on a stabilizer state that is not CSS also looks for the errors `X_i Z_j`, which have CSS weight one.
-It finds them in a table if the table would hold at most `max_css_single_pairs` pairs of syndromes, and otherwise by matching the syndromes of single-qubit X and Z errors.
-The BZ search of Pauli errors is cached by stabilizer matrix, since its syndromes are for the given stabilizers.
-Those of X and Z parts are cached by stabilizer group, so `CosetLeaderSearch` objects for different generators of one state share them.
-`_tuning.py` sets the sizes of both caches.
-`find_first_not_within_max_weight` returns the bound that a single BZ search found for the first syndrome without an error within `max_weight`, or, with two BZ searches, the bound that `get_min_weight_bound` gives for that syndrome.
-`get_min_weights` answers a batch in one compiled loop per coset search ([Minimum weights of cosets](brouwer_zimmermann.md#sec-coset-min-weights) in `brouwer_zimmermann.md`).
-Both batch queries search their batches with compiled loops, and can move the rest of a costly batch to `num_threads` threads, the field of the tuning that `CosetLeaderSearch` reads when it is built ([Threads](README.md#sec-threads)).
-The comment of `search_chunk_exponent` in `_tuning.py` says when a batch moves to threads, and in what units its queries count their work; `_threads.py` gives the rest of the batch to the threads in blocks ("Coset batches on threads" in [Behavior spanning files](brouwer_zimmermann_code.md#sec-cross-file-behavior) of `brouwer_zimmermann_code.md`).
-The answers are those of one thread: the weights, and the first index without an error within `max_weight` with its bound and error.
+The BZ search of Pauli errors is cached by stabilizer matrix, since its syndromes are for the given stabilizers, and those of X and Z parts by stabilizer group.
 
-With `method="connected_cluster"`, each `CosetLeaderSearch` builds its own coset searches, the connected-cluster coset searches of `_connected_cluster/coset.py`, which make their checks sparser and run the connected-cluster search from the syndrome of a query ([Vectors with a given syndrome](connected_cluster.md#sec-syndromes) in `connected_cluster.md`); their checks are the stabilizers for Pauli errors, the pure-Z stabilizers for X parts, and the pure-X stabilizers for Z parts.
-This method weighs errors by CSS weight only on CSS states ([Vectors with a given syndrome](connected_cluster.md#sec-syndromes) in `connected_cluster.md`).
-The docstrings of `_connected_cluster/coset.py` state the lower bounds of the answers of these searches.
+With `method="connected_cluster"`, each `CosetLeaderSearch` builds its own coset searches, the connected-cluster coset searches of `_connected_cluster/coset.py` ([Vectors with a given syndrome](connected_cluster.md#sec-syndromes) in `connected_cluster.md`); their checks are the stabilizers for Pauli errors, the pure-Z stabilizers for X parts, and the pure-X stabilizers for Z parts.
 `CosetLeaderSearch` runs the batch queries of these searches as it runs those of BZ searches, with the same maps of syndromes to X and Z parts and the same floors.
-They try increasing weight limits, which can find light errors sooner than one search at `max_weight`, and answer each block of a batch in one compiled call ([Vectors with a given syndrome](connected_cluster.md#sec-syndromes) in `connected_cluster.md`).
-They move a costly batch to threads in blocks too, by the same rule; a query that looks up its error visits no states, and so does no work.
-Their answers are those of one thread ([Threads](connected_cluster.md#sec-threads) in `connected_cluster.md`).
-`find_first_not_within_max_weight` returns the bound that `get_min_weight_bound` gives for the first syndrome without an error within `max_weight`.
+With either method, the batch queries can move the rest of a costly batch to threads, in blocks of syndromes, and their answers are those of one thread.
 
 The table "Routes and the names that control them" of [Exact-search performance and tuning](../../../../docs/source/exact_search_tuning.rst) names the fields that configure the searches of `CosetLeaderSearch`.
 
@@ -176,12 +148,11 @@ The Z counts exchange X and Z.
 A Gray-code walk over the `2^r` words of a row space of rank `r` gives its distribution `A`, so the cost is exponential in the ranks of the checks rather than in the number of logical qubits.
 Since `|K_w(j)| ≤ binom(n, w)` and `A` sums to `2^r`, no Krawtchouk value, entry of `A`, product `K_w(j) A(j)`, partial sum of these products, or divisor `2^r` exceeds `2^r binom(n, w)` in magnitude.
 So the sum of these products and its division by `2^r` are exact in signed 64-bit integers at every weight `w` with `2^r binom(n, w) < 2^63`.
-qLDPC uses 64-bit integers below the first weight that fails this bound, and Python integers from there on.
 
 <a name="sec-references"></a>
 ## References
 
 - J. MacWilliams, "A theorem on the distribution of weights in a systematic code," *Bell System Technical Journal* 42(1), 79-94, 1963 ([doi:10.1002/j.1538-7305.1963.tb04003.x](https://doi.org/10.1002/j.1538-7305.1963.tb04003.x)): the MacWilliams identity of [The MacWilliams method](#sec-macwilliams).
-- [guluchen/DistQLDPC](https://github.com/guluchen/DistQLDPC/tree/fae495bce77d6fff2cbb308aaca0676b45c8e98e), at commit `fae495b`: [`src/cc/cc_aut.cc`](https://github.com/guluchen/DistQLDPC/blob/fae495bce77d6fff2cbb308aaca0676b45c8e98e/src/cc/cc_aut.cc) finds a map of the X sector onto the Z sector by a search for an isomorphism of the Tanner graph that exchanges the colors of the X and Z checks, and [`src/cc/cc_driver.cc`](https://github.com/guluchen/DistQLDPC/blob/fae495bce77d6fff2cbb308aaca0676b45c8e98e/src/cc/cc_driver.cc) verifies the map before it searches one sector, as in [Searching one sector of a CSS code](#sec-one-sector).
-- [yeon-lee/QEDist](https://github.com/yeon-lee/QEDist/tree/71a0f0c1020ffa48f6839e15c1a24b6642a8480e), at commit `71a0f0c`: it takes a map that its user supplies or that its constructor of lifted-product codes proposes ([`cssdist/constructors.py`](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/constructors.py)), verifies the map when it builds a `CSSCode` ([`cssdist/code.py`](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/code.py)), and then certifies the distance by searching one sector ([`cssdist/audit.py`](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/audit.py)), as in [Searching one sector of a CSS code](#sec-one-sector).
-- [Quantinuum/Qubitserf](https://github.com/Quantinuum/Qubitserf/tree/04b9349a2d421815c35b2a3d53878167e7237f47), at commit `04b9349`: [`cpp/distfind/cc.cpp`](https://github.com/Quantinuum/Qubitserf/blob/04b9349a2d421815c35b2a3d53878167e7237f47/cpp/distfind/cc.cpp) tests whether the identity, the reversal of the qubits, or a cyclic shift by half of them swaps the row spaces, as in [Searching one sector of a CSS code](#sec-one-sector).
+- [guluchen/DistQLDPC](https://github.com/guluchen/DistQLDPC/tree/fae495bce77d6fff2cbb308aaca0676b45c8e98e) at commit `fae495b`, [`src/cc/cc_aut.cc`](https://github.com/guluchen/DistQLDPC/blob/fae495bce77d6fff2cbb308aaca0676b45c8e98e/src/cc/cc_aut.cc): finds a map of the X sector onto the Z sector as an isomorphism of the Tanner graph that exchanges the colors of the X and Z checks.
+- [yeon-lee/QEDist](https://github.com/yeon-lee/QEDist/tree/71a0f0c1020ffa48f6839e15c1a24b6642a8480e) at commit `71a0f0c`, [`cssdist/audit.py`](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/audit.py): searches one sector under a map that its user or its constructor of lifted-product codes supplies.
+- [Quantinuum/Qubitserf](https://github.com/Quantinuum/Qubitserf/tree/04b9349a2d421815c35b2a3d53878167e7237f47) at commit `04b9349`, [`cpp/distfind/cc.cpp`](https://github.com/Quantinuum/Qubitserf/blob/04b9349a2d421815c35b2a3d53878167e7237f47/cpp/distfind/cc.cpp): tries the identity, the reversal of the qubits, and a cyclic shift by half of them.
