@@ -397,6 +397,19 @@ def test_annotations() -> None:
     assert deferred_measurement.split_measure_resets(circuit) == circuit.flattened()
 
 
+def test_tags() -> None:
+    """Gates and noise keep their tags, including the T tags of tsim, through every pass."""
+    circuit = stim.Circuit("S[T] 0\nSPP_DAG[T:a] X0*Z1\nX_ERROR[n](0.1) 0\nM 0 1")
+    for rewrite in [
+        deferred_measurement.split_measure_resets,
+        deferred_measurement.defer_resets,
+        deferred_measurement.defer_measurements,
+        deferred_measurement.simplify_measurements,
+        deferred_measurement.to_deferred_measurement_form,
+    ]:
+        assert rewrite(circuit)[:3] == circuit[:3]
+
+
 def test_split_measure_resets() -> None:
     """A measure-reset becomes a measurement, with its tag and exact arguments, and a reset."""
     # the tag has escaped characters, and stim would write the argument with fewer digits
