@@ -49,6 +49,8 @@ Where to go next
 * `Reviewing changes <contributing/reviewing.rst>`__ describes the maintainer workflow for reviewing changes.
 * `Decisions and recommendations <contributing/decisions.rst>`__ describes the maintainer workflow for recommending and making decisions.
 
+.. github display off
+
 .. toctree::
    :maxdepth: 2
    :hidden:
@@ -87,3 +89,5 @@ Where to go next
    :caption: API Reference
 
    autoapi/index
+
+.. github display on

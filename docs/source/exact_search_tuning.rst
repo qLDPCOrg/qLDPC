@@ -1,7 +1,11 @@
 Exact-search performance and tuning
 ===================================
 
+.. github display off
+
 .. currentmodule:: qldpc.codes.distance._tuning
+
+.. github display on
 
 This page suggests what to try first when exact distance searches or logical-operator counts are slow or memory-hungry, often by changing values of the private module ``qldpc.codes.distance._tuning``.
 The `table of routes <tuning-routes_>`__ below leads from the routes that searches and counts take, such as which optional steps they run, to the values that control them.
