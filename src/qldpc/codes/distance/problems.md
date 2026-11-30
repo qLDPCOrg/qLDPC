@@ -1,15 +1,8 @@
 # How the package turns problems into searches
 
-This guide, for contributors, explains how the package turns problems of [the grid](README.md#sec-grid) into searches or other computations; [brouwer_zimmermann.md](brouwer_zimmermann.md) and [connected_cluster.md](connected_cluster.md) explain the searches themselves.
-
-<a name="sec-one-sector"></a>
-## Searching one sector of a CSS code
-
-The distance of a CSS code is the smaller of the distances of its X and Z sectors.
-If a qubit permutation swaps the row spaces of the X-type and Z-type gauge generators, it maps the nontrivial words of each sector onto those of the other without changing their weights, so the two sectors have the same distance.
-`get_distance_css`, and `get_distance_pauli` on checks that generate a CSS group, then search only the X sector, with the same meaning of `cutoff` and `upper_bound`.
-`_sector_maps.py` looks for such a permutation and can miss one, in which case the search covers both sectors.
-Brute force never looks, so that it checks the other methods independently.
+This guide is for contributors to the distance package.
+It explains how the package answers each problem of [the grid](README.md#sec-grid): how `method="auto"` chooses the method of each search, how `CosetLeaderSearch` answers its queries with coset searches, and how the MacWilliams method counts logical operators.
+[brouwer_zimmermann.md](brouwer_zimmermann.md) and [connected_cluster.md](connected_cluster.md) explain the searches themselves.
 
 <a name="sec-choosing-a-method"></a>
 ## Choosing a method
@@ -65,6 +58,15 @@ The known ways for the rule to lose are these:
 A refinement must read from a search only what is the same on any number of threads, as [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements) in `brouwer_zimmermann_code.md` and [Correctness requirements](connected_cluster.md#sec-requirements) in `connected_cluster.md` require ("Decide only from what a layer leaves the same on any number of threads" in the first).
 To check a refinement, record its choice and its predicted cost for each code before you time it, and then time it on codes other than those it was designed on, against each method alone.
 A refinement should never make a choice that is much slower, in absolute time, than the one it replaces.
+
+<a name="sec-one-sector"></a>
+### Searching one sector of a CSS code
+
+The distance of a CSS code is the smaller of the distances of its X and Z sectors.
+If a qubit permutation swaps the row spaces of the X-type and Z-type gauge generators, it maps the nontrivial words of each sector onto those of the other without changing their weights, so the two sectors have the same distance.
+`get_distance_css`, and `get_distance_pauli` on checks that generate a CSS group, then search only the X sector, with the same meaning of `cutoff` and `upper_bound`.
+`_sector_maps.py` looks for such a permutation and can miss one, in which case the search covers both sectors.
+Brute force never looks, so that it checks the other methods independently.
 
 <a name="sec-coset-leader-search"></a>
 ## The coset-leader search

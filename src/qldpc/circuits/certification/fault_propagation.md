@@ -6,6 +6,7 @@
 A noisy Clifford circuit that prepares a stabilizer state has bounded fault propagation if every fault has [residual weight](#sec-syndromes) at most its fault weight.
 Bounded fault propagation is a sufficient criterion for fault-tolerant state preparation (Definition 3 in Section 4.2 of [arXiv:0904.2557](https://arxiv.org/abs/0904.2557)): a few faults can leave only correspondingly few errors on the prepared state.
 This guide, for contributors, explains why the certifier can decide this exactly, and how it searches for a violation.
+In outline, the search lists the irreducible accepted faults that contain a heavy primitive fault, by increasing fault weight up to `rank(P) + 1`, checks each with a minimum-weight oracle, and reports the first violation, which has the smallest fault weight; the definitions and facts below make these terms precise.
 
 <a name="sec-definitions"></a>
 ## Definitions
@@ -28,13 +29,6 @@ Column `j` of the **fault syndrome matrix** `S` is the syndrome `s_j` of the err
 The **Pauli weight** of an error is its **physical weight**, the number of qubits that it acts on, or its **CSS weight** `max(|x|, |z|)`, for its X and Z supports `x` and `z`.
 Let `μ(s)` be the smallest Pauli weight of an error with syndrome `s`, so that the **residual weight** of `F` is `μ(S F)`.
 `F` **violates** the bound if `μ(S F) > |F|`, and fault propagation is bounded up to fault weight `K`, a positive integer or ∞, if no nonzero accepted fault of fault weight at most `K` violates it.
-
-<a name="sec-physical-errors"></a>
-### Physical errors
-
-A **physical error** is a case of the noise of first order in its parameters, such as the X error of an `X_ERROR(p)`; a Y error made by an `X_ERROR(p)` and a `Z_ERROR(q)` counts as two.
-If independent errors are written as separate noise instructions, rather than as one channel such as `PAULI_CHANNEL_1(p(1-q), pq, q(1-p))`, then `t` physical errors act as a fault of fault weight at most `t`, since Stim merges physical errors with the same effect into one mechanism, and every fault of fault weight `t` arises from `t` physical errors.
-So the smallest fault weight of a violating accepted fault is the smallest number of physical errors that together pass post-selection and violate the bound.
 
 <a name="sec-facts"></a>
 ## Facts that the search relies on
@@ -186,6 +180,13 @@ The search checks the kept primitive faults with zero flags, then the [listed fa
 A violating accepted fault of the smallest fault weight is [irreducible](#sec-irreducible-faults), stays one when each primitive fault is replaced by the [kept primitive fault](#sec-dropped-signatures) of its signature, and is a primitive fault with zero flags or [contains a heavy one](#sec-heavy-primitive-fault), with [fault weight at most `rank(P) + 1`](#sec-fault-weight-bound).
 So the search checks it, and no violation of a smaller fault weight exists for it to report first.
 If the search finds no violation, no violating accepted fault of fault weight at most `K` exists, so fault propagation is bounded up to fault weight `K`.
+
+<a name="sec-physical-errors"></a>
+### Physical errors
+
+A **physical error** is a case of the noise of first order in its parameters, such as the X error of an `X_ERROR(p)`; a Y error made by an `X_ERROR(p)` and a `Z_ERROR(q)` counts as two.
+If independent errors are written as separate noise instructions, rather than as one channel such as `PAULI_CHANNEL_1(p(1-q), pq, q(1-p))`, then `t` physical errors act as a fault of fault weight at most `t`, since Stim merges physical errors with the same effect into one mechanism, and every fault of fault weight `t` arises from `t` physical errors.
+So the smallest fault weight of a violating accepted fault is the smallest number of physical errors that together pass post-selection and violate the bound.
 
 <a name="sec-threads"></a>
 ## Threads

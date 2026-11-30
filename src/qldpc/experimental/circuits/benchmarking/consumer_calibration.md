@@ -3,9 +3,8 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-A noisy state-preparation circuit leaves a Pauli error on the code block that it prepares.
-How much that error matters depends on the circuit that uses the block next, which we call its **consumer**, such as a round of fault-tolerant error correction.
-Consumer calibration measures how preparation errors change the failure probability of a specified consumer.
+A noisy state-preparation circuit leaves a Pauli error on the code block that it prepares, and how much that error matters depends on the circuit that uses the block next, its **consumer**, such as a round of fault-tolerant error correction.
+This guide, for users and contributors of `qldpc.experimental.circuits.benchmarking`, defines the consumer-calibrated figure of merit of a preparation circuit, and explains how a calibration estimates it and what it approximates.
 
 The calibrated figure of merit, written `Φ`, is the signed change in the failure probability of a consumer that the errors of a preparation circuit cause, relative to an ideal block.
 It is conditioned on the preparation passing post-selection.
@@ -54,6 +53,18 @@ It averages over the consumer's own noise and over the calibration ensemble of e
 The **excess** `c_s(m) - c_s(0)` is the signed cost of residual weight `m`.
 It is normally positive, but an error can occasionally turn a failure of the consumer into a success.
 A measured or supplied profile therefore need not increase with `m`.
+
+<a name="sec-figure-of-merit"></a>
+## The figure of merit
+
+For a preparation circuit, the calibrated figure of merit averages the excess cost of each Pauli type over the marginal residual-weight distribution of that type.
+It then adds the contributions of the Pauli types:
+
+```text
+Φ = Σ_s Σ_m p_s(m) (c_s(m) - c_s(0)).
+```
+
+A Pauli type that a calibration leaves out contributes zero, so leave out a Pauli type that the consumer ignores.
 
 <a name="sec-built-in-consumer"></a>
 ## The built-in consumer
@@ -183,18 +194,6 @@ The posterior of a cell treats its samples as independent draws, which is approx
 
 The direct estimate of `Consumer.estimate_excess_failure_probability` uses the same posterior for the paired changes of its accepted shots.
 Under the Jeffreys prior `Dirichlet(1/2, 1/2, 1/2, 1/2)` over rejection and the three changes, the changes conditioned on acceptance have the posterior `Dirichlet(n₊ + 1/2, n₀ + 1/2, n₋ + 1/2)` of the accepted counts, since three components of a Dirichlet distribution, divided by their sum, are independent of the fourth, so rejected shots do not affect it.
-
-<a name="sec-figure-of-merit"></a>
-## The figure of merit
-
-For a preparation circuit, the calibrated figure of merit averages the excess cost of each Pauli type over the marginal residual-weight distribution of that type.
-It then adds the contributions of the Pauli types:
-
-```text
-Φ = Σ_s Σ_m p_s(m) (c_s(m) - c_s(0)).
-```
-
-A Pauli type without a table contributes zero, so omit the table of a Pauli type for a consumer that ignores errors of that type.
 
 <a name="sec-approximations"></a>
 ## Approximations and uncertainty
