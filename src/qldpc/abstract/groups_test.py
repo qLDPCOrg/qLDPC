@@ -630,11 +630,7 @@ def test_random_symmetric_subset() -> None:
 
 
 def test_seeded_random_leaves_global_rng_intact() -> None:
-    """Passing a seed does not disturb SymPy's global RNG for other consumers.
-
-    A seeded call draws from its own random number generator, so sampling the global SymPy RNG
-    before and after a seeded call yields the same sequence as sampling it twice in a row.
-    """
+    """Passing a seed does not disturb SymPy's global RNG for other consumers."""
     group = abstract.CyclicGroup(2) * abstract.CyclicGroup(3)
 
     # sample both RNGs that sympy.core.random.seed touches: the main one and the assumptions one
@@ -681,10 +677,8 @@ def test_quaternion_group() -> None:
 def assert_lift_is_homomorphism(group: abstract.Group) -> None:
     """The lift satisfies lift(g . h) == lift(g) @ lift(h) over the whole group.
 
-    It suffices to check that lift(identity) is the identity matrix and that the product rule holds
-    whenever h is a generator s: every h is a product s_1 ... s_k of generators, so by induction on
-    k, lift(g . h) == lift(g) @ lift(s_1) @ ... @ lift(s_k), which at g == identity equals lift(h).
-    This avoids checking all |G|^2 pairs.
+    By induction on the length of h as a word in generators, it suffices that the lift of the
+    identity is the identity matrix and that the rule holds where h is a generator.
     """
     identity = group.lift(group.identity)
     assert np.array_equal(identity, np.eye(len(identity), dtype=int))
@@ -788,8 +782,7 @@ def test_matrix_group_names() -> None:
 def test_psl_requires_trivial_center() -> None:
     """Asking for the linear representation raises an error when it does not exist.
 
-    The linear representation of PSL(d, q) only exists when gcd(d, q - 1) == 1.  PSL(2, 5) has
-    gcd(2, 4) == 2, so requesting the linear representation there raises an error.
+    PSL(d, q) has a linear representation only if gcd(d, q - 1) == 1, which fails for PSL(2, 5).
     """
     with pytest.raises(ValueError, match="does not descend to PSL"):
         abstract.PSL(2, 5, linear_rep=True)
@@ -880,9 +873,7 @@ def test_matrix_groups_over_wide_fields() -> None:
 def test_pgl_requires_trivial_center() -> None:
     """Asking for the linear representation raises an error when it does not exist.
 
-    The linear representation of ``PGL(d, q)`` only exists when ``q == 2`` (a trivial center).
-    ``PGL(2, 3)`` has a center of order 2, so requesting the linear representation there raises an
-    error.
+    ``PGL(d, q)`` has a linear representation only if ``q == 2``, which fails for ``PGL(2, 3)``.
     """
     with pytest.raises(ValueError, match="does not descend to PGL"):
         abstract.PGL(2, 3, linear_rep=True)

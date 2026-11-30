@@ -89,9 +89,9 @@ def test_compile_interblock_pair_steane_truth_table(
 
 
 def test_compile_interblock_pair_matches_existing_public_builder() -> None:
-    """Explicit block semantics preserve the existing distinct-code circuit.
+    """The compiler builds the circuit that the public builder builds for two distinct blocks.
 
-    The compiled record also names its request, observables, backend, block allocation and
+    The compiled record also names its request, observables, backend, block allocation, and
     resources consistently.
     """
     from qldpc.experimental.surgery import build_bridge, build_gadget, build_joint_ppm_circuit

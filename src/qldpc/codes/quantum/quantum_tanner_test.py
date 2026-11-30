@@ -89,8 +89,8 @@ def test_quantum_tanner(pytestconfig: pytest.Config, tmp_path: pathlib.Path) -> 
         saved_code.save_json(str(path))
         assert_loads_equal_code(saved_code, path)
 
-    # Random subsets can exclude the identity element.  Without that exclusion, about a third of
-    # random symmetric subsets of size 3 in this group contain it, so several seeds would catch it.
+    # random subsets can exclude the identity, which about a third of random symmetric subsets of
+    # size 3 in this group would contain
     symmetric_group = abstract.SymmetricGroup(3)
     first_seed = np.random.randint(2**31)
     for seed in range(first_seed, first_seed + 10):
@@ -489,10 +489,7 @@ def test_quantum_tanner_local_checks(pytestconfig: pytest.Config) -> None:
 
 
 def get_c4_a4_code(local_checks: LocalChecks = "min_weight") -> codes.QTCode:
-    """A [[144, 8, 12]] code on a bipartite complex of C4 x A4.
-
-    The code was found in a search for small quantum Tanner codes.
-    """
+    """A [[144, 8, 12]] code on a bipartite complex of C4 x A4."""
     subset_a = [[1, 2, 3, 0, 4, 7, 5, 6], [3, 0, 1, 2, 4, 6, 7, 5]]
     subset_b = [
         [1, 2, 3, 0, 5, 4, 7, 6],
@@ -522,11 +519,8 @@ def test_quantum_tanner_min_weight_regression() -> None:
 def test_quantum_tanner_parity_check_regression(tmp_path: pathlib.Path) -> None:
     """Saved files load with pinned parity check matrices.
 
-    This test pins the parity check matrices, including the order of checks and qudits, that
-    QTCode.load_json builds from the data of files that QTCode.save_json writes.  The codes are over
-    GF(2) on both complexes, over GF(3) with each choice of local checks, and over GF(4).  Each
-    local check space of the "min_weight" codes has several minimum-weight bases, so the pins also
-    fix which one QTCode chooses.
+    The pins include the order of checks and qudits, and which of several minimum-weight bases
+    QTCode chooses for each local check space of the "min_weight" codes.
     """
 
     def get_digest(matrix: galois.FieldArray) -> tuple[tuple[int, ...], str]:
@@ -1672,18 +1666,11 @@ def test_lifted_quantum_tanner_qtcode() -> None:
 def get_s3_lifted_qt_code(exchange_classes: bool = False) -> codes.LQTCode:
     """An LQTCode over S3 whose lists repeat members, with a group of 6 translations.
 
-    The list A holds each transposition twice, in adjacent positions.  Conjugation by any member of
-    S3 permutes A, and since it matches repeated members in order, it maps the first and second
-    positions of each pair to the first and second positions of a pair.  So it maps C_A^0, whose
-    words have equal entries at the first positions of the pairs, onto itself.  The words of C_A^1
-    have equal entries on the first pair, and even weight on the other four positions, so only
-    conjugation by the identity and by the transposition of the first pair, which exchanges the
-    other two transpositions, maps C_A^1 onto itself.  Conjugation by any member of S3 permutes
-    B = (e, r, r^-1): rotations fix each member, and transpositions exchange r and r^-1.  So all
-    conjugations map C_B^0, whose words have equal entries at positions 1 and 2, onto itself, but
-    only those by rotations map C_B^1, whose words have a zero at position 1, onto itself.  So the
-    translations from the left and from the right form groups of orders 2 and 3, which commute, and
-    generate a group of order 6.
+    The list A holds each transposition twice, in adjacent positions, and B = (e, r, r^-1).
+    Conjugation by every member of S3 maps C_A^0 and C_B^0 onto themselves, but only conjugation by
+    the identity and the transposition of the first pair maps C_A^1 onto itself, and only
+    conjugation by rotations maps C_B^1 onto itself.  So the translations from the left and from the
+    right form commuting groups of orders 2 and 3.
 
     If exchange_classes is True, the local codes of classes 0 and 1 are exchanged on each side,
     which does not change the translations.

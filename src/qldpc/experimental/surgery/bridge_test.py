@@ -38,7 +38,6 @@ def test_skip_tree_fullrank_on_K4_matches_H_R() -> None:
 
     assert T_ind.shape == (n - 1, len(edges))
     assert P_ind.shape == (n, n)
-    # SkipTree key identity: T_ind · G · P_ind == H_R over GF(2)
     product = (T_ind @ G_mat @ P_ind) % 2
     assert np.array_equal(product, H_R), f"got\n{product}\nwant\n{H_R}"
     # Row weight ≤ 3 follows from Swaroop et al. arXiv:2410.03628 Thm 7 even with full-graph paths;
@@ -53,22 +52,19 @@ def test_build_aux_graph_filters_hyperedges() -> None:
 
     incidence = np.array(
         [
-            [1, 1, 0, 0, 0],  # weight-2 → edge (0,1)
-            [1, 1, 1, 1, 0],  # weight-4 hyperedge → skipped
-            [0, 0, 1, 1, 0],  # weight-2 → edge (2,3)
-            [0, 0, 0, 1, 1],  # weight-2 → edge (3,4)
+            [1, 1, 0, 0, 0],
+            [1, 1, 1, 1, 0],
+            [0, 0, 1, 1, 0],
+            [0, 0, 0, 1, 1],
         ],
         dtype=np.uint8,
     )
     G_nx, edge_idx = _build_aux_graph_strict(incidence)
     assert set(G_nx.nodes) == {0, 1, 2, 3, 4}
-    # Three weight-2 rows → three edges; hyperedge row contributes nothing
     assert G_nx.number_of_edges() == 3
     assert (0, 1) in edge_idx
     assert (2, 3) in edge_idx
     assert (3, 4) in edge_idx
-    # Hyperedge would have produced edges (0,1), (0,2), (0,3), (1,2), (1,3), (2,3) but only edges
-    # from weight-2 rows are present
     assert (0, 2) not in edge_idx
     assert (0, 3) not in edge_idx
     assert (1, 3) not in edge_idx
@@ -89,7 +85,7 @@ def test_connect_induced_subgraph_no_op_when_connected() -> None:
 
     from qldpc.experimental.surgery.bridge import _connect_induced_subgraph
 
-    G_aux = nx.path_graph(4)  # 0-1-2-3
+    G_aux = nx.path_graph(4)
     extra = _connect_induced_subgraph(G_aux, ports=(0, 1, 2, 3))
     assert extra == []
     assert {tuple(sorted(e)) for e in G_aux.edges} == {(0, 1), (1, 2), (2, 3)}
@@ -101,23 +97,17 @@ def test_connect_induced_subgraph_adds_edges_to_disconnected_components() -> Non
 
     from qldpc.experimental.surgery.bridge import _connect_induced_subgraph
 
-    # G_aux: 0-1   2-3 (two separate components)
     G_aux = nx.Graph()
     G_aux.add_edges_from([(0, 1), (2, 3)])
     extra = _connect_induced_subgraph(G_aux, ports=(0, 1, 2, 3))
-    assert len(extra) == 1  # exactly one bridge needed
+    assert len(extra) == 1
     (u, v) = extra[0]
-    # Endpoints must come from different original components
     assert {u, v} & {0, 1} and {u, v} & {2, 3}
-    # G_aux mutated: induced subgraph now connected
     assert nx.is_connected(G_aux.subgraph((0, 1, 2, 3)))
 
 
 def test_cellulate_raises_when_port_cycle_has_no_available_chord() -> None:
-    """RuntimeError when a port-subgraph cycle exists but every (i, j) pair is already an edge.
-
-    I.e. the port subgraph is complete on those vertices.
-    """
+    """RuntimeError when a port-subgraph cycle exists but every (i, j) pair is already an edge."""
     import networkx as nx
 
     from qldpc.experimental.surgery.bridge import _cellulate_port_subgraph
@@ -128,28 +118,20 @@ def test_cellulate_raises_when_port_cycle_has_no_available_chord() -> None:
 
 
 def test_cellulate_port_subgraph_breaks_long_port_cycle() -> None:
-    """Ports are a strict subset of vertices, with a long cycle on the port subgraph.
-
-    Cellulation breaks the port cycle without inspecting non-port edges elsewhere in G_aux.
-    """
+    """Cellulation breaks a long cycle of the port subgraph, and leaves non-port edges alone."""
     import networkx as nx
 
     from qldpc.experimental.surgery.bridge import _cellulate_port_subgraph
 
     G = nx.Graph()
-    # 8-cycle on port vertices 0..7
     G.add_edges_from([(i, (i + 1) % 8) for i in range(8)])
-    # Non-port "decoration": dangling vertex 100 attached to port 0
     G.add_edge(0, 100)
     ports = tuple(range(8))
     added = _cellulate_port_subgraph(G, ports, max_len=6)
     assert len(added) >= 1
-    # All chord endpoints must be ports (cycle vertices are port vertices)
     for u, v in added:
         assert u in ports and v in ports
-    # The non-port vertex 100 was not touched
     assert G.has_edge(0, 100)
-    # All port-subgraph basis cycles now bounded
     sub = G.subgraph(ports)
     for c in nx.cycle_basis(sub):
         assert len(c) <= 6
@@ -207,12 +189,8 @@ def test_build_bridge_rejects_basis_mismatch() -> None:
 def test_build_bridge_bb18_hyperedge_and_long_cycle() -> None:
     """End-to-end: Cain bb_18 exercises both a hyperedge in F and a long port-subgraph cycle.
 
-    build_bridge must succeed and produce a merged code with k_merged = k_orig - 1 (intra-code joint
-    Z̄_1 ⊗ Z̄_2).
-
-    Two *distinct* Z-logicals are used so that the joint measurement reduces k by exactly 1.
-    Z-logical 0 has a weight-4 F row, which is the hyperedge case; the pair together drives the full
-    _cellulate_port_subgraph path.
+    The joint measurement of two distinct Z-logicals leaves a merged code with one logical qubit
+    fewer.
     """
     import sympy
 
@@ -226,19 +204,15 @@ def test_build_bridge_bb18_hyperedge_and_long_cycle() -> None:
         y**2 + x**15 * y**3 + x**24,
     )
     z_ops = code.get_logical_ops(Pauli.Z)
-    z0 = np.asarray(z_ops[0]).astype(np.uint8)  # hyperedge logical (weight-4 F row)
-    z1 = np.asarray(z_ops[1]).astype(np.uint8)  # distinct second logical
+    z0 = np.asarray(z_ops[0]).astype(np.uint8)
+    z1 = np.asarray(z_ops[1]).astype(np.uint8)
     g_l = build_gadget(code, z0, basis=Pauli.Z)
     g_r = build_gadget(code, z1, basis=Pauli.Z)
-    # Confirm the left gadget really does carry a hyperedge:
     row_weights = np.asarray(g_l.incidence.sum(axis=1)).ravel().astype(int).tolist()
     assert max(row_weights) >= 4, "fixture must carry a hyperedge (F row of weight >= 4)"
     bridge = build_bridge(g_l, g_r)
-    # Merged code construction must succeed
     merged = _stitch_intracode(g_l, g_r, bridge)
-    # Intra-code joint Z̄_1 ⊗ Z̄_2: k_merged == k_orig − 1
     assert merged.dimension == code.dimension - 1
-    # CSS commutation on merged code
     HX = np.asarray(merged.matrix_x).astype(np.int_)
     HZ = np.asarray(merged.matrix_z).astype(np.int_)
     assert not ((HX @ HZ.T) % 2).any(), "CSS commutation broken on merged code"
@@ -266,7 +240,6 @@ def test_adapter_cycle_check_weight_bounded() -> None:
     bridge = build_bridge(g_l, g_r)
     merged = _stitch_intracode(g_l, g_r, bridge)
     HX = np.asarray(merged.matrix_x).astype(np.int_)
-    # basis=Z: new cycle-X-checks are the last (w-1) rows of HX
     new_x_rows = HX[-(bridge.width - 1) :, :]
     max_w = int(new_x_rows.sum(axis=1).max())
     assert max_w <= 8, f"max new cycle-X weight {max_w} > 8"
@@ -280,8 +253,7 @@ def test_cellulate_max_len_defaults_to_the_max_basis_stabilizer_weight(
 
     The hypergraph-product code is not self-dual -- 5 in X, 6 in Z -- while Steane is 4 in either,
     and the bases put the heavier code on opposite sides, so the resolved cap separates reading the
-    complementary matrix, taking the smaller side, and reading one side alone.  The floor of 3 is
-    inactive at these weights and has its own test.
+    complementary matrix, taking the smaller side, and reading one side alone.
     """
     from typing import Any
 
@@ -391,10 +363,7 @@ def test_canonical_H_R_rejects_w_below_2() -> None:
 
 
 def test_skip_tree_fullrank_defaults_edge_index_when_omitted() -> None:
-    """_skip_tree_fullrank with edge_index_verts=None builds the default index dict.
-
-    Built from S.edges() order — matches the explicit-dict path.
-    """
+    """_skip_tree_fullrank with edge_index_verts=None indexes edges in the order of the graph."""
     import networkx as nx
 
     from qldpc.experimental.surgery.bridge import _skip_tree_fullrank
@@ -457,11 +426,8 @@ def _bb_72_12() -> codes.BBCode:
 def test_build_bridge_skiptree_invariant_holds_after_boost() -> None:
     """T_s · F_aug · P_s = H_R must hold even when g_l/g_r are boosted.
 
-    The boost adds κ' rows to g.incidence, so g_l_aug must be rebuilt from the boosted incidence:
-    SkipTree computes T_l against the boosted G_aux, and embedding it into an unboosted
-    g_l_aug.incidence would zero the tree edges running through boost-κ'.  That breaks the
-    invariant, which makes the joint code's cycle stabilizers wrong and leaves a non-deterministic
-    detector in the joint PPM DEM.
+    The boost adds κ' rows to the incidence, and the augmented gadgets must keep them, or tree
+    edges through those rows drop out of the identity and the joint PPM gets a random detector.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.cheeger import boost_gadget
@@ -495,11 +461,8 @@ def _bb_36_8() -> codes.BBCode:
 def test_build_bridge_skiptree_invariant_holds_with_duplicate_incidence_rows() -> None:
     """T_s · F_aug · P_s = H_R must hold when F_aug has duplicate weight-2 rows.
 
-    BBCode [[36, 8]] restricted to Z̄_0 has h(F)=1 (no boost needed) but the restricted incidence
-    has two κ rows sharing the same (u, v) support, which _build_aux_graph_strict dedups to one
-    G_aux edge.  Each duplicate κ row therefore needs its own T_relab column: sharing one column
-    makes their contributions to T · F_aug cancel mod 2, which breaks the invariant, makes the joint
-    code's cycle stabilizer anti-commute with the gauge, and leaves a non-deterministic detector.
+    The restriction of BBCode [[36, 8]] to Z̄_0 has two κ rows with the same support, which share one
+    edge of G_aux.  Each needs its own column of T, since a shared column would cancel them mod 2.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -509,7 +472,6 @@ def test_build_bridge_skiptree_invariant_holds_with_duplicate_incidence_rows() -
     z = np.asarray(code_l.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     g_l = build_gadget(code_l, z, basis=Pauli.Z)
     g_r = build_gadget(code_r, z, basis=Pauli.Z)
-    # Test premise: restricted incidence has duplicate rows
     inc = g_l.incidence.astype(np.int_)
     assert inc.shape[0] > np.unique(inc, axis=0).shape[0], (
         "test premise broken: BB [[36, 8]] restricted incidence should have duplicates"
@@ -522,9 +484,7 @@ def test_build_bridge_skiptree_invariant_holds_with_duplicate_incidence_rows() -
 def test_build_bridge_rejects_oversized_explicit_port_subset(oversized_side: str) -> None:
     """An explicit port subset longer than the bridge width is rejected, not silently truncated.
 
-    Truncating to the narrower side is intended when both subsets are defaulted, but dropping ports
-    the caller named is a silent change of request.  Each side carries its own check, so both are
-    exercised.
+    Only default subsets are truncated to the narrower side.  Each side has its own check.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -545,8 +505,7 @@ def test_build_bridge_rejects_oversized_explicit_port_subset(oversized_side: str
 def test_build_bridge_accepts_explicit_port_subsets_of_equal_length() -> None:
     """Explicit port subsets exactly as long as the width are accepted.
 
-    Only a subset that would lose a named port is rejected, so the equal-length case — the remedy
-    the error message recommends — has to go through.
+    This is the remedy that the error for a longer subset recommends.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.gadget import build_gadget

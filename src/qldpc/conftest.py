@@ -171,14 +171,7 @@ def rings_to_test(request: pytest.FixtureRequest) -> abstract.GroupRing:
     params=["dihedral3_gf5", "cyclic5_gf2", "alternating4_gf5", "dihedral7_gf9"],
 )
 def wedderburn_artin_rings_to_test(request: pytest.FixtureRequest) -> abstract.GroupRing:
-    """Retrieve a ring for exercising the Wedderburn-Artin machinery.
-
-    dihedral3_gf5 and alternating4_gf5 have matrix components of size 2 and 3.  alternating4_gf5,
-    dihedral7_gf9, and cyclic5_gf2 have components that are field extensions of degree 2, 3, and 4.
-    cyclic5_gf2 is commutative.  The field of dihedral7_gf9 is not prime, and its irreducible
-    polynomial is not the default one.  dihedral7_gf9 also has a matrix component over a field
-    extension, of 2x2 matrices over GF(9^3).
-    """
+    """Retrieve a ring for exercising the Wedderburn-Artin machinery."""
     return _build_ring(request.param)
 
 
@@ -362,9 +355,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     """With ``--compile-search-setup``, switch the set-up code of searches to compiled code.
 
     Unlike ``compile_search_setup``, this does not compile the code up front: each function is
-    compiled when a test first calls it, and kept for the rest of the process.  So each test process
-    compiles only the functions that its tests call, which shortens the run.  The tests of
-    ``compile_search_setup`` check its compilation up front.  Fixtures such as
+    compiled when a test first calls it, and kept for the rest of the process.  Fixtures such as
     ``plain_search_setup`` of the distance tests may switch the code back to plain Python for one
     test, so this hook switches it to compiled code before every test, ahead of the test's fixtures.
     """

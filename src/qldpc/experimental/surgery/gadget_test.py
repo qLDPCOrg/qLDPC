@@ -56,8 +56,7 @@ def test_compute_gauge_basis() -> None:
     """G is a basis of ker(F^T): G F = 0, its rows are independent, and it has |C_0| - rank(F) rows.
 
     Webster §II A step 3 requires one independent gauge constraint per basis element, so redundant
-    rows would inflate the gauge-check count without changing the gauge structure.  The fixtures are
-    a rank-2 3x3 F (one gauge row) and the Webster code-0 X̄_1 gadget's F (four gauge rows).
+    rows would inflate the gauge-check count without changing the gauge structure.
     """
     import galois
 
@@ -129,9 +128,7 @@ def test_build_gadget_steane_returns_valid_layout() -> None:
     assert isinstance(g, GadgetLayout)
     assert g.code is code
     assert np.array_equal(g.x, x)
-    # One κ qubit per row of F, indexed contiguously after the data qubits: the merged matrices
-    # carry a column per data qubit plus a column per κ qubit, which is how the circuit layer sizes
-    # the ancilla register.
+    # one κ qubit per row of F, after the data qubits
     assert g.HX_merged.shape[1] == code.num_qudits + g.incidence.shape[0]
     assert g.HZ_merged.shape[1] == g.HX_merged.shape[1]
 
@@ -158,7 +155,7 @@ def test_webster_table_1_bare_gadget_qubits_exact(
     Webster's "Gadget Qubits" column counts qubits including ancillae, which for an L=1 gadget is
     |Q'| + |S'_meas| + |S'_comp|: κ ancillas, χ measurement checks, and gauge checks.  For codes 2
     and 3 the table writes that cell as a sum, (49+8) and (79+20), whose second term is the
-    Cheeger-boost addition; the bare count checked here is the first term.  Seeds X̄_1 and Z̄_1.
+    Cheeger-boost addition; the bare count checked here is the first term.
     """
     from qldpc.experimental.surgery.gadget import build_gadget
 
@@ -183,27 +180,19 @@ def test_build_gadget_basis_is_required() -> None:
 
 
 def test_build_gadget_z_basis_dual_matches_x_basis_on_dual_code() -> None:
-    """basis-symmetric invariant: build_gadget on the Z basis matches its dual on the X basis.
-
-    build_gadget(code, z, basis=Z) gives the same merged matrices as build_gadget(dual_code, z,
-    basis=X), where dual_code has HX/HZ swapped.  The swap labels swap too, so we compare HX_z vs
-    HZ_dx_x and HZ_z vs HX_dx_x.
-    """
+    """build_gadget on the Z basis matches build_gadget on the X basis of the dual code."""
     from qldpc.codes.common import CSSCode
     from qldpc.experimental.surgery.gadget import build_gadget
 
     code = codes.SteaneCode()
     z = np.asarray(code.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     g_z = build_gadget(code, z, basis=Pauli.Z)
-    # Dual code: swap matrix_x and matrix_z
     dual = CSSCode(
         np.asarray(code.matrix_z).astype(np.int_),
         np.asarray(code.matrix_x).astype(np.int_),
         is_subsystem_code=False,
     )
     g_dual = build_gadget(dual, z, basis=Pauli.X)
-    # In the dual construction, the basis-X chi rows end up in dual.HX_merged which corresponds to
-    # original.HZ_merged in the basis-Z construction.
     assert np.array_equal(g_z.HZ_merged, g_dual.HX_merged), (
         "basis-Z chi (in HZ_merged) should equal basis-X chi (in HX_merged) on dual"
     )
@@ -229,7 +218,6 @@ def test_with_added_ancillas_extends_incidence_and_recomputes_gauge() -> None:
     assert not g.is_augmented
     g_aug = g.with_added_ancillas(extra_incidence)
 
-    # incidence_aug = [incidence | extra_incidence] vertically stacked
     assert g_aug.is_augmented
     assert np.array_equal(g_aug.added_ancilla_incidence, extra_incidence)
     assert g_aug.incidence.shape == (g.incidence.shape[0] + 1, g.incidence.shape[1])
@@ -253,16 +241,12 @@ def test_restrict_checks_to_support_rejects_x_shape_mismatch() -> None:
 
 
 def test_build_gadget_rejects_non_logical_input() -> None:
-    """build_gadget rejects x that isn't a logical operator support.
-
-    For basis=X: HZ @ x must be 0; for basis=Z: HX @ x must be 0.  Single-qubit support [1,0,0,...]
-    generally violates both (it's not in the codespace).
-    """
+    """build_gadget rejects x that isn't a logical operator support."""
     from qldpc.experimental.surgery.gadget import build_gadget
 
     code = codes.SteaneCode()
     bad = np.zeros(code.num_qudits, dtype=np.uint8)
-    bad[0] = 1  # Single qubit support — not a logical operator on Steane.
+    bad[0] = 1
     HZ = np.asarray(code.matrix_z).astype(np.uint8)
     HX = np.asarray(code.matrix_x).astype(np.uint8)
     assert ((HZ @ bad) % 2).any(), "fixture broken: single-qubit support should not be X-logical"
@@ -392,11 +376,7 @@ def test_build_gadget_rejects_a_subsystem_code() -> None:
 
 @pytest.mark.parametrize("basis", [Pauli.X, Pauli.Z])
 def test_single_ppm_merged_code_is_css_and_drops_one_logical(basis: PauliXZ) -> None:
-    """The merged code commutes and carries one logical fewer than the data code.
-
-    Measuring one logical operator of the data code fixes it, so the merged code's dimension is
-    code.dimension - 1.  Steane has k = 1, so its merged code has k = 0.
-    """
+    """The merged code commutes and carries one logical fewer than the data code."""
     from qldpc.experimental.surgery.gadget import build_gadget
 
     code = codes.SteaneCode()

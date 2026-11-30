@@ -2,9 +2,7 @@
 
 """Tests for compiled functions, and for running their tests compiled or as plain Python.
 
-They cover the disk cache, the registry of compiled-on-request functions, the switch to plain
-Python, and the options of the compiled runs.  ``_compiled_code_rules_test.py`` checks the rules of
-the code standard for compiled functions.
+``_compiled_code_rules_test.py`` checks the rules of the code standard for compiled functions.
 """
 
 from __future__ import annotations

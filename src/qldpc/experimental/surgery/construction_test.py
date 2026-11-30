@@ -15,7 +15,7 @@ from qldpc.objects import Pauli, PauliXZ
 def _cone_maps_for_logical(
     code: codes.CSSCode, logical: np.ndarray, basis: PauliXZ
 ) -> _CSSConeMaps:
-    """Build current Webster maps without using its assembly function."""
+    """Build the cone maps of the Webster construction without its assembly function."""
     from qldpc.experimental.surgery.gadget import (
         _compute_gauge_basis,
         _restrict_checks_to_support,
@@ -40,7 +40,7 @@ def _cone_maps_for_logical(
 
 
 def _steane_cone_maps(basis: PauliXZ) -> tuple[codes.CSSCode, _CSSConeMaps, np.ndarray]:
-    """Build the current Steane Webster construction as private cone maps."""
+    """Build the Webster construction for the Steane code as private cone maps."""
     code = codes.SteaneCode()
     logical = np.asarray(code.get_logical_ops(basis)[0], dtype=np.uint8)
     maps = _cone_maps_for_logical(code, logical, basis)
@@ -183,7 +183,7 @@ def test_css_cone_maps_reject_wrong_requested_width() -> None:
 
 
 def test_css_cone_maps_support_two_independent_outcomes() -> None:
-    """The internal seam is rank-aware even though public builders remain single-outcome."""
+    """The internal seam is rank-aware even though public builders measure one outcome."""
     component = codes.SteaneCode()
     code = codes.CSSCode.stack([component, component])
     logical = np.asarray(component.get_logical_ops(Pauli.X)[0], dtype=np.uint8)
@@ -221,7 +221,7 @@ def test_validate_logical_loss(
     expected: int,
     message: str | None,
 ) -> None:
-    """Rank-aware validation supports future multi-outcome constructions."""
+    """The merged code must lose exactly the expected number of logical qubits, at least one."""
     from qldpc.experimental.surgery.construction import _validate_logical_loss
 
     merged = codes.TrivialCode(merged_dimension)

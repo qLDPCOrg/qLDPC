@@ -21,8 +21,7 @@ def test_get_error_probs_by_weight() -> None:
     probs = monte_carlo._get_error_probs_by_weight(5, 1.0)
     assert probs.shape == (6,) and probs[5] == 1 and probs[:5].sum() == 0
 
-    # if that weight lies above the covered range, its probability is truncated away entirely rather
-    # than written past the end of the array, leaving a distribution that carries no mass at all
+    # if that weight lies above the covered range, the truncated distribution carries no mass
     probs = monte_carlo._get_error_probs_by_weight(5, 1.0, max_weight=3)
     assert probs.shape == (4,) and probs.sum() == 0
 
@@ -68,10 +67,8 @@ def test_get_max_error_weight() -> None:
     covered = np.cumsum(envelope)
     fractions = np.divide(envelope, covered, out=np.zeros_like(envelope), where=covered > 0)
 
-    # one sample either side of the boundary changes the answer: the largest budget that leaves a
-    # weight's share below half excludes that weight, and one more sample brings it in.  That
-    # brackets the threshold to within one share, about 3% of a sample here, rather than pinning it
-    # at exactly half -- which is a rounding choice rather than a derived quantity
+    # the largest budget that leaves a weight's share below half a sample excludes that weight, and
+    # one more sample brings it in
     weight = 20
     just_under = int(np.floor(0.5 / fractions[weight]))
     assert fractions[weight] * just_under < 0.5 <= fractions[weight] * (just_under + 1)
@@ -85,10 +82,8 @@ def test_get_max_error_weight() -> None:
     ]
     assert weights == sorted(weights) and weights[0] < weights[-1]
 
-    # the smallest budget still covers a weight the decoder can fail on, so that a small budget
-    # gives a poor estimate rather than none at all.  The lightest eligible weight is measured
-    # against itself alone, so its share is the whole budget, which reaches half a sample whenever
-    # that budget is one or more
+    # a budget of one sample still covers the lightest weight that can fail, whose share is the
+    # whole budget
     assert monte_carlo._get_max_error_weight(block_length, max_error_rate, 1) == 1
     assert monte_carlo._get_max_error_weight(block_length, max_error_rate, 1, 7) == 7
 
@@ -103,8 +98,7 @@ def test_get_max_error_weight() -> None:
     )
 
     # the heaviest qualifying weight is taken, not the end of the first unbroken run: above a
-    # maximum error rate of one half the envelope turns, so weight 6 qualifies while 4 and 5 do not.
-    # This is also the share rule reaching block_length, rather than the no-failure shortcut above
+    # maximum error rate of one half the envelope turns, so weight 6 qualifies while 4 and 5 do not
     assert monte_carlo._get_max_error_weight(6, 0.95, 2) == 6
 
     # an empty code has no error weights to cover at all
@@ -130,10 +124,8 @@ def test_get_sample_allocation() -> None:
     assert np.all(allocation[1:] >= 1)
     assert np.sum(allocation) >= num_samples
 
-    # when every weight earns a sample outright, so that the floor never lifts one, the largest
-    # remainders apportion the budget exactly rather than losing samples to rounding.  Taking the
-    # floor of each share is what makes that hold, which these parameters are chosen to expose:
-    # rounding to nearest instead would spend more than the budget, leaving nothing to redistribute
+    # when every share exceeds one sample, the largest remainders apportion the budget exactly; with
+    # these parameters, rounding each share to nearest would overspend it
     num_samples, block_length = 1000, 5
     allocation = monte_carlo._get_sample_allocation(num_samples, block_length, 0.2)
     probs = monte_carlo._get_max_error_probs_by_weight(block_length, 0.2, allocation.size - 1)
@@ -149,21 +141,17 @@ def test_get_sample_allocation() -> None:
     with pytest.raises(ValueError, match="min_error_weight must be at least 1"):
         monte_carlo._get_sample_allocation(1000, 10, 0.2, min_error_weight=0)
 
-    # an empty budget measures nothing, so it covers exactly the weights a caller has declared
-    # cannot fail and treats every heavier error as a failure: the whole reported rate is then
-    # truncation, and the declared weights stay out of it
+    # an empty budget covers only the weights that are declared not to fail
     assert np.array_equal(monte_carlo._get_sample_allocation(0, 10, 0.2), [0])
     assert np.array_equal(monte_carlo._get_sample_allocation(0, 10, 0.2, 4), np.zeros(4))
 
-    # a claim reaching past the block length covers the same weights as one that stops there, and is
-    # clamped to it rather than sizing the returned array by the claim
+    # a claim reaching past the block length is clamped to it
     assert np.array_equal(
         monte_carlo._get_sample_allocation(0, 10, 0.2, 10**8),
         monte_carlo._get_sample_allocation(1000, 10, 0.2, 10**8),
     )
 
-    # nothing worth sampling is a different statement: it says the weights in range do not fail, so
-    # the range is covered without spending anything on it, and nothing in it is a failure
+    # if nothing in range can fail, the whole range is covered without samples
     for allocation, covered in [
         (monte_carlo._get_sample_allocation(1000, 10, 0.0), 11),  # no error possible
         (monte_carlo._get_sample_allocation(1000, 10, 0.05, 20), 11),  # none of them can fail
@@ -171,9 +159,7 @@ def test_get_sample_allocation() -> None:
     ]:
         assert np.array_equal(allocation, np.zeros(covered))
 
-    # an error rate outside [0, 1] is rejected rather than building a nonsense weight distribution.
-    # nan is the case that pins the two-sided comparison: rejecting it with "< 0 or > 1" instead
-    # would silently admit it, every nan comparison being false
+    # an error rate outside [0, 1] is rejected, including nan, for which every comparison is false
     for max_error_rate in [1.5, float("nan")]:
         with pytest.raises(ValueError, match=r"must lie in \[0, 1\]"):
             monte_carlo._get_sample_allocation(1000, 10, max_error_rate)
@@ -271,11 +257,10 @@ def test_error_rate_func_validation() -> None:
 def test_error_rate_rises_from_zero() -> None:
     """A reported rate, and the bound above it, both stay positive and grow with the error rate.
 
-    The bound is the probability of an error heavier than the covered weights.  Taking it as one
-    minus the probability of the weights below loses every significant digit once those weights hold
-    nearly all of it, which is the ordinary case at a small physical error rate: the bound flattens
-    onto zero and then goes negative, which no probability may do.  The counts below describe a
-    decoder that corrects every error of weight at most four and fails on every heavier one.
+    The bound is the probability of an error heavier than the covered weights.  As one minus the
+    probability of the lighter weights, it would cancel to zero and then turn negative at small
+    error rates.  The counts below describe a decoder that corrects every error of weight at most
+    four and fails on every heavier one.
     """
     num_samples = np.full(9, 10)
     num_samples[0] = 0
@@ -290,8 +275,6 @@ def test_error_rate_rises_from_zero() -> None:
     rates = np.asarray(func(error_rates)[0])
     assert np.all(rates > 0) and np.all(np.diff(rates) > 0)
 
-    # the cancelling form reaches -2e-16 at the light end of this range, where the closed form
-    # correctly reports 1e-81
     bounds = np.asarray(func.truncation_error_bound(error_rates))
     assert np.all(bounds > 0) and np.all(np.diff(bounds) > 0)
 
@@ -338,7 +321,7 @@ def test_error_rate_func() -> None:
     with pytest.raises(ValueError, match="does not cover"):
         func(0.9)
 
-    # an iterable input yields one bound per error rate, rather than losing entries
+    # an iterable input yields one bound per error rate
     assert np.asarray(func.truncation_error_bound([0.1, 0.2])).shape == (2,)
 
 
@@ -365,8 +348,7 @@ def _expected_rate_and_error(
 
     Everything here comes from scipy rather than from the module under test: the weight distribution
     from a binomial mass function, and each per-weight posterior from a beta or Dirichlet
-    distribution.  Only the final propagation is spelled the same way, and spelling it separately is
-    what pins it.
+    distribution.  Only the final propagation is spelled the same way.
     """
     weights = np.arange(func.num_samples.size)
     weight_probs = scipy.stats.binom.pmf(weights, func.num_error_locations, error_rate)
@@ -401,12 +383,9 @@ def _expected_rate_and_error(
 def test_reported_uncertainty_is_the_propagated_posterior() -> None:
     """A reported rate and uncertainty match an independent computation of both.
 
-    The counts below are chosen so that the two paths cannot be confused for one another: the error
-    rate counts failures among kept shots while the discard rate counts discards among all shots, so
-    exchanging the paths changes both the rate and its uncertainty.  They also put a weight at each
-    extreme -- one that always fails, one whose every sample is discarded and which therefore has no
-    kept samples at all -- and leave weights above the covered range for the truncation term to act
-    on.
+    The counts make the error and discard rates, and their uncertainties, differ.  They include a
+    weight that always fails, a weight whose samples are all discarded, and weights above the
+    covered range.
     """
     cases = [
         monte_carlo.ErrorRateFunc(
@@ -437,8 +416,7 @@ def test_reported_uncertainty_is_the_propagated_posterior() -> None:
                     func(error_rate, discard_rate=discards), expected, rtol=1e-12, atol=0
                 )
 
-        # an array argument gives the same numbers as the scalar calls, and carries discard_rate
-        # through with it rather than silently reporting logical error rates
+        # an array argument gives the same numbers as the scalar calls, for either rate
         for discards in [False, True]:
             values, errors = func(error_rates, discard_rate=discards)
             expected_pairs = [

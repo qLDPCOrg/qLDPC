@@ -247,11 +247,7 @@ def test_lifted_products_require_same_ring() -> None:
 
 
 def test_lifted_products_of_empty_matrices() -> None:
-    """Lifted products accept empty matrices.
-
-    Matrices with no rows give codes with no checks, and matrices with no rows or columns give codes
-    with no qudits.
-    """
+    """Lifted products accept empty matrices."""
     ring = abstract.GroupRing(abstract.CyclicGroup(3))
     empty = abstract.RingArray.build(np.zeros((0, 2), dtype=int), ring)
     for code_type in [codes.LPCode, codes.SLPCode]:

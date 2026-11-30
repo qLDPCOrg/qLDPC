@@ -561,7 +561,7 @@ def test_code_capacity_decoder_from_sinter_decoder() -> None:
     )
     assert decoder.get_failure_and_erasure(code.field([1, 0, 0])) == (False, False)
 
-    # return annotations no longer choose the factory input or output contract
+    # return annotations do not choose the factory input or output contract
     def annotated_observable_factory(_input: object) -> decoders.ObservableDecoder:
         return _FixedObservableDecoder([0])
 

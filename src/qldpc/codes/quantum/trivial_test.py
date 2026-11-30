@@ -12,7 +12,7 @@ from qldpc.objects import Pauli
 
 
 def test_trivial_code() -> None:
-    """The trivial code is, well, trivial."""
+    """Trivial codes have the requested numbers of checks, and distance 1."""
     code = codes.TrivialCode(3, num_stabs_z=2)
     assert code.num_checks_x == 0
     assert code.num_checks_z == 2
@@ -29,9 +29,8 @@ def test_trivial_code() -> None:
     assert code.gauge_dimension == 1
     assert code.get_distance() == 1
 
-    # Qubits are laid out as [logical | gauge | X-stabilizer | Z-stabilizer].  With n=6, k=3, one
-    # gauge qubit, and one stabilizer of each type, the gauge qubit must land at index 3 (after the
-    # three logical qubits), not inside the logical block.
+    # Qubits are laid out as [logical | gauge | X-stabilizer | Z-stabilizer], so the gauge qubit is
+    # qubit 3, after the three logical qubits.
     assert code.dimension == 3
     expected_checks = [[0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 1]]
     assert np.array_equal(code.matrix_x, expected_checks)

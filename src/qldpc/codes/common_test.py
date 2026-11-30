@@ -472,13 +472,8 @@ def test_classical_capacity() -> None:
     assert logical_error_rate_func(0, discard_rate=True) == (0, 0)  # no errors at p=0
     assert logical_error_rate_func(0.5, discard_rate=True)[0] > 0  # nonzero syndromes → erasure
 
-    # both the error locations and the values placed there are drawn from numpy, as they are on the
-    # quantum paths, so seeding numpy alone reproduces a classical curve.  Drawing the locations
-    # from Python's own generator instead would leave a curve depending on state that np.random.seed
-    # does not reach, which the tests throughout this repository assume it does.  Checking that
-    # generator goes untouched pins this exactly, where comparing two runs pins it only with high
-    # probability: the counts compared are sums over samples, which collide often enough to pass by
-    # luck
+    # error locations and values are drawn from numpy, so seeding numpy alone reproduces a classical
+    # curve, and Python's own generator is left untouched
     hamming_code = codes.HammingCode(3)
     generator_state = random.getstate()
     np.random.seed(1)
@@ -883,10 +878,7 @@ def test_connected_cluster_method_is_only_for_binary_codes() -> None:
 
 
 def test_connected_cluster_distances_of_classical_codes() -> None:
-    """Classical codes search their parity checks, and vector distances search a coset.
-
-    The tests of the search itself compare many codes with enumeration.
-    """
+    """Classical codes search their parity checks, and vector distances search a coset."""
     # an exact distance is remembered, and a result within a cutoff is an upper bound, which is not
     code = codes.ClassicalCode(codes.HammingCode(3).matrix)
     assert code.get_distance(method="connected_cluster") == 3
@@ -913,11 +905,7 @@ def test_connected_cluster_distances_of_classical_codes() -> None:
 
 
 def test_connected_cluster_distances_of_qubit_codes() -> None:
-    """Qubit codes that are not CSS search their stabilizers.
-
-    The tests of the search itself compare many codes with enumeration, and
-    ``test_distances_verify_automorphisms`` searches a subsystem code.
-    """
+    """Qubit codes that are not CSS search their stabilizers."""
     # the five-qubit code has distance 3, which a cutoff can bound without remembering it
     five_qubit_code = codes.QuditCode(codes.FiveQubitCode().matrix)
     with unittest.mock.patch.object(
@@ -1015,10 +1003,7 @@ def test_css_joint_distance_cache() -> None:
 
 
 def test_automorphisms_from_bliss_and_construction(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Codes combine the automorphisms that bliss finds, if it is installed, with their own.
-
-    The bliss search is mocked here, and checked against the real package in its own tests.
-    """
+    """Codes combine the automorphisms that bliss finds, if it is installed, with their own."""
     poly_x = sympy.abc.x
     translations = codes.MBCode([7], 1 + poly_x, 1 + poly_x**3)._get_permutation_automorphisms()
     assert translations is not None
@@ -1320,10 +1305,7 @@ def test_distances_with_bliss(monkeypatch: pytest.MonkeyPatch, tune: Tune) -> No
 
 
 def test_bit_automorphisms_from_bliss_and_construction(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Classical codes combine the bit automorphisms that bliss finds with those of their class.
-
-    The bliss search is mocked here, and checked against the real package in its own tests.
-    """
+    """Classical codes combine the bit automorphisms that bliss finds with those of their class."""
     shift_and_multiplier = codes.BCHCode(15, 7)._get_permutation_automorphisms()
 
     # without pybliss, or if bliss finds nothing, codes return the automorphisms of their class
@@ -1370,12 +1352,7 @@ def test_bit_automorphisms_from_bliss_and_construction(monkeypatch: pytest.Monke
 def test_classical_distances_use_automorphisms(
     monkeypatch: pytest.MonkeyPatch, tune: Tune, bliss: bool
 ) -> None:
-    """Exact distances of binary classical codes use their bit automorphisms, which they verify.
-
-    Each distance by the Brouwer-Zimmermann and connected-cluster methods passes its search a
-    function that returns generators of get_known_permutation_automorphism_group, asks the class for
-    its generators once, and matches brute force.  Distances from a vector use no automorphisms.
-    """
+    """Exact distances of binary classical codes use their bit automorphisms, which they verify."""
     if bliss:
         pytest.importorskip("pybliss")
     else:
@@ -1746,13 +1723,7 @@ def test_qudit_ops(pytestconfig: pytest.Config) -> None:
 
 
 def test_qudit_subsystem_logical_ops() -> None:
-    """Non-CSS subsystem codes get a valid symplectic basis of logical operators.
-
-    The base QuditCode.get_logical_ops extracts the logical operators of a subsystem code as a
-    symplectic basis of the gauge group's centralizer.  This test checks that basis is valid --
-    correct commutation relations, and commuting with the gauge group -- for codes whose parity
-    checks mix X-type and Z-type support.
-    """
+    """Non-CSS subsystem codes get a valid symplectic basis of logical operators."""
 
     def assert_valid_basis(code: codes.QuditCode) -> None:
         assert code.is_subsystem_code
@@ -1776,12 +1747,11 @@ def test_qudit_subsystem_logical_ops() -> None:
         # the basis round-trips through the commutation-relation validation of set_logical_ops
         code.set_logical_ops(logical_ops)
 
-    # conjugating some qudits mixes a Bacon-Shor code's X/Z support into a non-CSS subsystem code.
-    # The shipped reproduction must yield a valid basis without error, including via get_gauge_ops
-    # and get_distance, which build the logical operators of the dual code.
-    shipped = codes.BaconShorCode(3).conjugated([1, 3, 5])
-    assert_valid_basis(shipped)
-    assert shipped.get_distance() == 3
+    # conjugating some qudits mixes a Bacon-Shor code's X/Z support into a non-CSS subsystem code,
+    # whose get_gauge_ops and get_distance build the logical operators of the dual code
+    mixed = codes.BaconShorCode(3).conjugated([1, 3, 5])
+    assert_valid_basis(mixed)
+    assert mixed.get_distance() == 3
 
     # property test over several fields, for one and two logical qudits.  Away from GF(2), build the
     # non-CSS codes with _local_fourier, as conjugated() is only symplectic over GF(2).
@@ -1810,8 +1780,7 @@ def _local_fourier(matrix: galois.FieldArray, qudits: Sequence[int]) -> galois.F
 
     This preserves every symplectic inner product, so it maps a valid code to a valid code over any
     field.  Applied to some qudits of a CSS code, it can mix X-type and Z-type support to build a
-    non-CSS code -- the regime that exercises the base QuditCode.get_logical_ops construction (CSS
-    codes use their own override).
+    non-CSS code.
     """
     field = type(matrix)
     num_qudits = matrix.shape[1] // 2
@@ -1838,11 +1807,7 @@ def _direct_sum(matrix_a: galois.FieldArray, matrix_b: galois.FieldArray) -> gal
 
 
 def test_get_standard_form_data_subsystem() -> None:
-    """QuditCode.get_standard_form_data reduces a subsystem code's checks to standard form.
-
-    get_logical_ops does not route subsystem codes through get_standard_form_data, so this covers
-    its subsystem branch directly against the identity-block structure that the method documents.
-    """
+    """QuditCode.get_standard_form_data reduces a subsystem code's checks to standard form."""
     code = codes.QuditCode(codes.BaconShorCode(3).matrix)
     assert code.is_subsystem_code
     matrix, qudit_locs, row_sectors, col_sectors = code.get_standard_form_data()
@@ -1891,7 +1856,7 @@ def test_set_logical_ops_single_type_support() -> None:
     assert np.array_equal(code_full.get_logical_ops(), code_half.get_logical_ops())
 
     # providing the wrong number of logical operators raises a helpful error, including for the
-    # CSSCode overrides and for 1-D inputs (which would otherwise raise a cryptic IndexError)
+    # CSSCode overrides and for 1-D inputs
     with pytest.raises(ValueError, match="Expected 1 logical operators"):
         codes.QuditCode(matrix).set_logical_ops_x(logical_x[:0])
     with pytest.raises(ValueError, match="Expected 1 logical operators"):
@@ -2863,11 +2828,9 @@ def test_css_capacity() -> None:
     assert logical_error_rate_func_x(0, discard_rate=True) == (0, 0)  # no errors at p=0
     assert logical_error_rate_func_x(0.5, discard_rate=True)[0] > 0  # X syndromes → erasure
 
-    # a Z-sector failure counts even when the X sector is decoded after it.  Without post-selection
-    # the sampler stops at the first failure, but an erasure-enabled decoder has to decode both
-    # sectors before it knows whether the sample is discarded, so the Z-sector verdict has to be
-    # carried forward.  A pure-Z bias leaves the X sector error-free, making that verdict the only
-    # thing a sample can record, and a max_weight of 1 leaves the heavier Z errors uncorrected.
+    # a Z-sector failure counts even though an erasure-enabled decoder decodes the X sector after
+    # it.  A pure-Z bias leaves the X sector error-free, and a max_weight of 1 leaves heavier Z
+    # errors uncorrected.
     logical_error_rate_func = code.get_logical_error_rate_func(
         num_samples=20,
         max_error_rate=1,
@@ -3155,14 +3118,10 @@ def test_capacity_accepts_prebuilt_error_and_observable_decoders() -> None:
 def test_capacity_pauli_bias_convention() -> None:
     """The pauli_bias argument is ordered (X, Y, Z).
 
-    A hypergraph product of two repetition codes of unequal length has unequal X-type and Z-type
-    distances, which is what lets each slot be told apart by what it does.  Paired with a decoder
-    that corrects every single-qubit error in each sector, this code corrects every X-type error of
-    weight one but not every Z-type one, so the X slot is the only one that leaves the logical error
-    rate at zero.  Decoding the X sector instead with a decoder that erases on any nonzero syndrome,
-    the Z slot is the only one whose errors have no X component and so escape being discarded.
-    Between them the two identify all three slots, which a code with equal distances cannot do; the
-    Y slot follows by elimination, so it needs no row of its own.
+    A hypergraph product of repetition codes of unequal lengths corrects every weight-one X error,
+    but not every Z error.  With an X decoder that erases on any nonzero syndrome, only Z errors
+    escape being discarded.  These signatures tell the X and Z slots apart, and the Y slot follows
+    by elimination.
     """
     code = codes.HGPCode(codes.RepetitionCode(2), codes.RepetitionCode(4))
     error_rate = 1 / len(code)
@@ -3191,11 +3150,9 @@ def test_capacity_pauli_bias_convention() -> None:
 def test_capacity_min_error_weight() -> None:
     """Declaring a minimum failing error weight skips those weights and their uncertainty.
 
-    Each code below is paired with a lookup decoder that corrects every weight-1 error, so that
-    min_error_weight=2 is a true claim; the test checks that premise rather than assuming it, since
-    nothing in the library can (see ErrorRateFunc).  The lookup decoder's max_weight counts
-    symplectic weight, so a qudit code decoded against its stabilizers needs two to cover a
-    single-qubit Y error, whereas a CSS code decoded sector by sector needs only one.
+    Each code below is paired with a lookup decoder that corrects every weight-1 error, which the
+    test checks, so min_error_weight=2 holds.  The decoder's max_weight counts symplectic weight, so
+    a qudit code decoded against its stabilizers needs two to cover a single-qubit Y error.
     """
     all_codes: list[codes.ClassicalCode | codes.QuditCode] = [
         codes.RepetitionCode(5),
