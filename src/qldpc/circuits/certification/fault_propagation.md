@@ -425,31 +425,3 @@ The tests that cite this section check them on small instances, and review check
   A test checks that this fixture is active here, on the threads that the thread runner starts.
   qLDPC compiles none of its functions numba-parallel, which `qldpc/_compiled_code_rules_test.py` checks.
   The docstring of each function of this package compiled with `nogil=True` cites this section, which a test checks.
-
-<a name="sec-unused-speed-up"></a>
-## A speed-up that the search does not use
-
-<a name="sec-light-heavy-part"></a>
-### Skipping faults whose heavy part is light enough
-
-Split a fault `F` into three faults, `F = G + L0 + L1`.
-The **heavy part** `G` contains the heavy primitive faults of `F`.
-`L0` contains its light primitive faults with zero syndrome, and `L1` its light primitive faults with nonzero syndrome, each of which has `μ(s_j) = 1`.
-By [subadditivity](#sec-subadditive-weight), `μ(S F) ≤ μ(S G) + |L1|`.
-Since `|F| = |G| + |L0| + |L1|`, the fault `F` satisfies the bound whenever `μ(S G) ≤ |G| + |L0|`.
-
-In a class codeword, the start classes come first, and only they contain heavy primitive faults.
-So once the search has chosen a primitive fault from each start class of a class codeword, every fault that completes the choice has the same heavy part as the chosen primitive faults, and contains every zero-syndrome light primitive fault among them.
-The search could therefore skip all these faults if it finds a Pauli error with syndrome `S G` whose Pauli weight is at most `|G|` plus the number of zero-syndrome light primitive faults chosen so far.
-Every skipped fault satisfies the bound, so skipping them would change neither the result nor the reported counterexample.
-But their syndromes would not enter the table of syndromes, so the search could check later faults that the table would have left out.
-
-The search does not use this rule, because in trials the time that it saved did not justify the added complexity.
-A trial implementation, in an earlier version of the search that worked with primitive faults rather than classes, applied the rule to each partial choice of primitive faults that contained a light primitive fault.
-It looked for such a Pauli error in the first two layers of the oracle's search of Pauli errors, at each light primitive fault added to a partial choice, and reused the answer for each heavy part.
-It did not look when adding the last primitive fault of a fault, since only one fault then completes the choice.
-The number of faults that complete a choice grows with the fault weight.
-Up to fault weight four, looking for such a Pauli error cost about as much time as it saved.
-In searches that listed every fault, it saved little time at fault weight five but made the search about twice as fast at fault weight six.
-Later trials reached fault weight ten, where the search skips most faults because [their syndromes are listed](#sec-skipping-listed-syndromes).
-There, expanding class codewords into faults took under a fifth of the listing's time, and the rule, with the smallest Pauli weight of each heavy part from the oracle, would have removed under a third of the choices of members that remain.
