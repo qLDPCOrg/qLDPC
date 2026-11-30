@@ -51,8 +51,8 @@ class PackedCircuit:
       ``S`` and ``S_DAG`` gates, applied through the shared conjugation tables of
       ``_packed_paulis.get_conjugation_tables``.
     - ``S_ROTATION``: a π/2 rotation about a Pauli product, from an untagged ``SPP`` or ``SPP_DAG``
-      instruction, applied through its axis, since a conjugation table for a product on ``m``
-      qubits would have ``4^m`` entries.
+      instruction, applied through its axis, since a conjugation table for a product on ``m`` qubits
+      would have ``4^m`` entries.
     - ``T_ROTATION``: a π/4 rotation about a Pauli product, from a T-tagged instruction.
 
     Rotations are indexed in the order in which they act.  All arrays are read-only, since packed

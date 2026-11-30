@@ -61,9 +61,9 @@ class RotatedPauliString:
 
     Circuits may contain only unitary gates and annotations such as ``TICK``.  ``after`` and
     ``before`` reject classically controlled gates, Pauli products that repeat a qubit, and a T tag
-    on any gate other than ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``.  They also reject other tags
-    on these gates and on ``I``, which tsim uses for other rotations, and ignore tags on other
-    gates.
+    on any gate other than ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``.  They also reject tags other
+    than T on these gates and on ``I``, since tsim uses such tags for other rotations, but ignore
+    such tags on other gates.
 
     Args:
         pauli: A Pauli string, whose sign does not matter.  Default: the identity on no qubits.

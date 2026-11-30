@@ -19,14 +19,14 @@ post-selection on measurement records is a projection at the end of the circuit.
 measurement (Nielsen and Chuang, *Quantum Computation and Quantum Information*, Section 4.4).  It
 runs four passes, which are also public.
 
-Each pass preserves the probability of every string of measurement records.  Given those records,
-it also preserves the state of each qubit of its input that it does not measure or reset.  Only
+Each pass preserves the probability of every string of measurement records.  Given those records, it
+also preserves the state of each qubit of its input that it does not measure or reset.  Only
 ``simplify_measurements`` changes the states of measured qubits after their measurements.  In
 particular, each pass preserves the detector error model of a Clifford circuit, and detectors and
 observables keep their meaning, since the passes keep the order of measurement records.  No pass
-depends on which unitary gates a circuit applies, so the passes also apply to non-Clifford
-circuits, such as those of the tsim simulator, which encodes T gates as tagged instructions.
-Instructions keep their tags, and the gates that the passes add are untagged.
+depends on which unitary gates a circuit applies, so the passes also apply to non-Clifford circuits,
+such as those of the tsim simulator, which encodes T gates as tagged instructions.  Instructions
+keep their tags, and the gates that the passes add are untagged.
 
 Every pass flattens the circuit, which unrolls ``REPEAT`` blocks, removes ``SHIFT_COORDS``, and
 writes the coordinates of detectors in absolute form.  All passes except ``split_measure_resets``:
