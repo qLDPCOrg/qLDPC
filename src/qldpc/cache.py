@@ -2,9 +2,8 @@
 
 """Persistent disk caching for the results of expensive computations.
 
-qLDPC's user cache directory is the ``qldpc`` directory inside the user's cache directory, which
-``platformdirs.user_cache_dir()`` gives.  By default, each cache is a directory there, named after
-the cache.
+By default, each cache is a directory, named after the cache, in qLDPC's user cache directory: the
+``qldpc`` directory in ``platformdirs.user_cache_dir()``.
 """
 
 from __future__ import annotations

@@ -49,7 +49,10 @@ Numba compiles the inner loops of the searches on first use, and caches them on 
 directory ``qldpc-<hash>``, named by a hash of qLDPC's source files.  This directory is inside the
 directory of the ``NUMBA_CACHE_DIR`` environment variable if that is set, and otherwise inside the
 ``numba`` directory of qLDPC's user cache directory (see :mod:`qldpc.cache`).  Importing qLDPC
-deletes outdated directories of compiled code (see :mod:`qldpc`).
+sets up this directory, unless compilation is disabled.  At most once a day, it then deletes the
+other ``qldpc-<hash>`` directories that have been unused for more than 7 days and hold code
+compiled from another version of the same package directory, or from a package directory that it
+cannot find, such as a deleted checkout.
 If the cache cannot be used, qLDPC warns, and compiles again in every process; set
 ``NUMBA_CACHE_DIR`` to a writable directory, such as one that many jobs share, to avoid this.
 :func:`~qldpc.codes.distance.compile_search_setup` also compiles the code that sets those loops up,

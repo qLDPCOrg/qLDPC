@@ -2,11 +2,7 @@
 
 """Tools for constructing and analyzing quantum low density parity check (qLDPC) codes.
 
-Importing qLDPC has a side effect on disk.  At most once a day, it deletes the directories in which
-numba caches code that qLDPC compiles, if they have been unused for more than 7 days and hold code
-compiled from other versions of the source files of its own package directory, or from package
-directories that it cannot find, such as deleted checkouts.  It keeps the directories of other
-package directories that it finds.
+Importing qLDPC can delete outdated directories of compiled code (see :mod:`qldpc.codes.distance`).
 """
 
 import importlib

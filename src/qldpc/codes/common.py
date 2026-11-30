@@ -124,9 +124,8 @@ class AbstractCode(abc.ABC):
     prime, matrix entries are field elements, not integers modulo the field order, so transform the
     matrix of a code as an array of its ``galois`` field, not as a plain integer array.
 
-    Some constructions and lookups record a distance known from their construction or source.
-    Distance methods return a recorded distance without computing or verifying it.  Call
-    ``forget_distance`` to compute it instead.
+    If a code has a recorded distance, its distance methods return it without verifying it.  Call
+    ``forget_distance`` to compute the distance instead.
     """
 
     _name: str
@@ -852,8 +851,9 @@ class ClassicalCode(AbstractCode):
         the code.  For a nonbinary code, it is a subgroup of the automorphism group, which also
         contains maps that multiply bits by nonzero field elements.
 
-        This computation may run GAP, install GAP packages, access GroupNames.org, or prompt on
-        standard input, or with ``with_magma=True`` prompt for MAGMA output on standard input; see
+        This computation can take time exponential in the length of the code.  It may run GAP,
+        install GAP packages, access GroupNames.org, or prompt on standard input, or with
+        ``with_magma=True`` prompt for MAGMA output on standard input; see
         help(qldpc.abstract.Group.from_name).
         """
         matrix = self.canonicalized.matrix.view(np.ndarray)

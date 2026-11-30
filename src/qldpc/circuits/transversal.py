@@ -98,9 +98,8 @@ def get_transversal_ops(
     gate, and (b) changing the code that encodes the logical state to
     ``code.deformed(physical_circuit, preserve_logicals=True)``.
 
-    This function constructs a transversal automorphism group, which can take time exponential in
-    the size of the code, run GAP, or prompt on standard input; see
-    help(get_transversal_automorphism_group).
+    This function constructs a transversal automorphism group; see
+    help(get_transversal_automorphism_group) for its cost and side effects.
 
     Uses the methods of https://arxiv.org/abs/2409.18175.
     """
@@ -159,9 +158,9 @@ def get_transversal_automorphism_group(
     the code that encodes the logical state to
     ``code.deformed(physical_circuit, preserve_logicals=True)``.
 
-    Constructing this group computes the permutation automorphism group of a classical code, which
-    can take time exponential in the size of the code, run GAP, or prompt on standard input; see
-    help(qldpc.codes.ClassicalCode.get_permutation_automorphism_group).
+    Constructing this group computes the permutation automorphism group of a classical code; see
+    help(qldpc.codes.ClassicalCode.get_permutation_automorphism_group) for its cost and side
+    effects.
 
     Uses the methods of https://arxiv.org/abs/2409.18175.
     """
