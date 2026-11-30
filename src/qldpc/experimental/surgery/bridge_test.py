@@ -389,9 +389,10 @@ def test_canonical_H_R_rejects_w_below_2() -> None:
 
 
 def test_skip_tree_fullrank_defaults_edge_index_when_omitted() -> None:
-    """_skip_tree_fullrank with edge_index_verts=None indexes edges in the order of the graph.
+    """_skip_tree_fullrank indexes edges by default in the order of the graph's ``edges()``.
 
-    The result matches that of an explicit index in the order of ``G.edges()``.
+    With edge_index_verts=None, the result matches that of an explicit index in the order of
+    ``G_nx.edges()``.
     """
     import networkx as nx
 

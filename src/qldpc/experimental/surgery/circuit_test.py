@@ -292,7 +292,7 @@ def test_stitch_intracode_both_bases_commute(basis: PauliXZ) -> None:
 
 
 def test_build_joint_ppm_circuit_meas_check_ids_no_UB() -> None:
-    """build_joint_ppm_circuit's noiseless first sample has zero detectors firing."""
+    """build_joint_ppm_circuit's detectors never fire without noise."""
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -836,8 +836,9 @@ def test_sliding_window_decoder_windows_a_surgery_circuit_by_round() -> None:
 
     SlidingWindowDecoder's default time index is coordinate 0 of each detector, which is the reason
     the round goes there.  This exercises that end to end -- through keep_only_observable and the
-    DEM conversion -- rather than reading the coordinates off the circuit.  The seven round values
-    of 6 rounds at window_size=3, stride=1 give five windows sliding one round at a time.
+    DEM conversion -- rather than reading the coordinates off the circuit.  Six rounds give seven
+    round values, 0 through 6, which window_size=3, stride=1 cover in five windows that slide one
+    round at a time.
     """
     from qldpc.circuits.noise_model import DepolarizingNoiseModel
     from qldpc.decoders.sinter import SlidingWindowDecoder
@@ -1035,8 +1036,8 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
 
     Any round-index drift in _surgery_qec_cycle, _surgery_observable, or
     MeasurementRecord.get_target_rec would break that invariance for some R.  Reading the observable
-    as an XOR across all R rounds instead collapses to R·m_v mod 2, which is 0 for every even R;
-    test_single_ppm_even_rounds_truth_table covers even R.
+    as an XOR across all R rounds instead collapses to R·m_v mod 2, which is silently 0 for every
+    even R; test_single_ppm_even_rounds_truth_table covers even R.
     """
     from qldpc.experimental.surgery.circuit import (
         build_single_ppm_circuit,
@@ -1162,9 +1163,9 @@ def test_joint_ppm_even_rounds_truth_table() -> None:
 
     _surgery_observable must read a single round's product of meas-check outcomes (Webster, Smith,
     and Cohen, arXiv:2511.15989, §II A: Z̄ = ∏_v A_v).  XOR-ing across all R rounds instead would
-    give R · m_v ≡ 0 mod 2 at even R, so the parity would vanish exactly here.  The test uses
-    ``compile_sampler`` and a manual XOR to read the raw observable bit rather than stim's noiseless
-    flip, which is derived from the same prediction under test.
+    give R · m_v ≡ 0 mod 2 at even R, so the parity would silently vanish exactly here.  The test
+    uses ``compile_sampler`` and a manual XOR to read the raw observable bit rather than stim's
+    noiseless flip, which is derived from the same prediction under test.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit

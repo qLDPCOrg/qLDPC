@@ -89,10 +89,11 @@ def test_compile_interblock_pair_steane_truth_table(
 
 
 def test_compile_interblock_pair_matches_existing_public_builder() -> None:
-    """The compiler's diagnostic circuit for two blocks is the circuit of build_joint_ppm_circuit.
+    """The compiler's diagnostic circuit for two blocks matches that of build_joint_ppm_circuit.
 
-    The compiled record also names its request, observables, backend, block allocation, and
-    resources consistently.
+    The two blocks share one code object, and build_joint_ppm_circuit builds its circuit from two
+    separate copies of the code.  The compiled record also names its request, observables, backend,
+    block allocation, and resources consistently.
     """
     from qldpc.experimental.surgery import build_bridge, build_gadget, build_joint_ppm_circuit
 

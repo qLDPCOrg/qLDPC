@@ -570,7 +570,8 @@ def test_code_capacity_decoder_from_sinter_decoder() -> None:
             code.matrix, observable_matrix, annotated_observable_factory
         )
 
-    # so are specifications that build an observable decoder, but cannot infer errors
+    # a specification that builds an observable decoder is accepted too, although it cannot infer
+    # errors
     observable_spec: decoders.DecoderSpec[Never] = decoders.DecoderSpec(
         "observable_lookup", None, (), observable_constructor
     )

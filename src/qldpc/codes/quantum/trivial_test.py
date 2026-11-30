@@ -12,7 +12,10 @@ from qldpc.objects import Pauli
 
 
 def test_trivial_code() -> None:
-    """Trivial codes have the requested numbers of checks, and distance 1."""
+    """Trivial codes have the requested checks and gauge qubits, and distance 1.
+
+    Their qubits follow the documented layout, and impossible sizes are rejected.
+    """
     code = codes.TrivialCode(3, num_stabs_z=2)
     assert code.num_checks_x == 0
     assert code.num_checks_z == 2
