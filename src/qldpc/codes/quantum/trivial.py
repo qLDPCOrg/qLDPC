@@ -42,7 +42,7 @@ class TrivialCode(CSSCode):
         self_dual: bool = False,
         field: int | type[galois.FieldArray] | None = None,
     ) -> None:
-        """Initialize a trivial code from single-qubit stabilizers and gauge operators."""
+        """Initialize a trivial code from single-qudit stabilizers and gauge operators."""
         field = resolve_field(field)
 
         if self_dual:

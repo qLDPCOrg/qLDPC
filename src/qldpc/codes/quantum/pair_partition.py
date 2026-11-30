@@ -59,7 +59,8 @@ class PairPartitionCode(CSSCode):
 
     Translating every block column of qubits by the same cyclic shift maps the checks of each type
     onto themselves, so PairPartitionCode.get_known_permutation_automorphism_group includes these
-    translations.
+    translations.  Relabeling the exponents as in PairPartitionCode.solve_pair_partition_array
+    changes the code only by permuting qubits and parity checks.
 
     PairPartitionCode does not record a code distance.  The ``[[276, 98, 14]]`` code below has
     ``(J, L, P) = (4, 12, 23)``, and is instance ``qc_276_98_14`` in the repository of

@@ -29,9 +29,9 @@ class LPCode(CSSCode):
     parity check matrices are RingArrays, or matrices whose entries are members of a ring over a
     finite field ``F_q``, such as a group algebra.  Each of these entries can be "lifted" to a
     matrix over ``F_q``, in which case the RingArray is interpreted as a block matrix; this is
-    called "lifting" the RingArray.  The transposes in the parity check matrices of a hypergraph
-    product code (see :class:`qldpc.codes.HGPCode`) apply the involution of the ring (see
-    ``RingArray.T``).
+    called "lifting" the RingArray.  In a lifted product code, the transposes in the parity check
+    matrices of a hypergraph product code (see :class:`qldpc.codes.HGPCode`) also apply the
+    involution of the ring to each entry (see ``RingArray.T``).
 
     The ring must satisfy the following requirements:
 
@@ -306,10 +306,10 @@ class SLPCode(CSSCode):
     The subsystem lifted product code is a lifted version of the subsystem hypergraph product code.
     That is, the SLPCode is to the SHPCode what the LPCode is to the HGPCode.  See
     help(qldpc.codes.LPCode) for additional information.  The ring of an SLPCode must satisfy
-    requirements 1 and 2 of an LPCode.  ``set_logicals`` is as for :class:`LPCode`.  As for an
-    LPCode, SLPCode.get_known_permutation_automorphism_group includes the translations of every
-    block of qudits by the same group member if the ring is the group algebra of an abelian group
-    whose members lift to permutation matrices.
+    requirements 1 and 2 of an LPCode.  As for an LPCode,
+    SLPCode.get_known_permutation_automorphism_group includes the translations of every block of
+    qudits by the same group member if the ring is the group algebra of an abelian group whose
+    members lift to permutation matrices.
 
     As an example, the SLPCode in example 1 on page 6 of https://arxiv.org/pdf/2404.18302v1 can be
     constructed by::

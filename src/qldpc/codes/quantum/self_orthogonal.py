@@ -29,8 +29,9 @@ class QuantumHammingCode(CSSCode):
     """Quantum Hamming code, whose parity check matrices are classical Hamming codes.
 
     A quantum Hamming code of rank m = ``size`` over GF(q) has checks that commute only over GF(2)
-    with m >= 3 and over GF(3), where it is an [[n, n - 2m, 3]] code, with n = (q**m - 1) / (q - 1).
-    Other fields give checks that do not commute, without an error.
+    with m >= 3 and over GF(3), where it is an [[n, n - 2m, 3]] code, with n = (q**m - 1) / (q - 1),
+    if n > 2m.  Other fields, and GF(2) with m = 2, give checks that do not commute, without an
+    error.
 
     References:
 
@@ -57,10 +58,7 @@ class QuantumHammingCode(CSSCode):
         self._distance_x = self._distance_z = 3
 
         if size == 4 and set_logicals and self.field is galois.GF2:
-            # make a "nice" choice of logical operators for the [[15, 7, 3]] quantum Hamming code,
-            # for which pinning all but the last logical qubit to |0> results in the
-            # TetrahedralCode; the comments below name cells of the TetrahedralCode (see its
-            # docstring)
+            # the comments below name cells of the TetrahedralCode (see its docstring)
             support_x = [
                 # red / green / blue 2-cells in the middle
                 [8, 10, 12, 14],  # red
