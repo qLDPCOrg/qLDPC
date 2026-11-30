@@ -32,9 +32,10 @@ def ensure_sphinx_on_path() -> None:
 
 
 def ensure_pandoc_on_path() -> None:
-    """Put the pandoc of pypandoc-binary on PATH, if PATH has none.
+    """Put the pandoc that pypandoc finds on PATH, if PATH has none.
 
-    nbsphinx finds pandoc on PATH, and pypandoc-binary installs its copy outside PATH.
+    nbsphinx finds pandoc only on PATH, but pypandoc also finds copies outside it, such as the one
+    bundled by pypandoc-binary.
     """
     if shutil.which("pandoc"):
         return
@@ -50,7 +51,10 @@ def ensure_pandoc_on_path() -> None:
 
 
 def validate_rendered_docstrings() -> int:
-    """Return 1 if the rendered API pages show malformed docstrings, such as lists in plain text."""
+    """Return 1 if the API pages are missing or show docstrings that Sphinx rendered wrongly.
+
+    Sphinx warns of none of these, such as lists rendered as plain text.  This prints each problem.
+    """
     api_docs = pathlib.Path(__file__).parents[1] / "docs" / "build" / "html" / "autoapi"
     problems: list[str] = []
     pages = sorted(api_docs.rglob("*.html"))

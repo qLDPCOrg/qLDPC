@@ -23,9 +23,11 @@ EXCLUDE = (
 def limit_numba_threads() -> None:
     """Default ``NUMBA_NUM_THREADS`` to ``QLDPC_NUM_THREADS``, or else to one.
 
-    Tests run in many processes at once, so Numba's default of one thread per CPU in each would only
-    oversubscribe the CPU.  Following ``QLDPC_NUM_THREADS`` keeps qLDPC from warning on import that
-    it replaces ``NUMBA_NUM_THREADS`` (see ``qldpc._num_threads``).
+    galois runs some kernels in Numba's parallel mode, and tests run in many processes at once, so
+    Numba's default of one thread per CPU in each would only oversubscribe the CPU.  When
+    ``QLDPC_NUM_THREADS`` is unset, qLDPC's threaded searches also default to Numba's count, and so
+    to one.  Following ``QLDPC_NUM_THREADS`` keeps qLDPC from warning on import that it replaces
+    ``NUMBA_NUM_THREADS`` (see ``qldpc._num_threads``).
     """
     os.environ.setdefault("NUMBA_NUM_THREADS", os.environ.get("QLDPC_NUM_THREADS", "1"))
 

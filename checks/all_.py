@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 
-"""Run the formatting, lint, mypy, and coverage checks, and on a full run, build the docs."""
+"""Run the Ruff formatting, lint, mypy, and coverage checks, and on a full run, build the docs.
+
+A full run then also checks the docstrings in the rendered docs.
+"""
 
 import sys
 from unittest import mock
@@ -13,10 +16,12 @@ import pytest_
 
 
 def run_coverage(*args: str, exit_on_failure: bool = False, silent: bool = False) -> int:
-    """Run ``coverage_.py`` as the coverage step of the combined check.
+    """Run ``checks/coverage_.py`` as the coverage step of the combined check of checks-superstaq.
 
-    ``coverage_.py`` takes neither ``exit_on_failure`` nor ``silent``, so a coverage failure does
-    not stop the combined check early.
+    The combined check passes ``exit_on_failure`` and ``silent``, which ``checks/coverage_.py`` does
+    not take, so a coverage failure does not stop the combined check early, a run with -i lists the
+    files that it checks once more, and a run on files or with -i warns of each file that has no
+    test file.
     """
     return coverage_.run(*args)
 
