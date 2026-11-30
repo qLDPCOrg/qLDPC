@@ -13,7 +13,6 @@ The calibrated figure of merit, written `Φ`, is the signed change in the failur
 It is conditioned on the preparation passing post-selection.
 The consumer's response comes either from simulating a `Consumer` or from calibration tables or profiles that the caller supplies.
 One calibration of a consumer then scores any preparation circuit of the same ideal block, whatever its noise and post-selection.
-Calibrating a consumer by simulation is the costly step, and scoring a circuit needs only the [residual weights](#sec-residual-weights) of the errors that it leaves.
 The [state-preparation benchmarking notebook](../../../../../examples/experimental/logical_state_preparation.ipynb) demonstrates this workflow with [the built-in consumer](#sec-built-in-consumer).
 Use the figure of merit to compare preparation circuits for one fixed consumer.
 It is not a logical error rate, a fault-tolerance certificate, or a bound on the failure of a real computation.
@@ -82,7 +81,7 @@ Steps come in two kinds:
 A **cycle** of the protocol has one step of each kind, so it consumes one fresh `|0>` block and one fresh `|+>` block.
 We call these two places for fresh blocks the **slots** of the cycle.
 The consumer runs a **window**, a short run of consecutive steps.
-The prepared block, which we call the **block under test**, takes the place of one fresh block: a fresh logical `|0>` block by default, or a fresh logical `|+>` block with `basis="X"`.
+The prepared block, which we call the **block under test**, takes the place of one fresh block: a fresh logical `|0>` block with `basis="Z"`, or a fresh logical `|+>` block with `basis="X"`.
 It enters the window as the fresh block of its **entry step**.
 The window starts with the logical qubits on an ideal **data block** in logical `|0>`.
 It ends with a noiseless **final readout**, which measures the checks of the **last block** to define detectors.
@@ -101,8 +100,6 @@ Instead, each observable includes the logical outcomes that the steps measure, w
 Each observable compares a logical X or Z operator of the data block, at the start of the window, with the same operator of the last block.
 Without noise, the window acts as the identity on the logical qubits, so each observable is deterministic.
 
-The consumer's `correctable_weight` defaults to `t = ⌊(d - 1) / 2⌋` for a code of distance `d`, so that `calibrate` tabulates residual weights up to `t + 1` by default.
-
 <a name="sec-window"></a>
 ### The window
 
@@ -112,13 +109,12 @@ So for `basis="Z"`, steps 0 and +2 both decode the block's Z errors, and step +1
 For `basis="X"`, X and Z are exchanged.
 No error on the block under test reaches the steps before entry or the final readout.
 
-The consumer decodes each step on its own by default.
-Suppose that the prediction of each per-step decoder depends on its syndrome alone.
+Suppose that the consumer decodes each step on its own, and that the prediction of each per-step decoder depends on its syndrome alone.
 The window then has two guarantees.
 First, without faults of the consumer, its two decodings of the twice-decoded errors see the same syndrome, so they make the same prediction, and the two predictions cancel in the observables.
 The errors also flip the logical outcomes that the two steps measure, and these flips cancel too.
 So Z errors on a fresh `|0>` block, and X errors on a fresh `|+>` block, cause a failure only together with faults of the consumer that make the two decodings differ.
-A randomized or stateful decoder, such as `decoders.relay_bp()` or `decoders.bp_lsd(schedule="serial", random_serial_schedule=True)`, can predict different flips for the same syndrome, and then neither guarantee need hold.
+A randomized or stateful decoder can predict different flips for the same syndrome, and then neither guarantee need hold.
 
 The errors that noise in a step leaves are decoded in that step, in one of the next two steps, or in the final readout.
 The errors of the block under test are decoded in steps 0 to +2, so noise in steps −2 to +2 can leave errors that one of steps 0 to +2 also decodes, and noise in other steps cannot.
@@ -126,15 +122,12 @@ The window runs these five steps, each with the noise of the noise model.
 A further noisy step before or after the window adds noise whose errors no step decodes together with the block's errors.
 The steps are transversal, so a fault of weight one leaves an error on at most one qubit of each block that a step measures.
 A per-step decoder that corrects every single-qubit error therefore corrects a fault of weight one in a further step, when it is the consumer's only fault, without changing the cost of the block's errors.
-The default decoder corrects every single-qubit error of a code of distance at least 3, and the consumer checks that every per-step decoder does when the correctable weight is at least 1 (see [the decoders section](#sec-decoders)).
 
 Second, if each per-step decoder also corrects every single-qubit error, which needs a code of distance at least 3, further steps change the excesses `c_s(m) - c_s(0)`, and so `Φ`, only at second order in the consumer's error probabilities.
 For a code of distance less than 3, no decoder corrects every single-qubit error, and further steps can change the excesses at first order.
 This second-order bound concerns the excesses summed over all fault weights.
 A calibration with `max_fault_weight=0`, which sets `G = 0` in [the stratified calibration](#sec-estimand), keeps only the term `Pr[g = 0] Δ_s(m, 0)`.
 Further steps change `Pr[g = 0]`, the probability that the consumer has no fault, and so this truncated excess, at first order.
-
-[Whole-window decoding](#sec-decoders) has neither guarantee.
 
 <a name="sec-calibration-measures"></a>
 ### What a calibration measures
@@ -144,7 +137,7 @@ It makes these approximations of how the consumer stands in for a larger computa
 
 - The window is finite: it starts from an ideal data block and ends with a noiseless readout.
   [The window](#sec-window) says when this matters only at second order in the consumer's error probabilities.
-- The consumer prepares the data block and every fresh block other than the block under test without noise, with `circuits.get_encoding_circuit`, so they are ideal.
+- The consumer prepares the data block and every fresh block other than the block under test without noise, so they are ideal.
   The block under test also starts in its ideal state, and the calibration adds its errors.
 - Only one fresh block is imperfect at a time, so the calibration neglects the interplay of errors on several fresh blocks.
 - Noise acts on the CNOTs and measurements of each step, and any idle noise that the noise model specifies acts on the two blocks of the step.
@@ -159,26 +152,9 @@ For comparison, the [Steane-QEC notebook](../../../../../examples/logical_error_
 <a name="sec-decoders"></a>
 ### Decoders
 
-Per-step decoding, the default, is the reference for comparing preparation circuits, since only it has [the window's guarantees](#sec-window), and whole-window decoding is a research option.
-By default, the consumer decodes the syndrome of each step, and the final syndrome, separately, with a minimum-weight lookup table for each type of check.
-A table has an entry for every syndrome of the checks of one type, so the default decoder suits small codes.
-The docstring of `get_steane_swap_consumer` gives its size limits and the layout of the window's detectors.
-For larger codes, pass a decoder specification.
-The consumer builds a decoder from it for each type of check, and decodes each step on its own with that decoder.
-It builds the decoder from a detector error model of one code block, with one error mechanism on each qubit, each of a fixed placeholder probability.
-The model's detectors are the code's own independent checks of the type, so the decoder sees the weight and locality of those checks.
-For example, `decoders.mwpm()` suits a code whose checks give a matching graph, such as a surface code.
-
-If the correctable weight is at least 1, as it is by default for a code of distance at least 3, the consumer checks that each per-step decoder, the default one included, corrects every single-qubit error.
-It raises an error if one does not.
-For example, `decoders.bp_osd(max_iter=50, bp_method="minimum_sum")` passes this check on the Steane code, and `decoders.bp_osd()` does not.
+Per-step decoding is the reference for comparing preparation circuits, since only it has [the window's guarantees](#sec-window); decoding the whole window together has neither, and its results can depend on the window's length.
 The consumer decodes every syndrome of one type of check, in each step and in the final readout, with the same decoder.
-For a decoder whose predictions depend on the syndrome alone, checking it on no error and on the single-qubit errors of one code block therefore checks every step.
-With a per-step decoder that passes the check and whose predictions depend on the syndrome alone, and a code of distance at least 3, the window has the guarantees that [the window section](#sec-window) describes.
-
-With `decoding="window"` and a decoder specification, the consumer instead builds one decoder from the detector error model of its whole window.
-For example, `decoders.mwpm(decompose_errors=True)` suits whole-window decoding of a surface code.
-The window's guarantees do not cover whole-window decoding, and its results can depend on the window's length.
+For a decoder whose predictions depend on the syndrome alone, checking it on no error and on the single-qubit errors of one code block therefore checks every step, as the consumer does when it checks that each per-step decoder corrects every single-qubit error.
 
 <a name="sec-stratified-calibration"></a>
 ## The stratified calibration
@@ -218,25 +194,15 @@ They add `Pr[g > G]` to every `c_s(m)` and cancel from the excesses.
 A large `truncated_probability` `Pr[g > G]` indicates that `G` is too small.
 Residual weights beyond the table of their Pauli type count as certain failure, with excess `1 - c(0)`.
 A cell `(m, g)` that no sample of the consumer reached also counts as certain failure, with excess `1 - f(0, g)`.
-A sample count of zero in `excess_num_samples` marks such a cell.
 Stratifying by `g` computes `Pr[g]` exactly, so only the conditional quantities `Δ_s(m, g)` and `f(0, g)` need estimates.
 Rare fault weights therefore need no naive sampling.
 The conditional quantities can still need many samples when failure within a stratum is rare.
-The properties `fault_weight_probabilities` and `truncated_probability` of a `ConsumerCalibration` give `Pr[g]` for `g ≤ G` and `Pr[g > G]`.
-Its method `get_failure_probabilities(s)` gives `c(0)` followed by `c_s(m)` for each row `m` of the table of type `s`, so that entry `m` is `c_s(m)`.
-The values are not clipped, so sampling noise in estimated cells, or rounding, can put them slightly outside [0, 1].
-
-A cell `(m, g)` is **exact** if its excess and the baseline `f(0, g)` both have zero standard error, and **estimated** otherwise.
-The failure probability `f(0, g) + Δ_s(m, g)` of an exact cell must lie in [0, 1].
-`ConsumerCalibration` rejects exact cells outside this interval.
-Estimated cells may stray outside [0, 1] by their statistical error, so `ConsumerCalibration` accepts them.
-`Consumer.calibrate` gives every sampled cell and baseline a positive standard error, so its cells are all estimated.
 
 <a name="sec-sampling"></a>
 ### How it is sampled
 
 `Consumer.calibrate` estimates a calibration by simulation.
-Its sampling uses the odds `p / (1 - p)` of each error mechanism of the consumer, so it rejects a consumer with a mechanism of probability one.
+Its sampling uses the odds `p / (1 - p)` of each error mechanism of the consumer, which needs `p < 1`.
 For each requested Pauli type `s`, calibrated fault weight `g`, and physical error weight `w = 1, ..., min(max_residual_weight + 1, n)`, where `n` is the number of block qubits, it draws `num_samples` samples.
 Each sample has two parts:
 
@@ -313,14 +279,7 @@ It then adds the contributions of the Pauli types:
 Φ = Σ_s Σ_m p_s(m) (c_s(m) - c_s(0)).
 ```
 
-`ConsumerCalibration.estimate_excess_failure_probability(circuit)` returns `Φ` and its standard error.
-If the calibration has `state_stabilizers`, it first checks that the noiseless circuit prepares that state on its output qubits.
-It then estimates one histogram per calibrated Pauli type, from independent random numbers.
-`get_excess_failure_probability` combines these histograms.
-A Pauli type without a table contributes zero.
-Omit the table of a Pauli type for a consumer that ignores errors of that type.
-`ResidualWeightHistogram.acceptance_probability` gives the acceptance probability.
-Report `Φ`, its standard error, and the acceptance probability of the circuit together.
+A Pauli type without a table contributes zero, so omit the table of a Pauli type for a consumer that ignores errors of that type.
 
 <a name="sec-approximations"></a>
 ## Approximations and uncertainty
@@ -342,7 +301,7 @@ For the built-in consumer, [What a calibration measures](#sec-calibration-measur
    Preparation faults above the histogram's largest fault weight count as overflow, which counts as certain failure, like residual weights above the largest residual weight tabulated for their Pauli type and unsampled cells.
    Apart from the statistical error of the baseline, these certain failures can only overstate `Φ`.
 5. **Rescaling.**
-   `ConsumerCalibration.rescaled(scale)` multiplies every error probability of the consumer by `scale`, recomputes `Pr[g]`, and reuses the excesses and the baseline.
+   `ConsumerCalibration.rescaled` reuses the excesses and the baseline at scaled error probabilities.
    For fixed `g`, the distribution of the sets of mechanisms that occur depends only on ratios of their odds.
    These ratios change little when all probabilities are small.
    DEM probabilities are also only approximately proportional to the rates of a noise model.
@@ -351,32 +310,11 @@ For the built-in consumer, [What a calibration measures](#sec-calibration-measur
 
 The standard errors cover the sampling of the calibration and of the histograms, propagated to first order.
 They exclude the approximations above.
-The reported standard error of `Φ` combines three contributions in quadrature:
-
-- the sampling errors of the histograms, treated as independent between Pauli types, as they are when each histogram has its own seed;
-- the standard errors of the cells of the excess tables, treated as independent;
-- the error of the baseline.
-
-Every certain failure depends on the baseline, whether it lies beyond a table or in a cell with a sample count of zero.
-An unsampled cell has the excess `1 - f(0, g)`, so its uncertainty is that of `f(0, g)`.
-The error contributions of each baseline `f(0, g)` therefore add linearly across the cells, residual weights, and Pauli types that use it, before the quadrature sum.
-The baseline estimates for distinct `g` are treated as independent.
+Every certain failure, whether beyond a table or in a cell with a sample count of zero, depends on the baseline, so the error of each baseline `f(0, g)` adds linearly across its uses before the independent contributions are added in quadrature.
 A calibration supplies only marginal standard errors.
 The calculation therefore omits covariances between excess cells and the pooled baseline, and any covariance among excess cells.
 Its reported uncertainty is approximate when those terms matter.
-Importance-sampled histogram errors can be optimistic when few samples reach the outcomes that matter.
-Check the histogram's `num_samples` when an error looks too small.
 
-`ConsumerCalibration.get_standard_error_parts` splits the reported standard error into a histogram part, from the sampling errors of the histograms, and a calibration part, from the errors of the cells and the baseline.
-To first order, more histogram samples reduce only the histogram part, and more calibration samples only the calibration part.
-Neither part includes the bias of cells with a sample count of zero, which more calibration samples remove (see approximation 4).
-
-To compare circuits `a` and `b` scored with one calibration, pass the histograms of each circuit to `get_excess_failure_probability_difference`.
-Each circuit needs one histogram from `estimate_residual_weight_histogram` per calibrated Pauli type, as for `get_excess_failure_probability`.
-It returns `Φ(a) - Φ(b)` and its standard error.
-An error of a cell or a baseline moves both scores, so it largely cancels from their difference when the two circuits have similar residual-weight distributions.
-The two standard errors, added in quadrature, can therefore greatly overstate the standard error of the difference.
-The method keeps this cancellation, and adds the histogram parts of the two circuits in quadrature.
-It treats every histogram of either circuit as independent of the others, so give each histogram its own seed, or `seed=None`.
+An error of a cell or of the baseline moves the scores of all circuits that one calibration scores, so it largely cancels from the difference of two scores whose circuits have similar residual-weight distributions; the standard error of `ConsumerCalibration.get_excess_failure_probability_difference` keeps this cancellation.
 The truncations of approximation 4 are a bias that no standard error includes.
 Certain failures beyond a table or in an unsampled cell can only raise each score, apart from the statistical error of the baseline, but they can move a difference either way.

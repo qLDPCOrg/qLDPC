@@ -1182,8 +1182,8 @@ class _SteaneSwapDecoder:
     the syndromes of each type of check with a decoder built from the specification and a detector
     error model of one code block.  That model has one error mechanism on each qubit, each of
     probability ``PLACEHOLDER_ERROR_RATE``, the independent checks of the type as detectors, and
-    the logical operators of the type as observables.  ``consumer_calibration.md#sec-decoders``
-    describes these decoders.
+    the logical operators of the type as observables.  ``consumer_calibration.md#sec-decoders`` says
+    why the decoders decode each step on their own.
 
     Attributes:
         name: The name of the decoder in error messages.
