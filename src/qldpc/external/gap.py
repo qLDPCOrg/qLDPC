@@ -24,8 +24,9 @@ unmatched double quote raises a ``ValueError``.
 
 qLDPC runs the launch command as a new process, directly rather than through a shell, and appends
 options for GAP to its arguments.  If the launch command starts a wrapper, such as a script, rather
-than GAP itself, the wrapper must pass the options that qLDPC appends on to GAP.  Two of these
-options have further requirements:
+than GAP itself, the wrapper must pass the options that qLDPC appends on to GAP.  For example, the
+script ``gap.bat`` of GAP's Windows installer ignores its arguments, so it cannot be a launch
+command.  Two of these options have further requirements:
 
 * ``-l ;DIR`` adds the directory ``DIR``, in qLDPC's user cache directory, to GAP's root
   directories, and GAP looks for packages in the ``pkg`` subdirectories of its root directories.
