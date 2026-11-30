@@ -219,7 +219,7 @@ def test_importing_qldpc_deletes_outdated_cache_directories(tmp_path: Path) -> N
         env={"NUMBA_CACHE_DIR": str(tmp_path), _compilation.DISABLE_COMPILATION_VARIABLE: "1"},
     )
     assert outdated.exists()
-    run_python("import qldpc", env={"NUMBA_CACHE_DIR": str(tmp_path)})
+    run_python("import qldpc", env={"NUMBA_CACHE_DIR": str(tmp_path), "NUMBA_DISABLE_JIT": "0"})
     assert not outdated.exists()
 
 

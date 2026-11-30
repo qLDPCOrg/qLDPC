@@ -55,6 +55,8 @@ For example, this estimates the logical error rate of a memory experiment with S
    )
    logical_error_rate = stats.errors / stats.shots
 
+In a script, run this under ``if __name__ == "__main__":``, since Sinter starts worker processes.
+
 Constructors that look up named or published data, such as `qldpc.codes.ClassicalCode.from_name`, `qldpc.codes.QuditCode.from_qecdb_id`, and `qldpc.abstract.Group.from_name`, get it through `qldpc.external <../../src/qldpc/external>`__, which may run GAP or download the data.
 Permutation automorphism groups of classical codes, which transversal-gate searches use, also come through `qldpc.external <../../src/qldpc/external>`__.
 Some distance bounds run GAP or ``sqetch`` through it.

@@ -122,9 +122,9 @@ class AbstractCode(abc.ABC):
     explicit field unless they are over ``F_2``.  The code keeps a copy of an array that it is
     given, so later changes to the array do not change the code.  Over a field whose order is not
     prime, such as ``F_4``, an integer entry names a field element by its ``galois`` integer
-    representation, and arithmetic is that of the field, not of integers modulo the field order: in
+    representation.  Arithmetic is that of the field, not of integers modulo the field order: in
     ``F_4``, ``galois.GF(4)(2) * galois.GF(4)(2) == 3``.  So transform a code's matrix as an array
-    of its ``galois`` field, not as an integer array, and make each scalar an element of that field
+    of its ``galois`` field, not as an integer array.  Make each scalar an element of that field
     too: over ``F_4``, ``matrix * 2`` adds ``matrix`` to itself, which gives zero.
 
     Some built-in families and online lookups, such as :meth:`QuditCode.from_qecdb_id

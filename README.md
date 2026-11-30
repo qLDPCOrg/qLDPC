@@ -106,7 +106,7 @@ qLDPC is research software.
 - Circuits returned by `get_encoding_circuit` are not fault-tolerant.
   Fault-tolerant encoding is tracked in [issue #327](https://github.com/qLDPCOrg/qLDPC/issues/327).
 - Exact distance calculations, fault-tolerance certificates, and transversal-gate searches can take exponential time.
-  [Exact-search performance and tuning](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/exact_search_tuning.rst) suggests what to try when exact distance searches, logical-operator counts, or fault-tolerance certificates are slow, and how to keep each search on one thread when many run at once.
+  [Exact-search performance and tuning](https://qldpc.readthedocs.io/exact_search_tuning.html#tuning-symptoms) suggests what to try when exact distance searches or logical-operator counts are slow or memory-hungry, and how to keep each search, count, or certification on one thread when many run at once.
 - Features that use GAP may run GAP as a separate process, access the network, copy text to the clipboard, or ask on standard input, such as before installing a GAP package.
 - Code lookups such as `QuditCode.from_qecdb_id` access online resources and cache results on disk; pass `refresh=True` to fetch the latest data.
 - Everything under `qldpc.experimental` has an unstable public API and may change without deprecation, so pin the qLDPC version if you depend on it.
