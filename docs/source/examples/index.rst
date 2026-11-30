@@ -9,7 +9,7 @@ Getting started
 ---------------
 
 Start with `qLDPC basics <basics.ipynb>`__ to construct and inspect classical, quantum, subsystem, and nonbinary codes.
-The others stand alone: `configuring and using decoders <decoders.ipynb>`__, `bivariate bicycle codes <bivariate_bicycle_codes.ipynb>`__, `quantum Tanner codes <quantum_tanner_codes.ipynb>`__, `adding noise to a Stim circuit <noise_models.ipynb>`__, or `finding transversal Clifford gates <transversal_gates.ipynb>`__.
+The others stand alone: `configuring and using decoders <decoders.ipynb>`__, `bivariate bicycle codes <bivariate_bicycle_codes.ipynb>`__, `quantum Tanner codes <quantum_tanner_codes.ipynb>`__, `adding noise to a Stim circuit <noise_models.ipynb>`__, and `finding transversal Clifford gates <transversal_gates.ipynb>`__.
 
 .. github display off
 
