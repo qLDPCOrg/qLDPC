@@ -96,9 +96,8 @@ class DecoderSpec(Generic[_DecoderT_co]):
     def build_observable_decoder(self, dem: stim.DetectorErrorModel) -> ObservableDecoder:
         """Build a decoder that predicts the observable flips of a detector error model.
 
-        A specification without a native observable mode builds an error decoder for the model,
-        and wraps it in an :class:`~qldpc.decoders.ErrorsToObservablesDecoder`, which returns the
-        observable flips of the inferred errors.
+        Without a native observable mode, this builds an error decoder and wraps it in an
+        :class:`~qldpc.decoders.ErrorsToObservablesDecoder`.
         """
         if self._observable_builder is not None:
             return validate_observable_decoder(
