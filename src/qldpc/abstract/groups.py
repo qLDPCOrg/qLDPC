@@ -149,8 +149,8 @@ class Group:
 
     A group lifts each member to a matrix by a homomorphism (see ``Group.lift``).  By default, the
     lift is the left-regular representation, whose matrices are permutation matrices and hence
-    orthogonal: ``lift(~g) == lift(g).T``.  A custom lift, given at construction, may
-    map members to matrices over a finite field, and need not be orthogonal.
+    orthogonal: ``lift(~g) == lift(g).T``.  A custom lift, given at construction, may map members
+    to matrices over a finite field, and need not be orthogonal.
 
     Methods that take a group member, such as ``in``, ``index``, and lifts, read it on as many
     points as the group acts on: they pad a member on fewer points with fixed points, and drop fixed
@@ -516,11 +516,7 @@ class Group:
         permutation_to_index = {tuple(row): idx for idx, row in enumerate(table)}
 
         def lift(member: GroupMember) -> npt.NDArray[np.int_]:
-            """Lift a member g to the transpose of the matrix M_g that it came from.
-
-            The SymPy product ``g * h`` comes from ``M_h @ M_g``, so the transpose makes the lift a
-            homomorphism.
-            """
+            """Lift a member g to the transpose of the matrix M_g that it came from."""
             return index_to_member[permutation_to_index[tuple(member.array_form)]].T.copy()
 
         # identify generating permutations and build the group itself
@@ -603,9 +599,9 @@ class Group:
         warning_to_raise_if_calling_gap, if provided.  Retrieved generators are cached to disk.
 
         Raises:
-            ValueError: If no source provides a GAP group, or the pasted MAGMA output lists no
-                permutations.
-            EOFError: If the manual workflow needs input, but standard input is closed.
+            ValueError: If no source provides the group, the user declines to install GUAVA, or the
+                pasted MAGMA output lists no permutations.
+            EOFError: If a prompt needs input, but standard input is closed.
         """
         from qldpc.external import _groups  # avoid circular import
 
@@ -1176,11 +1172,10 @@ class ProjectiveSpecialLinearGroup(_MatrixGroup):
     """Projective special linear group (PSL = SL/center), of dimension at least 2.
 
     There are two ways to represent ``PSL`` by matrices.  The ``d``-dimensional linear
-    representation inherited from ``SL`` only works when the center of ``SL(d, q)``, the scalar
-    matrices of order ``gcd(d, q - 1)``, is trivial, as for ``PSL(2, 4)`` but not ``PSL(2, 5)``.
-    The ``d²``-dimensional representation by conjugation,
-    ``X -> g X g^-1`` on ``d × d`` matrices X, always works.  The ``linear_rep`` argument chooses
-    between them:
+    representation inherited from ``SL`` only works when ``gcd(d, q - 1) == 1``, so that
+    ``SL(d, q)`` has a trivial center, as for ``PSL(2, 4)`` but not ``PSL(2, 5)``.  The
+    ``d²``-dimensional representation by conjugation, ``X -> g X g^-1`` on ``d × d`` matrices X,
+    always works.  The ``linear_rep`` argument chooses between them:
 
     - ``None`` (default): use the linear representation if it exists, and otherwise conjugation.
     - ``True``: use the linear representation, and raise an error if it does not exist.
