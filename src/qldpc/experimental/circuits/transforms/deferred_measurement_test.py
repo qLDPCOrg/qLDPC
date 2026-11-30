@@ -393,6 +393,7 @@ def test_annotations() -> None:
     ]:
         names = {instruction.name for instruction in rewrite(circuit)}
         assert not names & {"TICK", "QUBIT_COORDS", "SHIFT_COORDS", "REPEAT"}
+        assert rewrite(circuit) == stim.Circuit("H 0\nH 0\nM 0")
     assert deferred_measurement.split_measure_resets(circuit) == circuit.flattened()
 
 

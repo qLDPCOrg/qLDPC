@@ -47,11 +47,12 @@ writes the coordinates of detectors and of ``QUBIT_COORDS`` in absolute form.  A
   ``ELSE_CORRELATED_ERROR``, or measurements of Pauli products that repeat a qubit, such as
   ``MPP X0*Z0``.
 
-Gates, noise, measurements, detectors, and observables keep their tags.  The resets that
-``split_measure_resets`` splits off from measure-resets, and the gates and readout errors that the
-passes add, are untagged.  No pass depends on which unitary gates a circuit applies, so the passes
-also apply to the Clifford+T circuits of the tsim simulator, which encodes T gates in stim circuits
-as tagged instructions (``S[T]``, ``SPP[T]``).
+Gates, noise, measurements, detectors, and observables keep their tags, as do the resets and
+annotations that a pass keeps.  The resets that ``split_measure_resets`` splits off from
+measure-resets, the gates that the passes add, and the X errors that replace readout errors are
+untagged.  No pass depends on which unitary gates a circuit applies, so the passes also apply to
+the Clifford+T circuits of the tsim simulator, which encodes T gates in stim circuits as tagged
+instructions (``S[T]``, ``SPP[T]``).
 """
 
 # Graduation plan: once the API of this module settles, it moves to
