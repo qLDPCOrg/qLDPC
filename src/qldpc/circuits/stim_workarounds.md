@@ -2,17 +2,17 @@
 
 This guide lists the code in qLDPC that exists only because a path of [Stim](https://github.com/quantumlib/Stim) is slow, with one section for each path, and says how to remove the code once Stim is fast.
 
-Each site carries a marker that cites its section by its label, the `sec-…` name of the anchor above the section's heading, so `git grep "TEMPORARY until"` lists every site.
+Each site carries a marker that cites its section's label, the `sec-…` name of the anchor above the section's heading, so `git grep stim_workarounds.md#<label>` lists the section's sites.
 A function that the migration deletes has the marker right after its docstring's summary line.
-Anything else that the migration deletes or changes has the marker as a comment above it:
+Anything else that the migration deletes or changes has the marker as a comment above it, apart from imports, and the calls of a name that the migration deletes, which its steps name:
 
 ```python
 # TEMPORARY until <trigger>: see circuits/stim_workarounds.md#<label>.
 ```
 
 A trigger `stim>=X` holds once the `dependencies` of qLDPC's `pyproject.toml` require Stim `X` or later; any other trigger is a behavior of Stim that its section's script checks.
-The cost of some of Stim's Python bindings varies widely between platforms ([quantumlib/Stim#1087](https://github.com/quantumlib/Stim/issues/1087)), so check such a trigger on each platform that qLDPC supports.
-To migrate, follow the section's steps, delete every import of a name that they delete, time the call that the section's **Check** names before and after the migration, to confirm that it gets no slower, and delete the section.
+The cost of some of Stim's Python bindings varies widely between platforms ([quantumlib/Stim#1087](https://github.com/quantumlib/Stim/issues/1087)), so run a trigger's script on Linux, macOS, and Windows.
+To migrate, time the call that the section's **Check** names, follow the section's steps, delete the imports that become unused, check that the call is no slower, and delete the section.
 
 <a name="sec-tableau-resets"></a>
 ## Resets with random outcomes in stim.TableauSimulator
@@ -58,8 +58,8 @@ In stim 1.16, `stim.Circuit.append` converts each target slowly ([quantumlib/Sti
 2. Delete `common._get_pauli_product_text` and its call in `common_test`.
 3. In `deferred_measurement`, make `_GateTarget.to_stim` return an uninverted qubit as an `int`, and replace `_CircuitInstruction.to_stim` by a method that appends the instruction to a given circuit, with `stim.target_combiner()` between the targets of each Pauli product.
 4. Make `_get_circuit` append each instruction with that method.
-   Delete its text path, its check for non-finite arguments, the import of `math`, and what its docstring and the comment that opens "instructions as Python objects" say about parsing text.
-   Keep `_CircuitInstruction.__str__` and `_escape`, which error messages use, and the reason that `_GateTarget` and `_CircuitInstruction` stay.
+   Delete its text path, its check for non-finite arguments, the import of `math`, and what its docstring and the comment block headed "instructions as Python objects" say about parsing text.
+   Keep `_CircuitInstruction.__str__` and `_escape`, which error messages use, and that block's sentence on why the passes use these objects even in stim 1.17.
 
 **Check:** `certify_bounded_fault_propagation` on the circuit of `test_steane_preparation_meets_css_weight_but_not_physical_weight`, and `to_deferred_measurement_form` on `stim.Circuit.generated("surface_code:rotated_memory_z", distance=9, rounds=9, after_clifford_depolarization=1e-3, before_measure_flip_probability=1e-3, after_reset_flip_probability=1e-3)`.
 
@@ -151,7 +151,7 @@ print(timeit.timeit(construct, number=200) / timeit.timeit(append_and_index, num
 <a name="sec-circuit-iteration"></a>
 ## Iterating over stim circuits
 
-Iterating over a `stim.Circuit` has a large fixed cost that indexing its instructions avoids, which adds up over the many small circuits of noise models, so `common._get_instructions` indexes the circuit.
+Iterating over a `stim.Circuit` has a large fixed cost, which adds up over the many small circuits of noise models, so `common._get_instructions` indexes the circuit instead.
 
 **Trigger:** iterating is about as fast as indexing, so that this script prints at most 2 rather than about 80.
 
@@ -167,7 +167,7 @@ print(iterate / index)
 
 **Migration:**
 
-1. Replace each call `_get_instructions(circuit)` in qLDPC by `circuit`.
+1. Replace each call of `common._get_instructions(circuit)` by `circuit`.
    Keep the loops over `range(len(circuit))` that read a `StimCircuitProtocol`, which declares no iterator.
 2. Delete `common._get_instructions`.
 
