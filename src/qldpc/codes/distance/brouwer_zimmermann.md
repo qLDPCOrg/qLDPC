@@ -169,10 +169,10 @@ qLDPC extends [The Brouwer-Zimmermann algorithm](#sec-algorithm) as the followin
 - Bounds: [Overlapping search bases](#sec-overlapping-bases) and [Rounding the certificate to a proven weight multiple](#sec-weight-multiples) raise the certificate, and [Sharing witnesses between CSS sectors](#sec-shared-witnesses) lowers the upper bound `U`.
 - Speed: [Quotient labels for the stabilizer test](#sec-quotient-labels), [Packed enumeration with pivot-column deletion](#sec-packed-enumeration), [Skipping completions by completion tables](#sec-completion-tables), and [Minimum weights of cosets](#sec-coset-min-weights) save work.
   None changes a distance, a count, or the minimum weight of a coset.
-  With completion tables, though, a coset query can return a heavier word and a weaker lower bound than without them ([Coset searches](#sec-completion-cosets) under completion tables).
-- Both: [Images of an information set under automorphisms](#sec-automorphisms) certify with the images of one information set while scanning only that set.
+  With completion tables, though, a coset query can return a heavier word and a weaker lower bound than without them ([Coset searches](#sec-completion-cosets), in the section on completion tables).
+- Both: [Images of an information set under automorphisms](#sec-automorphisms) let a search certify with the images of one information set while scanning only that set, which raises the certificate and saves work.
 
-[Families for coset searches](#sec-coset-families) extends the certificates of families of search bases to the coset searches of `CosetLeaderSearch`, and the sections on rounding, packed enumeration, and completion tables each say how they apply to those searches.
+[Families for coset searches](#sec-coset-families) extends the certificates of families of search bases to the coset searches of `CosetLeaderSearch`, and the sections on rounding, packed enumeration, work estimates, and completion tables each say how coset searches use their technique.
 
 [Work estimates and exhaustive enumeration](#sec-work-estimates) defines the estimate by which searches choose their families of search bases, and [Worked example](#sec-worked-example) compares a disjoint and an overlapping family on one code.
 
@@ -264,7 +264,7 @@ Every row operation `G' = EG` that builds a search basis must also give `M' = EM
 A search basis is stored with `N_stored` columns, which, unlike the `N` coordinates of [The idea: upper bounds and lower certificates](#sec-bounds-and-certificates), include all-zero ones.
 A search packs the rows of the basis into 64-bit machine words, so that an XOR costs one operation per machine word and a weight is a population count.
 It enumerates the **supports** of a layer, its sets of selected row indices, in lexicographic order.
-Consecutive supports share their first rows, whose XOR a search computes once, so extending a support costs one XOR of a row.
+Consecutive supports share their first rows, whose XOR a search computes once, so extending a support costs one XOR of a row, as in the saved additions of [arXiv:1603.06757](https://arxiv.org/abs/1603.06757v2).
 
 In `G_i`, each pivot row has a one in its own pivot column of `B_i`, and the other rows are zero on `B_i`, so the word of a support of `w` rows has a **pivot one** for each selected row below `r_i` (counting from 0): `w` for an information set.
 The support alone determines that count, so qLDPC deletes the pivot columns before packing, and weighs a word as its pivot ones plus the population count of its **tail**, its restriction to the remaining columns.
@@ -463,7 +463,7 @@ Words that weigh exactly `U` can be skipped, since they cannot lower `U`.
 But a search whose answer depends on the words up to a weight may never skip a word of that weight, so it replaces `U` with the least bound that proves a word heavier than that weight.
 A count of the words of weight `t` ([Correctness requirements](brouwer_zimmermann_code.md#sec-requirements)) skips only completions that all weigh more than `t`, as if its best weight were `t + 1`.
 So none of its skipped words needs counting, and the certificate of its last step, which exceeds `t`, rules out any word of weight `t` that it neither visits nor skips.
-A coset query of maximum weight `ω` skips with the limit `h(ω)` of [Coset searches](#sec-completion-cosets) below.
+A coset query of maximum weight `ω` skips with the limit `h(ω)` of [Coset searches](#sec-completion-cosets) below, and a search for the minimum weight of a coset with the incumbent of [Minimum weights of cosets](#sec-coset-min-weights).
 
 <a name="sec-completion-cosets"></a>
 #### Coset searches
@@ -486,6 +486,7 @@ Otherwise, it returns the lightest word that it weighed, possibly heavier than w
 If it skipped any word, it also returns the lower bound `R`: `h(ω)`, rounded up to the coset's parity where the search rounds, then divided by `η` and rounded up ([Rounding the certificate to a proven weight multiple](#sec-weight-multiples)).
 Every word that the query skipped, weighed, or did not visit lies beyond `ω`, so it weighs at least `R`, the least weight beyond `ω` that a word of the coset can have.
 A query that skipped nothing returns the bound of a scan without tables, which is never below `R`.
+
 Until a query finds a word within `ω`, its lightest word has a Hamming weight of at least `h(ω)`, so skipping at `h(ω)` skips at least as much as skipping at that weight, as a distance search does.
 It therefore weighs no more words, at the price of the heavier word and smaller bound above.
 
@@ -523,7 +524,7 @@ It stops after the first step whose bound reaches `U`.
 It also stops within a step once `U` is at most the bound of the step before, since every unvisited word then weighs at least `U`.
 `U` is then the minimum weight, if it is at most `ω`.
 It skips the search bases that add nothing to its bound, and these add nothing to any earlier bound either.
-It uses the family and the completion tables of a query at `min(ω, n)`, for `n` qubits ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)), and since it stops no later than that query, those tables cover every layer that it scans.
+It uses the family and the completion tables of a query at `min(ω, n)`, for `n` qubits, since no coset has a larger minimum weight ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)), and since it stops no later than that query, those tables cover every layer that it scans.
 
 With `h(ω)` and the weight factor `η` of [Coset searches](#sec-completion-cosets), the scans of a search by Hamming weight keep only the words lighter than an **incumbent**: `h(ω)` until the search finds a word within `ω`, and then `η U`, the Hamming weight of the lightest word.
 In a search of Pauli errors by physical weight, whose words `T(x, z)` are all even, and of X or Z parts of an even code, every word of the coset has the parity of `η U`, so scans then lower the incumbent to `η U - 1`, keeping the same words and letting tables skip more.
@@ -565,7 +566,7 @@ So the gate maps the gauge operators, stabilizers, and sectors of a code onto th
 For each basis family that a counter keeps, the deformed counter reduces each mapped search basis again on the pivot columns of its block, with its labels.
 If every search basis keeps its rank there, the family keeps its blocks, ranks, and coverage; otherwise the counter builds the family again.
 A gate can change the parity of words, so the counter infers the weight divisor of [Rounding the certificate to a proven weight multiple](#sec-weight-multiples) again.
-It can also change the distance and the weights of check words, so the counter searches for the distance again.
+It can also change the distance, so the counter searches for the distance again.
 
 <a name="sec-references"></a>
 ## References
