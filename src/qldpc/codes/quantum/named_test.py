@@ -65,6 +65,7 @@ def test_hamming_and_tetrahedral_codes() -> None:
     decomposition = (
         tetrahedral_code.get_logical_ops(Pauli.X) @ quantum_hamming_code.get_logical_ops(Pauli.Z).T
     )
+    assert np.array_equal(decomposition, [[0, 0, 0, 0, 0, 0, 1]])
     code = codes.CSSCode.concatenate(
         quantum_hamming_code,
         codes.CSSCode.classical(codes.ClassicalCode.from_generator(decomposition), Pauli.Z),

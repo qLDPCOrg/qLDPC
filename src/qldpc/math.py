@@ -232,6 +232,7 @@ def get_orthonormal_basis(
 
     The rows of the matrix may be linearly dependent; they are first reduced to a basis of V.  Pass
     ``promise_full_rank=True`` to skip this reduction when the rows are already independent.
+    Passing it for dependent rows gives None, even if V has an orthonormal basis.
 
     An orthonormal basis for V exists if and only if (a) V is nondegenerate, meaning no nonzero
     vector of V is orthogonal to all of V, and (b), according to the field's characteristic:

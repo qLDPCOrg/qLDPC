@@ -1,11 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Module for linear algebra with matrices over rings and bimodules.
-
-.. warning::
-    This module does not promise to be performant.  If you need to do heavy numerical abstract
-    algebra, you're probably better served by GAP or MAGMA (or maybe SageMath).
-"""
+"""Module for linear algebra with matrices over rings and bimodules."""
 
 from __future__ import annotations
 

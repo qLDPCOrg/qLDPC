@@ -29,15 +29,15 @@ class LPCode(CSSCode):
     parity check matrices are RingArrays, or matrices whose entries are members of a ring over a
     finite field ``F_q``, such as a group algebra.  Each of these entries can be "lifted" to a
     matrix over ``F_q``, in which case the RingArray is interpreted as a block matrix; this is
-    called "lifting" the RingArray.
+    called "lifting" the RingArray.  In a lifted product code, the transposes in the parity check
+    matrices of a hypergraph product code (see :class:`qldpc.codes.HGPCode`) also apply the
+    involution of the ring to each entry (see ``RingArray.T``).
 
     The ring must satisfy the following requirements:
 
-    1. The ring is commutative or a group algebra, since ``abstract.kron`` implements the Kronecker
-       product over a noncommutative ring only for group algebras.
+    1. The ring is commutative or a group algebra.
     2. The group of a noncommutative group algebra uses the default lift, its regular
-       representation.  Lifting a Kronecker product over a noncommutative group algebra needs lifts
-       with ``right=True``, which a noncommutative group has only with its default lift.
+       representation.
     3. The ring has an involution (see ``Ring.has_involution``).
 
     LPCode raises a NotImplementedError if requirement 1 fails, and otherwise a ValueError if
@@ -104,6 +104,12 @@ class LPCode(CSSCode):
     - https://arxiv.org/abs/2306.16400
     - https://arxiv.org/abs/2401.02911
     - https://arxiv.org/abs/2607.28795
+
+    Args:
+        matrix_a: The first RingArray.
+        matrix_b: The second RingArray, over the same ring.  Default: ``matrix_a``.
+        set_logicals: If True, set the canonical logical line operators of this code, as described
+            above.  Default: False.
     """
 
     matrix_a: abstract.RingArray
@@ -170,31 +176,38 @@ class LPCode(CSSCode):
            ``LPCode``, and whose involution transposes lifts.
 
         Let ``matrix_a`` and ``matrix_b`` have shapes ``(ma, na)`` and ``(mb, nb)``, and let ``d``
-        be the size of lifted blocks.  The first block of qudits, which is sector (0, 0), is a grid
-        of cells ``(i, j, g)``, where ``i`` indexes the columns of ``matrix_a``, ``j`` indexes the
-        columns of ``matrix_b``, and ``g`` indexes the coordinates of a lifted block.  A line of
-        qudits is a row (fixed ``i``) or a column (fixed ``j``) of this grid.  Write
-        ``matrix_a = [A_free | A_pivot]`` and ``matrix_b = [B_free | B_pivot]``, where the square
-        pivot blocks are the last ``ma`` and ``mb`` columns.  A cell is free if its ``i`` and ``j``
-        index free columns, and a pivot cell otherwise.  The seed matrices split at these pivot
-        blocks if the lifts of the pivot blocks are invertible in the actions that the code uses on
-        lines of qudits, where ``I`` is an identity matrix: ``A_pivot`` as in ``kron(matrix_a, I)``,
-        and ``B_pivot`` as in ``kron(I, matrix_b)``.  This condition generalizes the square
-        invertibility condition of Definition 16 in arXiv:2607.28795v2 to other rings, lifts, and
-        square seed matrices, with the pivot columns last.  Over a noncommutative group algebra,
-        these actions multiply from the left and from the right, and a ring matrix can be
+        be the size of lifted blocks.  The split route uses the following terms:
+
+        - The first block of qudits, which is sector (0, 0), is a grid of cells ``(i, j, g)``, where
+          ``i`` indexes the columns of ``matrix_a``, ``j`` indexes the columns of ``matrix_b``, and
+          ``g`` indexes the coordinates of a lifted block.
+        - A line of qudits is a row (fixed ``i``) or a column (fixed ``j``) of this grid.
+        - ``matrix_a = [A_free | A_pivot]`` and ``matrix_b = [B_free | B_pivot]``, where the square
+          pivot blocks are the last ``ma`` and ``mb`` columns.
+        - A cell is free if its ``i`` and ``j`` index free columns, and a pivot cell otherwise.
+
+        The seed matrices split at these pivot blocks if ``kron(A_pivot, I).lift()`` and
+        ``kron(I, B_pivot).lift()`` are invertible, where ``I`` is the ``1 × 1`` identity matrix.
+        These are the actions of the pivot blocks on lines of qudits.  This condition generalizes
+        the square invertibility condition of Definition 16 in arXiv:2607.28795v2 to other rings,
+        lifts, and square seed matrices, with the pivot columns last.  Over a noncommutative group
+        algebra, these actions multiply from the left and from the right, and a ring matrix can be
         invertible in one action but not the other.
 
-        The split route builds one pair of operators for each free column ``i`` of ``matrix_a``,
-        free column ``j`` of ``matrix_b``, and coordinate ``g`` of a lifted block.  The X operator
-        lies on row ``i`` of the grid, and the Z operator lies on column ``j``.  On the free cells
-        of its line, each operator is the unit vector at ``(i, j, g)``, and its values on pivot
-        cells solve the checks.  For these ``(na - ma) * (nb - mb) * d`` pairs,
-        ``logical_ops_x @ logical_ops_z.T`` is the identity.  These pairs span all logical
-        operators because the involution of the ring transposes lifts.  Without this property, a
-        subsystem lifted product can encode more logical qudits, so the split route declines such
-        rings.  This route recognizes only trailing pivot blocks, so seed matrices with invertible
-        pivot blocks elsewhere need their columns reordered first.
+        The split route builds one pair of operators for each free cell ``(i, j, g)``, which is to
+        say for each free column ``i`` of ``matrix_a``, free column ``j`` of ``matrix_b``, and
+        coordinate ``g`` of a lifted block:
+
+        - The X operator lies on row ``i`` of the grid, and the Z operator lies on column ``j``.
+        - On the free cells of its line, each operator is the unit vector at ``(i, j, g)``, and its
+          values on pivot cells solve the checks.
+        - The ``(na - ma) * (nb - mb) * d`` pairs are ordered by ``(i, j, g)``, and
+          ``logical_ops_x @ logical_ops_z.T`` is the identity.
+
+        These pairs span all logical operators because the involution of the ring transposes lifts.
+        Without this property, a subsystem lifted product can encode more logical qudits, so the
+        split route declines such rings.  This route recognizes only trailing pivot blocks, so seed
+        matrices with invertible pivot blocks elsewhere need their columns reordered first.
 
         For matrices that fit neither route, this method raises a NotImplementedError if either
         ring is not a group algebra, and otherwise a ValueError, such as for matrices over
@@ -293,10 +306,10 @@ class SLPCode(CSSCode):
     The subsystem lifted product code is a lifted version of the subsystem hypergraph product code.
     That is, the SLPCode is to the SHPCode what the LPCode is to the HGPCode.  See
     help(qldpc.codes.LPCode) for additional information.  The ring of an SLPCode must satisfy
-    requirements 1 and 2 of an LPCode.  ``set_logicals`` is as for :class:`LPCode`.  As for an
-    LPCode, SLPCode.get_known_permutation_automorphism_group includes the translations of every
-    block of qudits by the same group member if the ring is the group algebra of an abelian group
-    whose members lift to permutation matrices.
+    requirements 1 and 2 of an LPCode.  As for an LPCode,
+    SLPCode.get_known_permutation_automorphism_group includes the translations of every block of
+    qudits by the same group member if the ring is the group algebra of an abelian group whose
+    members lift to permutation matrices.
 
     As an example, the SLPCode in example 1 on page 6 of https://arxiv.org/pdf/2404.18302v1 can be
     constructed by::
@@ -325,6 +338,12 @@ class SLPCode(CSSCode):
     - https://errorcorrectionzoo.org/c/subsystem_lifted_product
     - https://arxiv.org/abs/2404.18302
     - https://arxiv.org/abs/2607.28795
+
+    Args:
+        matrix_a: The first RingArray.
+        matrix_b: The second RingArray, over the same ring.  Default: ``matrix_a``.
+        set_logicals: If True, set the canonical logical line operators of this code, as for an
+            LPCode.  Default: False.
     """
 
     def __init__(
