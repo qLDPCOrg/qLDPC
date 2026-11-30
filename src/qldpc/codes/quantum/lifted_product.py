@@ -29,7 +29,8 @@ class LPCode(CSSCode):
     RingArrays, which are matrices whose entries belong to a ring over a finite field, such as a
     group algebra.  The parity check matrices of the code are the lifts of the resulting RingArrays,
     in which every entry becomes a block of a matrix over the field (see
-    :meth:`qldpc.abstract.RingArray.lift`).
+    :meth:`qldpc.abstract.RingArray.lift`).  The transposes in the parity check matrices of a
+    hypergraph product code apply the involution of the ring (see ``RingArray.T``).
 
     The ring must satisfy the following requirements:
 
@@ -39,15 +40,10 @@ class LPCode(CSSCode):
     3. The ring has an involution (see ``Ring.has_involution``).
 
     LPCode raises a NotImplementedError if requirement 1 fails, and otherwise a ValueError if
-    requirement 2 or 3 fails.  If the involution of the ring does not transpose lifts, LPCode
-    verifies that the X and Z checks commute, and raises a ValueError if they do not.  The
-    involution of a ``MatrixRing`` transposes lifts, as does that of a group algebra whose group
-    members lift to orthogonal matrices, such as permutation matrices.
-
-    If ``set_logicals`` is True, an LPCode sets its canonical logical line operators, and raises a
-    ValueError if it cannot (see ``get_canonical_logical_line_ops``).  Lifted products of binary
-    codes over groups of even order often fail the conditions for these operators, so
-    ``set_logicals`` defaults to False.
+    requirement 2 or 3 fails.  LPCode raises a ValueError if the X and Z checks do not commute,
+    which can happen only if the involution of the ring does not transpose lifts (see
+    ``RingMember.T``).  The involution of a ``MatrixRing`` transposes lifts, as does that of a group
+    algebra whose group members lift to orthogonal matrices, such as permutation matrices.
 
     References:
 
@@ -57,6 +53,14 @@ class LPCode(CSSCode):
     - https://arxiv.org/abs/2306.16400
     - https://arxiv.org/abs/2401.02911
     - https://arxiv.org/abs/2607.28795
+
+    Args:
+        matrix_a: The first RingArray.
+        matrix_b: The second RingArray, over the same ring.  Default: ``matrix_a``.
+        set_logicals: If True, set the canonical logical line operators of this code (see
+            ``get_canonical_logical_line_ops``), and raise a ValueError if they cannot be set.
+            Lifted products of binary codes over groups of even order often fail the conditions
+            for these operators.  Default: False.
     """
 
     matrix_a: abstract.RingArray
@@ -123,13 +127,18 @@ class LPCode(CSSCode):
 
         Let ``matrix_a`` and ``matrix_b`` have shapes ``(ma, na)`` and ``(mb, nb)``, and write
         ``matrix_a = [A_free | A_pivot]`` and ``matrix_b = [B_free | B_pivot]``, where the square
-        pivot blocks are the last ``ma`` and ``mb`` columns.  The seed matrices split at these pivot
-        blocks if the lifts of the pivot blocks are invertible as they act in the code, where ``I``
-        is an identity matrix: ``A_pivot`` as in ``kron(matrix_a, I)``, and ``B_pivot`` as in
-        ``kron(I, matrix_b)``.  Seed matrices with invertible pivot blocks elsewhere need their
-        columns reordered first.  The split route builds ``(na - ma) * (nb - mb) * d`` pairs of
-        operators, where ``d`` is the size of lifted blocks, and ``logical_ops_x @ logical_ops_z.T``
-        is the identity.
+        pivot blocks are the last ``ma`` and ``mb`` columns.  Index the qudits of sector (0, 0) by
+        cells ``(i, j, g)``, where ``i`` and ``j`` index the columns of ``matrix_a`` and
+        ``matrix_b``, and ``g`` indexes the coordinates of a lifted block.  The seed matrices split
+        at these pivot blocks if ``kron(A_pivot, I).lift()`` and ``kron(I, B_pivot).lift()`` are
+        invertible, where ``I`` is the ``1 × 1`` identity matrix.  Seed matrices with invertible
+        pivot blocks elsewhere need their columns reordered first.
+
+        For each free cell, with ``i < na - ma`` and ``j < nb - mb``, the split route builds an X
+        operator on the line of fixed ``i`` and a Z operator on the line of fixed ``j``, each equal
+        to the unit vector at ``(i, j, g)`` on the free cells of its line.  The
+        ``(na - ma) * (nb - mb) * d`` pairs, where ``d`` is the size of lifted blocks, are ordered
+        by ``(i, j, g)``, and ``logical_ops_x @ logical_ops_z.T`` is the identity.
 
         For matrices that fit neither route, this method raises a NotImplementedError if either
         ring is not a group algebra, and otherwise a ValueError.
@@ -225,14 +234,20 @@ class SLPCode(CSSCode):
     """Subsystem lifted product code.
 
     The subsystem lifted product code is to the SHPCode what the LPCode is to the HGPCode.  The
-    ring of an SLPCode must satisfy requirements 1 and 2 of an :class:`LPCode`, and
-    ``set_logicals`` is as for an LPCode.
+    ring of an SLPCode must satisfy requirements 1 and 2 of an :class:`LPCode`.
 
     References:
 
     - https://errorcorrectionzoo.org/c/subsystem_lifted_product
     - https://arxiv.org/abs/2404.18302
     - https://arxiv.org/abs/2607.28795
+
+    Args:
+        matrix_a: The first RingArray.
+        matrix_b: The second RingArray, over the same ring.  Default: ``matrix_a``.
+        set_logicals: If True, set the canonical logical line operators of this code (see
+            ``get_canonical_logical_line_ops``), and raise a ValueError if they cannot be set.
+            Default: False.
     """
 
     def __init__(

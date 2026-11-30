@@ -37,13 +37,13 @@ class PairPartitionCode(CSSCode):
     ``F_2[Z_P]``, where ``x`` generates the cyclic group ``Z_P``.  The code has ``L * P`` qubits
     and ``J * P`` parity checks of each type, each of weight ``L``.  Qubit ``l * P + r`` is qubit
     ``r`` of block column ``l``.  The repositories in the references below interleave block columns
-    instead, which permutes qubits.
+    instead, which permutes qubits.  PairPartitionCode does not record a code distance.
 
-    The code is CSS-orthogonal if and only if, for every pair ``(i, j)`` of block rows, the ``L``
-    block columns split into pairs ``{u, v}`` that satisfy the paired-difference equation
-    ``d_{ju} - e_{iu} = d_{jv} - e_{iv}`` (mod ``P``).  A ``J x J`` array of such pair partitions is
-    a pair-partition array, from which PairPartitionCode.from_pair_partition_array builds codes.
-    PairPartitionCode does not record a code distance.
+    The code is CSS-orthogonal if and only if, for every block row ``i`` of ``matrix_x`` and block
+    row ``j`` of ``matrix_z``, the ``L`` block columns split into pairs ``{u, v}`` that satisfy the
+    paired-difference equation ``d_{ju} - e_{iu} = d_{jv} - e_{iv}`` (mod ``P``).  A ``J x J``
+    array of such pair partitions is a pair-partition array, from which
+    PairPartitionCode.from_pair_partition_array builds codes.
 
     References:
 
