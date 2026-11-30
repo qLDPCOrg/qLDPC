@@ -187,11 +187,7 @@ def test_build_bridge_rejects_basis_mismatch() -> None:
 
 
 def test_build_bridge_bb18_hyperedge_and_long_cycle() -> None:
-    """End-to-end: Cain bb_18 exercises both a hyperedge in F and a long port-subgraph cycle.
-
-    The joint measurement of two distinct Z-logicals leaves a merged code with one logical qubit
-    fewer.
-    """
+    """End-to-end: Cain bb_18 exercises both a hyperedge in F and a long port-subgraph cycle."""
     import sympy
 
     from qldpc.experimental.surgery import build_bridge, build_gadget

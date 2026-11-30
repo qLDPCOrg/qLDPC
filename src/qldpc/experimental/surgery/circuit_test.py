@@ -783,7 +783,7 @@ def test_detector_coords_basis_z_preserves_lane_semantics() -> None:
 def test_detector_round_coordinate_advances_once_per_round(joint: bool) -> None:
     """Coordinate 0 of every detector is its round, spanning 0 through ``rounds``.
 
-    Three rounds reach the repeat block of each builder, as well as the final readout.
+    Three rounds run the repeat block twice, so an advance outside the block would show.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import (
@@ -808,8 +808,8 @@ def test_detector_round_coordinate_advances_once_per_round(joint: bool) -> None:
 def test_sliding_window_decoder_windows_a_surgery_circuit_by_round() -> None:
     """A window decoder handed the DEM with no time mapping of its own recovers the rounds.
 
-    The DEM passes through keep_only_observable, and seven round values at window_size=3, stride=1
-    give five windows.
+    The round coordinates must survive keep_only_observable and the conversion to a DEM.  The seven
+    round values of 6 rounds give five windows at window_size=3, stride=1.
     """
     from qldpc.circuits.noise_model import DepolarizingNoiseModel
     from qldpc.decoders.sinter import SlidingWindowDecoder
@@ -955,7 +955,7 @@ def test_logical_state_init_log_idx_out_of_range_raises(log_idx: int) -> None:
 
 @pytest.mark.parametrize("state,expected_obs0", [("0", 0), ("1", 1)])
 def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0: int) -> None:
-    """A single-PPM circuit on BBCode [[36, 8]] (basis=Z) reads the state that the helper prepares.
+    """A single-PPM circuit on BBCode [[36, 8]] reads the state that logical_state_init prepares.
 
     Z̄_0 has even weight here, so preparing "1" on every qubit would give |0⟩_L rather than |1⟩_L.
     """
@@ -999,6 +999,7 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
 
     The XOR of one round's meas-check outcomes is the eigenvalue bit of Z̄ = ∏_{v ∈ support} A_v
     (Webster, Smith, and Cohen, arXiv:2511.15989, §II A), so obs0 = int(state) for every R ≥ 1.
+    Even R is tested by test_single_ppm_even_rounds_truth_table.
     """
     from qldpc.experimental.surgery.circuit import (
         build_single_ppm_circuit,
@@ -1035,7 +1036,7 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
 def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
     error_qubit: int,
 ) -> None:
-    """An X error on a data qubit fires the round-0 detectors of exactly the Z checks that hold it.
+    """An X error fires the round-0 detectors of exactly the Z checks whose support contains it.
 
     The error is X_ERROR(1.0) rather than a change of data_init, since stim's detector sampler
     reports deviations from a noiseless reference, which would include the prepared state.
@@ -1079,7 +1080,8 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
     events = detection_events[0]
 
     # the round-0 detectors that never fire without noise, which are those of the rows of H_Z, in
-    # order; the final readout compares the data with round 0, which the error also flips
+    # order; the final readout compares the data with round 0, and the error flips both, so its
+    # detectors stay silent
     clean_sampler = clean_circuit.compile_detector_sampler()
     clean_events, _ = clean_sampler.sample(
         shots=256,
@@ -1095,7 +1097,7 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
     HZ = np.asarray(code.matrix_z).astype(int)
     n_reliable_z = HZ.shape[0]  # 3 for Steane
     assert len(deterministic_zero) == n_reliable_z, (
-        f"expected exactly {n_reliable_z} round-1 deterministic-zero "
+        f"expected exactly {n_reliable_z} round-0 deterministic-zero "
         f"detectors on clean Steane basis=Z PPM (rounds=1), got "
         f"{len(deterministic_zero)}"
     )
@@ -1247,8 +1249,8 @@ def test_expand_joint_data_init_rejects_non_str_non_seq_type() -> None:
 def test_single_ppm_dem_ok_bb_36_8_with_boost() -> None:
     """Single-PPM DEM constructs cleanly on BB [[36, 8]] with boost.
 
-    The gadget has both a boost and duplicate weight-2 rows, the two cases that the bridge handles
-    specially.
+    The gadget has both a boost and duplicate weight-2 rows, which joint PPMs handle in the bridge.
+    Building the DEM checks that every detector of the single-PPM circuit is still deterministic.
     """
     import sympy
 
@@ -1264,7 +1266,6 @@ def test_single_ppm_dem_ok_bb_36_8_with_boost() -> None:
     code = codes.BBCode({xs: 3, ys: 6}, xs**3 + ys + ys**2, ys**3 + xs + xs**2)
     z = np.asarray(code.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     g = build_gadget(code, z, basis=Pauli.Z)
-    # Premise: restricted incidence has duplicate weight-2 rows.
     assert g.incidence.shape[0] > np.unique(g.incidence, axis=0).shape[0], (
         "test premise broken: BB [[36, 8]] Z̄_0 restriction should have duplicate κ rows"
     )

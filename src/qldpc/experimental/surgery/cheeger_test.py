@@ -390,8 +390,9 @@ def test_boost_distance_skips_a_sample_with_no_fresh_pair(monkeypatch: pytest.Mo
 def test_boost_distance_moves_past_an_empty_sample(monkeypatch: pytest.MonkeyPatch) -> None:
     """A sample yielding no fresh degree-2 rows is skipped, and the search moves to the next sample.
 
-    The first sample is empty, the second comes from the real sampler, and the scripted bound fails
-    the bare gadget and passes the next candidate.
+    The first sample is empty and the second comes from the real sampler, so a boosted gadget comes
+    back only if the search skips the empty sample rather than ending.  The scripted bound fails the
+    bare gadget and passes the next candidate.
     """
     from qldpc.experimental.surgery import cheeger as cheeger_module
 

@@ -137,8 +137,8 @@ def test_special_codes() -> None:
         codes.HammingCode(4), codes.ExtendedHammingCode(4).punctured([0])
     )
 
-    # Hamming and extended Hamming codes report the parameters that a code rebuilt from their parity
-    # checks alone computes
+    # Hamming and extended Hamming codes report cached parameters, which a code rebuilt from their
+    # parity checks alone computes too
     for size in [2, 3, 4]:
         for code, params in [
             (codes.HammingCode(size), (2**size - 1, 2**size - 1 - size, 3)),

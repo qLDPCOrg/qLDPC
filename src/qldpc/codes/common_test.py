@@ -3118,10 +3118,10 @@ def test_capacity_accepts_prebuilt_error_and_observable_decoders() -> None:
 def test_capacity_pauli_bias_convention() -> None:
     """The pauli_bias argument is ordered (X, Y, Z).
 
-    A hypergraph product of repetition codes of unequal lengths corrects every weight-one X error,
-    but not every Z error.  With an X decoder that erases on any nonzero syndrome, only Z errors
-    escape being discarded.  These signatures tell the X and Z slots apart, and the Y slot follows
-    by elimination.
+    A hypergraph product of repetition codes of unequal lengths has unequal X and Z distances, so a
+    lookup decoder of weight one corrects every weight-one X error but not every Z error.  With an X
+    decoder that erases on any nonzero syndrome, only Z errors escape being discarded.  These
+    signatures tell the X and Z slots apart, and the Y slot follows by elimination.
     """
     code = codes.HGPCode(codes.RepetitionCode(2), codes.RepetitionCode(4))
     error_rate = 1 / len(code)
@@ -3151,8 +3151,7 @@ def test_capacity_min_error_weight() -> None:
     """Declaring a minimum failing error weight skips those weights and their uncertainty.
 
     Each code below is paired with a lookup decoder that corrects every weight-1 error, which the
-    test checks, so min_error_weight=2 holds.  The decoder's max_weight counts symplectic weight, so
-    a qudit code decoded against its stabilizers needs two to cover a single-qubit Y error.
+    test checks, so the claim min_error_weight=2 is true.
     """
     all_codes: list[codes.ClassicalCode | codes.QuditCode] = [
         codes.RepetitionCode(5),

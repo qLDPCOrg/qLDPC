@@ -89,8 +89,8 @@ def test_quantum_tanner(pytestconfig: pytest.Config, tmp_path: pathlib.Path) -> 
         saved_code.save_json(str(path))
         assert_loads_equal_code(saved_code, path)
 
-    # random subsets can exclude the identity, which about a third of random symmetric subsets of
-    # size 3 in this group would contain
+    # random subsets can exclude the identity.  About a third of random symmetric subsets of size 3
+    # in this group contain it, so ten seeds would catch a subset that does.
     symmetric_group = abstract.SymmetricGroup(3)
     first_seed = np.random.randint(2**31)
     for seed in range(first_seed, first_seed + 10):
@@ -1666,11 +1666,13 @@ def test_lifted_quantum_tanner_qtcode() -> None:
 def get_s3_lifted_qt_code(exchange_classes: bool = False) -> codes.LQTCode:
     """An LQTCode over S3 whose lists repeat members, with a group of 6 translations.
 
-    The list A holds each transposition twice, in adjacent positions, and B = (e, r, r^-1).
-    Conjugation by every member of S3 maps C_A^0 and C_B^0 onto themselves, but only conjugation by
-    the identity and the transposition of the first pair maps C_A^1 onto itself, and only
-    conjugation by rotations maps C_B^1 onto itself.  So the translations from the left and from the
-    right form commuting groups of orders 2 and 3.
+    The list A holds each transposition twice, in adjacent positions, and B = (e, r, r^-1).  Every
+    conjugation maps the pairs of A to pairs in order, so it preserves C_A^0, whose words are equal
+    at the first positions of the pairs.  Only the identity and the transposition of the first pair
+    preserve C_A^1, whose words are equal on the first pair and have even weight elsewhere.  Every
+    conjugation permutes B, so it preserves C_B^0, whose words are equal at positions 1 and 2.  Only
+    rotations preserve C_B^1, whose words are zero at position 1.  So the translations from the left
+    and from the right form commuting groups of orders 2 and 3.
 
     If exchange_classes is True, the local codes of classes 0 and 1 are exchanged on each side,
     which does not change the translations.

@@ -89,7 +89,7 @@ def test_compile_interblock_pair_steane_truth_table(
 
 
 def test_compile_interblock_pair_matches_existing_public_builder() -> None:
-    """The compiler builds the circuit that the public builder builds for two distinct blocks.
+    """The compiler's diagnostic circuit for two blocks is the circuit of build_joint_ppm_circuit.
 
     The compiled record also names its request, observables, backend, block allocation, and
     resources consistently.

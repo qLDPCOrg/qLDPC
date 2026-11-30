@@ -348,7 +348,8 @@ def _expected_rate_and_error(
 
     Everything here comes from scipy rather than from the module under test: the weight distribution
     from a binomial mass function, and each per-weight posterior from a beta or Dirichlet
-    distribution.  Only the final propagation is spelled the same way.
+    distribution.  Only the final propagation of uncertainty follows the module's formula, written
+    out separately here.
     """
     weights = np.arange(func.num_samples.size)
     weight_probs = scipy.stats.binom.pmf(weights, func.num_error_locations, error_rate)
@@ -383,7 +384,8 @@ def _expected_rate_and_error(
 def test_reported_uncertainty_is_the_propagated_posterior() -> None:
     """A reported rate and uncertainty match an independent computation of both.
 
-    The counts make the error and discard rates, and their uncertainties, differ.  They include a
+    The counts make the error and discard rates, and their uncertainties, differ, so that exchanging
+    the two would fail.  They include a
     weight that always fails, a weight whose samples are all discarded, and weights above the
     covered range.
     """

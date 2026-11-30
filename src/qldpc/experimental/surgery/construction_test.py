@@ -183,7 +183,7 @@ def test_css_cone_maps_reject_wrong_requested_width() -> None:
 
 
 def test_css_cone_maps_support_two_independent_outcomes() -> None:
-    """The internal seam is rank-aware even though public builders measure one outcome."""
+    """Cone maps can measure two independent logicals at once; the public builders measure one."""
     component = codes.SteaneCode()
     code = codes.CSSCode.stack([component, component])
     logical = np.asarray(component.get_logical_ops(Pauli.X)[0], dtype=np.uint8)
@@ -221,7 +221,7 @@ def test_validate_logical_loss(
     expected: int,
     message: str | None,
 ) -> None:
-    """The merged code must lose exactly the expected number of logical qubits, at least one."""
+    """The merged code must lose the expected number of logical qubits, which is at least one."""
     from qldpc.experimental.surgery.construction import _validate_logical_loss
 
     merged = codes.TrivialCode(merged_dimension)

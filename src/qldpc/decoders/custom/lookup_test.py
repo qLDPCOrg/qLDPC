@@ -25,7 +25,7 @@ from qldpc.decoders.custom.lookup import (
 
 
 def test_lookup(toy_problem: ToyProblem) -> None:
-    """A lookup decoder maps a syndrome to the error that caused it."""
+    """A lookup decoder recovers the toy error from its syndrome, given a matrix or a DEM."""
     matrix, error, syndrome = toy_problem
 
     decoder = _get_decoder_lookup(matrix, max_weight=2)
@@ -334,8 +334,8 @@ def test_observable_lookup_decoding() -> None:
     decoder = decoders.custom.ErrorLookupDecoder(pcm, max_weight=1, error_channel=error_probs)
     assert np.array_equal(obs_matrix @ decoder.decode(syndrome), [1])
 
-    # in this DEM, each error has a unique (detector, observable) pattern, so simplifying changes
-    # nothing
+    # simplifying is not always enough: in this DEM, each error has a unique (detector, observable)
+    # pattern, so simplifying changes nothing
     dem = stim.DetectorErrorModel("""
         error(0.04) D0 D1  # E0: syndrome (1, 1), obs_flip=0
         error(0.25) D0     # E1: syndrome (1, 0), obs_flip=0
@@ -548,7 +548,8 @@ def test_quantum_observable_flip_prediction() -> None:
 
     The flip that an error induces in a logical operator is their symplectic product, which pairs
     the X sector of one with the Z sector of the other, so a plain matrix product would predict
-    unachievable flips over every field.
+    unachievable flips over every field.  The errors come from the decoder's own enumeration, but
+    their flips are computed here.
     """
     for order in [2, 3]:
         code = codes.SurfaceCode(3, field=order)
@@ -757,9 +758,9 @@ def test_callable_error_channel() -> None:
 def test_observable_flip_matrix_arithmetic() -> None:
     """An observable flip matrix is read over the field of the parity check matrix.
 
-    A plain integer matrix predicts the same flips as the galois.FieldArray holding it.  Products
-    neither overflow the narrow dtype of a small field nor ignore the arithmetic of an extension
-    field.
+    A plain integer matrix predicts the same flips as the galois.FieldArray holding it.  Its product
+    with an error neither overflows the narrow dtype of a small field nor ignores the arithmetic of
+    an extension field.
     """
     # A syndrome of (16, 0) over GF(17) is induced by the single error [16, 0, 0], so the flip that
     # the observable [16, 0, 0] takes from it is 16 * 16 = 1.  Every entry is in the field, and the
