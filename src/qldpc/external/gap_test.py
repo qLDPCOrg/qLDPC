@@ -458,6 +458,15 @@ def test_require_package(capsys: pytest.CaptureFixture[str]) -> None:
             ):
                 external.gap.require_package("")
 
+            # Git is not installed
+            with (
+                unittest.mock.patch("qldpc.external.gap.get_output", return_value="fail"),
+                unittest.mock.patch("builtins.input", return_value="y"),
+                unittest.mock.patch("subprocess.run", side_effect=FileNotFoundError),
+                pytest.raises(FileNotFoundError),
+            ):
+                external.gap.require_package("")
+
             # successfully install a missing package, from a source named in the prompt, into the
             # GAP package directory of qLDPC's current cache directory
             install = unittest.mock.Mock(return_value=get_mock_process())
