@@ -28,8 +28,7 @@ qLDPC provides the following methods to construct decoder specifications:
 Detailed decoding results
 -------------------------
 
-Decoders that expose per-shot diagnostics have ``decode_errors_detailed`` or ``decode_observables_detailed`` methods.
-These methods return a `qldpc.decoders.ErrorDecodeResult` or `qldpc.decoders.ObservableDecodeResult` for one syndrome, while ``decode_errors`` and ``decode_observables`` return hard prediction arrays without building diagnostics:
+Decoders that expose per-shot diagnostics have ``decode_errors_detailed`` or ``decode_observables_detailed`` methods, which return a `qldpc.decoders.ErrorDecodeResult` or `qldpc.decoders.ObservableDecodeResult`:
 
 .. code-block:: python
 
@@ -38,5 +37,4 @@ These methods return a `qldpc.decoders.ErrorDecodeResult` or `qldpc.decoders.Obs
    result = decoder.decode_observables_detailed(events)
    print(result.observable_flips, result.erasure, result.diagnostics)
 
-Decoders that implement `qldpc.decoders.BatchDetailedErrorDecoder` or `qldpc.decoders.BatchDetailedObservableDecoder` also have ``decode_errors_detailed_batch`` or ``decode_observables_detailed_batch`` methods, which return a tuple of detailed results in syndrome order.
 The detailed method of each decoder documents its diagnostics.
