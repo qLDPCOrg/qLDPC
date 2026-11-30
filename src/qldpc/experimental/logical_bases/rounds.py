@@ -58,15 +58,15 @@ def optimize_logical_rounds(
     Operators that share no qubit can be acted on at the same time, for example by parallel lattice
     surgery.  For each Pauli type, this function keeps the logical class of every operator of
     ``logical_ops``, and chooses an operator in each class from its candidates: the operators of the
-    class with weight at most the minimum weight of the class plus ``weight_slack``.  It minimizes,
-    in order of priority:
+    class with weight at most the minimum weight of the class plus ``weight_slack``.  Keeping the
+    classes keeps the X-type and Z-type operators paired, so the result is a complete basis.  It
+    minimizes, in order of priority:
 
     1. the number of rounds of disjoint operators needed to act on all of the chosen operators;
     2. the largest load, where the load of a qubit is the number of chosen operators on it;
     3. the total weight.
 
-    Keeping the classes keeps the X-type and Z-type operators paired, so the result is a complete
-    basis.  For each Pauli type, the choice takes two steps.
+    For each Pauli type, the choice takes two steps.
 
     1. The candidates of each class are listed by sampling information sets, and a list is proven
        complete when its length equals an exact count from
@@ -194,9 +194,9 @@ class LogicalOpsRounds:
             - ``"time_limit"``: the candidates are complete, but the time limit ran out before the
               choice was proven optimal.
 
-            Whatever the reason, if the time limit ran out before any choice was found, the lightest
-            listed candidates are used, in rounds found by greedy coloring, which may be many more
-            rounds than needed.
+            Under ``"incomplete_candidates"`` or ``"time_limit"``, if the time limit ran out before
+            any choice was found, the lightest listed candidates are used, in rounds found by greedy
+            coloring, which may be many more rounds than needed.
     """
 
     rounds: npt.NDArray[np.int_]

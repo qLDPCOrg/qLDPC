@@ -53,6 +53,19 @@ tsim simulator, which encodes T gates in stim circuits as tagged instructions (`
 ``SPP[T]``).
 """
 
+# Graduation plan: once the API of this module settles, it moves to
+# qldpc.circuits.transforms.deferred_measurement, as follows.
+#
+# 1. Move this module and its test file to qldpc/circuits/transforms/, and move the seeded rng
+#    fixture that the tests use from qldpc/experimental/circuits/conftest.py into
+#    qldpc/circuits/conftest.py.
+# 2. Re-export all six public functions from qldpc.circuits.transforms, and re-export
+#    to_deferred_measurement_form and is_in_deferred_measurement_form from qldpc.circuits.
+# 3. Remove the module from qldpc.experimental.circuits.transforms, and remove that subpackage if
+#    it is then empty; experimental modules need no deprecation shims.
+# 4. Mention deferred-measurement form in the description of qldpc.circuits in
+#    docs/source/library_map.rst.
+
 from __future__ import annotations
 
 import functools
@@ -179,9 +192,10 @@ def defer_resets(circuit: stim.Circuit) -> stim.Circuit:
     """Defer each reset by swapping in a fresh ancilla qubit.
 
     A reset of a qubit that nothing has acted on yet becomes the gates that prepare the reset state.
-    A reset of any other qubit prepares that state on a fresh ancilla qubit and swaps it in.  The
-    previous state of the reset qubit, with any error on it, moves to the ancilla, which nothing
-    acts on afterward.  Noise whose qubits are all reset next is removed, since the resets erase it.
+    A reset of any other qubit prepares that state on a fresh ancilla qubit and swaps the two
+    qubits.  The previous state of the reset qubit, with any error on it, moves to the ancilla,
+    which nothing acts on afterward.  Noise whose qubits are all reset next is removed, since the
+    resets erase it.
     Measure-resets are split first (see ``split_measure_resets``).
 
     Raises:

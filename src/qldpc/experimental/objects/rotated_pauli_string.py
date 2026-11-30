@@ -32,6 +32,17 @@ Clifford+T circuits.  Each π/4 rotation that an operator passes adds at most tw
 it, and none if the axis of the rotation commutes with the core and every axis of the operator.
 """
 
+# Graduation plan: once the API of this module settles, it moves to qldpc.objects, as follows.
+#
+# 1. Move this module, _packed_circuits.py, _packed_paulis.py, _symplectic.py, their test files,
+#    and the fixtures and helpers of qldpc/experimental/objects/conftest.py into qldpc/objects/.
+#    Their tests also use the circuit helpers of qldpc/experimental/conftest.py, which move into
+#    qldpc/objects/conftest.py.
+# 2. Re-export RotatedPauliString from qldpc.objects, and remove qldpc.experimental.objects;
+#    experimental modules need no deprecation shims.
+# 3. Mention RotatedPauliString in the description of qldpc.objects in docs/source/library_map.rst,
+#    and update the Clifford+T bullet in docs/source/contributing/standards/implementation.rst.
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -95,8 +106,8 @@ class RotatedPauliString:
     instructions as the Clifford gates ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``.  Users of tsim
     can pass the ``stim_circuit`` of a tsim circuit.
 
-    Circuits may contain only unitary gates and annotations such as ``TICK``.  ``after`` and
-    ``before`` reject:
+    Circuits may contain only unitary gates and annotations such as ``TICK``.  Among these,
+    ``after`` and ``before`` also reject:
 
     - classically controlled gates;
     - Pauli products that repeat a qubit, such as ``SPP X0*Z0``;
