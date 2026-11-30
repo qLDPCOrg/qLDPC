@@ -193,14 +193,24 @@ def test_wedderburn_artin_errors(ring_cyclic3_gf2: abstract.GroupRing) -> None:
 
 
 def test_components_follow_primitive_central_idempotents(
-    ring_dihedral3_gf5: abstract.GroupRing,
+    ring_alternating4_gf5: abstract.GroupRing,
 ) -> None:
-    """Components come in the order of the primitive central idempotents, whatever their sizes."""
-    transformer = abstract.WedderburnArtinTransformer(ring_dihedral3_gf5, seed=0)
-    assert sorted(component.size for component in transformer.transformers) == [1, 1, 2]
+    """Components come in the order of the primitive central idempotents, not of their sizes."""
+    transformer = ring_alternating4_gf5.get_transformer()
+    assert [component.size for component in transformer.transformers] == [1, 3, 1]
     assert [component.pci for component in transformer.transformers] == list(
-        ring_dihedral3_gf5.get_primitive_central_idempotents()
+        ring_alternating4_gf5.get_primitive_central_idempotents()
     )
+
+
+def test_transformer_passes_skip_validation_to_components() -> None:
+    """skip_validation skips the checks of each primitive central idempotent of the ring."""
+    ring = abstract.GroupRing(abstract.DihedralGroup(3), field=5)
+    ring._idempotents = (ring.one,)  # central and idempotent, but not primitive
+    with pytest.raises(ValueError, match=re.escape("(size**2 * degree)")):
+        abstract.WedderburnArtinTransformer(ring, seed=0)
+    with pytest.raises(ValueError, match="not a field"):
+        abstract.WedderburnArtinTransformer(ring, seed=0, skip_validation=True)
 
 
 def test_blocks_of_matrix_components(ring_dihedral3_gf5: abstract.GroupRing) -> None:
