@@ -698,7 +698,10 @@ def assert_lift_is_homomorphism(group: abstract.Group) -> None:
 
 @pytest.mark.parametrize("dimension,field,linear_rep", [(2, 4, True), (2, 2, False), (3, 2, True)])
 def test_SL(dimension: int, field: int, linear_rep: bool) -> None:
-    """Special linear group; its lift is a homomorphism."""
+    """Special linear group; its lift is a homomorphism, and linear_rep sets its degree.
+
+    The lift sends each generator to the transpose of its matrix.
+    """
     group = abstract.SL(dimension, field=field, linear_rep=linear_rep)
     assert group.dimension == dimension and group.field.order == field
     order = np.prod([field**dimension - field**jj for jj in range(dimension)]) // (field - 1)
@@ -707,6 +710,7 @@ def test_SL(dimension: int, field: int, linear_rep: bool) -> None:
     assert all(mat.shape == (dimension, dimension) for mat in mats)
     assert_lift_is_homomorphism(group)
     assert_lifts_generating_mats(group, abstract.SL.get_generating_mats(dimension, field))
+    assert group.degree == (field**dimension - 1 if linear_rep else group.order)
 
 
 def test_matrix_groups_require_dimension_2() -> None:
@@ -732,6 +736,10 @@ def assert_lifts_generating_mats(
 def test_PSL(dimension: int, field: int, linear_rep: bool | None) -> None:
     """Projective special linear group; its lift is a homomorphism.
 
+    The lift sends each generator to the transpose of its generating matrix: from
+    ``SL.get_generating_mats`` in the linear representation, and from ``PSL.get_generating_mats``
+    otherwise.
+
     ``linear_rep=None`` (the default) uses the linear representation where it exists (``gcd = 1``,
     as in ``PSL(2, 4)`` and ``PSL(3, 2)``), and otherwise the representation by conjugation
     (``gcd > 1``, as in ``PSL(2, 3)``).
@@ -744,9 +752,13 @@ def test_PSL(dimension: int, field: int, linear_rep: bool | None) -> None:
     assert all(mat.shape == (dimension, dimension) for mat in mats)
     assert_lift_is_homomorphism(group)
 
-    assert_lift_dim(
-        group, dimension, linear_rep, has_linear_rep=math.gcd(dimension, field - 1) == 1
+    has_linear_rep = math.gcd(dimension, field - 1) == 1
+    assert_lift_dim(group, dimension, linear_rep, has_linear_rep=has_linear_rep)
+    uses_linear_rep = has_linear_rep if linear_rep is None else linear_rep
+    get_mats = (
+        abstract.SL.get_generating_mats if uses_linear_rep else abstract.PSL.get_generating_mats
     )
+    assert_lifts_generating_mats(group, get_mats(dimension, field))
 
     # each matrix is the first of its orbit under roots of unity, and the matrices are sorted, both
     # by bytes
@@ -797,7 +809,10 @@ def test_psl_requires_trivial_center() -> None:
 
 @pytest.mark.parametrize("dimension,field,linear_rep", [(2, 4, True), (2, 2, False), (3, 2, True)])
 def test_GL(dimension: int, field: int, linear_rep: bool) -> None:
-    """General linear group; its lift is a homomorphism."""
+    """General linear group; its lift is a homomorphism, and linear_rep sets its degree.
+
+    The lift sends each generator to the transpose of its matrix.
+    """
     group = abstract.GL(dimension, field=field, linear_rep=linear_rep)
     order = np.prod([field**dimension - field**jj for jj in range(dimension)])
     mats = tuple(abstract.GL.iter_mats(dimension, field))
@@ -805,6 +820,7 @@ def test_GL(dimension: int, field: int, linear_rep: bool) -> None:
     assert all(mat.shape == (dimension, dimension) for mat in mats)
     assert_lift_is_homomorphism(group)
     assert_lifts_generating_mats(group, abstract.GL.get_generating_mats(dimension, field))
+    assert group.degree == (field**dimension - 1 if linear_rep else group.order)
 
 
 @pytest.mark.parametrize(
@@ -813,6 +829,10 @@ def test_GL(dimension: int, field: int, linear_rep: bool) -> None:
 )
 def test_PGL(dimension: int, field: int, linear_rep: bool | None) -> None:
     """Projective general linear group; its lift is a homomorphism.
+
+    The lift sends each generator to the transpose of its generating matrix: from
+    ``GL.get_generating_mats`` in the linear representation, and from ``PGL.get_generating_mats``
+    otherwise.
 
     ``linear_rep=None`` (the default) uses the linear representation where it exists (the center of
     ``GL`` is trivial only for ``q == 2``, as in ``PGL(2, 2)`` and ``PGL(3, 2)``), and otherwise the
@@ -826,6 +846,11 @@ def test_PGL(dimension: int, field: int, linear_rep: bool | None) -> None:
     assert all(mat.shape == (dimension, dimension) for mat in mats)
     assert_lift_is_homomorphism(group)
     assert_lift_dim(group, dimension, linear_rep, has_linear_rep=field == 2)
+    uses_linear_rep = field == 2 if linear_rep is None else linear_rep
+    get_mats = (
+        abstract.GL.get_generating_mats if uses_linear_rep else abstract.PGL.get_generating_mats
+    )
+    assert_lifts_generating_mats(group, get_mats(dimension, field))
     assert_orbit_representatives(mats, [scalar for scalar in group.field.elements if scalar])
 
 

@@ -1,7 +1,7 @@
 notes.txt
 .trash.*
 
-# experiment results
+# experiment results, without a trailing slash so that a symlinked results directory is ignored too
 experiments/*/results
 
 # python cache
