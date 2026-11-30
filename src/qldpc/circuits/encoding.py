@@ -133,11 +133,10 @@ def get_logical_tableau(
     """Identify the logical tableau implemented by the physical circuit or tableau.
 
     Args:
-        code: The qubit code whose logical operation to identify.
+        code: The qubit code that encodes the logical state.
         physical_circuit_or_tableau: The physical circuit, or its tableau.
         deform_code: If True, the physical circuit may also change the code that encodes the
-            logical state, to ``code.deformed(physical_circuit, preserve_logicals=True)``, where
-            ``physical_circuit`` is the circuit of physical_circuit_or_tableau.
+            logical state, to ``code.deformed(circuit, preserve_logicals=True)`` for its circuit.
 
     Returns:
         stim.Tableau: The logical tableau on ``code.dimension`` qubits.
