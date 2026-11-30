@@ -3,16 +3,9 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-A noisy state-preparation circuit leaves a Pauli error on the code block that it prepares, and how much that error matters depends on the circuit that uses the block next, its **consumer**, such as a round of fault-tolerant error correction.
-This guide, for users and contributors of `qldpc.experimental.circuits.benchmarking`, defines the consumer-calibrated figure of merit of a preparation circuit, and explains how a calibration estimates it and what it approximates.
-
-The calibrated figure of merit, written `Φ`, is the signed change in the failure probability of a consumer that the errors of a preparation circuit cause, relative to an ideal block.
-It is conditioned on the preparation passing post-selection.
-The consumer's response comes either from simulating a `Consumer` or from calibration tables or profiles that the caller supplies.
-One calibration of a consumer then scores any preparation circuit of the same ideal block, whatever its noise and post-selection.
-The [state-preparation benchmarking notebook](../../../../../examples/experimental/logical_state_preparation.ipynb) demonstrates this workflow with [the built-in consumer](#sec-built-in-consumer).
-Use the figure of merit to compare preparation circuits for one fixed consumer.
-It is not a logical error rate, a fault-tolerance certificate, or a bound on the failure of a real computation.
+This guide defines the consumer-calibrated figure of merit `Φ` of a state-preparation circuit, and explains how qLDPC estimates it and how far the estimate can be trusted.
+It is for users who interpret `Φ` and for contributors who change the estimator.
+It does not explain how to run a calibration.
 
 <a name="sec-definitions"></a>
 ## Definitions
@@ -46,6 +39,7 @@ The two types describe the X and Z parts of an error separately, by their margin
 <a name="sec-consumers"></a>
 ### Consumers and profiles
 
+The **consumer** of a prepared code block is the circuit that uses it next, such as a round of fault-tolerant error correction.
 A simulated `Consumer` runs a noiseless preparation of the ideal block and then a noisy Clifford circuit that uses it, and fails in a shot if its decoder mispredicts any of the circuit's observables.
 For other consumers, the caller defines the failure event and supplies its probabilities.
 A **profile** `c_s(m)` is the failure probability for a type-`s` block error of residual weight `m`.
@@ -57,14 +51,16 @@ A measured or supplied profile therefore need not increase with `m`.
 <a name="sec-figure-of-merit"></a>
 ## The figure of merit
 
-For a preparation circuit, the calibrated figure of merit averages the excess cost of each Pauli type over the marginal residual-weight distribution of that type.
-It then adds the contributions of the Pauli types:
+The calibrated figure of merit `Φ` of a preparation circuit is the signed change in the failure probability of a consumer that the errors of the circuit cause, relative to an ideal block, conditioned on acceptance.
+It averages the excess cost of each Pauli type over the marginal residual-weight distribution of that type, and adds the contributions of the Pauli types:
 
 ```text
 Φ = Σ_s Σ_m p_s(m) (c_s(m) - c_s(0)).
 ```
 
 A Pauli type that a calibration leaves out contributes zero, so leave out a Pauli type that the consumer ignores.
+One calibration of a consumer scores any preparation circuit of the same ideal block, whatever its noise and post-selection.
+Use `Φ` to compare preparation circuits for one fixed consumer: it is not a logical error rate, a fault-tolerance certificate, or a bound on the failure of a real computation.
 
 <a name="sec-built-in-consumer"></a>
 ## The built-in consumer

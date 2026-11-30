@@ -3,10 +3,9 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-A noisy Clifford circuit that prepares a stabilizer state has bounded fault propagation if every fault has [residual weight](#sec-syndromes) at most its fault weight.
-Bounded fault propagation is a sufficient criterion for fault-tolerant state preparation (Definition 3 in Section 4.2 of [arXiv:0904.2557](https://arxiv.org/abs/0904.2557)): a few faults can leave only correspondingly few errors on the prepared state.
-This guide, for contributors, explains why the certifier can decide this exactly, and how it searches for a violation.
-In outline, the search lists the irreducible accepted faults that contain a heavy primitive fault, by increasing fault weight up to `rank(P) + 1`, checks each with a minimum-weight oracle, and reports the first violation, which has the smallest fault weight; the definitions and facts below make these terms precise.
+This guide proves that qLDPC's certifier decides exactly whether a state-preparation circuit has bounded fault propagation, and explains how it searches for a violation.
+It is for contributors who change the certifier.
+It does not discuss why bounded fault propagation matters for fault tolerance.
 
 <a name="sec-definitions"></a>
 ## Definitions
@@ -28,7 +27,7 @@ Entry `i` of the **syndrome** of a Pauli error is 1 if the error anticommutes wi
 Column `j` of the **fault syndrome matrix** `S` is the syndrome `s_j` of the error that primitive fault `j` leaves on the output qubits, so a fault `F` leaves an error of syndrome `S F`.
 The **Pauli weight** of an error is its **physical weight**, the number of qubits that it acts on, or its **CSS weight** `max(|x|, |z|)`, for its X and Z supports `x` and `z`.
 Let `μ(s)` be the smallest Pauli weight of an error with syndrome `s`, so that the **residual weight** of `F` is `μ(S F)`.
-`F` **violates** the bound if `μ(S F) > |F|`, and fault propagation is bounded up to fault weight `K`, a positive integer or ∞, if no nonzero accepted fault of fault weight at most `K` violates it.
+`F` **violates** the bound if `μ(S F) > |F|`, and fault propagation is **bounded** up to fault weight `K`, a positive integer or ∞, if no nonzero accepted fault of fault weight at most `K` violates it (Definition 3 in Section 4.2 of [arXiv:0904.2557](https://arxiv.org/abs/0904.2557)).
 
 <a name="sec-facts"></a>
 ## Facts that the search relies on
