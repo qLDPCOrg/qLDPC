@@ -47,7 +47,7 @@ Exports, documentation, and tests
 * If you add a public specification helper, export it from ``qldpc.decoders`` and add it to ``__all__``.
 * Add its ``.. autofunction:: qldpc.decoders.<name>`` entry to the `decoder reference <../../decoders/reference.rst>`__, since AutoAPI hides generated helpers, whose signatures it cannot read statically.
   ``src/qldpc/decoders/construction/specs_test.py`` checks for the entry.
-* Add `backend notes <../../decoders/reference.rst#backend-notes>`__ to the decoder reference only for what a docstring cannot carry, such as installation outside PyPI or behavior across workflows.
+* Document a backend in its specification helper's docstring, including installation outside PyPI and behavior that differs between workflows.
 * Add co-located ``*_test.py`` tests that independently check ``H @ inferred_error == syndrome``, observable predictions against DEM targets, unsupported inputs, erasure width, and batch shapes as applicable.
 * Test pickling if the decoder is used by Sinter.
 

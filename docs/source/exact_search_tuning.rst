@@ -229,6 +229,12 @@ Routes and the names that control them
 The tuning module
 -----------------
 
+Its documentation is the docstring of `_tuning.py <../../src/qldpc/codes/distance/_tuning.py>`__.
+
+.. github display off
+
 .. automodule:: qldpc.codes.distance._tuning
    :members:
    :member-order: bysource
+
+.. github display on
