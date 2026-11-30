@@ -55,10 +55,12 @@ class ConsumerProfile:
 
     The constructors ``hard``, ``from_downstream_fault_weights``, and ``poisson`` model a consumer
     that succeeds exactly when ``m + g <= correctable_weight``, where ``g`` is the fault weight of
-    its own fault.  This is the guarantee of a fault-tolerant consumer for a code that corrects
-    every Pauli error of Pauli weight at most ``correctable_weight``, and it is pessimistic for a
-    decoder that also corrects many heavier Pauli errors.  Failure probabilities that were measured
-    for a real consumer and decoder can be passed to the class directly instead.
+    its own fault and ``m`` is the residual weight of the whole error, as in a histogram of
+    ``estimate_residual_weight_histogram`` with ``pauli=None``, the default.  This is the guarantee
+    of a fault-tolerant consumer for a code that corrects every Pauli error of Pauli weight at most
+    ``correctable_weight``, and it is pessimistic for a decoder that also corrects many heavier
+    Pauli errors.  Failure probabilities that were measured for a real consumer and decoder can be
+    passed to the class directly instead.
 
     Attributes:
         failure_probabilities: The failure probabilities ``c(0), c(1), ...``, each in [0, 1].

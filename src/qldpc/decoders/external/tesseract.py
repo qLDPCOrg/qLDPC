@@ -392,7 +392,8 @@ def tesseract_preset(
 
     Args:
         preset: ``"long-beam"`` or ``"short-beam"``, which set the beam-search cutoff, the
-            priority-queue limit, and the number of generated detector orders.
+            priority-queue limit, and the number of generated detector orders.  ``"long-beam"``
+            searches more thoroughly, and more slowly, than ``"short-beam"``.
         sparsify: None, or ``"surface-code-like"`` or ``"color-code-like"`` to sparsify errors with
             the base degree of the corresponding Tesseract preset.
         error_channel: One probability for every matrix-column error, or one probability per column.

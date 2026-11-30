@@ -973,7 +973,7 @@ def _get_coset_weight(
         return int(found) - 1
 
     # Search the words v + c, for code words c: the vector is the only generator, and the code words
-    # are excluded.
+    # are excluded (``problems.md#sec-vector-distance``).
     return int(get_distance_from_generators([vector], generators, cutoff=cutoff, method=method))
 
 

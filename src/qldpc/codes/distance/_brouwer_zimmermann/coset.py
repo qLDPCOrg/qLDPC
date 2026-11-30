@@ -273,10 +273,9 @@ class BrouwerZimmermannCosetSearch:
             return self._singles[syndrome]
         if not (self._symplectic and self.css_weight):
             return None
-        # CSS weight one also allows X_i Z_j on distinct qubits
-        # (``problems.md#sec-coset-leader-search``).  Callers such as the certification of fault
-        # propagation query many syndromes, so a table of these errors, built on the first query
-        # that needs it, saves a scan of the qubits for each query.
+        # CSS weight one also allows X_i Z_j on distinct qubits.  Callers such as the certification
+        # of fault propagation query many syndromes, so a table of these errors, built on the first
+        # query that needs it, saves a scan of the qubits for each query.
         if self._css_singles is not None:
             return self._css_singles.get(syndrome)
         # If that table would be too large, match the syndrome of each single-qubit X error against
