@@ -47,7 +47,7 @@ The script upper-bounds the code distances by minimizing over --num-trials rando
 saves each code with its parameters to a JSON file in the "codes" subdirectory of --results-dir (by
 default, results/codes in this directory).  Codes that already have a saved file are skipped unless
 --overwrite is passed, even if that file used a different --num-trials, so an interrupted search
-resumes where it left off.
+resumes where it left off.  Run one search per results directory at a time.
 
 Afterwards, compute_distances.py computes exact distances of saved codes where it can,
 collect_results.py summarizes the parameters of saved codes in a CSV file in the same results

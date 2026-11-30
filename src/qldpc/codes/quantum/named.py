@@ -79,7 +79,8 @@ class TetrahedralCode(CSSCode):
     Also:
 
     - The smallest quantum error-correcting 3-D color code.
-    - Often referred to as the [15, 1, 3] quantum Reed-Muller code.
+    - Often referred to as the [[15, 1, 3]] quantum Reed-Muller code, although it is not a
+      QuantumReedMullerCode.
 
     Algebraically, a TetrahedralCode is a CSSCode built out of punctured Reed-Muller codes.
     Geometrically, a TetrahedralCode can be visualized with a tetrahedron (triangular pyramid).
@@ -136,14 +137,15 @@ class TetrahedralCode(CSSCode):
     """
 
     def __init__(self, *, algebraic: bool = False) -> None:
-        """Construct an instance of the [15, 1, 3] tetrahedral code."""
+        """Construct an instance of the [[15, 1, 3]] tetrahedral code."""
         code_x = ReedMullerCode(2, 4).punctured([0])  # or HammingCode(4)
 
         if algebraic:
             code_z = ReedMullerCode(1, 4).punctured([0])
 
         else:
-            # the stabilizers of Eq. 2 in arXiv:2409.13465v2, in a different order
+            # the stabilizers of Eq. 2 in arXiv:2409.13465v2, with X and Z swapped and the qubits
+            # relabeled (see the class docstring)
             stabilizer_support_z = [
                 # red / green / blue 2-cells on the base
                 [0, 2, 4, 6],  # red

@@ -134,9 +134,10 @@ class HammingCode(ClassicalCode):
     """Classical Hamming code.
 
     When working over the binary field (0s and 1s), the parity check matrix of the HammingCode is
-    built by stacking together (as columns) all nonzero bitstrings.  More generally, the parity
-    check matrix is built from a maximal set of linearly independent nonzero vectors over a finite
-    field; equivalently, from all vectors whose first nonzero element is a 1.
+    built by stacking together (as columns) all nonzero bitstrings.  More generally, over a field
+    F_q, the columns of the parity check matrix are one nonzero vector of F_q^m (with m = ``size``)
+    from each line through the origin: namely, all nonzero vectors whose first nonzero element
+    is a 1.
 
     References:
 
