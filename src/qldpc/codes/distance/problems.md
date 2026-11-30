@@ -36,27 +36,17 @@ The rule aims to avoid a very slow method, not to find the fastest, and uses no 
      The level of a limit is the weight that it certifies, one weight divisor above the limit ("Weight divisor" in [From a search to the distance](connected_cluster.md#sec-search-to-distance)).
      The search switches if its spent and projected work to certify the level of its next limit exceeds the estimated work of BZ.
      Otherwise, it switches if its spent and projected work to reach `U` exceeds that of BZ, but only while the search of its next limit grows faster per unit of weight than BZ's would at the level of that limit.
-     The projection to `U` extrapolates that growth over every limit below `U`, so it calls for a switch only while the growth test agrees.
-     The comparison at the level projects only up to the level of the next limit, and needs no growth test.
+     The growth test is needed only there, since the projection to `U` extrapolates that growth over every limit below `U`.
      The search can switch only once the search of its next limit has a growth, which takes two limits without a witness, so a search with a cutoff runs through the cutoff and one more limit first, and with a cutoff within about two weight divisors of the distance it may never switch.
 
-The choice keeps every result exact, and `cutoff` and `upper_bound` mean what they mean for each method.
-Since `U` is the weight of a nontrivial word or the caller's upper bound, a search with `U` as its upper bound returns the smaller of the distance and the caller's upper bound, as a search without it does.
-When the connected-cluster search switches, a BZ search of the same sectors, in the same order, replaces it, with `U` as its upper bound, and takes nothing from it.
+The choice keeps every result exact, and `cutoff` and `upper_bound` mean what they mean for each method: `U` is the weight of a nontrivial word or the caller's upper bound, and a BZ search that replaces the connected-cluster search searches the same sectors, in the same order, and takes nothing from it but `U`.
 The tuning of the probe changes only its family of information sets and their certificate, which no result depends on.
 
 The estimates are crude.
-The connected-cluster search predicts the states of a limit from the states of the last two limits ([Symmetries](connected_cluster.md#sec-symmetries) in `connected_cluster.md`) until two successive limits without a witness have visited states from the same number of roots.
-It then extrapolates the states of its last limit without a witness by the growth of its states per unit of weight.
-The cost model of `_auto.py` estimates the work of BZ from the rank `r` and width `n` of each basis alone.
-It assumes a family that covers the columns evenly, which certifies about `(t + 1) n / r` after layer `t`.
-For `t < r`, no family of information sets certifies more than `ceil((t + 1) n / r)` after layer `t`, before rounding up to a multiple of the weight divisor ([The certificate of an automorphism family](brouwer_zimmermann.md#sec-automorphism-certificate) in `brouwer_zimmermann.md`).
-So a search can need more layers than the estimate counts.
-In each layer `t`, the estimate counts the `binom(r, t)` supports of one search basis, as for an automorphism family, whose search scans only one search basis.
-A family of several search bases scans that many supports in each of its bases, so the estimate can also count too few supports in a layer.
-The estimate leaves out completion tables, which can skip most supports of a costly layer, so it can overestimate the work of a hard BZ search.
-To reach `U`, the projection counts half of the states predicted for the limit at weight `U` of the search of the next limit, as for a search that must find a witness of weight `U` itself.
-A search with `U` as its upper bound stops before that limit, so this overestimates the connected-cluster work.
+The connected-cluster search predicts the states of a limit from those of the last two limits ([Symmetries](connected_cluster.md#sec-symmetries) in `connected_cluster.md`), and later extrapolates the growth of its states per unit of weight.
+The cost model of `_auto.py` estimates the work of BZ from the rank `r` and width `n` of each basis alone, for a family that covers the columns evenly and scans one search basis.
+No family certifies more than such a family ([The certificate of an automorphism family](brouwer_zimmermann.md#sec-automorphism-certificate) in `brouwer_zimmermann.md`), and a family of several search bases scans more supports, so the model can count too little work; but it leaves out completion tables, so it can overestimate a hard BZ search.
+The projection to `U` counts half of the states of the limit at weight `U`, which a search with `U` as its upper bound never reaches, so it overestimates the connected-cluster work.
 These two overestimates push the choice in opposite directions, so a refinement that removes one should remove the other.
 
 <a name="sec-refining-the-choice"></a>
@@ -82,12 +72,9 @@ A refinement should never make a choice that is much slower, in absolute time, t
 `CosetLeaderSearch` answers each query, by physical weight or by CSS weight `max(|x|, |z|)` for an error with X part `x` and Z part `z`, with one or two coset searches, each over the cosets of a binary code.
 
 - In general, one search of the Pauli errors, modulo the stabilizers, answers a query.
-- On a CSS state, where pure-X and pure-Z stabilizers generate its stabilizer group, two classical searches answer a query by CSS weight, on `n` columns each rather than `2n`.
-  The pure-X and pure-Z stabilizers of a state meet only in the identity, so they generate its stabilizer group, of dimension `n`, exactly if their dimensions add up to `n`.
-  The X parts of the pure-X stabilizers span a code `C_X`, and the Z parts of the pure-Z stabilizers a code `C_Z`.
-  Multiplying an error by a stabilizer adds a word of `C_X` to its X part `x` and, independently, a word of `C_Z` to its Z part `z`, so the smallest CSS weight with a given syndrome is the larger of the smallest weights in `x + C_X` and `z + C_Z`.
-  `CosetLeaderSearch` maps the given syndrome to the syndromes of `x` for the pure-Z stabilizers and of `z` for the pure-X stabilizers.
-  Each pure-Z stabilizer is a product of given stabilizers, so the syndrome bit of `x` for it, which is that of the error, is the sum of the bits of the given syndrome for those factors, and likewise for `z`.
+- On a CSS state, whose pure-X and pure-Z stabilizers generate its stabilizer group (exactly when their dimensions add up to `n`, since they meet only in the identity), two classical searches on `n` columns answer a query by CSS weight.
+  The stabilizers add independent words of `C_X`, the X parts of the pure-X stabilizers, and `C_Z`, the Z parts of the pure-Z stabilizers, to the X part `x` and Z part `z` of an error, so its smallest CSS weight is the larger of the smallest weights in `x + C_X` and `z + C_Z`.
+  The syndrome of `x` for a pure-Z stabilizer is the sum of the bits of the given syndrome for the given stabilizers whose product it is, and likewise for `z`.
   `get_min_weights` searches the Z part of an error only if its X part is within `max_weight`, with the weight of the X part as the floor of that search.
 
 For a single query, a BZ search by CSS weight on a stabilizer state that is not CSS also looks for the errors `X_i Z_j`, which have CSS weight one.
@@ -111,13 +98,9 @@ $$
 where the [binary Krawtchouk polynomial](https://en.wikipedia.org/wiki/Kravchuk_polynomials) `K_w(j)` is the sum of `(-1)^(x·y)` over the words `x` of weight `w`, for any `y` of weight `j`.
 The Z counts exchange X and Z.
 A Gray-code walk over the `2^r` words of a row space of rank `r` gives its distribution `A`, so the cost is exponential in the ranks of the checks rather than in the number of logical qubits.
-Since `|K_w(j)| ≤ binom(n, w)` and `A` sums to `2^r`, no Krawtchouk value, entry of `A`, product `K_w(j) A(j)`, partial sum of these products, or divisor `2^r` exceeds `2^r binom(n, w)` in magnitude.
-So the sum of these products and its division by `2^r` are exact in signed 64-bit integers at every weight `w` with `2^r binom(n, w) < 2^63`.
+Since `|K_w(j)| ≤ binom(n, w)` and `A` sums to `2^r`, no term, partial sum, or divisor exceeds `2^r binom(n, w)` in magnitude, so the counts are exact in signed 64-bit integers at every weight `w` with `2^r binom(n, w) < 2^63`.
 
 <a name="sec-references"></a>
 ## References
 
 - J. MacWilliams, "A theorem on the distribution of weights in a systematic code," *Bell System Technical Journal* 42(1), 79-94, 1963 ([doi:10.1002/j.1538-7305.1963.tb04003.x](https://doi.org/10.1002/j.1538-7305.1963.tb04003.x)): the MacWilliams identity of [The MacWilliams method](#sec-macwilliams).
-- [guluchen/DistQLDPC](https://github.com/guluchen/DistQLDPC/tree/fae495bce77d6fff2cbb308aaca0676b45c8e98e) at commit `fae495b`, [`src/cc/cc_aut.cc`](https://github.com/guluchen/DistQLDPC/blob/fae495bce77d6fff2cbb308aaca0676b45c8e98e/src/cc/cc_aut.cc): finds a map of the X sector onto the Z sector as an isomorphism of the Tanner graph that exchanges the colors of the X and Z checks.
-- [yeon-lee/QEDist](https://github.com/yeon-lee/QEDist/tree/71a0f0c1020ffa48f6839e15c1a24b6642a8480e) at commit `71a0f0c`, [`cssdist/audit.py`](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/audit.py): searches one sector under a map that its user or its constructor of lifted-product codes supplies.
-- [Quantinuum/Qubitserf](https://github.com/Quantinuum/Qubitserf/tree/04b9349a2d421815c35b2a3d53878167e7237f47) at commit `04b9349`, [`cpp/distfind/cc.cpp`](https://github.com/Quantinuum/Qubitserf/blob/04b9349a2d421815c35b2a3d53878167e7237f47/cpp/distfind/cc.cpp): tries the identity, the reversal of the qubits, and a cyclic shift by half of them.

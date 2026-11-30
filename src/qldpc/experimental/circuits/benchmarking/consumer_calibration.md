@@ -58,26 +58,13 @@ A measured or supplied profile therefore need not increase with `m`.
 <a name="sec-built-in-consumer"></a>
 ## The built-in consumer
 
-`get_steane_swap_consumer(code, noise_model)` builds a consumer from swap-type Steane QEC, as in Figure 4d of [arXiv:2603.04584](https://arxiv.org/abs/2603.04584).
-Swap-type Steane QEC teleports the logical qubits of a CSS code from block to block.
-The **current block** holds the logical qubits.
-Each step teleports them onto a fresh block, which becomes the current block of the next step.
-Steps come in two kinds:
-
-- A Z-correction step applies a transversal CNOT from the current block to a fresh logical `|0>` block, and measures the current block in the X basis.
-  The X-type checks of the measured block define detectors, which detect Z errors.
-- An X-correction step applies a transversal CNOT from a fresh logical `|+>` block to the current block, and measures the current block in the Z basis.
-  The Z-type checks of the measured block define detectors, which detect X errors.
-
-A **cycle** of the protocol has one step of each kind, so it consumes one fresh `|0>` block and one fresh `|+>` block.
-We call these two places for fresh blocks the **slots** of the cycle.
-The consumer runs a **window**, a short run of consecutive steps.
-The prepared block, which we call the **block under test**, takes the place of one fresh block: a fresh logical `|0>` block with `basis="Z"`, or a fresh logical `|+>` block with `basis="X"`.
-It enters the window as the fresh block of its **entry step**.
-The window starts with the logical qubits on an ideal **data block** in logical `|0>`.
-It ends with a noiseless **final readout**, which measures the checks of the **last block** to define detectors.
-The last block is the block that holds the logical qubits after the last step.
-For `basis="Z"`, the following table numbers the steps of the window relative to the entry step.
+`get_steane_swap_consumer(code, noise_model)` builds a consumer from swap-type Steane QEC, as in Figure 4d of [arXiv:2603.04584](https://arxiv.org/abs/2603.04584), whose steps teleport the logical qubits from the **current block** onto a fresh block.
+A Z-correction step applies a transversal CNOT from the current block to a fresh logical `|0>` block and measures the current block in the X basis, which detects Z errors.
+An X-correction step applies a transversal CNOT from a fresh logical `|+>` block to the current block and measures the current block in the Z basis, which detects X errors.
+A **cycle** has one step of each kind, and so two **slots** for fresh blocks.
+The consumer runs a **window** of five steps, in which the prepared block, the **block under test**, takes the place of the fresh block of the middle **entry step**: a logical `|0>` block with `basis="Z"`, or a logical `|+>` block with `basis="X"`.
+The window starts with the logical qubits on an ideal **data block** in logical `|0>`, and ends with a noiseless **final readout** of the checks of the **last block**, which holds them after the last step.
+For `basis="Z"`:
 
 | Step | −2 | −1 | 0 (entry) | +1 | +2 |
 | --- | --- | --- | --- | --- | --- |
@@ -85,39 +72,22 @@ For `basis="Z"`, the following table numbers the steps of the window relative to
 | Fresh block | logical 0 | logical + | block under test | logical + | logical 0 |
 | Errors of the block under test that this step decodes | none | none | Z, first decoding | X | Z, second decoding |
 
-The steps do not apply the logical Pauli corrections that teleportation calls for.
-Instead, each observable includes the logical outcomes that the steps measure, which tracks these corrections in software.
-Each observable compares a logical X or Z operator of the data block, at the start of the window, with the same operator of the last block.
-Without noise, the window acts as the identity on the logical qubits, so each observable is deterministic.
+Each observable compares a logical operator of the data block with the same operator of the last block, and includes the logical outcomes that the steps measure in place of the corrections of teleportation, so it is deterministic without noise.
 
 <a name="sec-window"></a>
 ### The window
 
-A step decodes an error on the block under test when the block that it measures carries the error, or a copy that a CNOT made, and its measurement detects the error's type.
-A transversal CNOT copies X errors from its control block to its target block, and Z errors from its target block to its control block.
-So for `basis="Z"`, steps 0 and +2 both decode the block's Z errors, and step +1 decodes its X errors, as the last row of the table lists.
-For `basis="X"`, X and Z are exchanged.
-No error on the block under test reaches the steps before entry or the final readout.
+A transversal CNOT copies X errors from its control block to its target block, and Z errors from its target to its control, so a step decodes an error of the block under test only as the last row of the table shows, with X and Z exchanged for `basis="X"`.
+Suppose that the consumer decodes each step on its own, and that the prediction of each per-step decoder depends on its syndrome alone; a randomized or stateful decoder breaks both guarantees below.
 
-Suppose that the consumer decodes each step on its own, and that the prediction of each per-step decoder depends on its syndrome alone.
-The window then has two guarantees.
-First, without faults of the consumer, its two decodings of the twice-decoded errors see the same syndrome, so they make the same prediction, and the two predictions cancel in the observables.
-The errors also flip the logical outcomes that the two steps measure, and these flips cancel too.
-So Z errors on a fresh `|0>` block, and X errors on a fresh `|+>` block, cause a failure only together with faults of the consumer that make the two decodings differ.
-A randomized or stateful decoder can predict different flips for the same syndrome, and then neither guarantee need hold.
+First, without faults of the consumer, the two decodings of a twice-decoded error see the same syndrome, and both their predictions and the logical outcomes that the error flips cancel in the observables.
+So Z errors on a fresh `|0>` block, and X errors on a fresh `|+>` block, cause a failure only together with faults of the consumer.
 
-The errors that noise in a step leaves are decoded in that step, in one of the next two steps, or in the final readout.
-The errors of the block under test are decoded in steps 0 to +2, so noise in steps −2 to +2 can leave errors that one of steps 0 to +2 also decodes, and noise in other steps cannot.
-The window runs these five steps, each with the noise of the noise model.
-A further noisy step before or after the window adds noise whose errors no step decodes together with the block's errors.
-The steps are transversal, so a fault of weight one leaves an error on at most one qubit of each block that a step measures.
-A per-step decoder that corrects every single-qubit error therefore corrects a fault of weight one in a further step, when it is the consumer's only fault, without changing the cost of the block's errors.
-
-Second, if each per-step decoder also corrects every single-qubit error, which needs a code of distance at least 3, further steps change the excesses `c_s(m) - c_s(0)`, and so `Φ`, only at second order in the consumer's error probabilities.
-For a code of distance less than 3, no decoder corrects every single-qubit error, and further steps can change the excesses at first order.
-This second-order bound concerns the excesses summed over all fault weights.
-A calibration with `max_fault_weight=0`, which sets `G = 0` in [the stratified calibration](#sec-estimand), keeps only the term `Pr[g = 0] Δ_s(m, 0)`.
-Further steps change `Pr[g = 0]`, the probability that the consumer has no fault, and so this truncated excess, at first order.
+Second, if each per-step decoder also corrects every single-qubit error, which needs a code of distance at least 3, further noisy steps before or after the window change the excesses `c_s(m) - c_s(0)`, and so `Φ`, only at second order in the consumer's error probabilities.
+The noise of a step leaves errors that that step, one of the next two, or the final readout decodes, so only the noise of steps −2 to +2 is decoded together with the errors of the block under test, and the window runs exactly these steps.
+A single fault in a further step leaves, since the steps are transversal, at most one erroneous qubit on each block that a step measures, which such a decoder corrects without changing the cost of the block's errors.
+For a code of distance less than 3, further steps can change the excesses at first order.
+The bound concerns the excesses summed over all fault weights: the single term `Pr[g = 0] Δ_s(m, 0)` that `max_fault_weight=0` keeps ([the stratified calibration](#sec-estimand)) changes at first order through `Pr[g = 0]`.
 
 <a name="sec-calibration-measures"></a>
 ### What a calibration measures
@@ -177,72 +147,42 @@ Consumer fault weights above `G` count as certain failure both with and without 
 They add `Pr[g > G]` to every `c_s(m)` and cancel from the excesses.
 A large `truncated_probability` `Pr[g > G]` indicates that `G` is too small.
 Residual weights beyond the table of their Pauli type count as certain failure, with excess `1 - c(0)`.
-A cell `(m, g)` that no sample of the consumer reached also counts as certain failure, with excess `1 - f(0, g)`.
 Stratifying by `g` computes `Pr[g]` exactly, so only the conditional quantities `Δ_s(m, g)` and `f(0, g)` need estimates.
 
 <a name="sec-sampling"></a>
 ### How it is sampled
 
-`Consumer.calibrate` estimates a calibration by simulation.
-Its sampling uses the odds `p / (1 - p)` of each error mechanism of the consumer, which needs `p < 1`.
-For each requested Pauli type `s`, calibrated fault weight `g`, and physical error weight `w = 1, ..., min(max_residual_weight + 1, n)`, where `n` is the number of block qubits, it draws `num_samples` samples.
-Each sample has two parts:
+For each requested Pauli type `s`, calibrated fault weight `g`, and physical error weight `w = 1, ..., min(max_residual_weight + 1, n)`, for `n` block qubits, `Consumer.calibrate` draws `num_samples` samples, each of two parts:
 
-1. A set of exactly `g` error mechanisms of the consumer, drawn from their conditional distribution given that exactly `g` occur.
-   In this distribution, a set has probability proportional to the product of the odds `p / (1 - p)` of its mechanisms.
-   Scaling all odds by a common factor keeps this distribution.
-   The shots with exactly `g` mechanisms of independent Bernoulli samples with suitably scaled odds are therefore exact samples.
+1. A set of exactly `g` error mechanisms of the consumer, from their distribution given that exactly `g` occur, in which a set has probability proportional to the product of the odds `p / (1 - p)` of its mechanisms, which needs `p < 1`.
+   Scaling all odds by a common factor keeps this distribution, so the shots with exactly `g` mechanisms of independent Bernoulli samples with suitably scaled odds are exact samples.
 2. A uniformly random type-`s` error of weight `w` on the block, whose residual weight `m` is at most `w`.
 
-Each sample is decoded with and without its block error.
-Its paired change in failure, with the block error minus without it, is `-1`, `0`, or `1`.
-The excess `Δ_s(m, g)` is the mean paired change over the samples whose block errors have residual weight `m`.
-The two decodings of a sample share the consumer's faults.
-The baseline `f(0, g)` is the fraction of all samples of fault weight `g`, across all requested Pauli types and sampled physical error weights, that fail without their block errors.
-Each sample contributes to one excess cell at most, and to the baseline.
+Each sample is decoded with and without its block error, which share the consumer's faults, and its paired change in failure is `-1`, `0`, or `1`.
+The excess `Δ_s(m, g)` is the mean paired change over the samples whose block errors have residual weight `m`, and the baseline `f(0, g)` is the fraction of all samples of fault weight `g` that fail without their block errors.
+A cell `(m, g)` that no sample reaches counts as certain failure, with the excess `1 - f(0, g)` and a standard error and sample count of zero.
+This is conservative, and changes nothing for a residual weight that no error has; for a reachable one, it calls for more samples, or a smaller `max_residual_weight` or `G`.
 
-A cell `(m, g)` that no sample reaches counts as certain failure.
-It gets the excess `1 - f(0, g)`, a standard error of zero, and a sample count of zero in `excess_num_samples`, so its uncertainty is that of `f(0, g)`.
-This choice is conservative, and does not change `Φ` for a residual weight that no error has.
-For a reachable residual weight, a zero count calls for more samples, or a smaller `max_residual_weight` or `G`.
-
-`Δ_s(m, g)` averages over the errors of residual weight `m` that this procedure draws.
-The procedure gives each sampled physical weight the same number of trials and samples uniformly within that weight.
-It then pools the trials whose errors reduce to residual weight `m`.
-This ensemble generally differs from a uniform distribution over the equivalence classes of residual weight `m`.
-It also differs from the errors that a particular preparation circuit leaves, which approximation 3 [below](#sec-approximations) concerns.
+`Δ_s(m, g)` thus averages over an ensemble that gives each physical weight the same number of trials and pools those that reduce to residual weight `m`.
+It differs from a uniform distribution over the equivalence classes of residual weight `m`, and from the errors that a particular preparation circuit leaves, which approximation 3 [below](#sec-approximations) concerns.
 
 <a name="sec-standard-errors"></a>
 ### Standard errors of a simulated calibration
 
-The standard errors of `Consumer.calibrate` are posterior standard deviations under a Jeffreys prior.
-A cell in which no sample changed, or a baseline without observed failures, does not show that a probability is zero.
-These standard errors are therefore positive for every sampled cell and baseline, even for a single sample.
+The standard errors of `Consumer.calibrate` are posterior standard deviations under a Jeffreys prior, so they are positive for every sampled cell and baseline, even when no sample changed or failed.
 If `k` of the `K` samples of fault weight `g` fail, the baseline has the posterior `Beta(k + 1/2, K - k + 1/2)`.
-If `n₊`, `n₀`, and `n₋` samples of a cell have the paired changes `1`, `0`, and `-1`, the probabilities `p₊`, `p₀`, and `p₋` of these changes have the posterior `Dirichlet(n₊ + 1/2, n₀ + 1/2, n₋ + 1/2)`.
-The excess of the cell is `p₊ - p₋`.
-With `a₊ = n₊ + 1/2`, `a₋ = n₋ + 1/2`, and `A = n₊ + n₀ + n₋ + 3/2`, its posterior variance is
+If `n₊`, `n₀`, and `n₋` samples of a cell have the paired changes `1`, `0`, and `-1`, their probabilities have the posterior `Dirichlet(a₊, n₀ + 1/2, a₋)` with `a₊ = n₊ + 1/2` and `a₋ = n₋ + 1/2`, and from the Dirichlet variances and covariance, the excess `p₊ - p₋` has the posterior variance
 
 ```text
-Var(p₊ - p₋) = [a₊ (A - a₊) + a₋ (A - a₋) + 2 a₊ a₋] / (A² (A + 1))
-             = [(a₊ + a₋) A - (a₊ - a₋)²] / (A² (A + 1)).
+Var(p₊ - p₋) = [(a₊ + a₋) A - (a₊ - a₋)²] / (A² (A + 1)),   A = n₊ + n₀ + n₋ + 3/2,
 ```
 
-This follows from the Dirichlet variances `a (A - a) / (A² (A + 1))` of `p₊` and `p₋`, for `a = a₊` and `a = a₋`, and their covariance `-a₊ a₋ / (A² (A + 1))`.
-With `a₊ = k + 1/2`, `a₋ = 0`, and `A = K + 1`, the same expression is the variance of the baseline's posterior `Beta(k + 1/2, K - k + 1/2)`.
-
-The point estimates are the sample means: the mean paired change for an excess, and the failure fraction for the baseline.
-The prior changes only the standard errors.
-
-The posterior of a cell treats its samples as independent draws from the calibration ensemble of residual weight `m`.
-This is approximate, and typically conservative, because the calibration draws a fixed number of samples for each physical error weight `w`; cells of one `w` are also not exactly independent, and the baseline shares their samples.
+which with `a₊ = k + 1/2`, `a₋ = 0`, and `A = K + 1` is also the variance of the baseline.
+The point estimates are the sample means; the prior changes only the standard errors.
+The posterior of a cell treats its samples as independent draws, which is approximate, and typically conservative, because the calibration draws a fixed number of samples for each physical error weight `w`; cells of one `w` are also not exactly independent, and the baseline shares their samples.
 
 The direct estimate of `Consumer.estimate_excess_failure_probability` uses the same posterior for the paired changes of its accepted shots.
-Each of its shots is rejected, or accepted with a paired change of `1`, `0`, or `-1`.
-The Jeffreys prior `Dirichlet(1/2, 1/2, 1/2, 1/2)` over these four outcomes gives the probabilities of the changes, conditioned on acceptance, the posterior `Dirichlet(n₊ + 1/2, n₀ + 1/2, n₋ + 1/2)`.
-Here `n₊`, `n₀`, and `n₋` count the accepted shots with each change.
-Three components of a Dirichlet distribution, divided by their sum, have the Dirichlet distribution of their parameters, independently of the fourth component.
-Rejected shots therefore do not affect this posterior.
+Under the Jeffreys prior `Dirichlet(1/2, 1/2, 1/2, 1/2)` over rejection and the three changes, the changes conditioned on acceptance have the posterior `Dirichlet(n₊ + 1/2, n₀ + 1/2, n₋ + 1/2)` of the accepted counts, since three components of a Dirichlet distribution, divided by their sum, are independent of the fourth, so rejected shots do not affect it.
 
 <a name="sec-figure-of-merit"></a>
 ## The figure of merit

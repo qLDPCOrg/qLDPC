@@ -13,45 +13,28 @@ This guide, for contributors, explains why the certifier can decide this exactly
 <a name="sec-faults"></a>
 ### Faults, primitive faults, and acceptance
 
-An **error mechanism** is one error instruction of the detector error model (DEM) that the certifier returns, which is the DEM of the circuit after adding any flag detectors and one noiseless detector for each stabilizer of the prepared state.
-With `N` error mechanisms, numbered in DEM order, a **fault** is a vector `F` in `GF(2)^N`, whose entry `j` is 1 if error mechanism `j` occurs.
-Its **fault weight** `|F|` is its number of ones.
-A **primitive fault** is a fault of fault weight one, that is, the unit vector of a single error mechanism `j`.
-A fault **contains** the primitive fault `j` if its entry `j` is 1, and it contains another fault if it contains every primitive fault of that fault.
-
-Let `P` be the binary matrix with one row for each post-selection detector and one column for each primitive fault, whose entry is 1 if that primitive fault flips that detector.
-The **flags** of a fault `F` are `P F`, the post-selection detectors that it fires.
-A fault `F` is **accepted**, or passes post-selection, if its flags are zero, `P F = 0`.
-So the accepted faults are exactly the codewords of the binary linear code with parity check matrix `P`.
-Without post-selection, `P` has no rows and every fault is accepted.
+An **error mechanism** is one error instruction of the detector error model (DEM) that the certifier returns: that of the circuit with any flag detectors, and with one noiseless detector for each stabilizer of the prepared state.
+A **fault** `F` is a set of error mechanisms, written as a vector in `GF(2)^N`, and its **fault weight** `|F|` is their number.
+A **primitive fault** `j` is a single error mechanism, and a fault **contains** its primitive faults and the faults made of them.
+Let `P` be the binary matrix whose entry is 1 if a primitive fault flips a post-selection detector.
+The **flags** of `F` are `P F`, and `F` is **accepted** if `P F = 0`, so the accepted faults are the codewords of the code with parity checks `P`.
 
 <a name="sec-syndromes"></a>
 ### Syndromes and Pauli weight
 
-Let `n` be the number of output qubits, and let `g_1, ..., g_n` be `n`-qubit Pauli strings that generate the stabilizer group of the prepared state.
-The **syndrome** of a Pauli error is the binary vector whose entry `i` is 1 if the error anticommutes with `g_i`.
-Two errors are **equivalent** if they differ by an element of the stabilizer group, up to a phase, because then they leave the same state.
-Errors are equivalent exactly when they have the same syndrome, because an operator that commutes with `g_1, ..., g_n` is a stabilizer up to a phase.
-
-The **output error** of a fault is the Pauli error that it leaves on the output qubits.
-Let `S` be the **fault syndrome matrix**: an `n × N` binary matrix whose column `j` is the `n`-bit syndrome `s_j` of the output error of primitive fault `j`.
-The syndrome of the output error of a fault `F` is then `S F`.
-
-The **Pauli weight** of a Pauli error is either its **physical weight**, the number of qubits that it acts on, or its **CSS weight** `max(|x|, |z|)`, where `x` and `z` are the X and Z support vectors of the error.
-For a syndrome `s`, let `μ(s)` be the smallest Pauli weight of a Pauli error with syndrome `s`, that is, of a Pauli error in that equivalence class.
-The **residual weight** of a fault `F` is `μ(S F)`, the smallest Pauli weight of an error equivalent to its output error.
-A fault `F` **violates** the fault propagation bound if its residual weight exceeds its fault weight, `μ(S F) > |F|`.
-Fault propagation is bounded up to fault weight `K`, the largest fault weight to certify (a positive integer, or ∞ for no limit), if no nonzero accepted fault of fault weight at most `K` violates the bound.
+Let `g_1, ..., g_n` generate the stabilizer group of the prepared state on `n` output qubits.
+Entry `i` of the **syndrome** of a Pauli error is 1 if the error anticommutes with `g_i`, and two errors are **equivalent**, leaving the same state, exactly when their syndromes agree.
+Column `j` of the **fault syndrome matrix** `S` is the syndrome `s_j` of the error that primitive fault `j` leaves on the output qubits, so a fault `F` leaves an error of syndrome `S F`.
+The **Pauli weight** of an error is its **physical weight**, the number of qubits that it acts on, or its **CSS weight** `max(|x|, |z|)`, for its X and Z supports `x` and `z`.
+Let `μ(s)` be the smallest Pauli weight of an error with syndrome `s`, so that the **residual weight** of `F` is `μ(S F)`.
+`F` **violates** the bound if `μ(S F) > |F|`, and fault propagation is bounded up to fault weight `K`, a positive integer or ∞, if no nonzero accepted fault of fault weight at most `K` violates it.
 
 <a name="sec-physical-errors"></a>
 ### Physical errors
 
-A **physical error** is a case of the circuit's noise whose probability is of first order in the noise's error parameters, such as the X error of an `X_ERROR(p)`.
-For example, one Pauli error of a `DEPOLARIZE1` instruction on one qubit is a physical error.
-A Pauli error that needs `k` independent physical errors counts as `k` physical errors: for example, an `X_ERROR(p)` and a `Z_ERROR(q)` on one qubit make a Y error, of probability `pq`, from two physical errors.
-If independent errors are written as separate noise instructions, rather than as one channel such as `PAULI_CHANNEL_1(p(1-q), pq, q(1-p))`, each error mechanism is the effect of a single physical error, and Stim merges physical errors that flip the same detectors and observables into one error mechanism, which does not change the result.
-A set of `t` physical errors therefore has the same flags and syndrome as the sum of their error mechanisms, which is a fault of fault weight at most `t`, and conversely every fault of fault weight `t` arises from `t` physical errors.
-So the smallest fault weight of a violating accepted fault is also the smallest number of physical errors that together pass post-selection and violate the bound.
+A **physical error** is a case of the noise of first order in its parameters, such as the X error of an `X_ERROR(p)`; a Y error made by an `X_ERROR(p)` and a `Z_ERROR(q)` counts as two.
+If independent errors are written as separate noise instructions, rather than as one channel such as `PAULI_CHANNEL_1(p(1-q), pq, q(1-p))`, then `t` physical errors act as a fault of fault weight at most `t`, since Stim merges physical errors with the same effect into one mechanism, and every fault of fault weight `t` arises from `t` physical errors.
+So the smallest fault weight of a violating accepted fault is the smallest number of physical errors that together pass post-selection and violate the bound.
 
 <a name="sec-facts"></a>
 ## Facts that the search relies on
@@ -59,47 +42,33 @@ So the smallest fault weight of a violating accepted fault is also the smallest 
 <a name="sec-subadditive-weight"></a>
 ### Pauli weight is subadditive
 
-The Pauli weight of a product of two errors is at most the sum of their Pauli weights, so `μ(s + t) ≤ μ(s) + μ(t)`.
-For physical weight, the product acts on no more qubits than the two errors together.
-For CSS weight, let `(a, b)` and `(c, d)` be the values of `(|x|, |z|)` of the two errors, so that the X and Z parts of the product have weights at most `a + c` and `b + d`, and `max(a + c, b + d) ≤ max(a, b) + max(c, d)`.
-So `μ(S F) ≤ Σ μ(s_j)` over the primitive faults `j` of `F`.
+Pauli weight is subadditive, for CSS weight because `max(a + c, b + d) ≤ max(a, b) + max(c, d)`, so `μ(S F) ≤ Σ μ(s_j)` over the primitive faults `j` of `F`.
 
 <a name="sec-heavy-primitive-fault"></a>
 ### A violating fault contains a heavy primitive fault
 
-Call a primitive fault **heavy** if its residual weight is at least two, `μ(s_j) ≥ 2`, and **light** otherwise.
-By [subadditivity](#sec-subadditive-weight), `μ(S F) ≤ |F|` if `F` contains no heavy primitive fault, since every term of the sum is then at most one.
-So every fault `F` that violates the bound contains a heavy primitive fault.
+Call a primitive fault **heavy** if `μ(s_j) ≥ 2`, and **light** otherwise.
+By [subadditivity](#sec-subadditive-weight), a fault of light primitive faults satisfies the bound, so every violating fault contains a heavy primitive fault.
 
 <a name="sec-irreducible-faults"></a>
 ### Irreducible accepted faults suffice
 
-An **irreducible accepted fault** is a nonzero accepted fault that contains no other nonzero accepted fault (a minimal codeword).
-A violating accepted fault `F` with the smallest fault weight is irreducible.
-Otherwise `F` contains another nonzero accepted fault `G`, and `F + G` is also a nonzero accepted fault, which contains exactly the primitive faults of `F` that `G` does not.
-So `|G| + |F + G| = |F|`, and by the choice of `F`, neither `G` nor `F + G` violates the bound.
-Then [subadditivity](#sec-subadditive-weight) gives `μ(S F) ≤ μ(S G) + μ(S (F + G)) ≤ |G| + |F + G| = |F|`, which contradicts that `F` violates the bound.
-So if some accepted fault of fault weight at most `K` violates the bound, so does an irreducible one, and it is enough to check those.
+An **irreducible accepted fault** is a nonzero accepted fault that contains no other (a minimal codeword).
+A violating accepted fault `F` of the smallest fault weight is irreducible: if it contained a nonzero accepted fault `G`, then `G` and `F + G` would be lighter accepted faults that satisfy the bound, and [subadditivity](#sec-subadditive-weight) would give `μ(S F) ≤ |G| + |F + G| = |F|`.
+So it is enough to check irreducible accepted faults.
 
 <a name="sec-fault-weight-bound"></a>
 ### Irreducible accepted faults have fault weight at most `rank(P) + 1`
 
-For a fault `F`, let `P[:, F]` be the columns of `P` for the primitive faults that `F` contains.
-The null vectors of `P[:, F]`, padded with zeros at the other error mechanisms, are the accepted faults that `F` contains, and the all-ones vector gives `F`.
-So a nonzero fault `F` is an irreducible accepted fault exactly when the all-ones vector spans the null space of `P[:, F]`.
-By rank-nullity, an irreducible accepted fault `F` has `|F| = rank(P[:, F]) + 1 ≤ rank(P) + 1`.
-So, since [irreducible accepted faults suffice](#sec-irreducible-faults), no fault of fault weight above `min(K, rank(P) + 1)` needs checking.
-For a finite `K`, the search computes the rank only up to `K - 1`, since every rank of at least `K - 1` gives `min(K, rank(P) + 1) = K`.
+The accepted faults that `F` contains are the null vectors of the columns `P[:, F]` of its primitive faults, so `F` is an irreducible accepted fault exactly when the all-ones vector spans that null space, and rank-nullity then gives `|F| = rank(P[:, F]) + 1 ≤ rank(P) + 1`.
+So no fault above `min(K, rank(P) + 1)` needs checking, and for a finite `K` the search computes the rank only up to `K - 1`.
 
 <a name="sec-dropped-signatures"></a>
 ### Duplicate and zero signatures can be dropped
 
-The **signature** of a primitive fault is the pair of its flags and its syndrome.
-The flags and syndrome of a fault depend only on the signatures of its primitive faults, so primitive faults with the same signature are interchangeable.
-Dropping a primitive fault with zero signature, or a pair with equal signatures, changes neither the flags nor the syndrome and lowers the fault weight, so a violating accepted fault stays one.
-So a violating accepted fault with the smallest fault weight contains no such primitive faults, and it is enough to keep one primitive fault for each distinct nonzero signature.
-We call the primitive faults that remain the **kept primitive faults**.
-Each column of `P` for a dropped primitive fault is zero or equals the column of a kept primitive fault, so the flags of the kept primitive faults have rank `rank(P)`, and the search computes `rank(P)` from them.
+The **signature** of a primitive fault is the pair of its flags and its syndrome, and the flags and syndrome of a fault depend only on the signatures of its primitive faults.
+Dropping a primitive fault of zero signature, or two of equal signatures, from a violating accepted fault leaves a lighter one.
+So the search keeps one primitive fault for each distinct nonzero signature, the **kept primitive faults**, whose flags still have rank `rank(P)`.
 
 <a name="sec-search"></a>
 ## The search
@@ -107,59 +76,35 @@ Each column of `P` for a dropped primitive fault is zero or equals the column of
 <a name="sec-checking-one-fault"></a>
 ### Checking one fault
 
-The search decides exactly whether `μ(S F) ≤ |F|` for a fault `F` with a minimum-weight oracle for the Pauli errors with a given syndrome.
-It uses the same oracle, with the threshold one, to decide whether a primitive fault is heavy.
-The oracle is `qldpc.codes.distance.CosetLeaderSearch`, named for coset leaders, the lightest errors with a given syndrome.
-
-A stabilizer state is **CSS** if its stabilizer group is generated by **pure-X stabilizers**, which have no Z part, and **pure-Z stabilizers**, which have no X part.
-Let `W_X` and `W_Z` be the binary matrices of the X and Z parts of `g_1, ..., g_n`.
-To choose the default Pauli weight, the certifier tests whether the prepared state is CSS by their ranks.
-Up to phases, the pure-X stabilizers form a space of dimension `n - rank(W_Z)`, the pure-Z stabilizers one of dimension `n - rank(W_X)`, and the two meet only in the identity, so together they generate a space of dimension `2n - rank(W_X) - rank(W_Z)`.
-This space is the whole stabilizer group, of dimension `n`, exactly when `rank(W_X) + rank(W_Z) = n`.
-
+The search decides exactly whether `μ(S F) ≤ |F|`, and whether a primitive fault is heavy, with the minimum-weight oracle `qldpc.codes.distance.CosetLeaderSearch`.
 The method and tuning of the oracle can change the error that it returns and its lower bound, but never whether it finds an error of weight at most the threshold (see the docstring of `CosetLeaderSearch`), and only that decides the verdict and the smallest violating fault.
+To choose the default Pauli weight, the certifier tests whether the prepared state is **CSS**, generated by stabilizers without Z parts and stabilizers without X parts.
+With `W_X` and `W_Z` the X and Z parts of `g_1, ..., g_n`, these two kinds of stabilizers span `n - rank(W_Z)` and `n - rank(W_X)` dimensions and meet only in the identity, so the state is CSS exactly when `rank(W_X) + rank(W_Z) = n`.
 
-The search skips the oracle for a fault `F` in two cases, each of which cannot hide a violation.
+The search skips the oracle for a fault `F` in two cases, neither of which can hide a violation.
 
-1. For each primitive fault `j`, the search keeps one Pauli error with syndrome `s_j`, its **representative**.
-   If the product of the representatives of the primitive faults of `F` has Pauli weight at most `|F|`, then `F` satisfies the bound, because that product has syndrome `S F`.
-2. If a fault `G` that the search listed earlier has the syndrome `S F`, then `F` cannot be the first violation.
-   The search lists faults by increasing fault weight, so `|G| ≤ |F|`.
-   If `G` violates the bound, the search stops there.
-   Otherwise `μ(S F) = μ(S G) ≤ |G| ≤ |F|`, so `F` satisfies the bound.
-   The search remembers the syndrome of each fault that it lists.
-   It keeps them in a table, which grows within a user-specified memory limit, up to `2^31` syndromes.
+1. It keeps a Pauli error with syndrome `s_j`, a **representative**, for each primitive fault `j`, and `F` satisfies the bound if the product of the representatives of its primitive faults has Pauli weight at most `|F|`.
+2. It remembers the syndrome of each fault that it lists, in a table that grows within the memory limit, up to `2^31` syndromes.
+   If a fault `G` listed earlier has the syndrome `S F`, then `|G| ≤ |F|`, since faults come by increasing fault weight, so either `G` violated the bound and the search stopped there, or `μ(S F) = μ(S G) ≤ |G| ≤ |F|`.
    A full table takes no more syndromes, so the search may check some syndromes more than once.
 
 <a name="sec-listing-once"></a>
 ### Listing each irreducible accepted fault once
 
-In this section, every fault contains only [kept primitive faults](#sec-dropped-signatures).
-A primitive fault with zero flags is an irreducible accepted fault by itself, and no larger irreducible accepted fault contains one.
-Every other irreducible accepted fault has fault weight `m ≥ 2` and contains only primitive faults with nonzero flags.
-
-A **flag class**, or class, is the set of all the kept primitive faults that have the same nonzero flags, and its **members** are these primitive faults.
-Two primitive faults of the same class form an accepted fault of fault weight two.
-So an irreducible accepted fault of fault weight two is two primitive faults of one class, and an irreducible accepted fault of fault weight `m ≥ 3` contains at most one primitive fault of each class, since otherwise it would contain a smaller accepted fault.
-
-Call a set of classes, or a fault, **independent** if their flags are linearly independent, that is, if no nonempty subset has flags that sum to zero.
-For `m ≥ 3`, call `m` distinct classes a **class codeword** if their flags sum to zero and every proper nonempty subset of them is independent.
-In other words, a class codeword is an irreducible accepted fault of `m` classes, as if each class were a single primitive fault.
-Then choosing one primitive fault from each class of a class codeword gives an irreducible accepted fault: its flags are those of the classes, so it is accepted and contains no smaller accepted fault.
-Conversely, the classes of the primitive faults of an irreducible accepted fault of fault weight `m ≥ 3` form a class codeword.
-So choosing a class codeword of `m ≥ 3` classes and one primitive fault from each of its classes gives each irreducible accepted fault of fault weight `m` exactly once.
+In this section, faults contain only [kept primitive faults](#sec-dropped-signatures).
+A primitive fault with zero flags is an irreducible accepted fault by itself, and no larger one contains it.
+A **flag class**, or class, is the set of kept primitive faults with the same nonzero flags, its **members**.
+Two members of one class form an irreducible accepted fault of fault weight two, so a larger irreducible accepted fault has at most one member of each class.
+Call classes, or a fault, **independent** if their flags are linearly independent, and call `m ≥ 3` distinct classes a **class codeword** if their flags sum to zero and every proper nonempty subset of them is independent.
+Choosing one member of each class of a class codeword gives each irreducible accepted fault of fault weight `m ≥ 3` exactly once.
 
 Only a fault that [contains a heavy primitive fault](#sec-heavy-primitive-fault) can violate the bound.
-The search orders the kept primitive faults that have nonzero flags with the heavy ones first, lists the members of each class in this order, and orders the classes by their first members.
-Then a class that contains a heavy primitive fault, a **start class**, comes before every class that does not, and its heavy members come before its light ones.
-The code calls the heavy primitive faults the **start members**.
-So a fault of fault weight `m ≥ 3` contains a heavy primitive fault only if its class codeword starts with a start class, and the search lists only the class codewords that start with a start class.
-For each class codeword, it chooses one primitive fault from each class in turn.
-While all the primitive faults that it has chosen are light, it skips the rest of the current class as soon as every primitive fault that it could still choose, in this class or in a later class of the codeword, is light, since then no fault that completes the current choice contains a heavy primitive fault.
-For fault weight two, it chooses two primitive faults from a start class in order, the first of them heavy.
-This lists each irreducible accepted fault that contains a heavy primitive fault once, and lists nothing else.
-
-The search lists the class codewords that start with a start class by the [walk by shared flags](#sec-shared-flags).
+The search orders the kept primitive faults with nonzero flags heavy first, lists the members of each class in this order, and orders the classes by their first members.
+So the classes that contain a heavy primitive fault, the **start classes**, come first, and their heavy members, which the code calls the **start members**, come first in them.
+The search lists only the class codewords that start with a start class, chooses one member of each of their classes in turn, and skips the rest of a class as soon as every member chosen so far is light and every member that it could still choose, in this class or a later one, is light.
+For fault weight two, it chooses two members of a start class in order, the first of them heavy.
+This lists each irreducible accepted fault that contains a heavy primitive fault once, and nothing else.
+The class codewords come from the [walk by shared flags](#sec-shared-flags).
 
 <a name="sec-shared-flags"></a>
 ### Listing class codewords by shared flags
@@ -189,127 +134,58 @@ The bit `b` can be any bit of `σ(A)`, and the arguments below hold for any choi
 The walk chooses the bit set by the fewest classes after `r`, and the lowest of these.
 
 **The walk finds only class codewords with root `r`.**
-When it finds `A ∪ {x, z}`, the `m - 1` classes of `A ∪ {x}` are independent and `z` has the sum of their flags.
-`z` is not in `A`, since it is available, and it is not `x`, since `σ(A)` is not zero.
-So these `m` classes have flags of rank `m - 1` that sum to zero.
-By rank-nullity, the subsets of them whose flags sum to zero form a space of dimension one, which holds the whole set.
-So no proper nonempty subset has flags that sum to zero, and they form a class codeword.
-Every class of it other than `r` was available at the state where the walk added it or found the class codeword, so it comes after `r`, and `r` is its root.
+When it finds `A ∪ {x, z}`, the `m - 1` classes of `A ∪ {x}` are independent, and `z`, which is neither in `A` nor `x`, has the sum of their flags.
+By rank-nullity, the only nonempty subset of these `m` classes whose flags sum to zero is the whole set, so they form a class codeword, and every class but `r` was available, so comes after `r`.
 
 **The walk finds every class codeword with root `r`.**
-Let `C` be such a class codeword, so that `r` is its least class.
-Call a state **on the way to** `C` if `A` is contained in `C` and no class of `C \ A` is in `Φ(A)`.
-The first state, `A = {r}`, is on the way to `C`.
-At a state on the way to `C`, every class of `C \ A` is available, since it comes after `r` and is neither in `A` nor forbidden.
-`σ(C) = 0`, so `σ(C \ A) = σ(A)`, and every bit of `σ(A)`, the chosen bit `b` among them, is set in an odd number of classes of `C \ A`, and so in at least one.
-So some class of `C \ A` is a candidate; let `x` be the first one.
-If `|A| ≤ m - 3`, then `A ∪ {x}` is a proper subset of `C`, so it is independent, and the walk visits the child `A ∪ {x}`.
-The classes of `Φ(A ∪ {x})` are those of `Φ(A)` and the candidates before `x`, none of which is in `C \ A`, so the state `A ∪ {x}` is on the way to `C` too.
-If `|A| = m - 2`, then `C \ A = {x, z}` for a class `z` with flags `σ(A) + f(x)`, which is available, and `A ∪ {x}` is a proper subset of `C`, so it is independent, and the walk finds `C`.
+Let `C` be one, and call a state **on the way to** `C` if `A` is contained in `C` and no class of `C \ A` is forbidden; the first state, `{r}`, is one.
+At such a state, every class of `C \ A` is available, and since `σ(C \ A) = σ(A)`, some class of `C \ A` has bit `b`; let `x` be the first such candidate.
+The candidates before `x` are not in `C \ A`, so if `|A| ≤ m - 3`, the child `A ∪ {x}`, a proper subset of `C` and so independent, is on the way to `C` too, and if `|A| = m - 2`, the walk finds `C` with the available class `z` such that `C \ A = {x, z}`.
 By induction on `|A|`, the walk finds `C`.
 
 **The walk finds each class codeword once.**
-The walk never reaches the same set of classes twice.
-If one visit is below another, the lower one has more classes.
-Otherwise the two visits are at or below different children `A ∪ {u}` and `A ∪ {u'}` of a visit `A`, with `u` before `u'`.
-The sets at or below `A ∪ {u}` all contain `u`, while those at or below `A ∪ {u'}` do not, since `u` is in `Φ(A ∪ {u'})`, forbidden classes stay forbidden below a state, and the walk adds only available classes.
-So the walk visits each state once, and `Φ(A)` depends only on `A`.
-That alone does not keep a class codeword from being found twice, since the walk could find it at different states, from different sets of `m - 1` of its classes.
-The requirement that `z` be available, and so not forbidden, prevents this.
-
-In general, suppose that the walk finds `C` at two states `A` and `A'`, with candidates `x` and `x'` and classes `z` and `z'` that close `A ∪ {x}` and `A' ∪ {x'}`.
-If `A = A'`, then `C \ A = {x, z} = {x', z'}`, and since `σ(A) = f(x) + f(z)` has bit `b`, exactly one of `x` and `z` has bit `b`.
-Both `x` and `x'` are candidates, and so have bit `b`, so `x = x'` and `z = z'`, and the two findings are one.
-Otherwise neither state is below the other, since both have `m - 2` classes.
-Swapping `A` and `A'` if needed, let `B` be the last state that both are below, where their paths first diverge, and `B ∪ {u}` and `B ∪ {u'}` the children of `B` that `A` and `A'` are at or below, with `u` before `u'`.
-Then `u` is in `Φ(B ∪ {u'})`, and so in `Φ(A')`.
-Then `u` is in `A`, and so in `C`.
-But `u` is not in `A'`: it is not in `B` or `u'`, since it was a candidate of `B`, and the walk adds below `B ∪ {u'}` only classes that are available, and so not forbidden.
-It is not `x'`, which is available at `A'`, and it is not `z'`, since the walk finds `C` at `A'` only if `z'` is neither forbidden nor in `A'`.
-So `u` is not in `C`, a contradiction, and the walk finds no class codeword twice.
+States at or below two children `A ∪ {u}` and `A ∪ {u'}` of a state, with `u` before `u'`, differ, since `u` is forbidden at and below `A ∪ {u'}`; so the walk visits each state once.
+Suppose that it finds `C` at states `A` and `A'`, with candidates `x` and `x'` and closing classes `z` and `z'`.
+If `A = A'`, exactly one of the two classes of `C \ A` has bit `b`, since `σ(A)` does, and both `x` and `x'` have it, so the two findings are one.
+Otherwise, let `B ∪ {u}` and `B ∪ {u'}`, with `u` before `u'`, be the children of the state where the paths to `A` and `A'` diverge, swapping `A` and `A'` if needed.
+Then `u` is in `A`, and so in `C`, but forbidden at `A'`, so it is neither in `A'` nor `x'` nor `z'`, which are available: a contradiction.
 
 **Order.**
-The walk lists a root in one or more **passes**, each a walk of the states from the root as above.
-A pass **keeps** class codewords that it finds in an array of a fixed number `D ≥ 2` of rows, outside the memory limit, each as a row of its classes in increasing order.
-Once the pass is done, the walk sorts the rows in lexicographic order, and only then does the search **release** them, passing them on to be expanded into faults.
-A root with more class codewords than fit in the array takes several passes, each releasing the next of them in lexicographic order, as the next paragraph shows.
-The search lists the roots in order, and the root is the first class of each of its class codewords, so the search releases all its class codewords in lexicographic order.
-The result depends on the listing only through this sequence of class codewords (see [threads](#sec-listing-on-threads)).
-The search reports the first violating fault of the smallest fault weight in this sequence, so a fixed order keeps the reported fault the same between versions of qLDPC.
+The walk lists a root in one or more **passes**, each a walk of the states from the root.
+A pass **keeps** the class codewords that it finds in an array of `D ≥ 2` rows, outside the memory limit, and when it ends, sorts them in lexicographic order and **releases** them to be expanded into faults.
+The roots come in order, and each is the first class of its class codewords, so the search releases all its class codewords in lexicographic order.
+The result depends on the listing only through this sequence (see [threads](#sec-listing-on-threads)), and a fixed order keeps the reported fault the same between versions of qLDPC.
 
 **Roots with many class codewords.**
-At a state with `|A| = m - 2`, each class after `r` with bit `b` that the walk examines, candidate or not, adds at most one class codeword, so the walk makes room before it examines one.
-If the array is full, the walk **halves** it: it sorts its rows and keeps the first `⌊D/2⌋ ≥ 1` of them.
-From then on, it keeps only class codewords that come before the first one dropped, its **ceiling**, which it lowers at each halving.
-A later pass over a root also has a **floor**, the last class codeword released by the pass before, and keeps only class codewords after it.
-A missing floor or ceiling imposes no bound.
-The floor and the ceiling decide only which class codewords a pass keeps, never which states it visits, so each pass finds every class codeword of the root once, as shown above.
-
-By induction over the steps of a pass, at each moment the array holds exactly the class codewords that the pass has found so far and that come after the floor and before the current ceiling.
-Each such class codeword entered when it was found, since the walk had made room for it, and it came before the ceiling of that moment, which is no earlier than the current one.
-No halving dropped it, since a halving drops exactly the rows at or after its new ceiling, the rows being distinct and sorted.
-Conversely, a class codeword enters only when it is found between the floor and the ceiling of that moment.
-Suppose that a class codeword that entered comes at or after the current ceiling.
-The ceiling when it entered came after it, so some halving after it entered has a new ceiling no later than it.
-The halvings before the first of these had later ceilings and kept it, and the first of these dropped it.
-The pass finds each class codeword once, so it does not enter again.
-
-When the pass is done, the array therefore holds every class codeword of the root between the floor and the ceiling, and the search releases them in order.
-If the pass halved the array, it releases at least the `⌊D/2⌋ ≥ 1` rows that the last halving kept; the last one released becomes the new floor, and the walk makes another pass.
-Otherwise these are all the class codewords of the root after the floor, and the root is done.
-So, by induction over the passes, the class codewords of a root released so far are exactly those up to its floor, and each pass releases the next of them.
-A root with `k` class codewords takes at most `1 + k/⌊D/2⌋` passes.
-Each pass ends, since it visits each of finitely many states once, and each halving is followed by the examination of a class.
+Before it examines a class that could complete a class codeword, the walk makes room: if the array is full, it **halves** it, keeping the first `⌊D/2⌋` sorted rows, and from then on keeps only the class codewords before the first one dropped, its **ceiling**.
+A later pass over a root keeps only the class codewords after its **floor**, the last one released before.
+The floor and the ceiling never change which states a pass visits, so the pass still finds each class codeword once, and since a halving drops exactly the rows at or after its new ceiling, the array always holds exactly the class codewords found so far between the floor and the current ceiling.
+So each pass releases the next class codewords of the root in order, at least `⌊D/2⌋` of them if it halved, and the root is done after a pass that did not halve.
 
 **The probes.**
-To find the class `z` with flags `σ(A) + f(x)`, the walk probes the **map of classes by hash**, a hash map from a 64-bit linear hash of the flags of each class to the classes with that hash, where linear means that the hash of a sum of flags is the sum of their hashes.
-So the walk gets the hash of `σ(A) + f(x)` by adding that of `f(x)` to that of `σ(A)`, which it keeps for each state.
-A class with these flags has this hash, so a probe that finds no class with this hash rules out a class codeword.
-Otherwise, the walk checks every class with this hash, comparing its flags in full, since different flags can share a hash.
-For the class with these flags, if there is one, it checks whether that class is available and whether `A ∪ {x}` is independent.
-These are the checks of the walk's definition above, applied only when a probe finds a class, so the walk finds exactly the class codewords of that definition, while most candidates cost only a probe.
+The walk finds the class `z` with flags `σ(A) + f(x)` by probing the **map of classes by hash**, keyed by a 64-bit hash of the flags that is linear, so that it gets the hash of `σ(A) + f(x)` by adding that of `f(x)` to that of `σ(A)`.
+A probe that finds no class rules out a class codeword; otherwise the walk compares flags in full and applies the checks of the definition above, so most candidates cost only a probe.
 
 <a name="sec-skipping-listed-syndromes"></a>
 ### Skipping faults whose syndromes are listed
 
-Many faults of a fault weight share their syndromes, so the table of syndromes leaves out most of the faults that the search lists (see [Checking one fault](#sec-checking-one-fault), case 2).
-The search skips many of them without looking them up.
-It expands each class codeword by choosing one member of each of its classes in turn, as [above](#sec-listing-once) describes.
-Take two choices `U` and `U'` of members of the first `ℓ < m` classes of a class codeword of `m` classes, where the search chooses `U` first, and either both or neither contain a heavy primitive fault.
-The rule above that skips the rest of a class depends only on the member, the later classes, and whether a heavy primitive fault was chosen before it, so the search completes `U` and `U'` by the same choices `R` of members of the other classes.
-If `S U = S U'`, each fault `U' + R` has the syndrome of `U + R`, which comes earlier in the listing order, and the search can skip all the faults `U' + R` without looking them up.
-It does so when it has remembered the syndrome of `U`, which it does for a limited number of choices of each class codeword.
-At fault weight two, the search chooses two members of one start class, so the only choices to compare are single members of that class.
-These have the same flags, and so distinct syndromes, since kept primitive faults have distinct signatures, so the search skips no faults of fault weight two.
+Many faults share their syndromes, so the table of syndromes leaves out most of the faults that the search lists ([Checking one fault](#sec-checking-one-fault), case 2), and the search skips many of them without looking them up.
+Take two choices `U` and `U'` of members of the first `ℓ < m` classes of a class codeword, where the search chooses `U` first, and either both or neither contain a heavy primitive fault.
+The rule that skips the rest of a class depends only on the member, the later classes, and whether a heavy member came before, so the search completes both by the same choices `R`.
+If `S U = S U'`, each fault `U' + R` has the syndrome of the earlier fault `U + R`, so the search skips them when it has remembered the syndrome of `U`, as it does for a limited number of choices of each class codeword.
+The members of one class have distinct syndromes, so nothing of fault weight two is skipped.
 
-Suppose that the table of syndromes has had room for every syndrome so far.
-Then, when the search reaches a fault, the table holds the syndrome of every fault that comes earlier in the listing order, whether the search looked it up or skipped it.
-This holds by induction on the listing order: a fault that the search looked up had its syndrome added to the table, or found it there, and a skipped fault `U' + R` has the syndrome of the earlier fault `U + R`, which by induction is in the table.
-So the table holds the syndrome of each skipped fault, and it holds only syndromes of faults that the search looked up earlier, so by case 2 of [Checking one fault](#sec-checking-one-fault), no skipped fault is the first violation.
-The table would also have left out each skipped fault, so skipping changes neither the faults that the search checks nor the table.
-The search skips faults only while the table has had room for every syndrome.
-This keeps the faults that it checks the same.
-It is not needed for exactness.
-Even when the table is full, each skipped fault has the syndrome of a fault listed earlier, so the first fault in the listing order with a given syndrome is never skipped, and the table cannot hold its syndrome when the search reaches it.
-The first violation is such a fault, since an earlier fault with its syndrome would violate the bound too, so the search checks it.
+While the table has had room for every syndrome, it holds, by induction on the listing order, the syndrome of every earlier fault, whether looked up or skipped, so skipping changes neither the faults that the search checks nor the table.
+The search skips only then, to keep the checked faults the same.
+Exactness needs less: the first fault with a given syndrome is never skipped, and the first violation is such a fault.
 
 <a name="sec-first-violation"></a>
 ### Why the first violation has the smallest fault weight
 
-The search checks the kept primitive faults with zero flags first, and then the [listed faults](#sec-listing-once) in order of fault weight 2, 3, and so on, up to `min(K, rank(P) + 1)`.
-The search reports the first violation that it finds, which is a violating accepted fault because every fault that it checks is accepted.
-
-Suppose that some violating accepted fault of fault weight at most `K` exists, and take one with the smallest fault weight.
-
-1. It is [irreducible](#sec-irreducible-faults).
-2. Its primitive faults have [distinct nonzero signatures](#sec-dropped-signatures), so replacing each by the kept primitive fault with the same signature gives a violating accepted fault of the same fault weight that contains only kept primitive faults.
-   This fault also has the smallest fault weight, so it is irreducible by step 1.
-3. If this fault has fault weight one, it is a primitive fault with zero flags, and the search checks it first.
-   Otherwise, it [contains a heavy primitive fault](#sec-heavy-primitive-fault), and it has [fault weight at most `rank(P) + 1`](#sec-fault-weight-bound) and at most `K` by assumption, so the search lists it.
-4. No accepted fault with a smaller fault weight violates the bound, so the search finds no violation at a smaller fault weight, and it finds one at this fault weight.
-
-So the reported fault has the smallest fault weight of any violating accepted fault.
-If the search finds no violation, steps 1 to 3 show that no violating accepted fault of fault weight at most `K` exists, so fault propagation is bounded up to fault weight `K`.
+The search checks the kept primitive faults with zero flags, then the [listed faults](#sec-listing-once) of fault weight 2, 3, and so on, up to `min(K, rank(P) + 1)`, and reports the first violation, which is accepted.
+A violating accepted fault of the smallest fault weight is [irreducible](#sec-irreducible-faults), stays one when each primitive fault is replaced by the [kept primitive fault](#sec-dropped-signatures) of its signature, and is a primitive fault with zero flags or [contains a heavy one](#sec-heavy-primitive-fault), with [fault weight at most `rank(P) + 1`](#sec-fault-weight-bound).
+So the search checks it, and no violation of a smaller fault weight exists for it to report first.
+If the search finds no violation, no violating accepted fault of fault weight at most `K` exists, so fault propagation is bounded up to fault weight `K`.
 
 <a name="sec-threads"></a>
 ## Threads
@@ -325,14 +201,11 @@ This count estimates the time of the walk; it decides only when a listing moves 
 A listing is **costly** if, once the calling thread, listing alone, has done a fixed amount of work for each thread, at least as much work for each thread is estimated to be left, as described below.
 A costly listing runs on `SearchTuning.num_threads` threads.
 Only listing class codewords moves to threads, since it takes most of the lister's time.
-The calling thread expands the class codewords into faults in the order in which a listing on a single thread lists them, which we call the **serial order**, while the threads list later ones.
-So the search looks up and skips the same faults, keeps the same table of syndromes, and sends the oracle the same syndromes in the same batches as on one thread, and its result does not depend on the number of threads.
+The calling thread expands the class codewords into faults in the order of a listing on one thread, the **serial order**, while the threads list later ones, so the search checks the same faults as on one thread, and its result does not depend on the number of threads.
 
 The search lists the class codewords [root by root](#sec-shared-flags), so its **work items** are the roots.
-Each pass over a root starts with only the root chosen and no class forbidden, and a pass after the first depends only on the class codewords of the root that earlier passes released, so the listing of a root, its work, and its class codewords depend only on the root.
-So the listings of consecutive ranges of roots list the class codewords in the serial order, and the work of all the ranges adds up to that of a single thread.
+Each pass over a root starts from the root alone and depends only on what earlier passes over it released, so the listing of a root and its work depend only on the root, and consecutive ranges of roots list the class codewords in the serial order.
 The search **weighs** each root `r` by `C(q - 1 - r, m - 2)`, for `q` classes and fault weight `m`: the number of choices of the classes of a class codeword with root `r` other than the root and the one that the walk finds by a probe.
-The candidates of every state of the walk come after `r`, so the work of a root falls with `r` about as fast as its weight does if the classes that share each flag bit are spread over the order of the classes.
 
 The calling thread first lists the first roots alone, however costly the first one is, in ranges of 1, 2, 4, and more roots, until it has done that fixed work for each thread.
 If the work left, estimated as its work times the ratio of the weights of the other roots to those of its own, is less than that for each thread, it lists the other roots alone too.
@@ -340,9 +213,7 @@ Otherwise the listing is costly, and the other roots move to threads.
 The **thread runner** of `qldpc/codes/distance/_threads.py` hands the class codewords of consecutive ranges of these roots to the calling thread in the serial order.
 A thread's walk pauses after a bounded amount of work, also within a pass over a root, so that the thread checks periodically whether to stop.
 
-The expansion is that of a single thread, since it gets the same class codewords in the serial order, and how they are split into batches of class codewords does not change it.
-Batches of class codewords split only between class codewords; the expansion starts each class codeword with no remembered choices, and keeps its table of syndromes and its batch of faults from one class codeword to the next, within a batch of class codewords and across batches.
-So it pauses at the same faults, where its batch of faults is full or its table of syndromes should grow.
+Batches of class codewords split only between class codewords, so the expansion pauses at the same faults as on one thread.
 The threads can list class codewords after the first violation, which the calling thread never expands.
 An exception on a thread, such as a `MemoryError`, can be raised before the calling thread reaches a violation that one thread would have found first.
 
@@ -355,10 +226,9 @@ The tests that cite this section check them on small instances, and review check
 - **Expand class codewords only on the calling thread, in the serial order.**
   The table of syndromes, the choices of members that the expansion remembers, and the batches of faults depend on the order of the faults, and [skipping faults](#sec-skipping-listed-syndromes) relies on the table holding the syndrome of each earlier fault.
   On any number of threads, the search must check the same faults, in the same order, as on one thread, unless an exception on a thread ends the listing.
-  This includes listings in which threads pause within passes over roots, a root takes several passes, the table of syndromes fills up, a violation stops the listing while threads list, the calling thread lists roots alone first, or a later range of roots is listed before the first.
 - **Split the listing only between roots, and start each pass over a root with only the root chosen and no class forbidden.**
   The passes over a root must stay a function of the root, also when a thread pauses within a root.
-  So the ranges of roots list the class codewords in the serial order, and their work adds up to that of one thread, as [Listing class codewords on threads](#sec-listing-on-threads) shows.
+  So the ranges of roots list the class codewords in the serial order, as [Listing class codewords on threads](#sec-listing-on-threads) shows.
 - **Keep each thread's walk by shared flags writing only to its own arrays, and the expansion into faults only to the arrays of the calling thread,** since both run in compiled code without the global interpreter lock while threads list.
   The threads read the rows of the classes, the index of their flag bits, and the map of classes by hash, which the lister builds once and never changes.
   The docstring of each function of `_fault_search.py` compiled with `nogil=True` says which arrays it writes.
