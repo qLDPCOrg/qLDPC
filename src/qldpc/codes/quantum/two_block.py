@@ -32,16 +32,11 @@ from ..common import ClassicalCode, CSSCode, _mark_read_only
 class TBCode(CSSCode):
     """Two-block code.
 
-    A TBCode code is built out of two commuting matrices A and B, which are combined to define
+    A two-block code is built from two commuting square matrices A and B, with the parity check
+    matrices
 
     (a) ``matrix_x = [A, B]``, and
     (b) ``matrix_z = [B.T, -A.T]``.
-
-    Commutativity of A and B ensures that ``matrix_x @ matrix_z.T = AB - BA = 0``, which makes
-    matrix_x and matrix_z a valid choice of parity check matrices of a CSSCode.
-
-    Two-block codes whose matrices A and B are elements of an abelian group algebra are multivariate
-    bicycle codes (MBCodes).
 
     References:
 
@@ -90,32 +85,7 @@ class GALACode(CSSCode):
     The first J block rows of each parent matrix are the active rows that define the parity checks
     of the code.  The remaining rows are latent rows and do not define stabilizers.
 
-    Each generator is a member of the group algebra, so it may be either a monomial, representing
-    one group element, or a polynomial sum of group elements.  GALA codes are currently supported
-    only over GF(2).
-
-    If the group is abelian and its elements lift to permutation matrices, translating every block
-    of qudits by the same group element maps the checks of each type onto themselves, so
-    GALACode.get_known_permutation_automorphism_group includes these translations.
-
-    The compact self-dual [[132, 30, 12]] code from arXiv:2608.07431 can be constructed by::
-
-        from qldpc import abstract, codes
-
-        ring = abstract.GroupRing(abstract.CyclicGroup(11))
-        x = ring.generators[0]
-        code = codes.GALACode(
-            generators_f=[x**2, x**4, x**3, x**6, x**3, x**9],
-            generators_g=[x**9, x**2, x**8, x**5, x**8, x**7],
-            num_active_rows=5,
-        )
-        assert code.num_qubits == 132  # the block length n
-        assert code.dimension == 30  # the number of logical qubits k
-
-        # the maximum stabilizer weight, which for this code coincides numerically with the distance
-        # d = 12 reported in arXiv:2608.07431; computing the distance itself is intractable at this
-        # block length, so it is taken from the reference rather than checked
-        assert code.get_weight() == 12
+    GALA codes are currently supported only over GF(2).
 
     References:
 
@@ -128,7 +98,7 @@ class GALACode(CSSCode):
 
     Keyword args:
         skip_validation: If True, skip the check that the active X-type and Z-type parity checks
-            commute.  Structural input validation is performed regardless.  Default: False.
+            commute.  Default: False.
     """
 
     generators_f: tuple[abstract.RingMember, ...]
@@ -250,48 +220,29 @@ class GALACode(CSSCode):
 class MBCode(TBCode):
     """Multivariate bicycle code, also known as an abelian two-block group-algebra code.
 
-    An MBCode is a two block code (TBCode) built out of matrices A and B that are chosen from a ring
-    over an abelian group to ensure that A and B commute.  More specifically, an MBCode is a CSS
-    code with subcode parity check matrices
+    An MBCode is a two-block code (see :class:`TBCode`), with ``matrix_x = [A, B]`` and ``matrix_z
+    = [B.T, -A.T]``, whose matrices A and B are polynomials in the generators x, y, z, ... of cyclic
+    groups of orders ``R_x``, ``R_y``, ``R_z``, ....  Each monomial ``x^i y^j z^k ...`` represents a
+    tensor product of cyclic shift matrices.
 
-    - ``matrix_x = [A, B]``, and
-    - ``matrix_z = [B.T, -A.T]``.
+    The polynomials are SymPy expressions, such as ``1 + x + x * y**2``.  By default, the cyclic
+    group orders are assigned to the free variables of the polynomials in lexicographic order.  A
+    dictionary, as in ``{x: 12, y: 6}``, assigns them explicitly.
 
-    Here A and B are polynomials of the form ``A = sum_{i,j,k,...} A_{ijk...} x^i y^j z^k ...``,
-    where
+    The X-distance and Z-distance of a multivariate bicycle code are equal.  Swapping the two
+    blocks, inverting group elements, and negating one block maps the X-type checks onto the Z-type
+    checks, and preserves the weights of operators.
 
-    - A_{ijk...} is a scalar coefficient (over some finite field),
-    - x, y, z, ... are generators of cyclic groups of orders ``R_x``, ``R_y``, ``R_z``, ...
-    - the monomial ``x^i y^j z^k ...`` represents a tensor product of cyclic shift matrices.
-
-    A multivariate bicycle code is defined by...
-    [1] a sequence of cyclic group orders, and
-    [2] two multivariate polynomials.
-    The polynomials should be sympy expressions such as 1 + x + x * y**2 with sympy.abc variables x
-    and y.  Group orders are, by default, associated with the free variables of the polynomials in
-    lexicographic order.  Group orders can also be assigned to variables explicitly with a
-    dictionary, as in {x: 12, y: 6}.
+    With polynomials in one variable, multivariate bicycle codes are generalized bicycle codes, and
+    with polynomials in two variables, they are bivariate bicycle codes (see :class:`BBCode`).
 
     References:
 
     - https://errorcorrectionzoo.org/c/abelian_2bga
     - https://arxiv.org/abs/2406.19151
     - https://arxiv.org/abs/2306.16400
-
-    With polynomials in one variable, multivariate bicycle codes are generalized bicycle codes:
-
     - https://errorcorrectionzoo.org/c/generalized_bicycle
     - https://arxiv.org/abs/2203.17216
-
-    With polynomials in two variables, they are bivariate bicycle codes; see the BBCode class.
-
-    The X-distance and Z-distance of a multivariate bicycle code are equal.  Swapping the two
-    blocks, inverting group elements, and negating one block maps the X-type checks onto the Z-type
-    checks, and preserves the weights of operators.
-
-    Translating both blocks of qudits by the same monomial ``x^i y^j z^k ...`` maps the checks of
-    each type onto themselves, so MBCode.get_known_permutation_automorphism_group includes these
-    translations.
     """
 
     poly_a: sympy.Poly
@@ -377,12 +328,9 @@ class MBCode(TBCode):
     ) -> sympy.Poly:
         """Simplify the given polynomial with the relations satisfied by the cyclic generators.
 
-        A generator of a cyclic group of order R satisfies x**R = 1, so the exponent of a symbol
-        matters only modulo its order, and two monomials whose exponents agree modulo the orders
-        denote the same group element.  Reducing every exponent into [0, order) therefore collects
-        such monomials into a single term, whose coefficient is the sum of theirs in the base field,
-        and a coefficient that sums to zero leaves no term at all.  The polynomial is returned over
-        all of the symbols of this code, including any that it does not address.
+        This method reduces the exponent of every symbol modulo its order, and adds the coefficients
+        of equal monomials in the base field.  The polynomial is returned over all of the symbols of
+        this code, including any that it does not address.
         """
         orders = orders or self.orders
         assert len(orders) == len(self.symbols)
@@ -407,9 +355,7 @@ class MBCode(TBCode):
     ) -> sympy.Expr:
         """Canonicalize the given polynomial, shifting exponents to (-order/2, order/2].
 
-        The polynomial is simplified first, so that its monomials denote distinct group elements and
-        carry the coefficients that the base field gives them.  Shifting the exponents of distinct
-        simplified monomials leaves them distinct, so the terms below combine by addition alone.
+        The polynomial is simplified first (see :meth:`get_simplified_form`).
         """
         orders = orders or self.orders
 
@@ -519,64 +465,28 @@ class MBCode(TBCode):
 class BBCode(MBCode):
     """Bivariate bicycle code, or a multivariate bicycle code with polynomials in two variables.
 
-    A bivariate bicycle code is a CSS code with subcode parity check matrices
+    A bivariate bicycle code is an :class:`MBCode` whose polynomials A and B are polynomials in two
+    variables, x and y, which generate cyclic groups of orders ``R_x`` and ``R_y``.
 
-    - ``matrix_x = [A, B]``, and
-    - ``matrix_z = [B.T, -A.T]``.
-
-    Here A and B are polynomials of the form ``A = sum_{i,j} A_{ij} x^i y^j``, where
-
-    - A_{ij} is a scalar coefficient (over some finite field),
-    - x and y are, respectively, generators of cyclic groups of orders ``R_x`` and ``R_y``, and
-    - the monomial ``x^i y^j`` represents a tensor product of cyclic shift matrices.
-
-    A bivariate bicycle code is defined by...
-    [1] two cyclic group orders, and
-    [2] two bivariate polynomials.
-    The polynomials should be sympy expressions such as 1 + x + x * y**2 with sympy.abc variables x
-    and y.  Group orders are, by default, associated with the free variables of the polynomials in
-    lexicographic order.  Group orders can also be assigned to variables explicitly with a
-    dictionary, as in {x: 12, y: 6}.
-
-    The polynomials A and B induce a "canonical" layout of the data and check qubits of a BBCode.
-    In the canonical layout, qubits are organized into plaquettes of four qubits that look like::
+    The polynomials A and B induce a "canonical" layout of the data and check qubits of a BBCode,
+    on a periodic grid of plaquettes that is ``R_x`` plaquettes wide and ``R_y`` plaquettes tall.
+    Each plaquette holds four qubits::
 
         L X
         Z R
 
-    where L and R are data qubits, and X and Z are check qubits.  More specifically:
-
-    - L and R data qubits are addressed by the left and right halves of matrix_x (or matrix_z).
-    - X are check qubits measure X-type parity checks, and are associated with rows of matrix_x.
-    - Z are check qubits measure Z-type parity checks, and are associated with rows of matrix_z.
-
-    These four-qubit plaquettes are arranged into a rectangular grid that is ``R_x`` plaquettes wide
-    and ``R_y`` plaquettes tall, where ``R_x`` and ``R_y`` are the orders of the cyclic groups
-    generated by x and y.  Each qubit can then be labeled by coordinates (a, b) of a plaquette,
-    corresponding to a row and column in the grid of plaquettes, and a "sector" (L, R, X, or Z)
-    within a plaquette.
-
-    If we associate ``(L, R) ~ (0, 1)``, then the data qubit addressed by column qq of matrix_x (or
-    matrix_z) has the label ``(sector, a, b) = numpy.unravel_index(qq, [2, R_x, R_y])``.  The
-    integer index of a data qubit and its label are thereby related to each other by array
-    reshaping.  The label of a check qubit, whose numerical index is the index of a corresponding
-    row in the full parity check matrix of a BBCode, is similarly obtained by associating
+    Here L and R are the data qubits addressed by the left and right halves of matrix_x (or
+    matrix_z), and X and Z are the check qubits that measure X-type and Z-type parity checks.  A
+    qubit has the label ``(sector, a, b)``, where ``(a, b)`` are the coordinates of its plaquette
+    and the sector is L, R, X, or Z.  If we associate ``(L, R) ~ (0, 1)``, then the data qubit
+    addressed by column qq of matrix_x (or matrix_z) has the label ``(sector, a, b) =
+    numpy.unravel_index(qq, [2, R_x, R_y])``.  The label of a check qubit, whose index is that of
+    its row in the full parity check matrix of the code, is similarly obtained by associating
     ``(X, Z) ~ (0, 1)``.
 
-    The connections between data and check qubits can be read directly from the polynomials A and B:
-
-    - If ``A_{ij} != 0``, then...
-
-      - every X qubit addresses an L qubit that is (i, j) plaquettes (right, up), and
-      - every Z qubit addresses an R qubit that is (i, j) plaquettes (left, down).
-
-    - If ``B_{ij} != 0``, then...
-
-      - every X qubit addresses an R qubit that is (i, j) plaquettes (right, up), and
-      - every Z qubit addresses an L qubit that is (i, j) plaquettes (left, down).
-
-    Here the grid of plaquettes is assumed to have periodic boundary conditions, so going one
-    plaquette "up" from the top row of the grid gets you to the bottom row of the grid.
+    If ``A_{ij} != 0``, then every X qubit addresses the L qubit that is (i, j) plaquettes (right,
+    up), and every Z qubit addresses the R qubit that is (i, j) plaquettes (left, down).  If
+    ``B_{ij} != 0``, the same holds with L and R exchanged.
 
     References:
 
@@ -640,7 +550,7 @@ class BBCode(MBCode):
     def get_node_label(self, node: Node) -> tuple[str, int, int]:
         """Convert a node of this code's Tanner graph into a qubit label.
 
-        The qubit label identifies the sector (L, R, X, Y) within a plaquette, and the coordinates
+        The qubit label identifies the sector (L, R, X, Z) within a plaquette, and the coordinates
         of the plaquette that contains the given node (qubit).
         """
         return self.get_node_label_from_orders(node, self.orders)
@@ -650,7 +560,7 @@ class BBCode(MBCode):
     def get_node_label_from_orders(node: Node, orders: tuple[int, int]) -> tuple[str, int, int]:
         """Get the label of a qubit in a BBCode with cyclic groups of the given orders.
 
-        The qubit label identifies the sector (L, R, X, Y) within a plaquette, and the coordinates
+        The qubit label identifies the sector (L, R, X, Z) within a plaquette, and the coordinates
         of the plaquette that contains the given node (qubit).
         """
         ss, aa, bb = np.unravel_index(node.index, (2,) + orders)
@@ -698,33 +608,17 @@ class BBCode(MBCode):
     ) -> Sequence[tuple[tuple[int, int], sympy.Poly, sympy.Poly]]:
         """Get the generating data for equivalent BBCodes with "manifestly toric" layouts.
 
-        For simplicity, we consider BBCodes for qubits (with base field ``F_2``) in the text below.
+        A BBCode has a manifestly toric layout if it is generated by polynomials of the form
+        ``poly_a = 1 + x + ...`` and ``poly_b = 1 + y + ...``.  Two BBCodes are equivalent if a
+        permutation of data and check qubits, and for qudits an overall sign of their Z-type parity
+        checks, maps one to the other.  This method divides each polynomial by one of its terms, and
+        takes the quotients ``(g, h)`` of two terms of ``poly_a`` and of ``poly_b`` as new
+        generators.  It keeps those that satisfy Lemma 4 of arXiv:2308.07915, which requires that
+        ``order(g) * order(h) = order(<g, h>) = order(<x, y>)``.
 
-        A BBCode has a manifestly toric layout if it is generated by polynomials that look like
-
-            ``poly_a = 1 + x + ...``, and
-            ``poly_b = 1 + y + ...``,
-
-        We say that two BBCodes are "equivalent" if they can be obtained from one another by a
-        permutation of data and check qubits.  For qudit codes, we also allow "equivalent" BBCodes
-        to differ by an overall sign of their Z-type parity checks, which does not change the code
-        that these checks define.
-
-        To find an equivalent BBCode with a manifestly toric layout, we take
-
-            ``poly_a = sum_j A_j --> poly_a / A_k = 1 + sum_{j != k} A_j/A_k``, and
-            ``poly_b = sum_j B_j --> poly_b / B_l = 1 + sum_{j != l} B_j/B_l``.
-
-        Each pair of terms ``(A_j/A_k, B_j/B_l)`` is then a candidate for cyclic group generators
-        (g, h) for an equivalent BBCode.
-
-        This modification of polynomials and change-of-basis from the original generators (x, y) to
-        (g, h) produces an equivalent BBCode so long as g and h satisfy the conditions in Lemma 4 of
-        arXiv:2308.07915, which boils down to the requirement that
-
-            ``order(g) * order(h) = order(<g, h>) = order(<x, y>)``,
-
-        where (for example) ``<x, y>`` is the abelian group generated by x and y.
+        Returns:
+            The cyclic group orders and polynomials of each equivalent BBCode found, with the larger
+            order first, or an empty list if the Tanner graph of this code is disconnected.
         """
         if not nx.is_weakly_connected(self.graph):
             # a connected tanner graph is required for a toric layout to exist

@@ -63,21 +63,18 @@ class TrivialCode(CSSCode):
         matrix_x = field.Zeros((num_checks_x, size))
         matrix_z = field.Zeros((num_checks_z, size))
 
-        # Qubit layout: [logical | gauge | X-stabilizer | Z-stabilizer].
         gauge_qubits = range(dimension, dimension + gauge_dimension)
         stab_x_qubits = range(size - num_stabs_x - num_stabs_z, size - num_stabs_z)
         stab_z_qubits = range(size - num_stabs_z, size)
 
-        # Each gauge qubit carries a weight-one X and Z gauge operator.
+        # add gauge operators
         matrix_x[range(gauge_dimension), gauge_qubits] = 1
         matrix_z[range(gauge_dimension), gauge_qubits] = 1
 
-        # Each stabilizer is a weight-one Pauli on its own qubit...
+        # add stabilizers, paired into XX and ZZ operators if self-dual
         matrix_x[range(gauge_dimension, num_checks_x), stab_x_qubits] = 1
         matrix_z[range(gauge_dimension, num_checks_z), stab_z_qubits] = 1
         if self_dual:
-            # ...except when self-dual, where the i-th X and Z stabilizers are paired into
-            # weight-two XX and ZZ operators on the same qubits, making matrix_x == matrix_z.
             matrix_x[range(gauge_dimension, num_checks_x), stab_z_qubits] = 1
             matrix_z[range(gauge_dimension, num_checks_z), stab_x_qubits] = 1
 

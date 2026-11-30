@@ -24,9 +24,7 @@ from .two_block import BBCode
 
 
 class FiveQuditCode(QuditCode):
-    """Smallest quantum error-correcting code.
-
-    Generalizes the better-known FiveQubitCode.
+    """Smallest quantum error-correcting code: the [[5, 1, 3]] code, over any finite field.
 
     References:
 
@@ -48,7 +46,7 @@ class FiveQuditCode(QuditCode):
 
 
 class FiveQubitCode(FiveQuditCode):
-    """Smallest quantum error-correcting code.
+    """Smallest quantum error-correcting qubit code: the [[5, 1, 3]] code.
 
     References:
 
@@ -60,9 +58,7 @@ class FiveQubitCode(FiveQuditCode):
 
 
 class SteaneCode(QuantumHammingCode):
-    """Smallest quantum error-correcting CSS code.
-
-    Also the smallest error-correcting color code.
+    """Smallest quantum error-correcting CSS code: the [[7, 1, 3]] Steane code.
 
     References:
 
@@ -76,24 +72,12 @@ class SteaneCode(QuantumHammingCode):
 class TetrahedralCode(CSSCode):
     r"""Smallest quantum error-correcting CSS code with a transversal non-Clifford (T) gate.
 
-    Also:
-
-    - The smallest quantum error-correcting 3-D color code.
-    - Often referred to as the [15, 1, 3] quantum Reed-Muller code.
-
-    Algebraically, a TetrahedralCode is a CSSCode built out of punctured Reed-Muller codes.
-    Geometrically, a TetrahedralCode can be visualized with a tetrahedron (triangular pyramid).
-
-    Consider a tessellation of a tetrahedron into four identical polyhedra, or 3-cells, where each
-    polyhedron is the convex hull of (a) a vertex of the tetrahedron, (b) the centers of the edges
-    and faces incident to that vertex, and (c) the centroid of the tetrahedron.  Qubits live on the
-    vertices of these polyhedra.  The stabilizers of the TetrahedralCode can be defined as follows:
-
-    - Every 3-cell (polyhedron) is associated with an X-type stabilizer.
-    - Every 2-cell (face of a polyhedron) is associated with a Z-type stabilizer.
-
-    Coloring the polyhedra red, green, blue, and yellow, the qubit layout for the TetrahedralCode
-    can be visualized as follows::
+    This [[15, 1, 3]] code is often called the quantum Reed-Muller code.  Its qubits are the
+    vertices of a tessellation of a tetrahedron into four polyhedra, or 3-cells.  Each 3-cell is
+    the convex hull of a vertex of the tetrahedron, the centers of the edges and faces incident to
+    that vertex, and the centroid of the tetrahedron.  Every 3-cell is an X-type stabilizer, and
+    every 2-cell (face of a 3-cell) is a Z-type stabilizer.  With the 3-cells colored red, green,
+    blue, and yellow, the qubits are numbered as follows::
 
                             red
                              0                           8
@@ -108,20 +92,8 @@ class TetrahedralCode(CSSCode):
                     vertices on the base     vertices in the "middle"
                      of the tetrahedron     (edges, faces, and centroid)
 
-    The ordering of qubits is fixed by enforcing consistency between geometric and algebraic
-    constructions of the TetrahedralCode.
-
-    See also Figure 2b of https://arxiv.org/pdf/2409.13465v2 for a nice picture, but note that
-
-    (a) The tetrahedral code in arXiv:2409.13465 swaps all X and Z operators.
-    (b) The TetrahedralCode defined here has a different qubit order.  Specifically, qubit jj of the
-        code defined here gets mapped to qubit kk = qubit_map[jj] of the code in 2409.13465, where
-        qubit_map = [0, 10, 3, 14, 7, 13, 6, 8, 1, 9, 2, 12, 4, 11, 5].
-
-    A TetrahedralCode encodes one logical qubit.
-
-    - The logical X operator can be defined on any _face_ of the tetrahedron.
-    - The logical Z operator can be defined on any _edge_ of the tetrahedron.
+    A logical X operator is supported on any face of the tetrahedron, and a logical Z operator on
+    any edge.
 
     References:
 
@@ -130,9 +102,9 @@ class TetrahedralCode(CSSCode):
     - https://errorcorrectionzoo.org/c/stab_15_1_3
 
     Args:
-        algebraic: Choose Z-type stabilizers according to the algebraic (if True) or geometric
-            (if False) definition of the TetrahedralCode, as described above.  The remaining
-            stabilizers and logical operators are unaffected by this flag.  Default: False.
+        algebraic: If True, take the Z-type parity checks from the punctured Reed-Muller code
+            RM(1, 4), rather than from the 2-cells.  Both choices define the same code, with the
+            same logical operators.  Default: False.
     """
 
     def __init__(self, *, algebraic: bool = False) -> None:

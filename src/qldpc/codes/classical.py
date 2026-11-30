@@ -42,10 +42,10 @@ class RepetitionCode(ClassicalCode):
 
 
 class RingCode(ClassicalCode):
-    """Classical ring code: repetition code with periodic boundary conditions.
+    """Classical ring code: the ``[n, 1, n]`` repetition code with one more parity check.
 
-    The periodic boundary adds one (redundant) parity check, so a RingCode has the same code words
-    as a RepetitionCode of the same block length, and hence the same ``[n, 1, n]`` parameters.
+    The parity checks compare neighboring bits, including the last and first bits, so that they form
+    a cycle.
 
     References:
 
@@ -67,13 +67,8 @@ class RingCode(ClassicalCode):
 class CyclicCode(ClassicalCode):
     """Classical cyclic code.
 
-    A CyclicCode is determined by an integer block length and an integer polynomial in one variable.
-    The parity check matrix of a CyclicCode is obtained by interpreting the polynomial as an element
-    of a cyclic group algebra, and lifting this polynomial to a square matrix.  The multiplicative
-    identity and the generator of the group correspond, respectively, to the identity and shift
-    matrices.
-
-    The CyclicCode with polynomial ``1 - x`` is a RingCode.
+    Row ``r`` of the parity check matrix holds the coefficients of ``x**r * poly`` modulo
+    ``x**bits - 1``, with column ``i`` holding the coefficient of ``x**i``.
 
     References:
 
@@ -105,12 +100,9 @@ class CyclicCode(ClassicalCode):
 class GolayCode(CyclicCode):
     """Classical binary [23, 12, 7] Golay code.
 
-    A famous "perfect" cyclic code: every 23-bit word lies within distance 3 of a unique codeword,
-    so it corrects any 3 bit-flip errors.  As a cyclic code, its codewords are the multiples (mod
-    ``x^23 - 1``) of the Golay generator polynomial ``g(x)``, a degree-11 factor of ``x^23 - 1``.
-
-    The parity checks are the cyclic shifts of the weight-8 polynomial ``h(x) = (x + 1) g(x)``,
-    which generates the dual code ``G^perp = [23, 11, 8]``.
+    Its code words are the multiples (mod ``x^23 - 1``) of the generator polynomial ``g(x) = x^11 +
+    x^9 + x^7 + x^6 + x^5 + x + 1``, and its parity checks are the cyclic shifts of
+    ``(x + 1) g(x)``.
 
     References:
 
@@ -119,11 +111,8 @@ class GolayCode(CyclicCode):
 
     def __init__(self) -> None:
         """Construct the [23, 12, 7] Golay code."""
-        # the Golay generator polynomial g(x), a degree-11 factor of x^23 - 1
         x = sympy.Symbol("x")
         generator = x**11 + x**9 + x**7 + x**6 + x**5 + x + 1
-
-        # use the cyclic shifts of the weight-8 polynomial (x + 1) g(x) as parity checks
         super().__init__(23, (x + 1) * generator, field=2)
 
         self._dimension = 12
@@ -133,10 +122,9 @@ class GolayCode(CyclicCode):
 class HammingCode(ClassicalCode):
     """Classical Hamming code.
 
-    When working over the binary field (0s and 1s), the parity check matrix of the HammingCode is
-    built by stacking together (as columns) all nonzero bitstrings.  More generally, the parity
-    check matrix is built from a maximal set of linearly independent nonzero vectors over a finite
-    field; equivalently, from all vectors whose first nonzero element is a 1.
+    A Hamming code of rank ``m`` over a field of order ``q`` has parameters ``[n, n - m, 3]``, with
+    ``n = (q**m - 1) / (q - 1)``.  The columns of its parity check matrix are the nonzero vectors
+    of ``F_q^m`` whose first nonzero entry is 1.
 
     References:
 
@@ -379,21 +367,9 @@ class SimplexCode(ClassicalCode):
 
         ``[(q**k - 1) / (q - 1), k, q ** (k - 1)]``.
 
-    Its generator matrix has one column for each point of the projective space ``PG(k - 1, q)``,
-    that is, one representative of each family of nonzero vectors of ``F_q**k`` that are scalar
-    multiples of one another.  Those columns are precisely the parity checks of a Hamming code of
-    the same rank, which is what makes a simplex code the dual of a Hamming code.
-
-    Over the binary field the scalar multiples of a nonzero vector are just the vector itself, so
-    the block length is ``2**k - 1`` and the code has a cyclic presentation: its parity checks are
-    the cyclic shifts of a three-term polynomial, and therefore all have weight 3.  That
-    presentation is used here for binary codes, since low-weight parity checks are what make simplex
-    codes attractive as the building blocks of a SHYPSCode.  It does not carry over to ``q > 2``,
-    where a cyclic code of length ``q**k - 1`` would instead be the ``(q - 1)``-fold repetition of
-    the simplex code.
-
-    Over the binary field the automorphism group of this code is the general linear group
-    ``GL(k, 2)``.
+    Over the binary field, this class builds an equivalent cyclic code, whose parity checks are the
+    cyclic shifts of a three-term polynomial (see :meth:`get_defining_polynomial`), and therefore
+    all have weight 3.
 
     References:
 
@@ -486,48 +462,29 @@ class SimplexCode(ClassicalCode):
 class TannerCode(ClassicalCode):
     """Classical Tanner code.
 
-    A Tanner code ``T(G,C)`` is constructed from:
-    [1] A bipartite "half-regular" graph G.  That is, a graph...
+    A Tanner code ``T(G, C)`` is built from a classical code ``C`` on ``n`` bits and a directed
+    bipartite graph ``G``.  The edges of ``G`` go from check nodes ``V`` (sources) to bit nodes
+    ``W`` (sinks), and every node in ``V`` has degree ``n``, counting parallel edges separately.
+    Nodes without edges are bits.  A word on the bits ``W`` is a code word of ``T(G, C)`` if and
+    only if, for every node ``v`` in ``V``, the bits adjacent to ``v`` form a code word of ``C``.
+    If ``C`` has ``m`` parity checks, ``T(G, C)`` therefore has ``|W|`` bits and ``|V| m`` parity
+    checks.  If a bit appears at several positions of the word that ``v`` checks, as when ``G`` is
+    a MultiDiGraph with parallel edges, the columns of the parity check matrix of ``C`` at those
+    positions add.
 
-        ... with two sets of nodes, V and W.
-        ... in which all nodes in V have degree n, counting parallel edges separately.
+    The edges at each node ``v`` in ``V`` are sorted by their "sort" attributes, or else by the
+    "sort" attributes of the neighbors of ``v``, or else by these neighbors themselves.  Checks and
+    bits are likewise sorted by the "sort" attributes of their nodes, or else by the nodes
+    themselves.  Give "sort" attributes to nodes that are only partially ordered, such as
+    frozensets, since sorting them otherwise depends on the order in which they were added to
+    ``G``.  Within each of ``V``, ``W``, and the edges at each node, give "sort" attributes to all
+    members or to none.
 
-    [2] A classical code C on n bits.
-
-    For convenience, we make G directed, with edges directed from V to W.  The node sets V and W can
-    then be identified, respectively, by the sources and sinks of G.  Nodes without edges are sinks,
-    and hence bits.  Every other node must be a source or a sink.
-
-    The Tanner code ``T(G,C)`` is defined on ``|W|`` bits.  A ``|W|``-bit string x is a code word of
-    ``T(G,C)`` iff, for every node v in V, the bits of x incident to v are a code word of C.  If G
-    has parallel edges (as a MultiDiGraph), a bit appears at several positions of the word that v
-    checks, and the columns of the parity check matrix of C at those positions add.
-
-    This construction requires an ordering of the edges E(v) adjacent to each vertex v.  This class
-    sorts E(v) by the value of the "sort" attribute attached to each edge.  If there is no "sort"
-    attribute, its value is taken from the "sort" attribute of the corresponding neighbor of v, or
-    else is the neighbor itself.  The nodes in V and W, which index the checks and bits of the code,
-    are likewise sorted by their "sort" attributes, or else by the nodes themselves.  Nodes that are
-    only partially ordered, such as frozensets, should have "sort" attributes, since sorting them by
-    their own order can depend on the order in which they were added to G.  Within each of V, W,
-    and each E(v), give "sort" attributes to all members or to none, since sorting otherwise
-    compares values of different kinds.
-
-    Tanner codes can similarly be defined on regular (undirected) graphs ``G' = (V',E')`` by placing
-    checks on V' and bits on E'.  Every node in V', including isolated nodes, must then have degree
-    n.  No node in V' may equal a node that as_directed_subgraph uses to represent an edge.  Bits
-    are ordered as G' lists its edges, and checks by the nodes in V' themselves.  The "sort"
-    attribute of an edge (v,w) in E', if any, is a dictionary that maps each of v and w to the sort
-    value of the edge at that node.  Parallel edges (in a MultiGraph) are distinct bits.  As is
-    standard, a self-loop at v adds 2 to the degree of v.  Its bit therefore appears at two
-    positions of the word that v checks.  Both positions take the sort value of the self-loop at v.
-
-    Notes:
-
-    - If the subcode C has m checks, its parity matrix has shape ``(m,n)``.
-    - The code ``T(G,C)`` has ``|W|`` bits and ``|V|m`` checks.  If n = 0, no node may have edges,
-      so the code has no checks.  The nodes of a directed graph G are then its bits, whereas the
-      code on an undirected graph G' has no bits.
+    ``G`` can instead be an undirected graph, with checks on its nodes and bits on its edges (see
+    :meth:`as_directed_subgraph`).  Every node, including isolated nodes, must then have degree
+    ``n``, where a self-loop adds 2 to the degree of its node.  Bits are ordered as ``G`` lists its
+    edges, and checks by the nodes themselves.  The "sort" attribute of an edge ``(v, w)``, if any,
+    is a dictionary that maps each of ``v`` and ``w`` to the sort value of the edge at that node.
 
     References:
 

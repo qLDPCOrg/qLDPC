@@ -31,6 +31,13 @@ class QuantumHammingCode(CSSCode):
     References:
 
     - https://errorcorrectionzoo.org/c/quantum_hamming_css
+
+    Args:
+        size: The rank of the classical Hamming code.
+        field: The finite field of the code.  Default: GF(2).
+        set_logicals: If True and the code is the binary ``[[15, 7, 3]]`` code (``size == 4``),
+            choose logical operators such that pinning all but the last logical qubit to ``|0>``
+            yields the TetrahedralCode.  Default: True.
     """
 
     def __init__(
@@ -46,11 +53,7 @@ class QuantumHammingCode(CSSCode):
         self._distance_x = self._distance_z = 3
 
         if size == 4 and set_logicals and self.field is galois.GF2:
-            """Make a "nice" choice of logical operators for the [15, 7, 3] quantum Hamming code.
-
-            Pinning all but the last logical qubit to |0> results in the TetrahedralCode.  See the
-            docstring of the TetrahedralCode for an explanation of the comments below.
-            """
+            # the comments below name cells of the TetrahedralCode (see its docstring)
             support_x = [
                 # red / green / blue 2-cells in the middle
                 [8, 10, 12, 14],  # red
@@ -84,18 +87,11 @@ class QuantumHammingCode(CSSCode):
 
 
 class QuantumReedMullerCode(CSSCode):
-    r"""Self-orthogonal CSS code from a classical Reed-Muller code.
+    """Self-orthogonal CSS code from a classical Reed-Muller code.
 
-    The code CSS(RM(r, m), RM(r, m)) is a [[2**m, 2**m - 2 * dim(RM(r, m)), 2**(r + 1)]] code for
-    0 <= r < (m - 1) / 2, i.e. whenever RM(r, m) is strictly self-orthogonal::
-
-        RM(r, m) ⊆ RM(r, m)⊥ = RM(m - r - 1, m).
-
-    The stabilizer generators are the rows of the generator matrix of RM(r, m), whose pairwise
-    orthogonality follows from self-orthogonality.  Both the X- and the Z-distance equal 2**(r + 1),
-    the minimum weight of a vector in ``RM(m - r - 1, m) \ RM(r, m)``, attained by the indicator
-    vector of an affine (r + 1)-flat in AG(m, 2) (MacWilliams & Sloane, Ch. 13).  This closed form
-    makes distance evaluation O(1), independent of block length.
+    The code CSS(RM(r, m), RM(r, m)), whose X-type and Z-type stabilizers both span RM(r, m), is a
+    [[2**m, 2**m - 2 * dim(RM(r, m)), 2**(r + 1)]] code for 0 <= r < (m - 1) / 2, that is, whenever
+    RM(r, m) is strictly contained in its dual, RM(m - r - 1, m).
 
     References:
 
@@ -132,7 +128,12 @@ class QuantumReedMullerCode(CSSCode):
     def _get_distance_exact(
         self, pauli: PauliXZ | None, *, method: DistanceMethod
     ) -> int | Literal[NoDistance.NAN]:
-        """Closed-form distance of CSS(RM(r, m), RM(r, m)) codes: 2**(r + 1)."""
+        r"""Closed-form distance of CSS(RM(r, m), RM(r, m)) codes: 2**(r + 1).
+
+        This is the minimum weight of a vector in ``RM(m - r - 1, m) \ RM(r, m)``, attained by the
+        indicator vector of an affine (r + 1)-flat in AG(m, 2) (F. J. MacWilliams and N. J. A.
+        Sloane, The Theory of Error-Correcting Codes, North-Holland, 1977, Ch. 13).
+        """
         return 2 ** (self._order + 1)
 
 
@@ -173,7 +174,6 @@ class ManyHypercubeCode(CSSCode):
 
         code: CSSCode
         if level == 1:
-            # construct a [6, 4, 2] Iceberg code
             code = IcebergCode(6)
             super().__init__(code.code_x, code.code_z)
             self._is_subsystem_code = False  # known by construction

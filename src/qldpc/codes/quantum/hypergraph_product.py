@@ -48,71 +48,24 @@ FieldOrRingArray = TypeVar("FieldOrRingArray", galois.FieldArray, abstract.RingA
 class HGPCode(CSSCode):
     """Hypergraph product code.
 
-    A hypergraph product code AB is constructed from the parity check matrices of two classical
-    codes, A and B.
-
-    Consider the following:
-
-    - Code A has 3 data and 2 check bits.
-    - Code B has 4 data and 3 check bits.
-
-    We represent data bits/qudits by circles (○) and check bits/qudits by squares (□).
-
-    Denote the Tanner graph of code C by G_C.  The nodes of G_AB can be arranged into a matrix.  The
-    rows of this matrix are labeled by nodes of G_A, and columns by nodes of G_B.  The matrix of
-    nodes in G_AB can thus be organized into four sectors::
-
-        ――――――――――――――――――――――――――――――――――
-          | ○ ○ ○ ○ | □ □ □ ← nodes of G_B
-        ――+―――――――――+――――――
-        ○ | ○ ○ ○ ○ | □ □ □
-        ○ | ○ ○ ○ ○ | □ □ □
-        ○ | ○ ○ ○ ○ | □ □ □
-        ――+―――――――――+――――――
-        □ | □ □ □ □ | ○ ○ ○
-        □ | □ □ □ □ | ○ ○ ○
-        ↑ nodes of G_A
-        ――――――――――――――――――――――――――――――――――
-
-    We identify each sector by two bits.
-    In the example above:
-
-    - sector (0, 0) has 3×4=12 data qudits
-    - sector (0, 1) has 3×3=9 check qudits
-    - sector (1, 0) has 2×4=8 check qudits
-    - sector (1, 1) has 2×3=6 data qudits
-
-    Edges in G_AB are inherited across rows/columns from G_A and G_B.  For example, if rows r_1 and
-    r_2 share an edge in G_A, then the same is true in every column of G_AB.
-
-    By default, the check qudits in sectors...
-
-    - (1, 0) of G_AB measure X-type operators, and
-    - (0, 1) of G_AB measure Z-type operators.
-
-    This class contains two equivalent constructions of an HGPCode:
-
-    - A construction based on Tanner graphs (as discussed above).
-    - A construction based on check matrices, as originally introduced in arXiv:0903.0566.
-
-    The latter construction is less intuitive, but more efficient.
-
-    The parity check matrices of the hypergraph product code are::
+    The hypergraph product of two classical codes, with parity check matrices ``H1`` and ``H2``, has
+    the parity check matrices::
 
         matrix_x = [ H1 ⨂ In2, Im1 ⨂ H2.T]
         matrix_z = [-In1 ⨂ H2, H1.T ⨂ Im2]
 
-    Here ``H1`` and ``H2`` are the parity check matrices of ``code_a`` and ``code_b``, and
-    ``I[m/n][1/2]`` are identity matrices, with ``(m1, n1) = H1.shape`` and ``(m2, n2) = H2.shape``.
-
-    A minus sign in one sector of matrix_x or matrix_z is necessary to satisfy CSS code requirements
-    with nonbinary fields.  The placement of this sign is chosen for consistency with the tensor
+    Here ``I[m/n][1/2]`` are identity matrices, with ``(m1, n1) = H1.shape`` and ``(m2, n2) =
+    H2.shape``.  The minus sign, which matters only over nonbinary fields, follows the tensor
     product of chain complexes.
 
+    The qudits and checks of this code are pairs of nodes of the Tanner graphs of the two classical
+    codes.  A pair belongs to the sector ``(a, b)``, where ``a`` is 1 if its first node is a check
+    and 0 if it is a bit, and likewise ``b`` for its second node.  The qudits are the pairs in
+    sector ``(0, 0)`` followed by those in sector ``(1, 1)``.  The X-type checks are the pairs in
+    sector ``(1, 0)``, and the Z-type checks are those in sector ``(0, 1)``.
+
     If ``H1`` and ``H2`` have ranks ``r1`` and ``r2``, the hypergraph product code encodes
-    ``(n1 - r1) (n2 - r2) + (m1 - r1) (m2 - r2)`` logical qudits: the product of the dimensions of
-    the seed codes, plus that of their transpose codes, whose parity check matrices are ``H1.T`` and
-    ``H2.T`` (arXiv:0903.0566).
+    ``(n1 - r1) (n2 - r2) + (m1 - r1) (m2 - r2)`` logical qudits.
 
     References:
 
@@ -121,13 +74,6 @@ class HGPCode(CSSCode):
     - https://arxiv.org/abs/1202.0928
     - https://arxiv.org/abs/2202.01702
     - https://www.youtube.com/watch?v=iehMcUr2saM
-
-    Syndrome extraction, canonical logical operators, and exact distances additionally follow:
-
-    - https://arxiv.org/abs/2109.14609
-    - https://arxiv.org/abs/2204.10812
-    - https://arxiv.org/abs/2502.07150
-    - https://arxiv.org/abs/2308.15520
     """
 
     code_a: ClassicalCode
@@ -178,11 +124,7 @@ class HGPCode(CSSCode):
 
     @functools.cached_property
     def dimension(self) -> int:
-        """The number of logical qudits encoded by this code.
-
-        Unless known from logical operators, it is computed from the dimensions and parity check
-        ranks of the seed codes (see the class docstring).
-        """
+        """The number of logical qudits encoded by this code (see the class docstring)."""
         if self._dimension is not None:
             return self._dimension
         return self.code_a.dimension * self.code_b.dimension + (
@@ -496,10 +438,11 @@ class CRCode(HGPCode):
 class SHPCode(CSSCode):
     """Subsystem hypergraph product code.
 
-    A subsystem hypergraph product code (SHPCode) is constructed from two classical codes.  Unlike
-    the ordinary hypergraph product code, an SHPCode depends only on the actual classical codes it
-    is built from; in particular, an SHPCode does not depend on the choice of parity check matrices
-    for the underlying classical codes.
+    The subsystem hypergraph product of two classical codes, with parity check matrices ``H1`` and
+    ``H2``, has the gauge operators ``matrix_x = H1 ⨂ In2`` and ``matrix_z = In1 ⨂ H2``, where
+    ``In1`` and ``In2`` are identity matrices whose sizes are the block lengths of the classical
+    codes.  Unlike a hypergraph product code, it depends only on the classical codes, not on their
+    parity check matrices.
 
     If the classical generating codes of an SHPCode have code parameters ``[n1, k1, d1]`` and
     ``[n2, k2, d2]``, the SHPCode has parameters ``[n1 n2, k1 k2, min(d1, d2)]``, where the distance
@@ -548,11 +491,7 @@ class SHPCode(CSSCode):
 
     @functools.cached_property
     def dimension(self) -> int:
-        """The number of logical qudits encoded by this code.
-
-        Unless known from logical operators, it is the product of the dimensions of the seed codes
-        (see the class docstring).
-        """
+        """The number of logical qudits encoded by this code (see the class docstring)."""
         if self._dimension is not None:
             return self._dimension
         return self.code_a.dimension * self.code_b.dimension
@@ -636,10 +575,8 @@ class BaconShorCode(SHPCode):
 class SHYPSCode(SHPCode):
     """Subsystem hypergraph product simplex (SHYPS) code.
 
-    Subsystem hypergraph product codes naturally inherit the automorphisms (symmetries) of the
-    classical codes that they are built from.  The SHYPSCode is built from classical SimplexCodes
-    that have a very large automorphism group, which gives SHYPSCodes a large set of
-    SWAP-transversal Clifford operations.
+    A SHYPSCode is the subsystem hypergraph product of two classical SimplexCodes.  The large
+    automorphism groups of simplex codes give SHYPS codes many SWAP-transversal Clifford operations.
 
     References:
 
@@ -680,26 +617,18 @@ def _check_same_ring(matrix_a: FieldOrRingArray, matrix_b: FieldOrRingArray) -> 
 class DistanceBalancedCode(CSSCode):
     """Distance-balanced code, obtained from a CSS code and a classical code.
 
-    If the parity checks of a classical code are linearly independent, distance balancing with this
-    code multiplies the X-distance or Z-distance of a CSS code by the distance of the classical
-    code, while preserving the other distance of the CSS code.  If ``pauli`` is X, the CSS code
-    defines a chain complex ``C_2 --[H_X.T]--> C_1 --[H_Z]--> C_0`` and the classical code defines a
-    chain complex ``D_1 --[H]--> D_0``, where ``H_X``, ``H_Z``, and ``H`` are parity-check matrices.
-    The distance-balanced code then has Z-type checks, qudits, and X-type checks in degrees 1, 2,
-    and 3 of the tensor product ``C ⨂ D``.  If ``pauli`` is Z, the roles of X and Z are exchanged.
+    If ``pauli`` is X, the CSS code defines a chain complex ``C_2 --[H_X.T]--> C_1 --[H_Z]--> C_0``
+    and the classical code defines a chain complex ``D_1 --[H]--> D_0``, where ``H_X``, ``H_Z``,
+    and ``H`` are parity-check matrices.  The distance-balanced code then has Z-type checks, qudits,
+    and X-type checks in degrees 1, 2, and 3 of the tensor product ``C ⨂ D``.  If ``pauli`` is Z,
+    the roles of X and Z are exchanged.
 
     Suppose that ``pauli`` is X, that the CSS code has parameters ``[[n, k, (d_X, d_Z)]]`` and
     ``m_X = len(H_X)`` X-type checks, and that the classical code has parameters ``[n_C, k_C, d_C]``
-    and ``m_C = len(H)`` checks.  The distance-balanced code then has ``n * n_C + m_X * m_C``
-    qudits.  The homology ``H_k`` of a chain complex in degree ``k`` consists of the cycles in
-    degree ``k`` modulo boundaries.  The X-type logical operators of the CSS code, modulo
-    stabilizers, form ``H_1(C)``, those of the distance-balanced code form ``H_2(C ⨂ D)``, and the
-    code words of the classical code form ``H_1(D)``.  The Künneth formula identifies ``H_2(C ⨂ D)``
-    with ``H_1(C) ⨂ H_1(D) ⊕ H_2(C) ⨂ H_0(D)``, where ``H_2(C)`` and ``H_0(D)`` have dimensions
-    ``m_X - rank(H_X)`` and ``m_C - rank(H)``.  The distance-balanced code therefore has
-    ``k * k_C + (m_X - rank(H_X)) * (m_C - rank(H))`` logical qudits.  If the rows of ``H`` are
-    linearly independent, ``H_0(D)`` vanishes, so the distance-balanced code has ``k * k_C`` logical
-    qudits, and if this number is nonzero, it has distances ``(d_X * d_C, d_Z)``.
+    and ``m_C = len(H)`` checks.  By the Künneth formula, the distance-balanced code then has
+    ``n * n_C + m_X * m_C`` qudits and ``k * k_C + (m_X - rank(H_X)) * (m_C - rank(H))`` logical
+    qudits.  If the rows of ``H`` are linearly independent and ``k * k_C`` is nonzero, it has
+    distances ``(d_X * d_C, d_Z)``.
 
     Args:
         code: The CSS code, which must not be a subsystem code.

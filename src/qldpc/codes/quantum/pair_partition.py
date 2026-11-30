@@ -33,56 +33,17 @@ class PairPartitionCode(CSSCode):
 
     Here ``e_{il}`` and ``d_{jl}`` are the entries of the integer arrays ``exponents_x`` and
     ``exponents_z``, and ``P`` is ``lift_size``.  The CPM ``C(s)`` has the nonzero entry of its row
-    ``r`` in column ``r - s`` (mod ``P``).  It is therefore the lift of ``x**s`` in the group
-    algebra ``F_2[Z_P]``, where ``x`` generates the cyclic group ``Z_P``.  The code has ``L * P``
-    qubits and ``J * P`` parity checks of each type.  Every parity check has weight ``L``, and every
-    qubit is addressed by ``J`` parity checks of each type.  Qubit ``l * P + r`` is qubit ``r`` of
-    block column ``l``.  The repositories in the references below interleave block columns instead,
-    which permutes qubits.
+    ``r`` in column ``r - s`` (mod ``P``), so it is the lift of ``x**s`` in the group algebra
+    ``F_2[Z_P]``, where ``x`` generates the cyclic group ``Z_P``.  The code has ``L * P`` qubits
+    and ``J * P`` parity checks of each type, each of weight ``L``.  Qubit ``l * P + r`` is qubit
+    ``r`` of block column ``l``.  The repositories in the references below interleave block columns
+    instead, which permutes qubits.
 
-    The parity check matrices are CPM lifts of the all-ones ``J x L`` base matrix, as in the
-    standard construction of quasi-cyclic LDPC codes.  The block of ``matrix_x @ matrix_z.T`` in
-    block row ``i`` and block column ``j`` is ``sum_l C(e_{il} - d_{jl})``.  Distinct CPMs have
-    disjoint supports, so this block vanishes over ``F_2`` if and only if the ``L`` block columns
-    of the parity check matrices split into pairs ``{u, v}`` that satisfy the paired-difference
-    equation ``d_{ju} - e_{iu} = d_{jv} - e_{iv}`` (mod ``P``).  The two CPMs of each pair then
-    coincide and cancel.  A ``J x J`` array of such pair partitions, one for each pair of block rows
-    ``(i, j)``, is called a pair-partition array.  PairPartitionCode.from_pair_partition_array
-    builds codes from a pair-partition array.
-
-    The relabelings ``e_{il} -> e_{il} + tau_l + alpha_i`` and ``d_{jl} -> d_{jl} + tau_l + beta_j``
-    preserve the paired-difference equations, and change the code only by permuting qubits and
-    parity checks.  Two further properties of the exponents are heuristics for better
-    belief-propagation decoding.  The first is the absence of 4-cycles in the Tanner graphs of
-    ``matrix_x`` and ``matrix_z`` (see PairPartitionCode.has_4_cycles).  The second is
-    mixed-distinctness, which makes every X-type check overlap every Z-type check on zero or two
-    qubits (see PairPartitionCode.is_mixed_distinct).
-
-    Translating every block column of qubits by the same cyclic shift maps the checks of each type
-    onto themselves.  The Brouwer-Zimmermann and connected-cluster searches of exact distances use
-    these translations, together with any symmetries of the code that the optional pybliss package
-    finds, to search less.
-
-    PairPartitionCode does not record a code distance.  The ``[[276, 98, 14]]`` code below has
-    ``(J, L, P) = (4, 12, 23)``, and is instance ``qc_276_98_14`` in the repository of
-    arXiv:2607.14091.  Its distance of 14 is taken from the references, rather than computed::
-
-        from qldpc import codes
-
-        exponents_x = [
-            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-            [0, 10, 16, 12, 20, 9, 6, 11, 2, 5, 21, 22],
-            [0, 7, 20, 11, 3, 12, 2, 22, 14, 19, 13, 6],
-            [0, 19, 17, 4, 2, 21, 12, 10, 18, 3, 11, 9],
-        ]
-        exponents_z = [
-            [0, 11, 18, 6, 13, 1, 0, 11, 18, 6, 13, 1],
-            [0, 12, 7, 22, 19, 10, 7, 10, 12, 19, 0, 22],
-            [0, 5, 6, 1, 4, 11, 1, 0, 4, 5, 11, 6],
-            [0, 8, 22, 21, 12, 20, 12, 22, 0, 20, 21, 8],
-        ]
-        code = codes.PairPartitionCode(exponents_x, exponents_z, lift_size=23)
-        assert (code.num_qubits, code.dimension) == (276, 98)
+    The code is CSS-orthogonal if and only if, for every pair ``(i, j)`` of block rows, the ``L``
+    block columns split into pairs ``{u, v}`` that satisfy the paired-difference equation
+    ``d_{ju} - e_{iu} = d_{jv} - e_{iv}`` (mod ``P``).  A ``J x J`` array of such pair partitions is
+    a pair-partition array, from which PairPartitionCode.from_pair_partition_array builds codes.
+    PairPartitionCode does not record a code distance.
 
     References:
 
@@ -101,8 +62,8 @@ class PairPartitionCode(CSSCode):
         promise_equal_distance_xz: Passed to CSSCode: a promise, which is not verified, that the
             X-distance and Z-distance of this code are equal.  Default: False.
         skip_validation: If True, skip the check that ``matrix_x @ matrix_z.T == 0``.  If the
-            exponents then violate CSS orthogonality, the result is a subsystem code.  Structural
-            input validation is performed regardless.  Default: False.
+            exponents then violate CSS orthogonality, the result is a subsystem code.  Default:
+            False.
     """
 
     exponents_x: npt.NDArray[np.int_]
@@ -177,13 +138,8 @@ class PairPartitionCode(CSSCode):
     def is_mixed_distinct(self) -> bool:
         """Does every X-type check overlap every Z-type check on at most two qubits?
 
-        The X-type check in row ``r`` of block row ``i`` and the Z-type check in row ``r'`` of block
-        row ``j`` overlap in block column ``l`` exactly when ``d_{jl} - e_{il} = r' - r`` (mod
-        ``P``).  If the code is CSS-orthogonal, every such overlap has an even size, so this method
-        is equivalent to the mixed-distinctness condition of arXiv:2609.30069: distinct pairs
-        ``{u, v}`` in each pair partition of a pair-partition array have distinct differences
-        ``d_{ju} - e_{iu}``.  Mixed-distinctness reduces the number of 4-cycles that alternate
-        between X-type and Z-type checks.
+        For a CSS-orthogonal code, this is the mixed-distinctness condition of arXiv:2609.30069,
+        which reduces the number of 4-cycles that alternate between X-type and Z-type checks.
         """
         for row_x in self.exponents_x:
             for row_z in self.exponents_z:
@@ -207,15 +163,16 @@ class PairPartitionCode(CSSCode):
         ``d_{ju} - e_{iu} = d_{jv} - e_{iv}`` over ``F_P`` on the exponents of a PairPartitionCode,
         and every solution defines a valid CSS code (see help(qldpc.codes.PairPartitionCode)).
 
-        As in arXiv:2609.30069, this method requires a prime lift size ``P``, so that it can solve
-        the equations over the field ``F_P``.  Codes with a composite lift size can be constructed
-        by passing exponents to PairPartitionCode directly.
+        This method requires a prime lift size ``P``, so that it can solve the equations over the
+        field ``F_P``.  Codes with a composite lift size can be constructed by passing exponents to
+        PairPartitionCode directly.
 
-        The relabelings in help(qldpc.codes.PairPartitionCode) account for ``2 * J + L - 1``
-        dimensions of the solution space.  If ``fix_gauge`` is True, this method removes them by
-        imposing ``e_{0l} = 0`` for all ``l`` (as in arXiv:2609.30069), ``e_{i0} = 0`` for all
-        ``i``, and ``d_{j0} = 0`` for all ``j``.  Every solution is then related by a relabeling to
-        exactly one gauge-fixed solution.
+        The relabelings ``e_{il} -> e_{il} + tau_l + alpha_i`` and ``d_{jl} -> d_{jl} + tau_l +
+        beta_j`` preserve the paired-difference equations, and change the code only by permuting
+        qubits and parity checks.  If ``fix_gauge`` is True, this method removes the ``2 * J + L -
+        1`` dimensions of the solution space that they account for, by imposing ``e_{0l} = 0`` for
+        all ``l``, ``e_{i0} = 0`` for all ``i``, and ``d_{j0} = 0`` for all ``j``.  Every solution
+        is then related by a relabeling to exactly one gauge-fixed solution.
 
         Args:
             matchings: A ``J x J`` pair-partition array.
@@ -284,11 +241,8 @@ class PairPartitionCode(CSSCode):
         solve_pair_partition_array are ``coefficients``.  If ``coefficients`` is None, this method
         builds a uniformly random member instead.
 
-        Every member of a family is CSS-orthogonal, but its girth, dimension, and distance depend on
-        the member.  The code search of arXiv:2609.30069 samples random members, and rejects those
-        with 4-cycles (see PairPartitionCode.has_4_cycles) or without mixed-distinctness (see
-        PairPartitionCode.is_mixed_distinct).  Often most members are rejected, especially when
-        ``P`` is small.
+        Every member of a family is CSS-orthogonal, but its dimension, distance, and Tanner-graph
+        4-cycles (see PairPartitionCode.has_4_cycles) depend on the member.
 
         Args:
             matchings: A ``J x J`` pair-partition array (see solve_pair_partition_array).

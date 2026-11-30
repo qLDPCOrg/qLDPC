@@ -25,76 +25,29 @@ from .two_block import _get_abelian_block_translations
 class LPCode(CSSCode):
     """Lifted product code.
 
-    A lifted product code is essentially the same as a hypergraph product code, except that the
-    parity check matrices are RingArrays, or matrices whose entries are members of a ring over a
-    finite field ``F_q``, such as a group algebra.  Each of these entries can be "lifted" to a
-    matrix over ``F_q``, in which case the RingArray is interpreted as a block matrix; this is
-    called "lifting" the RingArray.
+    A lifted product code is the hypergraph product code (see :class:`qldpc.codes.HGPCode`) of two
+    RingArrays, which are matrices whose entries belong to a ring over a finite field, such as a
+    group algebra.  The parity check matrices of the code are the lifts of the resulting RingArrays,
+    in which every entry becomes a block of a matrix over the field (see
+    :meth:`qldpc.abstract.RingArray.lift`).
 
     The ring must satisfy the following requirements:
 
-    1. The ring is commutative or a group algebra, since ``abstract.kron`` implements the Kronecker
-       product over a noncommutative ring only for group algebras.
+    1. The ring is commutative or a group algebra.
     2. The group of a noncommutative group algebra uses the default lift, its regular
-       representation.  Lifting a Kronecker product over a noncommutative group algebra needs lifts
-       with ``right=True``, which a noncommutative group has only with its default lift.
+       representation.
     3. The ring has an involution (see ``Ring.has_involution``).
 
     LPCode raises a NotImplementedError if requirement 1 fails, and otherwise a ValueError if
-    requirement 2 or 3 fails.  If the involution of the ring transposes lifts, the X and Z checks
-    commute.  Otherwise, LPCode verifies that they commute, and raises a ValueError if they do not.
-    The involution of a ``MatrixRing`` transposes lifts, as does that of a group algebra whose group
+    requirement 2 or 3 fails.  If the involution of the ring does not transpose lifts, LPCode
+    verifies that the X and Z checks commute, and raises a ValueError if they do not.  The
+    involution of a ``MatrixRing`` transposes lifts, as does that of a group algebra whose group
     members lift to orthogonal matrices, such as permutation matrices.
 
-    If ``set_logicals`` is True, an LPCode sets its canonical logical line operators.  These
-    operators need a group algebra whose group order is not divisible by the field characteristic,
-    or seed matrices that split at trailing pivot blocks over a ring whose involution transposes
-    lifts.  See ``get_canonical_logical_line_ops`` for these conditions.  Lifted products of binary
-    codes over groups of even order are common but often fail both conditions, so ``set_logicals``
-    defaults to False.  If it is True for matrices that fail both conditions, a ValueError is
-    raised.  A ValueError is also raised if these operators are invalid, which can happen for a
-    group algebra whose involution does not transpose lifts.
-
-    If the ring is the group algebra of an abelian group whose members lift to permutation matrices,
-    translating every block of qudits by the same group member maps the checks of each type onto
-    themselves, so LPCode.get_known_permutation_automorphism_group includes these translations.
-
-    As an example, the lift-connected surface code in Eq. (2) of https://arxiv.org/pdf/2401.02911v2
-    can be constructed by::
-
-        import numpy as np
-        from qldpc.abstract import CyclicGroup, GroupRing, RingArray
-        from qldpc.codes import RepetitionCode, LPCode
-
-        num_copies = 5  # the number of surface codes to stitch together
-        group = CyclicGroup(num_copies)
-        x = group.generators[0]  # generator of the cyclic group
-
-        # stitch together small surface codes by hand
-        ring = GroupRing(group)
-        rep_matrix = RingArray.build([[1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 1, 1]], ring)
-        int_matrix = RingArray.build([[0, x, 0, 0], [0, 0, x, 0], [0, 0, 0, x]], ring)
-        code = LPCode(rep_matrix + int_matrix)
-
-        # stitch together larger surface codes
-        dist = 10  # distance of the individual surface codes
-        rep_matrix = RingArray.build(RepetitionCode(dist).matrix, ring)
-        int_matrix = RingArray.build(np.zeros((dist - 1, dist), dtype=int), ring)
-        for row in range(len(int_matrix)):
-            int_matrix[row, row + 1] = x
-        code = LPCode(rep_matrix + int_matrix)
-
-    Notes:
-
-    - A lifted product code with ``RingArray`` instances of size ``1×1`` is a two-block code, and a
-      two-block group-algebra code if the ring is a group algebra.  If the ring is the algebra of a
-      cyclic group, the resulting lifted product code is a generalized bicycle code.
-    - A lifted product code with ``RingArray`` instances whose entries get lifted to ``1×1``
-      matrices is a hypergraph product code built from the lifted ``RingArray`` instances.
-    - One way to get an ``LPCode``: take a classical code with parity check matrix ``H`` and
-      multiply it by a diagonal matrix ``D = diag(a_1, a_2, ... a_n)``, where all ``{a_j}`` are
-      elements of the ring.  The ``RingArray`` ``P = H @ D`` can then be used for one of the
-      ``RingArray`` inputs of an ``LPCode``.
+    If ``set_logicals`` is True, an LPCode sets its canonical logical line operators, and raises a
+    ValueError if it cannot (see ``get_canonical_logical_line_ops``).  Lifted products of binary
+    codes over groups of even order often fail the conditions for these operators, so
+    ``set_logicals`` defaults to False.
 
     References:
 
@@ -161,44 +114,25 @@ class LPCode(CSSCode):
 
         1. Semisimple route, for group algebras whose group order the field characteristic does
            not divide.  This route lifts the operators of ``get_canonical_ring_logical_line_ops``,
-           which use semisimple Howell normal forms.  These operators assume that the involution of
-           the ring transposes lifts.  This route takes precedence wherever it applies, even for
-           seed matrices that also fit the split route.
+           and assumes that the involution of the ring transposes lifts.  It takes precedence
+           wherever it applies.
         2. Split route, for seed matrices ``matrix_a`` and ``matrix_b`` that split at trailing
            pivot blocks (defined below), following Appendix B of https://arxiv.org/abs/2607.28795v2.
            This route is for any other ring that meets the requirements on the ring of an
            ``LPCode``, and whose involution transposes lifts.
 
-        Let ``matrix_a`` and ``matrix_b`` have shapes ``(ma, na)`` and ``(mb, nb)``, and let ``d``
-        be the size of lifted blocks.  The first block of qudits, which is sector (0, 0), is a grid
-        of cells ``(i, j, g)``, where ``i`` indexes the columns of ``matrix_a``, ``j`` indexes the
-        columns of ``matrix_b``, and ``g`` indexes the coordinates of a lifted block.  A line of
-        qudits is a row (fixed ``i``) or a column (fixed ``j``) of this grid.  Write
+        Let ``matrix_a`` and ``matrix_b`` have shapes ``(ma, na)`` and ``(mb, nb)``, and write
         ``matrix_a = [A_free | A_pivot]`` and ``matrix_b = [B_free | B_pivot]``, where the square
-        pivot blocks are the last ``ma`` and ``mb`` columns.  A cell is free if its ``i`` and ``j``
-        index free columns, and a pivot cell otherwise.  The seed matrices split at these pivot
-        blocks if the lifts of the pivot blocks are invertible in the actions that the code uses on
-        lines of qudits, where ``I`` is an identity matrix: ``A_pivot`` as in ``kron(matrix_a, I)``,
-        and ``B_pivot`` as in ``kron(I, matrix_b)``.  This condition generalizes the square
-        invertibility condition of Definition 16 in arXiv:2607.28795v2 to other rings, lifts, and
-        square seed matrices, with the pivot columns last.  Over a noncommutative group algebra,
-        these actions multiply from the left and from the right, and a ring matrix can be
-        invertible in one action but not the other.
-
-        The split route builds one pair of operators for each free column ``i`` of ``matrix_a``,
-        free column ``j`` of ``matrix_b``, and coordinate ``g`` of a lifted block.  The X operator
-        lies on row ``i`` of the grid, and the Z operator lies on column ``j``.  On the free cells
-        of its line, each operator is the unit vector at ``(i, j, g)``, and its values on pivot
-        cells solve the checks.  For these ``(na - ma) * (nb - mb) * d`` pairs,
-        ``logical_ops_x @ logical_ops_z.T`` is the identity.  These pairs span all logical
-        operators because the involution of the ring transposes lifts.  Without this property, a
-        subsystem lifted product can encode more logical qudits, so the split route declines such
-        rings.  This route recognizes only trailing pivot blocks, so seed matrices with invertible
-        pivot blocks elsewhere need their columns reordered first.
+        pivot blocks are the last ``ma`` and ``mb`` columns.  The seed matrices split at these pivot
+        blocks if the lifts of the pivot blocks are invertible as they act in the code, where ``I``
+        is an identity matrix: ``A_pivot`` as in ``kron(matrix_a, I)``, and ``B_pivot`` as in
+        ``kron(I, matrix_b)``.  Seed matrices with invertible pivot blocks elsewhere need their
+        columns reordered first.  The split route builds ``(na - ma) * (nb - mb) * d`` pairs of
+        operators, where ``d`` is the size of lifted blocks, and ``logical_ops_x @ logical_ops_z.T``
+        is the identity.
 
         For matrices that fit neither route, this method raises a NotImplementedError if either
-        ring is not a group algebra, and otherwise a ValueError, such as for matrices over
-        different rings or for a group algebra whose group order the field characteristic divides.
+        ring is not a group algebra, and otherwise a ValueError.
         """
         # the split route declines semisimple group algebras, so the semisimple route takes
         # precedence
@@ -290,35 +224,9 @@ class LPCode(CSSCode):
 class SLPCode(CSSCode):
     """Subsystem lifted product code.
 
-    The subsystem lifted product code is a lifted version of the subsystem hypergraph product code.
-    That is, the SLPCode is to the SHPCode what the LPCode is to the HGPCode.  See
-    help(qldpc.codes.LPCode) for additional information.  The ring of an SLPCode must satisfy
-    requirements 1 and 2 of an LPCode.  ``set_logicals`` is as for :class:`LPCode`.  As for an
-    LPCode, SLPCode.get_known_permutation_automorphism_group includes the translations of every
-    block of qudits by the same group member if the ring is the group algebra of an abelian group
-    whose members lift to permutation matrices.
-
-    As an example, the SLPCode in example 1 on page 6 of https://arxiv.org/pdf/2404.18302v1 can be
-    constructed by::
-
-        from qldpc.abstract import CyclicGroup, GroupRing, RingArray
-        from qldpc.codes import SLPCode
-
-        group = CyclicGroup(2)
-        ring = GroupRing(group)
-        x = ring.generators[0]  # generator of the cyclic group
-        matrix = RingArray.build([[1, x, x], [x, x, 1]], ring)  # Eq. 21 of arXiv:2404.18302v1
-        code = SLPCode(matrix)
-        assert code.get_code_params() == (18, 4, 2)
-
-    while the SLPCode in example 2 is::
-
-        group = CyclicGroup(3)
-        ring = GroupRing(group)
-        x = ring.generators[0]    # generator of the cyclic group, as a member of the ring
-        matrix = RingArray([[ring.one + x + x**2, ring.one + x, x]])  # Eq. 23 of arXiv:2404.18302v1
-        code = SLPCode(matrix)
-        assert code.get_code_params() == (27, 12, 2)
+    The subsystem lifted product code is to the SHPCode what the LPCode is to the HGPCode.  The
+    ring of an SLPCode must satisfy requirements 1 and 2 of an :class:`LPCode`, and
+    ``set_logicals`` is as for an LPCode.
 
     References:
 
