@@ -26,9 +26,8 @@ from ..noise_model import NoiseModel, as_noiseless_circuit
 from ..transforms import with_remapped_qubits
 from .syndrome_measurement import SyndromeMeasurementStrategy, _validate_syndrome_qubit_ids
 
-# Scrappy type to represent a schedule of two-qubit gates: A list whose t-th entry is a list of
-# gates to apply at time t.  For the purposes of this schedule, a "gate" is just an ordered pair of
-# target qubits.
+# A schedule of two-qubit gates: a list whose t-th entry lists the gates to apply at time t, each as
+# an ordered pair of target qubits.
 _GateSchedule = list[list[tuple[int, int]]]
 
 # default decoder used to estimate logical error rates while searching for a measurement schedule
@@ -56,14 +55,15 @@ class AlphaSyndrome(SyndromeMeasurementStrategy):
     The MCTS requires building and simulating noisy evaluation circuits, which naturally
     requires defining a noise model.  Computing a logical error rate, in turn, requires
     specifying a decoder.  These are provided by the ``noise_model`` and ``decoder`` arguments
-    described below.
+    described below.  The syndrome measurement circuit that this strategy returns is noiseless.
 
     Args:
-        noise_model: The noise model to append to the syndrome measurement circuit.
+        noise_model: The noise model of the evaluation circuits that estimate logical error rates.
         decoder: The decoder that Sinter will use to compute logical error rates.  If this
             argument is a string, it must be a decoder name recognized by Sinter, such as
-            "pymatching" or "fusion_blossom".  A qLDPC decoder input, such as the specification
-            ``decoders.bp_osd()``, is wrapped in ``decoders.SinterDecoder(decoder=decoder)``.
+            "pymatching" or "fusion_blossom".  A ``sinter.Decoder`` is used as it is.  A qLDPC
+            decoder input, such as the specification ``decoders.bp_osd()``, is wrapped in
+            ``decoders.SinterDecoder(decoder=decoder)``.  Default: ``decoders.SinterDecoder()``.
         iters_per_step: Cumulative visit budget for each MCTS root as scheduling advances
             (default: 1000).  Existing subtree visits count toward this budget.
         shots_per_iter: Number of times to sample evaluation circuits (default: 10000).
@@ -403,8 +403,6 @@ class _TreeState:
         for gate, time in zip(self.gates, self.gate_to_time):
             if time is not None:
                 time_to_gates[time].append(gate)
-
-        # return a schedule of gates: a list whose t-th index is a list of gates to apply at time t
         return [time_to_gates[time] for time in sorted(time_to_gates.keys())]
 
 
