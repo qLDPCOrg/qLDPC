@@ -24,8 +24,10 @@ Prose style
   Split a sentence with stacked clauses, parenthetical asides, or chains of semicolons rather than compressing it.
   Lay out structure, cases, conventions, and steps point by point, as in a list, rather than in a dense paragraph.
 * Describe what code does, not how it used to work.
+  Mention an approach that the code rejected only where a reader needs it to make a choice or to interpret a result.
   Give readers a sense of what happens, and point to where details live rather than repeating or counting them.
-  Check that comments and docstrings match what the code does, and update them when the code changes.
+  List cases, options, or modules only where a reader can act on the list and no docstring, ``--help``, or table of contents gives it.
+  Check that prose, including what it implies, matches what the code does, and update it when the code changes.
 * In substantial scientific exposition, introduce a problem and explain why it matters before describing implementation details, and include background only where it helps intended readers.
 * Introduce or explicitly identify an object, quantity, or concept before using a definite reference or pronoun, and check that each such reference can mean only the one intended.
   A clear name or defining description is sufficient; identical wording need not appear earlier.
