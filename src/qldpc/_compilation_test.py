@@ -208,9 +208,17 @@ def test_outdated_cache_directories_unused_for_a_week_are_deleted(
 
 
 def test_importing_qldpc_deletes_outdated_cache_directories(tmp_path: Path) -> None:
-    """A fresh interpreter that imports qLDPC deletes an outdated directory of its compiled code."""
+    """A fresh interpreter that imports qLDPC deletes an outdated directory of its compiled code.
+
+    It keeps the directory if compilation is disabled.
+    """
     outdated = tmp_path / f"qldpc-{'0' * _compilation._HASH_LENGTH}"
     _make_outdated_directory(outdated, str(_compilation._PACKAGE_DIRECTORY.resolve()))
+    run_python(
+        "import qldpc",
+        env={"NUMBA_CACHE_DIR": str(tmp_path), _compilation.DISABLE_COMPILATION_VARIABLE: "1"},
+    )
+    assert outdated.exists()
     run_python("import qldpc", env={"NUMBA_CACHE_DIR": str(tmp_path)})
     assert not outdated.exists()
 

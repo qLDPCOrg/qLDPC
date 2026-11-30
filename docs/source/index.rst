@@ -26,7 +26,7 @@ Quickstart
 
    from qldpc import codes
 
-   # build the bivariate bicycle "gross code" with parameters [[144, 12, 12]], also codes.GrossCode()
+   # the [[144, 12, 12]] bivariate bicycle "gross code", which codes.GrossCode() also builds
    code = codes.BBCode({x: 12, y: 6}, x**3 + y + y**2, y**3 + x + x**2)
 
    print(code)                              # a human-readable summary of the code
@@ -37,9 +37,9 @@ Where to go next
 ----------------
 
 * `Library map <library_map.rst>`__ shows what each package does and how the packages connect.
-* `Exact-search performance and tuning <exact_search_tuning.rst>`__ says how many threads exact searches use and how to keep each on one thread when many run at once, and suggests what to try when exact distance searches or logical-operator counts are slow or memory-hungry.
+* `Exact-search performance and tuning <exact_search_tuning.rst>`__ suggests what to try when exact distance searches or logical-operator counts are slow or memory-hungry, and how to keep each search on one thread when many run at once.
 * `Decoders <decoders/index.rst>`__ explains how to choose and use a decoder, or use one of your own.
-* `Examples <examples/index.rst>`__ are notebooks of complete workflows.
+* `Examples <examples/index.rst>`__ walk from code construction through code-capacity and circuit-level simulations to exact fault-tolerance certificates.
 * The `qldpc` API reference documents every public class and function.
 * `Contributing <contributing/index.rst>`__ explains how to make a change and the standards that it must satisfy.
 * `Reviewing changes <contributing/reviewing.rst>`__ describes the maintainer workflow for reviewing changes.

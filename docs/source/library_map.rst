@@ -14,7 +14,7 @@ This page shows what each package of qLDPC does, how the packages connect, and w
    * - `qldpc.decoders <../../src/qldpc/decoders>`__
      - Decoders for parity-check matrices and Stim detector error models, including adapters for Sinter.
    * - `qldpc.circuits <../../src/qldpc/circuits>`__
-     - Stim circuits for encoding and memory experiments; noise models; fault-tolerance analysis; transversal gates.
+     - Stim circuits for encoding, memory experiments, and state-preparation diagnostics; noise models; sampled logical error and discard rates; fault-tolerance analysis; transversal gates.
    * - `qldpc.abstract <../../src/qldpc/abstract>`__
      - Groups and finite rings, with arrays and linear algebra over rings.
    * - `qldpc.objects <../../src/qldpc/objects>`__
@@ -22,7 +22,7 @@ This page shows what each package of qLDPC does, how the packages connect, and w
    * - `qldpc.math <../../src/qldpc/math.py>`__
      - Pauli strings as vectors of their X and Z parts, and linear algebra over finite fields.
    * - `qldpc.external <../../src/qldpc/external>`__
-     - Interfaces to GAP and the ``sqetch`` distance estimator.
+     - Interfaces to GAP, the ``sqetch`` distance estimator, and online sources of codes and groups.
    * - `qldpc.cache <../../src/qldpc/cache.py>`__
      - Caching of function results on disk.
    * - `qldpc.experimental <../../src/qldpc/experimental>`__
@@ -32,13 +32,38 @@ Some code constructors take groups and rings from `qldpc.abstract <../../src/qld
 Code-capacity estimates and some distance bounds use decoders from `qldpc.decoders <../../src/qldpc/decoders>`__.
 Circuit builders in `qldpc.circuits <../../src/qldpc/circuits>`__ make Stim circuits from binary codes.
 `qldpc.decoders <../../src/qldpc/decoders>`__ decodes the detector error models of these circuits, directly or through Sinter.
+For example, this estimates the logical error rate of a memory experiment with Sinter:
+
+.. code-block:: python
+
+   import sinter
+
+   from qldpc import circuits, codes, decoders
+   from qldpc.objects import Pauli
+
+   code = codes.SurfaceCode(3)
+   noise_model = circuits.DepolarizingNoiseModel(1e-3)
+   circuit = circuits.get_memory_experiment(
+       code, basis=Pauli.Z, num_rounds=3, noise_model=noise_model
+   )
+   sinter_decoder = decoders.SinterDecoder(decoder=decoders.mwpm())
+   (stats,) = sinter.collect(
+       tasks=[sinter.Task(circuit=circuit, decoder="mwpm")],
+       custom_decoders={"mwpm": sinter_decoder},
+       num_workers=1,
+       max_shots=1000,
+   )
+   logical_error_rate = stats.errors / stats.shots
+
 Constructors that look up named or published data, such as `qldpc.codes.ClassicalCode.from_name`, `qldpc.codes.QuditCode.from_qecdb_id`, and `qldpc.abstract.Group.from_name`, get it through `qldpc.external <../../src/qldpc/external>`__, which may run GAP or download the data.
-Permutation automorphism groups of classical codes, which transversal-gate searches use, also come through it, and some distance bounds run GAP or ``sqetch`` through it.
+Permutation automorphism groups of classical codes, which transversal-gate searches use, also come through `qldpc.external <../../src/qldpc/external>`__.
+Some distance bounds run GAP or ``sqetch`` through it.
 `qldpc.cache <../../src/qldpc/cache.py>`__ keeps the results of these lookups, and of some other slow computations, on disk.
 
 To read more:
 
 * `qLDPC basics <examples/basics.ipynb>`__ builds classical, CSS, and subsystem codes from matrices.
+* `Exact-search performance and tuning <exact_search_tuning.rst>`__ says how many threads exact searches use, and what to try when they are slow or memory-hungry.
 * The `decoder guide <decoders/index.rst>`__ explains how to choose and use decoders.
 * The `logical-error-rate examples <examples/index.rst#examples-logical-error-rates>`__ show code-capacity and circuit-level workflows.
 * The other `examples <examples/index.rst>`__ cover noise models, transversal gates, lattice surgery, and more.

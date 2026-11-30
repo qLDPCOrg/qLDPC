@@ -23,12 +23,12 @@ Circuit tools currently only support binary codes.
 - **Code families.**
   Construct surface, toric, hypergraph-product, lifted-product, bivariate-bicycle, quantum Tanner, and many other code families, as well as classical codes such as Hamming and Reed-Muller codes.
 - **Distance calculations.**
-  Compute exact distances of binary codes with an [optimized Brouwer-Zimmermann search](src/qldpc/codes/distance/brouwer_zimmermann.md) or a [connected-cluster search](src/qldpc/codes/distance/connected_cluster.md), which can be much faster on quantum codes with sparse checks.
+  Compute exact distances of binary codes with an [optimized Brouwer-Zimmermann search](https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/codes/distance/brouwer_zimmermann.md) or a [connected-cluster search](https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/codes/distance/connected_cluster.md), which can be much faster on quantum codes with sparse checks.
   Bound code distance using [QDistRnd](https://arxiv.org/abs/2308.15140) or [`sqetch`](https://github.com/a7b/yarn/tree/main/sqetch).
 - **Code structure and analysis.**
   Work with check matrices, Tanner graphs, canonical logical operators, subsystem gauge operators, and code-capacity error estimates.
 - **Circuits and decoding workflows.**
-  Build memory experiments, encoding circuits, and noise models; decode with Sinter; compute exact fault distances and certify bounded fault propagation; or search for transversal Clifford gates.
+  Build memory experiments, encoding circuits, noise models, and state-preparation diagnostics; decode with Sinter or sliding-window decoders; compute exact fault distances and certify bounded fault propagation; or search for transversal Clifford gates.
 - **Algebraic tools.**
   Work with finite groups, rings, and chain complexes, with optional GAP integration.
 
@@ -41,7 +41,7 @@ from sympy.abc import x, y
 
 from qldpc import codes
 
-# The [[144, 12, 12]] bivariate bicycle "gross code", also codes.GrossCode().
+# the [[144, 12, 12]] bivariate bicycle "gross code", which codes.GrossCode() also builds
 code = codes.BBCode({x: 12, y: 6}, x**3 + y + y**2, y**3 + x + x**2)
 
 print(code)
@@ -106,7 +106,7 @@ qLDPC is research software.
 - Circuits returned by `get_encoding_circuit` are not fault-tolerant.
   Fault-tolerant encoding is tracked in [issue #327](https://github.com/qLDPCOrg/qLDPC/issues/327).
 - Exact distance calculations, fault-tolerance certificates, and transversal-gate searches can take exponential time.
-  [Exact-search performance and tuning](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/exact_search_tuning.rst) suggests what to try when they are slow.
+  [Exact-search performance and tuning](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/exact_search_tuning.rst) suggests what to try when exact distance searches, logical-operator counts, or fault-tolerance certificates are slow, and how to keep each search on one thread when many run at once.
 - Features that use GAP may run GAP as a separate process, access the network, copy text to the clipboard, or ask on standard input, such as before installing a GAP package.
 - Code lookups such as `QuditCode.from_qecdb_id` access online resources and cache results on disk; pass `refresh=True` to fetch the latest data.
 - Everything under `qldpc.experimental` has an unstable public API and may change without deprecation, so pin the qLDPC version if you depend on it.

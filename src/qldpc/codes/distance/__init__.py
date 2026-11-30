@@ -45,13 +45,14 @@ matrices, and a single vector is one row.  A Pauli string on ``n`` qubits is a r
 its problem, and its ``"auto"`` chooses one of them.  A distance search without a nontrivial word
 returns :data:`~qldpc.codes.distance.NO_DISTANCE`.
 
-Numba compiles the inner loops of the searches on first use, and caches them on disk in a
-``qldpc-<hash>`` directory named by a hash of qLDPC's source files, inside the directory of the
-``NUMBA_CACHE_DIR`` environment variable if that is set, and otherwise inside the ``numba``
-directory of qLDPC's user cache directory (see :mod:`qldpc.cache`).  Unless
+Numba compiles the inner loops of the searches on first use, and caches them on disk.  The cache
+is a ``qldpc-<hash>`` directory, named by a hash of qLDPC's source files.  It lies inside the
+directory that the ``NUMBA_CACHE_DIR`` environment variable names, if that is set, and otherwise
+inside the ``numba`` directory of qLDPC's user cache directory (see :mod:`qldpc.cache`).  Unless
 ``QLDPC_DISABLE_COMPILATION=1`` or numba's ``NUMBA_DISABLE_JIT`` disables compilation, importing
-qLDPC deletes such directories of outdated or deleted installations of qLDPC after 7 days without
-use.  If the cache cannot be used, qLDPC warns, and compiles again in every process; set
+qLDPC deletes, at most once a day, such directories that have gone unused for 7 days and hold code
+compiled from other versions of the same installation, or from installations that it cannot find.
+If the cache cannot be used, qLDPC warns, and compiles again in every process; set
 ``NUMBA_CACHE_DIR`` to a writable directory, such as one that many jobs share, to avoid this.
 :func:`~qldpc.codes.distance.compile_search_setup` also compiles the code that sets those loops up,
 and caches it in the same way, for programs that count the logical operators of very many similar
