@@ -2,13 +2,11 @@
 
 """Plot how many minimum-weight logical operators random codes have.
 
-Run with ``python -m experiments.code_annealing.figures.plot_random_histogram N K``.  The random
-codes are those that ``baseline/run_random.py`` saved in the logs of the results directory, in
-files named like ``random_css_n30_k04_d5_s0-99.txt`` with a line ``seed distance count`` for each
-code.  The figure ``random_counts_css_n30_k04.pdf`` is a histogram of ``count``, the number of
-minimum-weight X-only plus Z-only logical operators, over the random codes of the code type that
-``--code-type`` selects, with N qubits and K logical qubits.  The bars are stacked by the distance
-of the code.  A code that appears in several files counts once.
+Run with ``python -m experiments.code_annealing.figures.plot_random_histogram N K``.  The figure,
+such as ``random_counts_css_n30_k04.pdf``, is a histogram of the numbers of minimum-weight X-only
+plus Z-only logical operators of the random codes with N qubits and K logical qubits that
+``baseline/run_random.py`` saved, stacked by distance.  A code that appears in several files counts
+once.
 """
 
 from __future__ import annotations
