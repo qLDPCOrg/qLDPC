@@ -13,6 +13,8 @@ The `kinds-of-change table <../index.rst#kinds-of-change>`__ lists which standar
 * The `deprecation standard <deprecations.rst>`__ covers deprecations and future changes to released public APIs.
 * The `pull request standard <pull_requests.rst>`__ covers pull request descriptions.
 
+.. github display off
+
 .. toctree::
    :maxdepth: 1
    :hidden:
@@ -24,3 +26,5 @@ The `kinds-of-change table <../index.rst#kinds-of-change>`__ lists which standar
    decoders
    deprecations
    pull_requests
+
+.. github display on
