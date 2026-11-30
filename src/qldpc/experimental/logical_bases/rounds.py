@@ -60,7 +60,7 @@ def optimize_logical_rounds(
     ``logical_ops``, and chooses an operator in each class from its candidates: the operators of the
     class with weight at most the minimum weight of the class plus ``weight_slack``.  Keeping the
     classes keeps the X-type and Z-type operators paired, so the result is a complete basis.  For
-    each Pauli type, it minimizes, in order of priority:
+    each Pauli type, this function minimizes, in order of priority:
 
     1. the number of rounds of disjoint operators needed to act on the chosen operators of that
        type;

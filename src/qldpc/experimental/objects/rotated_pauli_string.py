@@ -106,14 +106,15 @@ class RotatedPauliString:
     instructions as the Clifford gates ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``.  Users of tsim
     can pass the ``stim_circuit`` of a tsim circuit.
 
-    Circuits may contain only unitary gates and annotations such as ``TICK``.  Among these,
-    ``after`` and ``before`` also reject:
+    ``after`` and ``before`` accept only unitary gates and annotations such as ``TICK``, and among
+    these they reject:
 
     - classically controlled gates;
     - Pauli products that repeat a qubit, such as ``SPP X0*Z0``;
-    - a T tag on any gate other than ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``;
-    - tags other than ``T`` and ``T:<label>`` on ``I``, ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``,
-      since tsim uses such tags for other rotations.
+    - the tag ``T`` or ``T:<label>`` on any gate other than ``S``, ``S_DAG``, ``SPP``, and
+      ``SPP_DAG``;
+    - any tag other than ``T`` or ``T:<label>`` on ``I``, ``S``, ``S_DAG``, ``SPP``, and
+      ``SPP_DAG``, since tsim uses such tags for other rotations.
 
     Other tags on other gates are ignored.
 
