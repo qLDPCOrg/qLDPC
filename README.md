@@ -84,8 +84,8 @@ python -m pip install qldpc
 ```
 
 The standard installation includes the `ldpc` and `pymatching` decoders.
-See the [installation guide](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/installation.rst) for optional decoders, GAP integration, matrix automorphisms, and GPU distance estimation with `sqetch`.
-For a development checkout, follow the [development installation instructions](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/contributing/index.rst#development-installation).
+See the [installation guide](https://qldpc.readthedocs.io/installation.html) for optional decoders, GAP integration, matrix automorphisms, and GPU distance estimation with `sqetch`.
+For a development checkout, follow the [development installation instructions](https://qldpc.readthedocs.io/contributing/index.html#development-installation).
 
 ## 🧭 Find your way around
 
@@ -97,7 +97,7 @@ For a development checkout, follow the [development installation instructions](h
 | Construct and analyze a code | [qLDPC basics](https://qldpc.readthedocs.io/examples/basics.html) |
 | Estimate logical error rates | [Logical-error-rate examples](https://qldpc.readthedocs.io/examples/index.html#examples-logical-error-rates) |
 | Build memory circuits or noise models | [Circuit examples](https://qldpc.readthedocs.io/examples/index.html) |
-| Change or extend qLDPC safely | [Contributing guide](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/contributing/index.rst) |
+| Change or extend qLDPC safely | [Contributing guide](https://qldpc.readthedocs.io/contributing/index.html) |
 
 ## ⚠️ Limitations and caveats
 
@@ -117,7 +117,7 @@ qLDPC is research software.
 - [Documentation](https://qldpc.readthedocs.io/)
 - [Examples](https://github.com/qLDPCOrg/qLDPC/tree/main/examples)
 - [API reference](https://qldpc.readthedocs.io/autoapi/index.html)
-- [Contributing guide](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/contributing/index.rst)
+- [Contributing guide](https://qldpc.readthedocs.io/contributing/index.html)
 - [Issue tracker](https://github.com/qLDPCOrg/qLDPC/issues)
 
 Questions, feedback, and ideas are welcome through [GitHub issues](https://github.com/qLDPCOrg/qLDPC/issues/new) or by email at [mika.perlin@gmail.com](mailto:mika.perlin@gmail.com).
