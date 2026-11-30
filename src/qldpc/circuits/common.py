@@ -22,8 +22,8 @@ from qldpc import _deprecations, codes, math
 _ReturnType = TypeVar("_ReturnType")
 _Params = ParamSpec("_Params")
 
-# Tags that, by default, make an operation or repeat block noiseless, or declare that the qubits of
-# a tagged QUBIT_COORDS annotation are immune to noise.
+# The default tags by which noise models leave an operation or REPEAT block noiseless, and treat the
+# qubits of a tagged QUBIT_COORDS annotation as immune to noise.
 DEFAULT_IMMUNE_OP_TAG = "__IMMUNE_TO_NOISE__"
 DEFAULT_IMMUNE_QUBIT_TAG = "__IMMUNE_QUBIT_TO_NOISE__"
 
@@ -31,8 +31,8 @@ DEFAULT_IMMUNE_QUBIT_TAG = "__IMMUNE_QUBIT_TO_NOISE__"
 class StimCircuitProtocol(Protocol):
     """Structural type for circuits that behave like a ``stim.Circuit``, such as ``tsim.Circuit``.
 
-    Functions that are generic over ``StimCircuitLike`` return a circuit of their input's type,
-    which they may build with ``type(circuit)()``.  So a conforming class must also be
+    A function that takes a ``StimCircuitLike`` and returns a circuit returns one of its input's
+    type, which it may build with ``type(circuit)()``.  So a conforming class must also be
     constructible with no arguments.
     """
 
@@ -61,8 +61,7 @@ class StimCircuitProtocol(Protocol):
         """The number of operations in this circuit."""
 
 
-# A circuit that behaves like a stim.Circuit, for functions that return a circuit of their input's
-# type.
+# A circuit that behaves like a stim.Circuit, for functions that accept such circuits
 StimCircuitLike = TypeVar("StimCircuitLike", bound=StimCircuitProtocol)
 
 
@@ -198,8 +197,8 @@ def _new_instruction(
     TEMPORARY until stim.CircuitInstruction's constructor is as fast as stim.Circuit.append: see
     circuits/stim_workarounds.md#sec-instruction-constructor.
 
-    An instruction that a circuit rejects, such as a REPEAT instruction, comes from the constructor,
-    which accepts it or raises its own error.
+    If the circuit rejects the instruction, as it does a REPEAT instruction, this falls back on the
+    constructor, which builds it or raises its own error.
     """
     circuit = stim.Circuit()
     try:

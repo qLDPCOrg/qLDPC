@@ -38,7 +38,8 @@ def get_fault_distance(
 
     Args:
         circuit: A noisy Stim circuit annotated with detectors and logical observables.
-        method: The exact-distance method; see :data:`~qldpc.codes.distance.DistanceMethod`.
+        method: The exact-distance method, which searches with :math:`D` as the parity checks; see
+            :data:`~qldpc.codes.distance.DistanceMethod`.
 
     Returns:
         The minimum number of DEM error mechanisms causing an undetected observable flip, or

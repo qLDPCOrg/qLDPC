@@ -3,7 +3,7 @@
 """Noise models for stim circuits, and for circuits that wrap them, such as tsim's.
 
 A :class:`~qldpc.circuits.NoiseModel` adds noise to the operations of a circuit by noise rules, and
-to idling qubits by a :class:`~qldpc.circuits.Scheduler` that places the operations in moments.
+to idling qubits.
 
 Examples of basic usage::
 
@@ -43,6 +43,9 @@ the forms that :class:`~qldpc.circuits.NoiseModel` lists::
         }
     )
 
+To make a detector error model of a circuit with such chains, pass
+``approximate_disjoint_errors=True`` (see :meth:`~qldpc.circuits.PauliChannel.to_circuit`).
+
 A rule can target one Pauli product of an MPP, SPP, or SPP_DAG gate::
 
     from qldpc.circuits.noise_model import NoiseModel, NoiseRule, PauliChannel
@@ -54,10 +57,6 @@ A rule can target one Pauli product of an MPP, SPP, or SPP_DAG gate::
             "SXYZ": NoiseRule(after=PauliChannel.depolarizing(3, 1e-2)),  # for SPP X*Y*Z
         },
     )
-
-Stim needs ``approximate_disjoint_errors=True`` to turn some Pauli channels into a detector error
-model, such as the ``E`` / ``ELSE_CORRELATED_ERROR`` chains that encode channels on three or more
-qubits.
 
 ``rule_func`` sets noise that depends on the qubits of each gate, or returns None to fall back on
 the other rules::
@@ -84,8 +83,8 @@ the other rules::
 
 The idle errors of a noise model depend on how long qubits idle.  Its ``scheduler`` places the
 operations of a circuit in moments to find this.  See :class:`~qldpc.circuits.NoiseModel` for idle
-runs, :class:`~qldpc.circuits.Schedule` for moments,
-and the :doc:`noise-model notebook </examples/noise_models>` for examples.
+runs, :class:`~qldpc.circuits.Schedule` for moments, and the
+:doc:`noise-model notebook </examples/noise_models>` for examples.
 
 TICKs can set the timing of circuits in two ways.  With ``scheduler=TickScheduler()``, the TICKs of
 each circuit set its moments.  With ``scheduler=schedule``, for a schedule of a circuit with TICKs,

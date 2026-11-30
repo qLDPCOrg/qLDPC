@@ -150,8 +150,8 @@ class QubitIDs:
 class Record(Mapping[Hashable, list[int]]):
     """A record of events in a Stim circuit, such as measurements or detectors.
 
-    A record maps each key, such as a qubit index, to the ordered list of indices of its events.
-    Events are indexed from zero.
+    A record maps each key, such as a qubit index, to the ordered list of indices of its events.  A
+    record assumes that its n events are numbered 0, 1, ..., n - 1.
     """
 
     num_events: int
@@ -264,6 +264,9 @@ class MeasurementRecord(Record):
 
         Returns:
             stim.target_rec: A Stim measurement record target.
+
+        Raises:
+            ValueError: If the qubit has no measurement at measurement_index.
         """
         measurements = self.get_events(qubit)
         if not -len(measurements) <= measurement_index < len(measurements):
@@ -287,6 +290,9 @@ class DetectorRecord(Record):
 
         Returns:
             int: The index of a detector.
+
+        Raises:
+            ValueError: If the key has no detector at detection_index.
         """
         detectors = self.get_events(key)
         if not -len(detectors) <= detection_index < len(detectors):

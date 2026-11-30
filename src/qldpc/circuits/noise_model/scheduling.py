@@ -198,8 +198,8 @@ class Scheduler(abc.ABC):
     """A rule that places the operations of circuits in moments.
 
     A :class:`~qldpc.circuits.NoiseModel` with idle noise uses its scheduler to find how long each
-    qubit idles.  Each built-in scheduler places the gates of a circuit in its own way, and the
-    other operations in the same way.  A noise channel, or a Pauli target of an
+    qubit idles.  The built-in schedulers, such as :class:`ASAPScheduler`, differ in how they place
+    gates, and all place the other operations as follows.  A noise channel, or a Pauli target of an
     observable, joins the latest moment of the operations before it on its qubits, or moment zero.
     Other annotations, such as detectors and QUBIT_COORDS, join the moment of the last gate before
     them, or moment zero.  An annotation joins a later moment if it must follow a measurement that
