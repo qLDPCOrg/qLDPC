@@ -90,9 +90,8 @@ class Consumer:
     to include Pauli operators on qubits, as the observables of ``get_steane_swap_consumer`` do.
     The consumer does not post-select.  Every operation must be a Clifford operation or Pauli noise,
     so that a Pauli error on the block flips a fixed set of detectors and observables.  See
-    :guide:`Consumers and profiles
-    <experimental/circuits/benchmarking/consumer_calibration.md#sec-consumers>` for what a consumer
-    models.
+    :guide:`Consumers <experimental/circuits/benchmarking/consumer_calibration.md#sec-consumers>`
+    for what a consumer models.
 
     Only the first three attributes can be passed by position.
 
@@ -290,10 +289,10 @@ class Consumer:
         one independently noisy shot of the consumer, which is decoded with and without the error.
         The estimate is the mean paired change in failure per accepted shot.
 
-        This checks a calibration, at the cost of a simulation for every circuit, which grows as
-        failures become rarer.  It samples the noise channels of both circuits with Stim, and keeps
-        each error that the circuit leaves whole.  It therefore avoids three approximations of a
-        calibration together: independent error mechanisms, separate Pauli types, and the
+        This checks a calibration, at the cost of a simulation for every circuit, whose cost grows
+        as failures become rarer.  It samples the noise channels of both circuits with Stim, and
+        keeps each error that the circuit leaves whole.  It therefore avoids three approximations of
+        a calibration together: independent error mechanisms, separate Pauli types, and the
         calibration ensemble (see :guide:`Approximations and uncertainty
         <experimental/circuits/benchmarking/consumer_calibration.md#sec-approximations>`).  A
         discrepancy with a calibration does not say which of them causes it.  This estimate runs the
@@ -313,8 +312,8 @@ class Consumer:
 
         Keyword args:
             pauli: ``Pauli.X`` or ``Pauli.Z`` (or ``"X"`` or ``"Z"``) to keep only that part of each
-                error, or None (the default) to keep the whole error.  The whole-error estimate less
-                the sum of the X-only and Z-only estimates estimates the interaction of the X and Z
+                error, or None (the default) to keep the whole error.  The whole-error estimate,
+                minus the X-only and Z-only estimates, measures the interaction of the X and Z
                 parts, which a calibration neglects.  With the same ``seed``, the three runs share
                 their shots, so much of their sampling error cancels from this difference, and the
                 quadrature sum of their standard errors can overstate its error.
@@ -705,7 +704,7 @@ class ConsumerCalibration:
         count as certain failure.  The second is that of the truncation of consumer fault weights
         above ``G``.  :guide:`Approximations and uncertainty
         <experimental/circuits/benchmarking/consumer_calibration.md#sec-approximations>` explains
-        this cancellation and these biases.
+        these biases.
 
         Args:
             first: The histograms of circuit a, as for ``get_excess_failure_probability``.
@@ -1182,7 +1181,7 @@ class _SteaneSwapDecoder:
     the syndromes of each type of check with a decoder built from the specification and a detector
     error model of one code block.  That model has one error mechanism on each qubit, each of
     probability ``PLACEHOLDER_ERROR_RATE``, the independent checks of the type as detectors, and
-    the logical operators of the type as observables.  ``consumer_calibration.md#sec-decoders`` says
+    the logical operators of the type as observables.  ``consumer_calibration.md#sec-window`` says
     why the decoders decode each step on their own.
 
     Attributes:
