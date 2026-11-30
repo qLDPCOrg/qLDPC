@@ -191,7 +191,7 @@ while scanning a binary detector error model.  It is not a qLDPC dependency, and
 when the decoder is built; if it is missing, building the decoder raises an error that shows how to
 install the version that qLDPC is tested against.
 
-Larger ``K`` and ``Delta`` prune less, so decoding is slower and more accurate.  See
+Larger ``K`` and ``Delta`` keep more groups, which can increase runtime.  See
 `arXiv:2606.20513 <https://arxiv.org/abs/2606.20513>`_ for a discussion of decoder options.
 
 Args:

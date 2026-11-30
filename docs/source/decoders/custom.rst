@@ -1,7 +1,7 @@
 Using your own decoder
 ======================
 
-Any ``decoder=`` argument also accepts your own decoder class or factory.
+The ``decoder=`` arguments of code-capacity estimates and Sinter decoders also accept your own decoder class or factory.
 To contribute a decoder to qLDPC itself, follow the `decoder standard <../contributing/standards/decoders.rst>`__.
 The workflow determines what input the factory receives and which method its decoder must provide:
 

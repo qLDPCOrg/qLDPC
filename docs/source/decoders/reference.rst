@@ -5,12 +5,13 @@ The example on this page reuses ``dem`` and ``events`` from the observable-decod
 The `qldpc.decoders` API reference documents concrete backend classes and low-level adapters.
 
 .. _specification-helpers:
-.. _backend-notes:
 
 Specification helpers
 ---------------------
 
-qLDPC provides the following methods to construct decoder specifications:
+The specification helpers are the public functions of `qldpc.decoders`, such as `qldpc.decoders.bp_osd`; the site renders their documentation here.
+
+.. github display off
 
 .. autofunction:: qldpc.decoders.bp_osd
 .. autofunction:: qldpc.decoders.bp_lsd
@@ -24,6 +25,8 @@ qLDPC provides the following methods to construct decoder specifications:
 .. autofunction:: qldpc.decoders.lookup
 .. autofunction:: qldpc.decoders.ilp
 .. autofunction:: qldpc.decoders.guf
+
+.. github display on
 
 Detailed decoding results
 -------------------------

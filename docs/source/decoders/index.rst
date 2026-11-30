@@ -4,7 +4,7 @@ Decoders
 A decoder interprets syndromes or detection events to infer errors or predict their effect on logical observables.
 A decoder specification, a `qldpc.decoders.DecoderSpec`, defines a decoding algorithm and its options.
 Create one, such as ``spec = qldpc.decoders.bp_osd(...)``, to choose a decoder.
-Any ``decoder=`` argument, such as that of `qldpc.codes.CSSCode.get_logical_error_rate_func`, accepts a decoder specification, or your own decoder class or factory.
+The ``decoder=`` arguments of code-capacity estimates, such as `qldpc.codes.CSSCode.get_logical_error_rate_func`, and of Sinter decoders accept a decoder specification, or your own decoder class or factory.
 The `decoders example notebook <../examples/decoders.ipynb>`__ walks through decoding.
 
 * `Using your own decoder <custom.rst>`__ covers decoders of your own.

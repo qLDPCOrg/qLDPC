@@ -229,6 +229,10 @@ Routes and the names that control them
 The tuning module
 -----------------
 
+.. github display off
+
 .. automodule:: qldpc.codes.distance._tuning
    :members:
    :member-order: bysource
+
+.. github display on
