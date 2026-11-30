@@ -224,6 +224,8 @@ def test_state_stabilizer_failure_regressions() -> None:
     assert len(circuits.get_logical_state_stabilizers(code, prep, qids)) == code.dimension
     with pytest.raises(ValueError, match="one check qubit for each"):
         circuits.get_logical_state_stabilizers(code, prep, circuits.QubitIDs(range(len(code)), ()))
+    with pytest.raises(ValueError, match="only supported for qubit codes"):
+        circuits.get_logical_state_stabilizers(codes.SurfaceCode(2, field=3), stim.Circuit())
 
 
 def test_state_stabilizer_signs_must_be_determined() -> None:
@@ -408,6 +410,13 @@ def test_deprecated_logical_state_stabilizers_argument_order() -> None:
         stabilizers = circuits.get_logical_state_stabilizers(prep, code, qids)
     assert stabilizers == expected
     assert len(record) == 1 and record[0].filename == __file__
+
+
+def test_restrict_tableau() -> None:
+    """restrict_tableau drops support outside the qubits, and rejects an invalid remainder."""
+    assert circuits.restrict_tableau(stim.Tableau.from_named_gate("CX"), [1]) == stim.Tableau(1)
+    with pytest.raises(ValueError):
+        circuits.restrict_tableau(stim.Tableau.from_named_gate("SWAP"), [0])
 
 
 def test_get_logical_tableau_from_code_data() -> None:
