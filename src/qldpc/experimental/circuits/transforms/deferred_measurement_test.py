@@ -378,7 +378,10 @@ def test_too_many_qubits() -> None:
 
 
 def test_annotations() -> None:
-    """All passes but split_measure_resets drop TICK and coordinate annotations."""
+    """All passes but split_measure_resets drop TICK and QUBIT_COORDS.
+
+    Every pass removes SHIFT_COORDS by flattening.
+    """
     circuit = stim.Circuit("QUBIT_COORDS(1) 0\nH 0\nTICK\nSHIFT_COORDS(2)\nQUBIT_COORDS(1) 0\nM 0")
     for rewrite in [
         deferred_measurement.defer_resets,

@@ -112,9 +112,10 @@ class RotatedPauliString:
     - classically controlled gates;
     - Pauli products that repeat a qubit, such as ``SPP X0*Z0``;
     - a T tag on any gate other than ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``;
-    - tags other than T on these gates and on ``I``, since tsim uses such tags for other rotations.
+    - tags other than ``T`` and ``T:<label>`` on ``I``, ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``,
+      since tsim uses such tags for other rotations.
 
-    Tags other than T on other gates are ignored.
+    Other tags on other gates are ignored.
 
     Args:
         pauli: A Pauli string, whose sign does not matter.  Default: the identity on no qubits.

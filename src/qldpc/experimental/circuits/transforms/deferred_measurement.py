@@ -31,14 +31,14 @@ The following passes rewrite a circuit into this form, using the principle of de
 The function ``is_in_deferred_measurement_form`` checks whether a circuit is in this form.
 
 Each pass preserves the probability of every string of measurement records.  Given those records, it
-also preserves the state of each qubit of its input that it does not measure or reset.  Only
+also preserves the joint state of the qubits of its input that it does not measure or reset.  Only
 ``simplify_measurements`` changes the states of measured qubits after their measurements.  In
 particular, each pass preserves the detector error model of a Clifford circuit, and detectors and
 observables keep their meaning, since the passes keep the order of measurement records.
 
 Every pass flattens the circuit, which unrolls ``REPEAT`` blocks, removes ``SHIFT_COORDS``, and
-writes the coordinates of detectors in absolute form.  All passes except ``split_measure_resets``
-also:
+writes the coordinates of detectors and of ``QUBIT_COORDS`` in absolute form.  All passes except
+``split_measure_resets`` also:
 
 - drop ``TICK`` and ``QUBIT_COORDS``, since deferral discards the layout in time and space that
   these annotations describe;
@@ -195,8 +195,7 @@ def defer_resets(circuit: stim.Circuit) -> stim.Circuit:
     A reset of any other qubit prepares that state on a fresh ancilla qubit and swaps the two
     qubits.  The previous state of the reset qubit, with any error on it, moves to the ancilla,
     which nothing acts on afterward.  Noise whose qubits are all reset next is removed, since the
-    resets erase it.
-    Measure-resets are split first (see ``split_measure_resets``).
+    resets erase it.  Measure-resets are split first (see ``split_measure_resets``).
 
     Raises:
         ValueError: If the circuit has an unsupported instruction or a measurement of a Pauli

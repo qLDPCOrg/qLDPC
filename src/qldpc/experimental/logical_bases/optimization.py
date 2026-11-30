@@ -77,14 +77,14 @@ def optimize_logical_basis(
        operator ``i`` by its sum with the class of X-type operator ``j``, and the class of Z-type
        operator ``j`` by its sum with the class of Z-type operator ``i``, which keeps the classes
        paired.
-    3. Random moves, chosen with ``seed``, perturb the best basis found, and a descent from there
-       continues the search.  This step repeats until the search stops.
+    3. Until the search stops, random moves, chosen with ``seed``, perturb the best basis found,
+       and a descent from there continues the search.
 
     For the named objectives, ``"max_weight"`` and ``"total_weight"``, the weights of the lightest
     bases of the two Pauli types bound the objective from below.  The search stops once:
 
-    - it reaches this lower bound, which proves the basis optimal among complete bases of the kind
-      that ``logicals`` selects;
+    - for a named objective, it reaches this lower bound, which proves the basis optimal among
+      complete bases of the kind that ``logicals`` selects;
     - ``patience`` rounds of perturbation and descent in a row bring no improvement; or
     - it has used up its budget of ``max_searches`` distance searches.
 

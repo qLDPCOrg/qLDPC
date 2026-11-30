@@ -59,10 +59,11 @@ def optimize_logical_rounds(
     surgery.  For each Pauli type, this function keeps the logical class of every operator of
     ``logical_ops``, and chooses an operator in each class from its candidates: the operators of the
     class with weight at most the minimum weight of the class plus ``weight_slack``.  Keeping the
-    classes keeps the X-type and Z-type operators paired, so the result is a complete basis.  It
-    minimizes, in order of priority:
+    classes keeps the X-type and Z-type operators paired, so the result is a complete basis.  For
+    each Pauli type, it minimizes, in order of priority:
 
-    1. the number of rounds of disjoint operators needed to act on all of the chosen operators;
+    1. the number of rounds of disjoint operators needed to act on the chosen operators of that
+       type;
     2. the largest load, where the load of a qubit is the number of chosen operators on it;
     3. the total weight.
 
@@ -72,7 +73,9 @@ def optimize_logical_rounds(
        complete when its length equals an exact count from
        :func:`qldpc.codes.distance.count_logical_ops_css`.
     2. An integer program for each number of rounds, from a lower bound upward, is solved with
-       ``scipy.optimize.milp`` until one has a solution.
+       ``scipy.optimize.milp`` until one has a solution or the time limit runs out.  If no choice
+       is found in time, the lightest listed candidates are used, in rounds found by greedy
+       coloring.
 
     The choices that the solver returns are checked against the constraints, but it is trusted to
     prove that fewer rounds are impossible, and that no choice with as few rounds is better.  The
