@@ -1,11 +1,11 @@
-# Exact answers to the package's problems
+# Exact answers to the problems of the `distance` package
 
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-This guide gives the arguments that the package's answers to its public problems are exact, wherever an answer rests on more than the correctness of a single search.
+This guide gives the arguments that the `distance` package answers its public problems exactly, wherever an answer rests on more than the correctness of a single search.
 It is for contributors who change how a problem is set up, reduced to searches, or assigned a method.
-It does not explain the searches themselves, or how the package estimates which method is faster.
+It does not explain the searches themselves, or how the `distance` package estimates which method is faster.
 
 ## Distances
 
