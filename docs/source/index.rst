@@ -40,7 +40,7 @@ Where to go next
 ----------------
 
 * `Installation <installation.rst>`__ explains the standard setup and optional tools for specific tasks.
-* `Library map <library_map.rst>`__ shows what each package does, how the packages connect, and where to read about each topic.
+* `Library map <library_map.rst>`__ shows what each package does, how the packages connect, and where to read about topics that span packages.
 * `Exact-search performance and tuning <exact_search_tuning.rst>`__ suggests what to try when exact distance searches or logical-operator counts are slow or memory-hungry.
 * `Decoders <decoders/index.rst>`__ explains how to choose a decoder, use it in decoding workflows, or use a decoder of your own.
 * `Examples <examples/index.rst>`__ walk from code construction through code-capacity and circuit-level simulations to exact fault-tolerance certificates.
