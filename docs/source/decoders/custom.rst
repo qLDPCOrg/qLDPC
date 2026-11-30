@@ -26,7 +26,8 @@ Each workflow calls the factory with one input, and calls one method of the deco
      - Each window's DEM
      - ``decode_errors``
 
-An error decoder's ``decode_errors(syndrome)`` returns an error with one entry per matrix column, over the code's field.
+An error decoder's ``decode_errors(syndrome)`` returns an error with one entry per column of its parity-check matrix, over the code's field.
+An error decoder built from a DEM returns one binary entry per error mechanism of that DEM.
 Subclassing `qldpc.decoders.ErrorDecoder` is optional:
 
 .. code-block:: python
@@ -72,7 +73,7 @@ An observable decoder's ``decode_observables(syndrome)`` returns one value per o
 
 Optional capabilities:
 
-* **Batch decoding:** implement ``decode_errors_batch`` or ``decode_observables_batch``.
+* **Batch decoding:** implement ``decode_errors_batch(syndromes)`` or ``decode_observables_batch(syndromes)``, taking one syndrome per row and returning one prediction per row.
 * **Erasure signaling:** set ``has_erasure_bit = True``, and append one binary flag to each prediction.
 * **Nonbinary codes:** return errors over the field of the parity-check matrix, and raise an error for fields that the decoder does not support.
 * **Sinter with several workers:** define the decoder in an importable module.
