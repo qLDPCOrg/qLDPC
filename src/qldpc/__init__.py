@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tools for constructing and analyzing quantum low density parity check (qLDPC) codes."""
+"""Tools for constructing and analyzing quantum low density parity check (qLDPC) codes.
+
+Importing qLDPC can delete outdated compiled code from disk (see :mod:`qldpc.codes.distance`).
+"""
 
 import importlib
 import importlib.metadata

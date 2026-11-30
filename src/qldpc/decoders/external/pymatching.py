@@ -296,6 +296,8 @@ for a discussion of the matching options, the `PyMatching README
 <https://github.com/oscarhiggott/PyMatching#correlated-matching>`_ for correlated matching, and
 `arXiv:2105.13082 <https://arxiv.org/abs/2105.13082>`_.
 
+This decoder is only for binary matrices, and may silently misdecode a matrix over another field.
+
 Args:
     enable_correlations: Use correlated matching for native observable prediction.  This mode
         cannot ``build`` an error decoder, and does not support other non-default options.

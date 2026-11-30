@@ -191,6 +191,8 @@ See the `ldpc BP+OSD documentation
 <https://software.roffe.eu/ldpc/ldpc/bposd_decoder.html>`_ for a discussion of its options, as
 well as ``help(ldpc.BpOsdDecoder)`` and `arXiv:2005.07016 <https://arxiv.org/abs/2005.07016>`_.
 
+This decoder is only for binary matrices, and may silently misdecode a matrix over another field.
+
 Args:
     error_channel: Matrix-column error probabilities, as one value or a vector.  Defaults to
         {_PLACEHOLDER_ERROR_RATE}.  A DEM supplies its own probabilities and does not accept
@@ -224,6 +226,8 @@ See the `ldpc BP+LSD documentation
 <https://software.roffe.eu/ldpc/ldpc/bplsd_decoder.html>`_ for a discussion of its options, as
 well as ``help(ldpc.bplsd_decoder.BpLsdDecoder)`` and
 `arXiv:2406.18655 <https://arxiv.org/abs/2406.18655>`_.
+
+This decoder is only for binary matrices, and may silently misdecode a matrix over another field.
 
 Args:
     error_channel: Matrix-column error probabilities, as one value or a vector.  Defaults to
@@ -264,6 +268,8 @@ as well as ``help(ldpc.BeliefFindDecoder)``,
 `arXiv:1709.06218 <https://arxiv.org/abs/1709.06218>`_,
 `arXiv:2103.08049 <https://arxiv.org/abs/2103.08049>`_, and
 `arXiv:2209.01180 <https://arxiv.org/abs/2209.01180>`_.
+
+This decoder is only for binary matrices, and may silently misdecode a matrix over another field.
 
 Args:
     error_channel: Matrix-column error probabilities, as one value or a vector.  Defaults to

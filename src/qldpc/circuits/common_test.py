@@ -4,6 +4,9 @@
 
 from __future__ import annotations
 
+import inspect
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 import stim
@@ -74,6 +77,43 @@ def test_restriction() -> None:
 
     with pytest.raises(ValueError, match="only supported for qubit codes"):
         get_empty_circuit(codes.SurfaceCode(2, field=3))
+
+
+def test_public_functions_reject_codes_over_other_fields() -> None:
+    """Each public function of qldpc.circuits that takes a code raises an error for a GF(3) code."""
+    code = codes.SurfaceCode(2, field=3)
+    classical_code = codes.ClassicalCode([[1, 1, 0], [0, 1, 1]], field=3)
+    circuit = stim.Circuit()
+    calls: list[tuple[Callable[..., object], tuple[object, ...]]] = [
+        (circuits.get_encoder_and_decoder, (code,)),
+        (circuits.get_encoding_circuit, (code,)),
+        (circuits.get_encoding_tableau, (code,)),
+        (circuits.get_logical_bell_prep, (code,)),
+        (circuits.get_logical_state_stabilizers, (code, circuit)),
+        (circuits.get_logical_tableau, (code, circuit)),
+        (circuits.get_memory_experiment, (code,)),
+        (circuits.get_memory_experiment, (classical_code,)),
+        (circuits.get_memory_experiment_parts, (code, Pauli.Z)),
+        (circuits.get_observables, (code,)),
+        (circuits.get_state_prep_diagnostic_circuit, (code, circuit)),
+        (circuits.get_state_prep_diagnostic_tasks, (code, circuit, [0.01])),
+        (circuits.get_transversal_automorphism_group, (code,)),
+        (circuits.get_transversal_circuit, (code, circuit)),
+        (circuits.get_transversal_circuits, (code, [circuit])),
+        (circuits.get_transversal_ops, (code,)),
+        (circuits.get_transversal_s, (code,)),
+    ]
+    for function, args in calls:
+        with pytest.raises(ValueError, match="only supported for qubit codes"):
+            function(*args)
+
+    # the calls above cover every public function that takes a code
+    functions = [getattr(circuits, name) for name in circuits.__all__]
+    assert {function.__name__ for function, _ in calls} == {
+        function.__name__
+        for function in functions
+        if inspect.isfunction(function) and "code" in inspect.signature(function).parameters
+    }
 
 
 def test_deprecated_attribute_lookup() -> None:
