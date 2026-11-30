@@ -337,8 +337,8 @@ The candidates of every state of the walk come after `r`, so the work of a root 
 The calling thread first lists the first roots alone, however costly the first one is, in ranges of 1, 2, 4, and more roots, until it has done that fixed work for each thread.
 If the work left, estimated as its work times the ratio of the weights of the other roots to those of its own, is less than that for each thread, it lists the other roots alone too.
 Otherwise the listing is costly, and the other roots move to threads.
-The **thread runner** of `qldpc/codes/distance/_threads.py` lists the roots that move to threads in consecutive ranges, which the threads claim in order, and hands the class codewords of each range to the calling thread in turn.
-Each call of the walk on a thread returns after a bounded amount of work, also within a pass over a root, whose state the walk keeps for its next call, so that the thread can check whether the thread runner asks it to stop.
+The **thread runner** of `qldpc/codes/distance/_threads.py` hands the class codewords of consecutive ranges of these roots to the calling thread in the serial order.
+A thread's walk pauses after a bounded amount of work, also within a pass over a root, so that the thread checks periodically whether to stop.
 
 The expansion is that of a single thread, since it gets the same class codewords in the serial order, and how they are split into batches of class codewords does not change it.
 Batches of class codewords split only between class codewords; the expansion starts each class codeword with no remembered choices, and keeps its table of syndromes and its batch of faults from one class codeword to the next, within a batch of class codewords and across batches.
@@ -362,15 +362,9 @@ The tests that cite this section check them on small instances, and review check
 - **Keep each thread's walk by shared flags writing only to its own arrays, and the expansion into faults only to the arrays of the calling thread,** since both run in compiled code without the global interpreter lock while threads list.
   The threads read the rows of the classes, the index of their flag bits, and the map of classes by hash, which the lister builds once and never changes.
   The docstring of each function of `_fault_search.py` compiled with `nogil=True` says which arrays it writes.
-  A test marks the arrays that the lister builds once read-only, so that numba rejects a write to them in any branch of compiled code.
-  It then runs the threads and checks that the arrays do not change.
-  Review checks the writes that the read-only marking misses, which the docstring of the helper of `qldpc/codes/distance/conftest.py` that marks arrays read-only names, and those on paths that the tests do not run.
-- **Stop the threads whenever a listing ends, also by an exception.**
+- **Stop the threads and wait for them whenever a listing ends, also by an exception, and keep the buffered class codewords bounded.**
   The search closes the listing of class codewords of a fault weight whenever it stops taking class codewords from it: at a violation, at the end of the listing, or at an exception.
-  The thread runner then stops the threads and waits for them.
-  A thread hands on its class codewords in batches of a bounded number, and no empty batch, so that the batches that the thread runner holds take bounded memory and never stall the threads that list ahead.
-  A thread checks the stop event after each call of the walk, and closing the listing sets that event.
+  A thread hands on its class codewords in batches of a bounded number, and no empty batch, so that the batches that the thread runner holds take bounded memory.
 - **Call no numba-parallel code on threads, and read the search tuning only on the calling thread.**
   The search reads its number of threads from the search tuning on the calling thread, before it lists, so that a certification lists on the number of threads of the tuning that it runs within.
-  A fixture of `qldpc/codes/distance/conftest.py`, which `conftest.py` here imports, checks both in the tests of this package.
   The docstring of each function of this package compiled with `nogil=True` cites this section, which a test checks.

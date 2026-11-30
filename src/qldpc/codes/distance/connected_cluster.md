@@ -598,7 +598,7 @@ A first limit that a `cutoff` sets above the divisor has no prediction, which co
 
 **Syndrome queries.**
 A syndrome query ([Vectors with a given syndrome](#sec-syndromes)) runs on one thread.
-The batch queries of `CosetLeaderSearch` instead move the rest of a costly batch to threads, in blocks of syndromes, each of which one compiled call answers, and give the answers of one thread (section "The coset-leader search" of [problems.md](problems.md#sec-coset-leader-search)).
+The batch queries of `CosetLeaderSearch` instead move the rest of a costly batch to threads, in blocks of syndromes, each of which one compiled call answers, and give the answers of one thread (see the docstring of `CosetLeaderSearch`).
 The comment of `search_chunk_exponent` in `_tuning.py` says when a batch moves, and in which units its queries count their work.
 A coset search tabulates the overlap cuts of its queries when it is built or given words, so the threads of a batch only read the search.
 

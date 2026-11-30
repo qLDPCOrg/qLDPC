@@ -18,16 +18,8 @@ So `π(S_Z) = rowspan(G_X) ∩ rowspan(G_Z)^⊥ = S_X`.
 A nontrivial word of the X sector lies in `S_Z^⊥` but not in `rowspan(G_X)`, so `π` maps it to a word of the same weight in `S_X^⊥` but not in `rowspan(G_Z)`: a nontrivial word of the Z sector.
 The inverse of `π` swaps the row spaces too, and so maps the nontrivial words of the Z sector into those of the X sector, which makes the map onto.
 
-Only these searches of both sectors look for such a permutation.
-They look it up with `_sector_maps.py`, which finds only two kinds.
-The first is the identity, which swaps the row spaces if they are equal.
-For the second, color the X-type and Z-type gauge generators of the Tanner graph differently.
-With the optional pybliss package, bliss compares the canonical forms of this graph and of the graph with the colors swapped, and an isomorphism between them gives the second kind.
-Such an isomorphism maps the nonzero X-type gauge generators, as listed and counting repeats, one to one onto the nonzero Z-type ones, and the Z-type ones onto the X-type ones, so its permutation of the qubits swaps the row spaces.
-So bliss misses a permutation that swaps the row spaces but does not map the two multisets onto each other.
-Without pybliss, the lookup finds only the identity.
+Only these searches of both sectors look for such a permutation, with `_sector_maps.py`, which can miss one.
 A search that misses a permutation searches both sectors, and its result stays the same.
-The lookup checks every candidate from bliss by rank tests over GF(2) before a search uses it.
 Brute force never looks, so that it searches each sector as given, as an independent check of the other methods.
 
 Other exact distance programs also search one sector under such a map ([References](#sec-references)).
@@ -111,12 +103,10 @@ A refinement should never make a choice that is much slower, in absolute time, t
   Each pure-Z stabilizer is a product of given stabilizers, so the syndrome bit of `x` for it, which is that of the error, is the sum of the bits of the given syndrome for those factors, and likewise for `z`.
   `get_min_weights` searches the Z part of an error only if its X part is within `max_weight`, with the weight of the X part as the floor of that search.
 
-By default, each coset search is a BZ coset search of `_brouwer_zimmermann/coset.py` ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches) in `brouwer_zimmermann_code.md`).
 For a single query, a BZ search by CSS weight on a stabilizer state that is not CSS also looks for the errors `X_i Z_j`, which have CSS weight one.
 
 With `method="connected_cluster"`, each `CosetLeaderSearch` builds its own coset searches, the connected-cluster coset searches of `_connected_cluster/coset.py` ([Vectors with a given syndrome](connected_cluster.md#sec-syndromes) in `connected_cluster.md`); their checks are the stabilizers for Pauli errors, the pure-Z stabilizers for X parts, and the pure-X stabilizers for Z parts.
 `CosetLeaderSearch` runs the batch queries of these searches as it runs those of BZ searches, with the same maps of syndromes to X and Z parts and the same floors.
-With either method, the batch queries can move the rest of a costly batch to threads, in blocks of syndromes, and their answers are those of one thread.
 
 The table "Routes and the names that control them" of [Exact-search performance and tuning](../../../../docs/source/exact_search_tuning.rst) names the fields that configure the searches of `CosetLeaderSearch`.
 

@@ -206,7 +206,7 @@ They are not arguments of public functions, whose arguments say what to compute 
 
 A BZ distance search scans each costly layer of a search basis on `num_threads` threads, which share one copy of the completion tables of that basis ([Behavior spanning files](brouwer_zimmermann_code.md#sec-cross-file-behavior) in `brouwer_zimmermann_code.md`).
 A connected-cluster distance search searches each costly weight limit on `num_threads` threads, which give the same witness and count of states as a search on one thread ([Threads](connected_cluster.md#sec-threads) in `connected_cluster.md`).
-With either method, the batch queries of `CosetLeaderSearch`, `find_first_not_within_max_weight` and `get_min_weights`, move the rest of a costly batch to `num_threads` threads ([The coset-leader search](problems.md#sec-coset-leader-search) in `problems.md`).
+With either method, the batch queries of `CosetLeaderSearch`, `find_first_not_within_max_weight` and `get_min_weights`, move the rest of a costly batch to `num_threads` threads (see the docstring of `CosetLeaderSearch`).
 A `CosetLeaderSearch` fixes its number of threads when it is built.
 By default, `num_threads` is `None`, which takes the value of the environment variable `QLDPC_NUM_THREADS` when qLDPC was imported, if it was set, and otherwise `numba.config.NUMBA_NUM_THREADS`.
 `QLDPC_NUM_THREADS` is the recommended control, and must be a positive integer.

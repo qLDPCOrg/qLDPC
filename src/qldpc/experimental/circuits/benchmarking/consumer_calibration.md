@@ -133,7 +133,7 @@ It makes these approximations of how the consumer stands in for a larger computa
 - Noise acts on the CNOTs and measurements of each step, and any idle noise that the noise model specifies acts on the two blocks of the step.
   Noise outside the steps is neglected, such as the idling of the data block while a fresh block is prepared, or of a fresh block before its step.
 
-For a self-dual code whose noise model transversal Hadamard gates leave unchanged, as for `DepolarizingNoiseModel`, the two slots have the same costs with the default decoder, with X and Z exchanged.
+For a self-dual code whose noise model and decoder are symmetric under exchanging X and Z, as `DepolarizingNoiseModel` is, the two slots have the same costs, with X and Z exchanged.
 
 <a name="sec-decoders"></a>
 ### Decoders
