@@ -6,7 +6,7 @@
 The connected-cluster search computes the exact distance of a binary code from the Tanner graph of its parity checks.
 The code can be classical, CSS, or a qubit code that is not CSS, and a quantum code can be a subsystem code.
 The search is `method="connected_cluster"` of `get_distance_exact` on the code classes.
-The default, `method="auto"`, runs it for most distance searches of quantum codes and circuits, and may switch to Brouwer-Zimmermann (BZ, see [brouwer_zimmermann.md](brouwer_zimmermann.md)); the section "Choosing a method" of [problems.md](problems.md#sec-choosing-a-method) says when.
+The default, `method="auto"`, runs it for most distance searches of quantum codes and circuits, and may switch to Brouwer-Zimmermann (BZ, see [brouwer_zimmermann.md](brouwer_zimmermann.md)); the module docstring of `_auto.py` says when.
 The connected-cluster search also finds light vectors with a given syndrome for `CosetLeaderSearch`, which `certify_bounded_fault_propagation` uses.
 
 The search is the connected-cluster algorithm of Dumer, Kovalev, and Pryadko, and later works cite their 2017 paper for it (see the [references](#sec-references)).
@@ -545,7 +545,7 @@ They would visit many fewer states only on searches that are already short, such
 
 A costly weight limit of a distance search runs on `num_threads` threads of `SearchTuning`, which share the read-only tables of the search; the section "Threads" of [README.md](README.md#sec-threads) says how to set their number.
 The overlap cuts ([Pruning](#sec-pruning)) are among these tables: a distance search tabulates them at the start of its first weight limit, and again at the start of the limit at which symmetries change the ranks ([Symmetries](#sec-symmetries)), each time before the threads of that limit start.
-The threads give the same witness and count of states as a search on one thread, so that the decisions that depend on them, such as when to ask for symmetries ([Symmetries](#sec-symmetries)), the growth of the states, and the switch of `method="auto"` (section "Choosing a method" of [problems.md](problems.md#sec-choosing-a-method)), do not depend on the number of threads.
+The threads give the same witness and count of states as a search on one thread, so that the decisions that depend on them, such as when to ask for symmetries ([Symmetries](#sec-symmetries)), the growth of the states, and the switch of `method="auto"` (the module docstring of [`_auto.py`](_auto.py)), do not depend on the number of threads.
 
 **Work items.**
 The **frontier** at depth `D` is the set of the states with `D` symbols that the search enters, and the frontier at depth 0 is the set of roots.
@@ -598,7 +598,7 @@ A first limit that a `cutoff` sets above the divisor has no prediction, which co
 
 **Syndrome queries.**
 A syndrome query ([Vectors with a given syndrome](#sec-syndromes)) runs on one thread.
-The batch queries of `CosetLeaderSearch` instead move the rest of a costly batch to threads, in blocks of syndromes, each of which one compiled call answers, and give the answers of one thread (section "The coset-leader search" of [problems.md](problems.md#sec-coset-leader-search)).
+The batch queries of `CosetLeaderSearch` instead move the rest of a costly batch to threads, in blocks of syndromes, each of which one compiled call answers, and give the answers of one thread (see the docstring of `CosetLeaderSearch`).
 The comment of `search_chunk_exponent` in `_tuning.py` says when a batch moves, and in which units its queries count their work.
 A coset search tabulates the overlap cuts of its queries when it is built or given words, so the threads of a batch only read the search.
 

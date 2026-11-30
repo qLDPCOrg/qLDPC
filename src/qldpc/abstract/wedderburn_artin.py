@@ -49,9 +49,20 @@ class WedderburnArtinTransformer:
     <https://en.wikipedia.org/wiki/Wedderburn%E2%80%93Artin_theorem>`_ and `Wedderburn's little
     theorem <https://en.wikipedia.org/wiki/Wedderburn%27s_little_theorem>`_.
 
+    The components, in ``transformers``, come in the order of
+    ``GroupRing.get_primitive_central_idempotents``.
+
     The decomposition is implemented only for group algebras, so construction raises a
     NotImplementedError for any other ring.  Construction raises a ValueError for a group algebra
     that is not semisimple.
+
+    Args:
+        ring: A semisimple group algebra.
+        seed: A random number generator, or a seed for one, for the random choices of the bases of
+            the components.  If None (the default), the bases may differ from run to run.
+            ``GroupRing.get_transformer`` instead uses the seed 0 by default.
+        skip_validation: If True, skip checking the primitive central idempotents of the ring (see
+            WedderburnArtinComponentTransformer).
     """
 
     ring: GroupRing
@@ -698,8 +709,9 @@ class WedderburnArtinComponentTransformer:
 
         where ``e_i`` is essentially the ``|i><i|`` matrix element of ``GF(q^d)^{n × n}``.
 
-        This method decomposes an idempotent of S into primitive idempotent recursively.  Given an
-        idempotent e_start, this method proceeds as follows:
+        This method decomposes an idempotent of S into primitive idempotents recursively.  Given an
+        idempotent e_start, which is ``idempotent_vec`` or by default the PCI of S, this method
+        proceeds as follows:
 
             1. Determine whether e_start is primitive.  If so, return {e_start}.
             2. Find two or more idempotents that sum to e_start.
@@ -707,7 +719,8 @@ class WedderburnArtinComponentTransformer:
             4. Return the combined set of all idempotents found from decomposition at step 3.
 
         Returns:
-            - A matrix in ``GF(q)^{n × |G|}`` whose j-th row the primitive idempotent ``e_i ∈ S``.
+            - A matrix over ``GF(q)`` whose rows are the coefficient vectors, of length ``|G|``, of
+              the primitive idempotents that sum to e_start, n of them for the PCI of S.
         """
         assert not self.ring.is_commutative  # this method should not have been called
         if idempotent_vec is None:

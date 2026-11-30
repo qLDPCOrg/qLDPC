@@ -421,7 +421,7 @@ def _get_coset_search_method(
 ) -> Literal["brouwer_zimmermann", "connected_cluster"]:
     """Validate a coset method, and return the method that the coset searches use.
 
-    ``"auto"`` takes the Brouwer-Zimmermann method (``problems.md#sec-choosing-a-method``).
+    ``"auto"`` takes the Brouwer-Zimmermann method.
     """
     validate_method(method, CosetMethod, "coset")
     return "brouwer_zimmermann" if method == "auto" else method
