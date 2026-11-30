@@ -73,9 +73,11 @@ def certify_bounded_fault_propagation(
     leaves only such an error can fail the bound.
 
     Costly parts of the search run on several threads, as many as the ``num_threads`` field of the
-    search tuning says, and the result does not depend on their number.  :doc:`/exact_search_tuning`
-    says how many threads a search uses by default, and how to cap them, as programs that run
-    certifications in several processes or threads at once should.
+    search tuning says, and the result does not depend on their number.  While ``T`` threads list
+    faults, a costly batch of queries can run on threads of its own, so that up to ``2 T - 1``
+    threads can be busy for a time.  :doc:`/exact_search_tuning` says how many threads a search uses
+    by default, and how to cap them, as programs that run certifications in several processes or
+    threads at once should.
 
     Args:
         state_prep_circuit: Noisy Stim Clifford circuit starting in Stim's all-zero state.
