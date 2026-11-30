@@ -3207,7 +3207,8 @@ def test_capacity_min_error_weight() -> None:
         codes.QuditCode(codes.SteaneCode()),
         codes.SteaneCode(),
     ]
-    # a max_weight of 1 suffices for every code here; the qudit code does not need 2 for Y errors
+    # max_weight counts qudits, so 1 would also cover the qudit code's single-qubit Y errors; its 2
+    # is more than it needs
     for code, max_weight in zip(all_codes, [1, 2, 1]):
         baseline = code.get_logical_error_rate_func(
             num_samples=200,

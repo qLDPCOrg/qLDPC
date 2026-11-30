@@ -90,7 +90,8 @@ def test_quantum_tanner(pytestconfig: pytest.Config, tmp_path: pathlib.Path) -> 
         assert_loads_equal_code(saved_code, path)
 
     # Random subsets can exclude the identity.  Without that exclusion, about a third of random
-    # symmetric subsets of size 3 in this group would contain it, so ten seeds would catch it.
+    # symmetric subsets of size 3 in this group would contain it, so ten seeds would almost surely
+    # catch it.
     symmetric_group = abstract.SymmetricGroup(3)
     first_seed = np.random.randint(2**31)
     for seed in range(first_seed, first_seed + 10):

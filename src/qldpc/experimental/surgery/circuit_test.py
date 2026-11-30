@@ -808,8 +808,9 @@ def test_detector_coords_basis_z_preserves_lane_semantics() -> None:
 def test_detector_round_coordinate_advances_once_per_round(joint: bool) -> None:
     """Coordinate 0 of every detector is its round, spanning 0 through ``rounds``.
 
-    Each builder advances it once per round inside its repeat block, and once more before the final
-    data readout, so rounds is set above 1 to reach the advance inside the repeat block.
+    Each builder advances it once in each of the rounds - 1 passes of its repeat block, and once
+    more before the final data readout, so rounds is set above 1 to reach the advance inside the
+    repeat block.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import (
@@ -989,7 +990,8 @@ def test_logical_state_init_log_idx_out_of_range_raises(log_idx: int) -> None:
 def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0: int) -> None:
     """A single-PPM circuit on BBCode [[36, 8]] reads the state that logical_state_init prepares.
 
-    Z̄_0 has even weight here, so preparing "1" on every qubit would give |0⟩_L rather than |1⟩_L.
+    Z̄_0 has even weight here, so this code tells logical_state_init apart from preparing "1" on
+    every qubit, which would give |0⟩_L rather than |1⟩_L.
     """
     import sympy
 
@@ -1082,8 +1084,8 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
     fire, and the assertion compares the fired set by row index rather than by count.
 
     The error is X_ERROR(1.0) rather than a change of data_init, since stim's detector sampler
-    reports how each detector deviates from a noiseless reference: a change of the prepared state
-    is already in that reference and fires nothing, while a noise channel is not.
+    reports how each detector deviates from a noiseless reference: a change of the prepared state is
+    already in that reference and fires nothing, while a noise channel is not.
     """
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -1098,8 +1100,8 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
         data_init="0" * 7,
     )
 
-    # insert X_ERROR(1.0) after the last instruction of state preparation, which uses only R, RX,
-    # X, and Z
+    # insert X_ERROR(1.0) after the last instruction of state preparation, which uses only R, RX, X,
+    # and Z
     lines = str(clean_circuit).splitlines()
     prep_ops = ("R", "RX", "X", "Z")
     last_prep_idx = -1
@@ -1125,9 +1127,10 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
 
     # Identify the round-0 detectors of the Z checks from the clean reference: the detectors with
     # round coordinate 0 that never fire without noise.  Only those are flipped by an X error after
-    # state preparation: the final readout compares the data with round 0, and the error flips
-    # both, so its detectors stay silent.  They are emitted in the order of the rows of H_Z, so
-    # deterministic_zero[j] belongs to row j.
+    # state preparation: the final readout compares the data with round 0, and the error flips both,
+    # so its detectors stay silent.  They are emitted in the order of the check qubits, which lists
+    # the Z checks of the code in the order of the rows of H_Z, so deterministic_zero[j] belongs to
+    # row j.
     clean_sampler = clean_circuit.compile_detector_sampler()
     clean_events, _ = clean_sampler.sample(
         shots=256,
@@ -1176,8 +1179,8 @@ def test_joint_ppm_even_rounds_truth_table() -> None:
     g_l = build_gadget(code, x, basis=Pauli.X)
     g_r = build_gadget(codes.SteaneCode(), x, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
-    # basis=X, so the cases sweep "+" and "-" on each block.  "-" flips the sign of X̄ on its
-    # block, and the parity bit is that of the product X̄_l X̄_r.
+    # basis=X, so the cases sweep "+" and "-" on each block.  "-" flips the sign of X̄ on its block,
+    # and the parity bit is that of the product X̄_l X̄_r.
     cases = [
         (("+", "+"), 0),
         (("-", "+"), 1),
