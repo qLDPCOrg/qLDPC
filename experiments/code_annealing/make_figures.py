@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Simulate the codes of ``collect_data``, and plot the figures of the experiment.
+"""Simulate the best codes in ``data/`` of the results directory, and plot the figures.
 
 Run with ``python -m experiments.code_annealing.make_figures [options]``.  The figures go to
 ``figures/`` of the results directory, and the simulations to ``cache/``, where later runs reuse

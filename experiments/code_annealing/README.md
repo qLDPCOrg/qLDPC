@@ -4,7 +4,7 @@ This experiment implements and reproduces the code search of [Quantum codes from
 At a fixed number of physical and logical qubits, it searches CSS codes, or self-dual CSS codes with equivalent logicals (SWEL codes), by simulated annealing over local Clifford conjugations, and scores each proposed code exactly by its distance and its number of minimum-weight logical operators.
 [`paper_data/`](paper_data/) holds the paper's codes, and [`core/run_annealing.py`](core/run_annealing.py) runs one search.
 
-Run these commands from the root of a clone of qLDPC, in an environment with qLDPC and matplotlib, such as one set up by `python -m pip install . matplotlib`.
+Run these commands from the root of a clone of qLDPC, in an environment with this clone's qLDPC and matplotlib, such as one set up by `python -m pip install . matplotlib`.
 Each script runs as a module, such as `python -m experiments.code_annealing.write_jobs`, explains its options with `--help`, and writes under `experiments/code_annealing/results/` unless given `--results-dir`.
 [ENVIRONMENT.md](ENVIRONMENT.md) gives the requirements, and how to run on a server.
 
@@ -43,7 +43,7 @@ python -m experiments.code_annealing.make_figures --test
 
 Without [GNU parallel](https://www.gnu.org/software/parallel/), `bash experiments/code_annealing/results/test/logs/jobs.txt` runs the jobs one at a time.
 The paper's campaign, which `write_jobs` writes without `--test`, is 5700 searches and takes about 10^4 core-hours.
-`--qubits`, `--code-types`, `--max-seeds`, and `--epochs` select part of it, such as the smallest codes with fewer seeds and epochs:
+`--qubits`, `--code-types`, and `--max-seeds` select part of it, and `--epochs` shortens every search, as in this campaign of the smallest codes:
 
 ```bash
 python -m experiments.code_annealing.write_jobs --qubits 20 22 24 --max-seeds 4 --epochs 100
@@ -58,14 +58,14 @@ python -m experiments.code_annealing.make_figures
 ## Outputs
 
 Under the results directory, `logs/` holds the jobs file and each search's checkpoint, records of its best codes, and log; `data/` the best codes, scrapes, and tables; `figures/` the PDF figures; and `cache/` the simulations that the figures reuse.
-`--test` and `reproduce_paper` use the same layout in its subdirectories `test/` and `paper/`.
+`--test` and `reproduce_paper` use the same layout in subdirectories `test/` and `paper/` of the results directory.
 `jobs.txt` holds shell commands and `cache/` pickled simulations, so use only results directories that you trust.
 
 ## Pitfalls
 
 - A search repeats exactly only with the same software on the same kind of machine, so a rerun can find codes other than the paper's.
-- qecdb.org changes, so a new scrape can compare differently from the paper's.
+- qecdb.org changes, so a table made from a new scrape can differ from the paper's in its comparison with qecdb.org.
 - To resume after an interruption, or to extend a campaign, run `write_jobs` again and then its jobs.
   Change only `--qubits`, `--code-types`, or `--max-seeds`: unfinished searches resume with their old settings, so other changes would mix settings within a campaign.
 - Run all the jobs of a results directory on one machine, since a search's lock does not stop a process on another machine from running it too.
-- The cache does not record the version of qLDPC, so delete `cache/` after updating qLDPC.
+- The cache does not record the version of qLDPC or of the simulations, so delete `cache/` after updating qLDPC or changing `figures/`.

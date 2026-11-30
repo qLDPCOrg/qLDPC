@@ -10,7 +10,8 @@ Files.  A search writes to the ``logs/`` of the results directory, under a name 
 ``css_n20_k04_s003`` (code type, n, k, seed, and any ``--tag``), or beside the checkpoint that
 ``--output`` names:
 
-- its chain checkpoint, such as ``css_n20_k04_s003.json``, after every epoch;
+- its chain checkpoint, such as ``css_n20_k04_s003.json``, when the search starts and after every
+  epoch;
 - records of its lowest-energy and greatest-distance codes (``.lowest-energy.json`` and
   ``.greatest-distance.json``) as soon as either improves, so that an interruption loses none;
 - a ``.lock`` file, which it holds while it runs.
@@ -144,7 +145,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("num_logicals", type=int, nargs="?", help="number of logical qubits")
 
     # Search policy, saved in the checkpoint.  Names match SearchConfig fields, which document them.
-    policy = parser.add_argument_group("search policy (see SearchConfig)")
+    policy = parser.add_argument_group("search policy (saved in the checkpoint)")
     policy.add_argument("--code-type", choices=CODE_TYPES, help=f"(default: {defaults.code_type})")
     policy.add_argument(
         "--gate-size",

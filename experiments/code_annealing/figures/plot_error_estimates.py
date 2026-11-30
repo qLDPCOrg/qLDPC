@@ -14,8 +14,8 @@ their supports, which also leaves out the errors that the decoder discards.  The
 by distance, and sorted by decreasing simulated rate per logical qubit within each group.
 
 The counts of operators and subsets come from ``data/half_supports.txt`` of the results directory,
-which ``collect_data`` writes, and codes without counts are skipped.  ``--error-rate`` sets the
-physical error rate of the comparison.
+which ``collect_data`` or ``reproduce_paper`` writes, and codes without counts are skipped.
+``--error-rate`` sets the physical error rate of the comparison.
 """
 
 from __future__ import annotations

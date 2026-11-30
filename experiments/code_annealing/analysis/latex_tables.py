@@ -2,8 +2,8 @@
 
 """Write the LaTeX tables and the listings of the best codes, one of each for each code type.
 
-Run with ``python -m experiments.code_annealing.analysis.latex_tables``.  Each row of the paper's
-table is a code of the code files, in their order, with:
+Run with ``python -m experiments.code_annealing.analysis.latex_tables``.  Each row of a table is a
+code of the code files, in their order, with:
 
 - ``n``, ``k``, and ``d``;
 - ``delta_QGV`` and ``delta_CSS``, the excess of ``d`` over the stabilizer and CSS
