@@ -66,25 +66,30 @@ def optimize_logical_basis(
 
     The smallest weights that a basis can have depend only on the logical classes of its operators,
     so the search runs over class bases: lists of the classes of the X-type and of the Z-type
-    operators, paired as above.  Each class gets an operator of minimum weight.  The search starts
-    from one of three bases: the code's own, and the lightest basis of each Pauli type (see
-    :func:`~qldpc.experimental.logical_bases.get_lightest_logical_basis`), completed by the classes
-    that pair with it.  It takes the one with the smallest maximum weight, breaking ties by the
-    objective.
+    operators, paired as above.  Each class gets an operator of minimum weight.  The search proceeds
+    as follows.
 
-    A descent then takes moves while they lower the objective.  A move replaces the class of X-type
-    operator ``i`` by its sum with the class of X-type operator ``j``, and the class of Z-type
-    operator ``j`` by its sum with the class of Z-type operator ``i``, which keeps the classes
-    paired.  Random moves, chosen with ``seed``, then perturb the best basis found, and descents
-    from there continue the search.
+    1. It starts from one of three bases: the code's own, and the lightest basis of each Pauli type
+       (see :func:`~qldpc.experimental.logical_bases.get_lightest_logical_basis`), completed by the
+       classes that pair with it.  It takes the one with the smallest maximum weight, breaking ties
+       by the objective.
+    2. A descent takes moves while they lower the objective.  A move replaces the class of X-type
+       operator ``i`` by its sum with the class of X-type operator ``j``, and the class of Z-type
+       operator ``j`` by its sum with the class of Z-type operator ``i``, which keeps the classes
+       paired.
+    3. Until the search stops, random moves, chosen with ``seed``, perturb the best basis found,
+       and a descent from there continues the search.
 
     For the named objectives, ``"max_weight"`` and ``"total_weight"``, the weights of the lightest
-    bases of the two Pauli types bound the objective from below.  The search stops once it reaches
-    this lower bound, which proves the basis optimal among complete bases of the kind that
-    ``logicals`` selects.  It also stops once ``patience`` rounds of perturbation and descent in a
-    row bring no improvement, or once it has used up its budget of ``max_searches`` distance
-    searches.  Pairing can force a basis to be heavier than the lightest bases, so a basis that does
-    not reach the lower bound may still be optimal.
+    bases of the two Pauli types bound the objective from below.  The search stops once:
+
+    - for a named objective, it reaches this lower bound, which proves the basis optimal among
+      complete bases of the kind that ``logicals`` selects;
+    - ``patience`` rounds of perturbation and descent in a row bring no improvement; or
+    - it has used up its budget of ``max_searches`` distance searches.
+
+    Pairing can force a basis to be heavier than the lightest bases, so a basis that does not reach
+    the lower bound may still be optimal.
 
     Each class weight comes from an exact distance search (see :mod:`qldpc.codes.distance`).  Most
     searches only ask whether a class has an operator of at most some weight, so their cost depends
@@ -152,10 +157,12 @@ class OptimizedLogicalBasis:
             no complete basis of that kind can beat.  For ``"max_weight"`` and ``"total_weight"``,
             it is a tuple, as that function's ``objective`` describes.  It is None for an objective
             given as a function, unless the code has no logical qubits.
-        stop_reason: Why the search stopped.  ``"optimal"``: the search reached ``lower_bound``,
-            which proves the basis optimal for the objective among all complete bases of that kind.
-            ``"patience"``: the search stopped improving.  ``"max_searches"``: the search used up
-            its budget of distance searches.
+        stop_reason: Why the search stopped:
+
+            - ``"optimal"``: the search reached ``lower_bound``, which proves the basis optimal for
+              the objective among all complete bases of that kind.
+            - ``"patience"``: the search stopped improving.
+            - ``"max_searches"``: the search used up its budget of distance searches.
         searches: The number of distance searches run to find the weights of classes.  The searches
             that find the lightest bases and recover operators of minimum weight are not counted.
     """

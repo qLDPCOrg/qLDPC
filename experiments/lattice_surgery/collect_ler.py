@@ -14,15 +14,20 @@ rates p:
 - steane-joint: jointly measure logical Z operators of two Steane codes (9 rounds), versus memory of
   one Steane code (9 rounds).
 
-Every preset decodes with belief propagation plus localized statistics decoding (BP+LSD; see
-DECODER_OPTIONS).  Every circuit may track several logical observables, but each task keeps only the
-first one, so a logical error is a flip of that observable.
+Every preset decodes with belief propagation plus localized statistics decoding (BP+LSD).  Every
+circuit may track several logical observables, but each task keeps only the first one, so a logical
+error is a flip of that observable.
 
 Raw Sinter progress is saved to a resumable file, and aggregate results are written to a CSV file
 together with their provenance: the Git state of this repository, the decoder, and the collection
 request.  By default, both files are written to --results-dir (results/ in this directory) as
 {preset}_{run_id}_progress.csv and {preset}.csv.  See README.md in this directory for example
 commands and details on resuming.
+
+The aggregate CSV file has one row per task, with the columns preset, kind, p, rounds, shots,
+errors, discards, seconds, git_state, decoder_settings, and collection_request.  The git_state is
+the Git commit with a digest of any uncommitted changes to tracked files.  The logical error rate of
+a row is errors / (shots - discards).
 
 Example:
     python experiments/lattice_surgery/collect_ler.py --preset bb72
@@ -184,7 +189,7 @@ def parse_args() -> argparse.Namespace:
         "--p-values",
         type=float,
         nargs="+",
-        help="physical error rates to sample (default: preset-specific; see DEFAULT_P_VALUES)",
+        help="physical error rates to sample (default: preset-specific)",
     )
     parser.add_argument(
         "--max-shots",

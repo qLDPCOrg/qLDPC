@@ -298,12 +298,10 @@ class SearchTuning:
     #: ``method="auto"`` enumerates every word if the enumeration examines at most this many packed
     #: 64-bit integers.  A space of dimension ``dim``, with words of ``width`` bits, needs
     #: ``2**dim * ceil(width / 64)`` integers.  The enumeration sums this number over the spaces of
-    #: the search, such as the two sectors of a CSS code (:guide:`Choosing a method
-    #: <codes/distance/problems.md#sec-choosing-a-method>`).  Zero never enumerates.  Defaults to
+    #: the search, such as the two sectors of a CSS code.  Zero never enumerates.  Defaults to
     #: ``2**20``, chosen by hand: an enumeration of about a millisecond, the fixed cost of a
     #: Brouwer-Zimmermann search of a small code.  On larger spaces, a Brouwer-Zimmermann search is
-    #: usually faster (:guide:`Refining the choice
-    #: <codes/distance/problems.md#sec-refining-the-choice>` names exceptions).
+    #: usually faster (``"brute_force"`` in ``DistanceMethod`` names exceptions).
     auto_brute_force_max_words: int = 2**20
 
     #: The work, in candidate/set evaluations, that ``method="auto"`` lets its connected-cluster
@@ -311,8 +309,8 @@ class SearchTuning:
     #: predicted work of its next weight limit stays within this value, counting each state as
     #: ``connected_cluster_state_evaluations``.  Beyond it, the search probes with a
     #: Brouwer-Zimmermann search, and then considers switching to one.  Zero probes as soon as that
-    #: sum is positive.  Defaults to ``10**8``, chosen by hand: a fraction of a second
-    #: (:guide:`Choosing a method <codes/distance/problems.md#sec-choosing-a-method>` says why).
+    #: sum is positive.  Defaults to ``10**8``, chosen by hand: a fraction of a second (the module
+    #: docstring of ``_auto.py`` says why).
     auto_free_work: int = 100_000_000
 
     #: The most work, in candidate/set evaluations, that the Brouwer-Zimmermann probe of
@@ -321,15 +319,13 @@ class SearchTuning:
     #: partitioned information sets, whatever ``overlapping_minimum_work`` and
     #: ``partition_work_ratio`` say.  It stops before a layer that would take it over this work, so
     #: zero stops it after its setup.  Defaults to ``10**8``, a budget of setup effort, which the
-    #: choice of a method spends: a fraction of a second (:guide:`Choosing a method
-    #: <codes/distance/problems.md#sec-choosing-a-method>`).
+    #: choice of a method spends: a fraction of a second.
     auto_probe_work: int = 100_000_000
 
     #: The cost of a state of a connected-cluster search in candidate/set evaluations, which lets
-    #: ``method="auto"`` compare the work of the two searches (:guide:`Choosing a method
-    #: <codes/distance/problems.md#sec-choosing-a-method>`).  Raising it switches to a
-    #: Brouwer-Zimmermann search sooner.  Zero never probes or switches.  Defaults to 500, chosen by
-    #: hand: the cost of a state, hundreds of evaluations.
+    #: ``method="auto"`` compare the work of the two searches (see the module docstring of
+    #: ``_auto.py``).  Raising it switches to a Brouwer-Zimmermann search sooner.  Zero never probes
+    #: or switches.  Defaults to 500, chosen by hand: the cost of a state, hundreds of evaluations.
     connected_cluster_state_evaluations: int = 500
 
     # Fields of connected-cluster searches.
@@ -601,8 +597,7 @@ class SearchTuning:
     #: method, on a stabilizer state that is not CSS.  Such a search finds errors of CSS weight one
     #: in a table, by syndrome, of the products of a single-qubit X error and a single-qubit Z
     #: error, each possibly the identity.  It builds the table if the distinct syndromes of the two
-    #: kinds of error make at most this many pairs, and otherwise matches syndromes at each query
-    #: (:guide:`The coset-leader search <codes/distance/problems.md#sec-coset-leader-search>`).
+    #: kinds of error make at most this many pairs, and otherwise matches syndromes at each query.
     #: Zero disables the table.  Defaults to ``2**18``, a budget of memory: a table of tens of
     #: megabytes, reached at 511 qubits whose single-qubit errors have distinct syndromes.
     max_css_single_pairs: int = 2**18
