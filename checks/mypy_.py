@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 
-"""Run the strict mypy type check over source and tests."""
+"""Run mypy over the source and tests."""
 
 import sys
 

@@ -3,13 +3,11 @@
 
 """Download .test_durations from the latest successful run of the "Store test durations" workflow.
 
-CI balances its coverage shards by the durations in .test_durations (see ``coverage_.py
---shard``).  To re-tune them, start the workflow (``.github/workflows/test-durations.yaml``) from
-the Actions tab, wait for it to finish, run this script, and commit the updated file.  The script
-reports the test files that the new file lacks, and the names in it that are not test files.
+CI balances its coverage shards by these durations.  The script reports the test files that the
+new file lacks, and the names in it that are not test files.
 
-Downloading an artifact needs a GitHub token, even from a public repository.  The script uses
-GITHUB_TOKEN or GH_TOKEN if one is set, or else the token that git uses for github.com.
+Downloading needs a GitHub token, even from a public repository: GITHUB_TOKEN or GH_TOKEN if one is
+set, or else the token that git uses for github.com.
 """
 
 import io

@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 
-"""Run the modular coverage check of checks-superstaq with ``--modular --single-run``.
+"""Run the coverage check of checks-superstaq with ``--modular --single-run``.
 
-This wrapper also sets ``QLDPC_DISABLE_COMPILATION``, so that qLDPC's compiled functions run as
-plain Python, which coverage can trace (see ``src/qldpc/_compilation.py``).  It sets
-``QLDPC_CLEAR_CACHES`` (see ``src/qldpc/conftest.py``), and fails the check for each selected module
-under ``src/``, other than a ``conftest.py`` file, that has no test file.
+This sets ``QLDPC_DISABLE_COMPILATION``, so that coverage can trace compiled functions, and
+``QLDPC_CLEAR_CACHES``.  It also fails for each selected module under ``src/``, other than a
+``conftest.py`` file, that has no test file.
 
 Until a release of checks-superstaq includes ``--single-run``, this runs copies of its coverage
 modules in ``checks/_superstaq_coverage``.  To switch to such a release:
@@ -40,8 +39,8 @@ coverage_._PLUGIN = "_superstaq_coverage._coverage_contexts"
 # Globs of the files that are neither checked nor run as tests.
 EXCLUDE = pytest_.EXCLUDE
 
-# Options of the check, which come before the caller's arguments, so that the caller's own options
-# replace them.  The check runs only *.py tests, not notebooks, so it does not need nbmake.
+# Options that precede the caller's arguments, so that a --no-single-run of the caller takes
+# precedence.  The check runs no notebooks, so it disables nbmake.
 OPTIONS = ("--modular", "--single-run", "--sysmon", "-pno:nbmake")
 
 

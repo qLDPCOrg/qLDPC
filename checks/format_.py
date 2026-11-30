@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 
-"""Format the code base: ruff format + import sorting (checks-superstaq), then pyproject-fmt.
+"""Check the formatting of the code base with Ruff, and of ``pyproject.toml`` with pyproject-fmt.
 
-Pass --check to report without modifying files (used by CI), or --fix to apply Ruff's changes.
-Without --check, pyproject-fmt rewrites pyproject.toml in place.
+Pass ``--check`` to report without modifying files, or ``--fix`` to apply Ruff's changes.  Without
+``--check``, pyproject-fmt rewrites ``pyproject.toml``.
 """
 
 import subprocess
@@ -14,13 +14,11 @@ import checks_superstaq
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    # "--check" reports formatting issues without modifying files (e.g. for CI).
     check = ["--check"] if "--check" in args else []
 
     returncode = checks_superstaq.format_.run(*args)
 
-    # Silence only runpy's benign RuntimeWarning (pyproject-fmt imports its own __main__, which -m
-    # then re-executes); pyproject-fmt's own warnings, if any, are left visible.
+    # Silence only runpy's benign RuntimeWarning about pyproject-fmt re-executing its __main__.
     returncode |= subprocess.run(
         [
             sys.executable,
