@@ -426,13 +426,16 @@ class Group:
 
             ``self.lift(g·h) = self.lift(h) @ self.lift(g)``.
 
-        By default, the lift is the regular representation (see ``regular_lift``).  A group built
-        from matrices, such as by ``from_generating_mats`` or ``SpecialLinearGroup``, instead lifts
-        each member g to the transpose of its matrix M_g:
+        By default, the lift is the regular representation (see ``regular_lift``).  A group built by
+        ``from_generating_mats``, and each of ``SpecialLinearGroup``, ``GeneralLinearGroup``,
+        ``ProjectiveSpecialLinearGroup``, and ``ProjectiveGeneralLinearGroup``, instead lifts each
+        member g to the transpose of its matrix M_g:
 
-        - SymPy's product ``g * h`` applies g first, so it corresponds to ``M_h @ M_g``.
-        - Since ``(M_h @ M_g).T = M_g.T @ M_h.T``, the transpose makes the lift a homomorphism.
-        - Such lifts are generally not orthogonal (see the module docstring).
+        - The product ``g·h``, which is SymPy's ``g * h``, applies g first, so
+          ``M_{g·h} = M_h @ M_g``.
+        - Since ``(M_h @ M_g).T = M_g.T @ M_h.T``, the transpose makes the lift a representation.
+
+        Such lifts need not be orthogonal (see the module docstring).
 
         Raises:
             ValueError: If ``right=True`` for a non-commutative group with a custom lift.
@@ -629,15 +632,17 @@ class Group:
         """Retrieve a group from the GAP computer algebra system (CAS), or from MAGMA.
 
         If ``from_magma=True``, retrieve the group from the MAGMA CAS instead of GAP, by a manual
-        copy/paste workflow as in item 4 below.
+        workflow that copies ``name`` to the system clipboard as a MAGMA command and reads the
+        output that the user pastes back.
 
         A GAP group is retrieved from the first of these sources that provides it:
 
         1. a small local database;
         2. GAP, if GAP can be called without user interaction;
         3. GroupNames.org, for a SmallGroup;
-        4. a manual workflow, which asks on standard input whether GAP is available, then copies GAP
-           commands to the system clipboard and reads the output that the user pastes back.
+        4. a manual workflow, which asks on standard input whether the user can run GAP and, if so,
+           copies GAP commands to the system clipboard and reads the output that the user pastes
+           back.
 
         Calling GAP raises the warning ``warning_to_raise_if_calling_gap``, if provided.  Retrieved
         generators are cached to disk, and a later call with the same name returns them before
@@ -1252,9 +1257,9 @@ class ProjectiveSpecialLinearGroup(_MatrixGroup):
       ``d``-dimensional representation is used.
 
     A member lifts to the transpose of the matrix that represents it (see ``Group.lift``).  Let M be
-    a d × d matrix of ``SpecialLinearGroup`` that maps to the member.  The d-dimensional
-    representation represents the member by M, and conjugation by the d² × d² matrix
-    ``kron((M^-1).T, M)``, which is the same for each choice of M.
+    a matrix of ``SL(d, q)`` that maps to the member.  The d-dimensional representation represents
+    the member by M.  The representation by conjugation represents it by the d² × d² matrix
+    ``kron((M^-1).T, M)``, which does not depend on the choice of M.
     """
 
     def __init__(
@@ -1398,9 +1403,9 @@ class ProjectiveGeneralLinearGroup(_MatrixGroup):
       ``d``-dimensional representation is used.
 
     A member lifts to the transpose of the matrix that represents it (see ``Group.lift``).  Let M be
-    a d × d matrix of ``GeneralLinearGroup`` that maps to the member.  The d-dimensional
-    representation represents the member by M, and conjugation by the d² × d² matrix
-    ``kron((M^-1).T, M)``, which is the same for each choice of M.
+    a matrix of ``GL(d, q)`` that maps to the member.  The d-dimensional representation represents
+    the member by M.  The representation by conjugation represents it by the d² × d² matrix
+    ``kron((M^-1).T, M)``, which does not depend on the choice of M.
     """
 
     def __init__(

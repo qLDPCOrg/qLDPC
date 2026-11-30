@@ -224,7 +224,8 @@ def require_package(name: str, repo: str | None = None) -> bool:
     Raises:
         EOFError: If a prompt needs input, but standard input is closed.
         ModuleNotFoundError: If the package is missing and GAP cannot be called to install it.
-        FileNotFoundError: If a program that it needs, such as GAP or Git, cannot be found.
+        FileNotFoundError: If GAP cannot run and the user declines to copy GAP code and output
+            manually, or if Git is needed to install the package but cannot be found.
         ValueError: If the user declines to install a missing package, or the installation fails.
 
     Returns:
