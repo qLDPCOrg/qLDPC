@@ -23,27 +23,14 @@ from .rings import GroupRing, Ring, RingMember
 class WedderburnArtinTransformer:
     r"""Instrument for implementing the Wedderburn-Artin decomposition of semisimple rings.
 
-    The Wedderburn-Artin theorem states that every semisimple ring R is isomorphic to a direct sum
-    of matrix algebras over division rings:
+    By the Wedderburn-Artin theorem and Wedderburn's little theorem, a semisimple group algebra R
+    over a finite field F is isomorphic to a direct sum of matrix algebras over field extensions
+    ``D_i`` of F:
 
-        ``R ≅ ⊕_i R_i``
+        ``R ≅ ⊕_i D_i^{n_i × n_i}``,
 
-    where
-
-        ``R_i = D_i^{n_i × n_i}``,
-
-    and ``D^{n × n}`` denotes the space of ``n × n`` matrices over the division ring D.  By
-    Wedderburn's little theorem, every finite division ring is a finite field, so if R is a group
-    algebra over a finite field F then every division ring ``D_i`` is a field extension of F.  If R
-    is a commutative ring, then all ``n_i = 1``, so
-
-        ``R = ⊕_i D_i``  (if R is commutative).
-
-    This class decomposes an element ``r ∈ R`` into its simple components, taking::
-
-        r -> (r_1, r_2, ...) ∈ ⊕_i R_i,
-
-    and embeds elements of ``⊕_i R_i`` back into R.
+    with all ``n_i = 1`` if R is commutative.  This class decomposes an element ``r ∈ R`` into its
+    simple components, taking ``r -> (r_1, r_2, ...)``, and embeds such components back into R.
 
     For background, see the `Wedderburn-Artin theorem
     <https://en.wikipedia.org/wiki/Wedderburn%E2%80%93Artin_theorem>`_ and `Wedderburn's little
@@ -159,30 +146,16 @@ class WedderburnArtinTransformer:
 class WedderburnArtinComponentTransformer:
     r"""Transformer to map between a semisimple ring R and a simple component S of R.
 
-    Let ``R = GF(q)[G] ≅ GF(q)^{|G|}`` be a finite group algebra, whose elements can be formally
-    written as a ``GF(q)``-linear combination of group members in G.  That is, if ``r ∈ R``, then
-
-        ``r = sum_{g in G} r_g g``.
-
-    By the Wedderburn-Artin theorem and Wedderburn's little theorem, every simple component S of R
-    is isomorphic to the space of matrices over a field extension of ``GF(q)``:
+    For a finite group algebra ``R = GF(q)[G]``, the Wedderburn-Artin theorem and Wedderburn's
+    little theorem make every simple component S of R isomorphic to the space of matrices over a
+    field extension of ``GF(q)``:
 
         ``S ≅ GF(q^d)^{n × n}``.
 
-    We refer to d as the "degree" of S, and n as the "size" of S.  If G is abelian, then its size is
-    ``n = 1``, so ``S ≅ GF(q^d)``.
+    We refer to d as the "degree" of S, and n as the "size" of S.  If G is abelian, then ``n = 1``.
 
-    The simple component S can be identified by a primitive central idempotent (PCI) ``e ∈ R``,
-    where
-
-        1. "Idempotent" means that e is a projector: ``e·e = e``.
-        2. "Central" means that e commutes with all of R.
-        3. "Primitive" means that e cannot be decomposed into a sum of central idempotents in R.
-
-    Given a PCI e of R, the corresponding simple component is ``S = R·e = { r·e : r ∈ R }``.
-
-    This class projects elements of R onto a simple component S corresponding to a provided PCI e,
-    and embeds elements of S back into R.
+    A primitive central idempotent (PCI) e of R identifies the simple component ``S = R·e``.  This
+    class projects elements of R onto S, and embeds elements of S back into R.
 
     For background, see the `Wedderburn-Artin theorem
     <https://en.wikipedia.org/wiki/Wedderburn%E2%80%93Artin_theorem>`_ and `Wedderburn's little
@@ -278,9 +251,8 @@ class WedderburnArtinComponentTransformer:
         self.embedded_scalars, self.embedded_power_basis = self._get_center_embeddings()
         self.embedded_power_basis_dual = self._get_embedded_power_basis_dual()
 
-        # cast to a Python int so the "+ 1" cannot overflow the field's small integer dtype, whose
-        # ceiling a large base field can hit exactly (e.g. GF(256) is stored as uint8, whose maximum
-        # element 255 would wrap to 0)
+        # a Python int, since adding 1 to the largest element can overflow the integer dtype of the
+        # field, as for GF(256), which galois stores as uint8
         max_embedded_scalar = int(max(self.embedded_scalars.view(np.ndarray)))
         self.embedded_scalars_inverse = self.field.Zeros(max_embedded_scalar + 1)
         for qq, pp in enumerate(self.embedded_scalars):
@@ -435,21 +407,9 @@ class WedderburnArtinComponentTransformer:
     def _get_center(self) -> galois.FieldArray:
         r"""Identify a basis for the center Z(S) of S.
 
-        The center Z(S) is the subspace of "scalars" in S that commute with all elements of S:
-            ``Z(S) = { z ∈ S : z·s = s·z for all s ∈ S }``.
-
-        We can decompose ``Z(S) = S ⋂ Z(R)``, where Z(R) is the center of R.  Letting L(r) and A(g)
-        denote, respectively, the regular and adjoint representations of ``r ∈ R`` and ``g ∈ G``, we
-        then note that
-
-            ``S ≅ ker(L(e) - 1)``
-
-        and
-
-            ``Z(R) ≅ ⋂_{generators g of G} ker(A(g) - 1)``.
-
-        We can therefore find a basis for Z(S) by intersecting the null space of L(e) - 1 with the
-        null spaces of A(g) - 1 for the generators g of G.
+        The center is ``Z(S) = S ⋂ Z(R)``, where ``S ≅ ker(L(e) - 1)`` and
+        ``Z(R) ≅ ⋂_g ker(A(g) - 1)`` over the generators g of G, for the regular and adjoint
+        representations L and A.
 
         Returns:
             - A matrix in ``GF(q)^{d × |G|}`` whose rows form a basis for Z(S).
@@ -470,31 +430,13 @@ class WedderburnArtinComponentTransformer:
         return center
 
     def _get_power_basis(self, seed: np.random.Generator) -> galois.FieldArray:
-        r"""Construct a power basis for Z(S), used for the field extension GF(q) -> GF(q^d).
+        r"""Construct a power basis ``B = (b^0, b^1, ..., b^{d-1})`` of Z(S), with ``b^0 = e``.
 
-        Mathematically,
-            ``GF(q^d) ≅ GF(q)[x] / f(x)``,
-        where
-        - ``GF(q)[x]`` is the set of univariate polynomials with coefficients in ``GF(q)``.
-        - ``f(x) ∈ GF(q)[x]`` is an irreducible polynomial with degree d.  Here "irreducible"
-            essentially means "prime": f(x) has no nontrivial factors of degree <= d.
-        The monomial x is called the primitive element of ``GF(q)[x] / f(x)``, and its powers,
-            ``(x^0, x^1, x^2, ..., x^{d-1})``,
-        form a "power basis" for ``GF(q)[x] / f(x)``.
-
-        We need to find elements of Z(S) that act as ``GF(q^d)`` scalars when embedding S into
-        ``GF(q^d)^{n × n}``.  To this end, we identify a suitable generator ``b ∈ Z(S)`` that can
-        serve as the primitive element of a field extension ``GF(q)[x] / f(x)``.  Crucially, the
-        powers of this generator, collected into the power basis
-            ``B = (b^0, b^1, b^2, ..., b^{d-1})``,
-        must be linearly independent.  Here ``b^0 = e`` is the identity element of S.
-
-        To find a suitable power basis B, we...
-
-            1. Pick a random element ``b ∈ Z(S)``, and find its minimal polynomial m(x).
-            2. If m(x) is irreducible with degree d, return the powers of b.
-            3. If m(x) is reducible, then Z(S) is not a field, so e is not primitive.  Raise an
-               error.  Otherwise, go back to step 1.
+        A generator b whose minimal polynomial f(x) is irreducible of degree d identifies Z(S) with
+        ``GF(q)[x] / f(x) ≅ GF(q^d)``, so that elements of Z(S) act as ``GF(q^d)`` scalars on S.
+        This method tries random elements b of Z(S) until the minimal polynomial of one has degree
+        d.  A reducible minimal polynomial means that Z(S) is not a field, so that e is not
+        primitive, and raises a ValueError.
 
         Returns:
             - A matrix in ``GF(q)^{d × |G|}`` whose j-th row is ``b^j ∈ Z(S)``.
@@ -686,28 +628,15 @@ class WedderburnArtinComponentTransformer:
     def _get_primitive_idempotents(
         self, seed: np.random.Generator, idempotent_vec: galois.FieldArray | None = None
     ) -> galois.FieldArray:
-        """Decompose an idempotent of S into primitive idempotents.
+        """Decompose an idempotent of ``S ≅ GF(q^d)^{n × n}`` into primitive idempotents.
 
-        Recall that ``S ≅ GF(q^d)^{n × n}``.  The PCI of S is the identity matrix of
-        ``GF(q^d)^{n × n}``.  If ``n = 1`` (or: when R is commutative), then the multiplicative
-        identity in ``GF(q^d)`` is the only nonzero element of ``GF(q^d)`` that squares to itself,
-        so the PCI of S is the only nonzero idempotent in S.  If ``n > 1``, however, then the PCI
-        can be decomposed into primitive (non-central) idempotents,
-
-            ``e = sum_{i=1}^n e_i``,
-
-        where ``e_i`` is essentially the ``|i><i|`` matrix element of ``GF(q^d)^{n × n}``.
-
-        This method decomposes an idempotent of S into primitive idempotent recursively.  Given an
-        idempotent e_start, this method proceeds as follows:
-
-            1. Determine whether e_start is primitive.  If so, return {e_start}.
-            2. Find two or more idempotents that sum to e_start.
-            3. Decompose each of the idempotents found at step 2 by a recursive call to this method.
-            4. Return the combined set of all idempotents found from decomposition at step 3.
+        The PCI e of S, which is the identity matrix, is a sum ``e = sum_{i=1}^n e_i`` of primitive
+        (non-central) idempotents ``e_i``, which play the role of the matrix elements ``|i><i|``.
+        This method splits an idempotent e_start into two or more orthogonal idempotents that sum
+        to it, and splits each of them that is not primitive in turn.
 
         Returns:
-            - A matrix in ``GF(q)^{n × |G|}`` whose j-th row the primitive idempotent ``e_i ∈ S``.
+            - A matrix in ``GF(q)^{n × |G|}`` whose i-th row is the primitive idempotent ``e_i``.
         """
         assert not self.ring.is_commutative  # this method should not have been called
         if idempotent_vec is None:
@@ -723,18 +652,9 @@ class WedderburnArtinComponentTransformer:
         if len(subalgebra_basis) == self.degree:
             return idempotent_vec.reshape(1, -1).view(self.field)
 
-        # PART 2: e_start is not primitive, so decompose it into a sum of two or more idempotents.
-        #   1. Pick a random element α in the sub-algebra stabilized by e_start.
-        #   2. Find the minimal polynomial of α, or a minimal-degree polynomial m(x) with m(α) = 0.
-        #   3. Identify the irreducible factors of m(x).  If m(x) has only one distinct irreducible
-        #      factor, return to step 1.
-        #   4. Factor m(x) into irreducible ("prime") polynomials p_j(x) as
-        #          m(x) = prod_j p_j(x)^{k_j},
-        #      and define
-        #          f_j(x) = p_j(x)^{k_j},   g_j(x) = m(x) / f_j(x).
-        # These polynomials are used to construct idempotents that sum to e_start.
-
-        # find an element of the sub-algebra whose minimal polynomial has nontrivial factors
+        # PART 2: e_start is not primitive, so find a random element α of the sub-algebra whose
+        # minimal polynomial m(x) = prod_j p_j(x)^{k_j} has two or more distinct irreducible factors
+        # p_j(x), and let f_j(x) = p_j(x)^{k_j} and g_j(x) = m(x) / f_j(x).
         while True:
             random_member = self.field.Random(len(subalgebra_basis), seed=seed) @ subalgebra_basis
             minimal_poly, powers = self._get_minimal_polynomial(random_member, idempotent_vec)
@@ -743,7 +663,6 @@ class WedderburnArtinComponentTransformer:
                 factors = [factor**mult for factor, mult in zip(factors, multiplicities)]
                 break
 
-        # above, we found factors f_j(x) of m(x); now, build the quotients g_j(x) = m(x) / f_j(x)
         quotients = [minimal_poly // factor for factor in factors]
 
         # PART 3: use the minimal polynomial m(x) of α ∈ e_start R e_start, its factors f_j(x), and
@@ -775,12 +694,9 @@ class WedderburnArtinComponentTransformer:
         # e_start.
         assert not np.any(functools.reduce(operator.add, new_idempotents) - idempotent_vec)
 
-        # A size-n component splits in one step into n orthogonal idempotents exactly when the
-        # random element's minimal polynomial has n factors.  A size-2 component always does (its
-        # minimal polynomial has at most 2 factors, and the loop above requires >= 2), so the tested
-        # size-2 fixtures always take the return below.  A larger component may instead need to
-        # recurse, which happens only for size > 2 and only on some random draws, so the recursive
-        # branch is not deterministically covered.
+        # A component of size 2 always splits in one step, since its minimal polynomials have at
+        # most 2 factors.  Only larger components may recurse, on some random draws, so tests do not
+        # reliably reach the recursion.
         if len(new_idempotents) == self.size:
             # the number of mutually orthogonal idempotents guarantees that they are primitive
             return self.field(new_idempotents)
@@ -794,12 +710,8 @@ class WedderburnArtinComponentTransformer:
     ) -> tuple[galois.Poly, galois.FieldArray]:
         """Find the minimal polynomial of an element in the sub-algebra stabilized by an idempotent.
 
-        The minimal polynomial of α is the lowest-degree monic polynomial m(x) with ``m(α) = 0``.
-        Here "monic" means that the m(x) has a leading coefficient of one:
-
-            ``m(x) = x^a + sum_{j=0}^{a-1} m_j x^j``,
-
-        where all coefficients ``m_j ∈ GF(q)``, and we define ``x^0`` to be the idempotent.
+        The minimal polynomial of α is the lowest-degree monic polynomial m(x) with ``m(α) = 0``,
+        where ``x^0`` is the idempotent.
 
         This method assumes--and does not verify---that:
 
@@ -841,26 +753,14 @@ class WedderburnArtinComponentTransformer:
     def _get_off_diagonal_basis_vecs(
         self, basis_ij: galois.FieldArray, basis_ji: galois.FieldArray, seed: np.random.Generator
     ) -> tuple[galois.FieldArray, galois.FieldArray]:
-        """Construct standard-basis matrix elements ``|i><j|`` and ``|j><i|`` of S.
+        """Construct matrix elements ``|i><j|`` and ``|j><i|`` of ``S ≅ GF(q^d)^{n × n}``.
 
-        Here ``S ≅ GF(q^d)^{n × n}``.
-
-        The strategy is as follows:
-
-        1. Sample random vectors ``x_ij ∈ e_i R e_j`` and ``x_ji ∈ e_j R e_i``.
-        2. Construct ``y_i = x_ij x_ji = α e_i`` for some ``α ∈ GF(q^d)``.
-        3. Compute ``z = n/|G| Tr_G[y_i] = α e``, where ``Tr_G[y] = sum_{g in G} g y g^{-1}``.
-        4. Return ``e_ij = x_ij`` and ``e_ji = x_ji / α``.
-
-        A cautionary note: for representation-theoretic reasons, e_ji is the "dual" of e_ij in the
-        sense that
-
-            ``e_ij e_ji = e_i``,
-            ``e_ji e_ij = e_j``,
-
-        but it may not be the case that ``e_ji = e_ij.T`` in the sense of RingMember.T, because
-        RingMember.T is an involution that inverts group members, which need not have anything to do
-        with matrix transposition in ``GF(q^d)^{n × n}``.
+        Random elements ``x_ij ∈ e_i R e_j`` and ``x_ji ∈ e_j R e_i`` have a product
+        ``x_ij x_ji = α e_i`` for some ``α ∈ GF(q^d)``, which the trace
+        ``n/|G| Tr_G[x_ij x_ji] = α e``, with ``Tr_G[y] = sum_{g in G} g y g^{-1}``, identifies.
+        Then ``e_ij = x_ij`` and ``e_ji = x_ji / α`` satisfy ``e_ij e_ji = e_i`` and
+        ``e_ji e_ij = e_j``, but ``e_ji`` need not be ``e_ij.T`` in the sense of RingMember.T, which
+        inverts group members.
 
         Returns:
             - A vector in ``GF(q)^{|G|}`` representing ``e_ij ∈ S``.
@@ -969,16 +869,6 @@ def _check_semisimple_group_algebra(ring: Ring) -> GroupRing:
     The Wedderburn-Artin decomposition is implemented only for group algebras, so any other ring
     raises a NotImplementedError, and a group algebra that is not semisimple raises a ValueError.
     """
-    # Supporting any semisimple ring would replace each use of the group of a group algebra in this
-    # module and in GroupRing.get_primitive_central_idempotents.  Primitive central idempotents come
-    # from splitting the subalgebra of central members z with z^q = z, where q is the order of the
-    # field.  This subalgebra, which sums over F_q-conjugacy classes of the group span, could
-    # instead be found as the kernel of z -> z^q - z on the center.  The center comes from adjoint
-    # lifts of group members, and could instead consist of the members that commute with the
-    # generators of the ring.  Coefficients in simple components come from a trace over the group,
-    # which a linear solve in the basis of each component could replace, since a trace form on
-    # M_n(F) vanishes on the identity if the characteristic divides n.  Semisimplicity follows from
-    # Maschke's theorem, and would instead need the Jacobson radical.
     if not isinstance(ring, GroupRing):
         raise NotImplementedError(
             f"The Wedderburn-Artin decomposition is implemented only for group algebras, not {ring}"

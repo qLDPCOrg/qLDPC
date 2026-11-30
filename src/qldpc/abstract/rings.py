@@ -1,11 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Module for abstract algebra: rings, group algebras, and their members.
-
-.. warning::
-    This module does not promise to be performant.  If you need to do heavy numerical abstract
-    algebra, you're probably better served by GAP or MAGMA (or maybe SageMath).
-"""
+"""Module for abstract algebra: rings, group algebras, and their members."""
 
 from __future__ import annotations
 
@@ -44,19 +39,14 @@ _DEFAULT_TRANSFORMER_SEED = 0
 
 
 class Ring(abc.ABC):
-    """A finite ring that is an algebra over a finite field.
+    """A finite ring that is an associative algebra with a unit over a finite field ``F_q``.
 
-    Every ``Ring`` is an associative algebra with a unit over a finite field ``F_q``, and has a
-    finite dimension ``dim`` as a vector space over ``F_q``.  A basis of the ring is indexed by
-    hashable labels, and every ``RingMember`` is a linear combination of basis elements.  The
-    coefficient vector ``RingMember.to_vector`` lists the coefficients in the order of
-    ``Ring.basis``.  The ring implementations are ``GroupRing``, whose basis labels are group
-    members, and ``MatrixRing``, whose basis labels are positions in the basis.  ``Ring`` is not
-    meant to be subclassed outside of qLDPC.
+    Every ``RingMember`` is a linear combination of the basis elements of its ring (see
+    ``Ring.basis``), which are indexed by hashable labels.  ``Ring`` is not meant to be subclassed
+    outside of qLDPC.
 
-    A ring member acts on coefficient vectors by its regular representation, a matrix of size
-    ``dim``.  It also lifts to a matrix over ``F_q`` of size ``lift_dim``.  For ring members ``a``
-    and ``b``,
+    Ring members lift to matrices over ``F_q`` of size ``lift_dim``.  For ring members ``a`` and
+    ``b``,
 
         ``(a * b).lift() = a.lift() @ b.lift()``.
 
@@ -453,24 +443,13 @@ class GroupRing(Ring):
     def get_primitive_central_idempotents(self) -> tuple[RingMember, ...]:
         """Get the primitive central idempotents of this ring.
 
-        Primitive central idempotents of a ring are nonzero elements that:
+        These are the nonzero central idempotents that are not sums of two nonzero orthogonal
+        central idempotents, and project onto the simple components of the ring.  See `Idempotent
+        (ring theory) <https://en.wikipedia.org/wiki/Idempotent_%28ring_theory%29>`_.
 
-        - square to themselves (they are idempotent),
-        - commute with all other elements of the ring (they lie in the ring's center), and
-        - are not sums of two nonzero orthogonal central idempotents.
-
-        Two idempotents g, h are orthogonal if ``g * h = h * g = 0``.
-
-        Intuitively, primitive central idempotents act like projectors onto orthogonal simple
-        components of a ring.
-
-        See `Idempotent (ring theory)
-        <https://en.wikipedia.org/wiki/Idempotent_%28ring_theory%29>`_.
-
-        This method looks up the idempotents in a table of precomputed ones, or else computes them.
-        The cost of this computation grows with the order of the group, and most steeply with the
-        number of simple components.  It also grows linearly with the order of the field.  The
-        idempotents are sorted by their vectors of coefficients (see ``RingMember.to_vector``).
+        The idempotents are sorted by their vectors of coefficients (see ``RingMember.to_vector``).
+        Unless a table of precomputed idempotents has them, computing them can be slow for large
+        groups, and most of all for rings with many simple components.
 
         Raise a ValueError if this ring is not semisimple.
         """
@@ -784,12 +763,10 @@ def _get_minimal_polynomial(
 ) -> tuple[galois.Poly, galois.FieldArray]:
     """Find the minimal polynomial of an element of an algebra with a given identity and product.
 
-    The zeroth power of the element is the identity.
-
-    WedderburnArtinComponentTransformer._get_minimal_polynomial does the same with regular lifts,
-    whose size is the order of the group.  This function instead works with vectors of length n, the
-    dimension of the subalgebra B of _get_primitive_central_idempotents, which is usually much
-    smaller than the order of the group.
+    The zeroth power of the element is the identity.  Unlike
+    WedderburnArtinComponentTransformer._get_minimal_polynomial, which works with regular lifts of
+    the size of the group, this function works with vectors of length dim(B), for the subalgebra B
+    of _get_primitive_central_idempotents, which is usually much smaller.
 
     Returns:
         - The minimal polynomial.
@@ -829,23 +806,17 @@ def _get_minimal_polynomial(
 class RingMember:
     """An element of a finite ring, which is an algebra over a finite field ``F_q``.
 
-    Each RingMember x is a sum of basis elements of the ring with coefficients in the field:
-    ``x = sum_b x_b b``, with each ``x_b in F_q``.  The basis of a group algebra ``F_q[G]`` is the
-    group ``G``, so each of its elements is a sum of group members, ``x = sum_{g in G} x_g g``.
-
-    Terms are specified as ``(coefficient, label)`` pairs, where the ring defines the labels of its
-    basis elements.  Their coefficients are read as in ``RingMember.from_vector``.  A group member
-    as a term has coefficient one, and is read on as many points as the group of the ring acts on
-    (see ``Group``).
+    A RingMember x is a sum ``x = sum_b x_b b`` of the basis elements b of its ring, with
+    coefficients ``x_b`` in ``F_q``.  It is constructed from terms, given as
+    ``(coefficient, label)`` pairs, where the ring defines the labels of its basis elements.  Their
+    coefficients are read as in ``RingMember.from_vector``.  A group member as a term has
+    coefficient one, and is read on as many points as the group of the ring acts on (see
+    ``Group``).
 
     A RingMember combines on either side with integers and members of an equal ring, and with field
     scalars on its right, which are read as coefficients (see ``RingMember.from_vector``).  A member
-    of a group algebra also combines on either side with members of its group.  Combining a
-    RingMember with a member of a different ring raises a ValueError.  So does combining a member of
-    a group algebra with a group member outside its group, or constructing a RingMember from a label
-    that does not denote a basis element of its ring.  Combining a member of any other ring with a
-    group member raises a TypeError.  So does combining a RingMember with a field array, whereas a
-    RingMember combines with a ``RingArray`` entrywise.
+    of a group algebra also combines on either side with members of its group, and any RingMember
+    combines with a ``RingArray`` entrywise.  Other operands raise a ValueError or a TypeError.
 
     An integer operand in ``[0, q)`` is the field element with that integer representation in
     galois.  Over ``GF(4)``, for example, the integer ``2`` is a primitive element, whereas

@@ -1,11 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Module for linear algebra with matrices over rings and bimodules.
-
-.. warning::
-    This module does not promise to be performant.  If you need to do heavy numerical abstract
-    algebra, you're probably better served by GAP or MAGMA (or maybe SageMath).
-"""
+"""Module for linear algebra with matrices over rings and bimodules."""
 
 from __future__ import annotations
 
@@ -75,12 +70,10 @@ def kron(
 
     if not ring.is_commutative:
         if not isinstance(ring, GroupRing):
-            # An entry a ⨂ b of the product acts on t ∈ R as a·t·b.  Lifting it needs commuting left
-            # and right actions of R, such as its left and right regular representations, which a
-            # group algebra has with its default lift.  A MatrixRing's lift and its lift with
-            # right=True need not commute.  For the checks of a lifted product to commute, its
-            # involution would also need to transpose these lifts, which regular representations in
-            # the basis of a MatrixRing need not do.
+            # Lifting an entry a ⨂ b, which acts on t ∈ R as a·t·b, needs commuting left and right
+            # actions of R, which the involution transposes.  The regular representations of a
+            # group algebra with its default lift have these properties, but those of other rings
+            # need not.
             raise NotImplementedError(
                 "The Kronecker product over a noncommutative ring is implemented only for group"
                 f" algebras, not {ring}"
@@ -123,18 +116,10 @@ def get_howell_dual(
     3. ``D.T @ dual_matrix = dual_matrix``, and
     4. ``D = transformer.transpose_array(D)``.
 
-    Note that we have two different notions of a transpose at play:
-
-    1. ``D.T``...
-
-        (a) swaps the matrix indices of D, and
-        (b) takes group members ``g -> ~g = g**-1``, which transposes their regular representation.
-
-    2. ``transformer.transpose_array(D)``...
-
-        (a) swaps the matrix indices of D (identically to ``D.T``), and
-        (b) for each entry of D, transposes its matrix representation within each Wedderburn-Artin
-            component of the ring.
+    Both ``D.T`` and ``transformer.transpose_array(D)`` swap the matrix indices of D, but ``D.T``
+    inverts the group members in each entry (see ``RingArray.T``), whereas
+    ``transformer.transpose_array(D)`` transposes the matrix of each entry within each
+    Wedderburn-Artin component of the ring.
 
     Howell duals are implemented only for group algebras, so this function raises a
     NotImplementedError for any other ring.
@@ -303,10 +288,9 @@ def _get_fixing_projector(
     field = component_transformer.extended_field
     size = component_transformer.size
     vectors = row_blocks if right else row_blocks.transpose(0, 2, 1)
-    # `basis` holds independent vectors spanning that space.  It is never empty: the caller only
-    # gets here when the row is nonzero in this component.  When `transformer` and `right` match
-    # those used to build matrix_hnf, these are standard basis vectors, so `gram` is the identity
-    # and inverting it does nothing.
+    # `basis` is never empty, since the caller gets here only when the row is nonzero in this
+    # component.  When `transformer` and `right` match those used to build matrix_hnf, it consists
+    # of standard basis vectors, so `gram` is the identity.
     basis = vectors.reshape(-1, size).view(field).row_space().view(field)
     gram = (basis @ basis.T).view(field)
     try:
