@@ -28,7 +28,7 @@ Circuit tools currently only support qubit codes.
 - **Code structure and analysis.**
   Work with check matrices, Tanner graphs, canonical logical operators, subsystem gauge operators, and code-capacity error estimates.
 - **Circuits and decoding workflows.**
-  Build memory experiments, encoding circuits, and noise models; decode with Sinter; certify fault tolerance exactly; or search for transversal Clifford gates.
+  Build memory experiments, encoding circuits, and noise models; decode with Sinter; compute exact fault distances and certify bounded fault propagation; or search for transversal Clifford gates.
 - **Algebraic tools.**
   Work with finite groups, rings, and chain complexes, with optional GAP integration.
 
@@ -81,8 +81,8 @@ qLDPC requires Python 3.11 or later:
 python -m pip install qldpc
 ```
 
-See the [installation guide](https://qldpc.readthedocs.io/installation.html) for optional tools and troubleshooting.
-For a development checkout, follow the [development installation instructions](https://qldpc.readthedocs.io/contributing/index.html#development-installation).
+See the [installation guide](docs/source/installation.rst) for optional tools and troubleshooting.
+For a development checkout, follow the [development installation instructions](docs/source/contributing/index.rst#development-installation).
 
 ## 🧭 Find your way around
 
@@ -93,7 +93,7 @@ For a development checkout, follow the [development installation instructions](h
 | Browse code families, functions, and exact signatures | [API reference](https://qldpc.readthedocs.io/autoapi/index.html) |
 | Construct and analyze a code | [qLDPC basics](https://qldpc.readthedocs.io/examples/basics.html) |
 | Estimate logical error rates | [Logical-error-rate examples](https://qldpc.readthedocs.io/examples/index.html#examples-logical-error-rates) |
-| Change or extend qLDPC safely | [Contributing guide](https://qldpc.readthedocs.io/contributing/index.html) |
+| Change or extend qLDPC safely | [Contributing guide](docs/source/contributing/index.rst) |
 
 ## ⚠️ Limitations and caveats
 
@@ -105,14 +105,14 @@ qLDPC is research software.
 - Features that use GAP may access the network or ask for input on the command line.
 - Code lookups such as `QuditCode.from_qecdb_id` access online resources and cache results on disk; pass `refresh=True` to fetch the latest data.
 - Everything under `qldpc.experimental` has an unstable public API and may change without deprecation.
-  The lattice surgery of `qldpc.experimental.surgery` still awaits careful expert review, so validate its results independently.
+  Lattice-surgery support in `qldpc.experimental.surgery` still awaits expert review, so validate its results independently.
 
 ## 📚 Documentation and support
 
 - [Documentation](https://qldpc.readthedocs.io/)
 - [Examples](https://github.com/qLDPCOrg/qLDPC/tree/main/examples)
 - [API reference](https://qldpc.readthedocs.io/autoapi/index.html)
-- [Contributing guide](https://qldpc.readthedocs.io/contributing/index.html)
+- [Contributing guide](docs/source/contributing/index.rst)
 - [Issue tracker](https://github.com/qLDPCOrg/qLDPC/issues)
 
 Questions, feedback, and ideas are welcome through [GitHub issues](https://github.com/qLDPCOrg/qLDPC/issues/new) or by email at [mika.perlin@gmail.com](mailto:mika.perlin@gmail.com).
