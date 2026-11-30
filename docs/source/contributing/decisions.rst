@@ -15,6 +15,7 @@ It excludes the library, the tests of the library's behavior, and what a standar
 * Before adding or recommending process that neither the request nor the rules call for, say in one sentence, in the recommendation or the report, what the work as a whole was requested for, and check that the addition serves that purpose, not only its own.
 * A fix that would add process to guard against a problem that other process caused or left open is a decision for the person who requested the work, even if they delegated other decisions.
   Offer removing or simplifying that other process as one of the decision's options.
+  Process can grow to serve itself, as when each fix to a benchmark protocol adds a rule to cover a gap that the previous rule left.
 * A rule for working on qLDPC earns its place only if, without it, contributors would do something that a maintainer would have to correct.
   Prefer a principle with an example to a procedure, and sharpening or cutting a rule to adding one.
 
@@ -87,6 +88,7 @@ The standard format
 Present a decision in the standard format to the person who decides it, when they ask for "the standard format", or when the decision affects many modules, risks a wrong result, would be hard to undo, trades off what only that person can weigh, or changes a public name, argument, mode, or default.
 A decision to fix a reproduced bug without changing a public contract does not need the format.
 Present any other decision as a plain question with choices: name the recommended choice, and say in a few plain words what a wrong choice would risk.
+Between contributors who do not decide, as from a reviewer to a review's coordinator, use whatever form serves the recipient.
 
 The format has these parts, in order, each as long as the stakes call for, omitting any that does not apply:
 
@@ -97,7 +99,7 @@ The format has these parts, in order, each as long as the stakes call for, omitt
 * **Recommendation:** the option and what decided it, with the **Tension** and **Independent opinion** lines.
 * **Ask:** one question, with the options as its choices.
 
-Give each decision its own Question and Ask.
+Give each decision its own Question and Ask; a report that leads into several decisions may first list them briefly.
 Keep the presentation high-level and plain, with technical detail and a few rounded, absolute numbers only where they could change the choice.
 Put supporting detail, such as the evidence for each claim, after the Ask or in a linked file.
 
