@@ -66,11 +66,12 @@ can differ:
 
 - "min_weight" (the default): a minimum-weight basis, whose i-th lightest word is no heavier than
   the i-th lightest word of any basis of the space, for each i.  It consists of the tensor products
-  u ⨂ v of the words u and v of minimum-weight bases of the two factors of the space.  Finding these
-  bases enumerates the words of each local code and of its dual, so QTCode and LQTCode raise a
-  ValueError if a local code or its dual has more than 2^20 words.  Generating sets of the
-  stabilizer group that combine checks at different vertices can still be lighter, and the checks
-  are not chosen to minimize the number of checks that act on each qudit.
+  u ⨂ v of the words u and v of minimum-weight bases of the two factors of the space, which
+  qldpc.math.get_min_weight_basis finds.  Finding these bases enumerates the words of each local
+  code and of its dual, so QTCode and LQTCode raise a ValueError if a local code or its dual has
+  more than 2^20 words.  Generating sets of the stabilizer group that combine checks at different
+  vertices can still be lighter, and the checks are not chosen to minimize the number of checks that
+  act on each qudit.
 - "from_codes": the rows of ``G_A ⨂ G_B`` for X-type checks, and of ``H_A ⨂ H_B`` for Z-type checks,
   where H_A and G_A are the parity check matrix and generator matrix that C_A carries
   (``code.matrix`` and ``code.generator``), and likewise for C_B.  A local code carries the
@@ -212,8 +213,21 @@ class QTCode(_SquareComplexCode):
     orders.  The local codes can be over any finite field.
 
     This is the construction of arXiv:2202.13641, Sec. 4.1, with the roles of X and Z exchanged, on
-    the bipartite complex or on the quadripartite complex of Sec. 3.2 of that paper.  QTCodes
-    compare equal only if their generating data also agree (see QTCode.__eq__).
+    the bipartite complex or on the quadripartite complex of Sec. 3.2 of that paper.
+
+    Notes:
+
+    Two QTCodes are equal if both are bipartite or both quadripartite, and they have the same
+    subsets, local codes over the same field with the same parity check matrices, and the same
+    parity checks, whatever choice of local checks gave them.  QTCode.save_json writes a code to a
+    file, from which QTCode.load_json rebuilds an equal code (see QTCode.save_json for what the file
+    records and which fields it supports).
+
+    The group that QTCode.get_known_permutation_automorphism_group returns includes translations of
+    the complex that preserve the local codes.  With the optional pybliss package, it also includes
+    the automorphisms that bliss finds among the parity checks and among the canonical local checks,
+    which depend only on the local check spaces.  It can omit other symmetries, such as those from
+    automorphisms of G or from exchanging A and B.
 
     References:
 
@@ -309,12 +323,6 @@ class QTCode(_SquareComplexCode):
         self._is_subsystem_code = False
 
     def __eq__(self, other: object) -> bool:
-        """Is this code equal to another QTCode?
-
-        Two QTCodes are equal if both are bipartite or both quadripartite, and they have the same
-        subsets, local codes over the same field with the same parity check matrices, and the same
-        parity checks, whatever choice of local checks gave them.
-        """
         if not (
             isinstance(other, QTCode)
             and self.code_a == other.code_a
@@ -892,7 +900,8 @@ class LQTCode(_SquareComplexCode):
 
         (a_i g, 1, 0) ―――――――――――― (a_i g b_j, 1, 1)
 
-    Square (i, j, g) is at coordinate (i, j) of the m x n local view of each of its corners (see
+    Products such as ``a_i g`` are products of qLDPC group members (``a_i * g``).  Square (i, j, g)
+    is at coordinate (i, j) of the m x n local view of each of its corners (see
     LQTCode.get_local_views).  The squares are the qudits, and qudit (i, j, g) has the index
     ``(i n + j) |G| + r(g)``, where r(g) is the position of g in ``sorted(group.generate())``.
 
@@ -914,12 +923,29 @@ class LQTCode(_SquareComplexCode):
     whose coordinate i is coordinate ι_A(i) of a code C, and likewise for B.  Then the quadripartite
     ``QTCode(A, B, C_A, C_B)`` has the qudits, up to their order, and the stabilizer group of
     ``LQTCode(G, A, B, C_A, C_B, code_a1=C_A∘ι_A, code_b1=C_B∘ι_B)`` restricted to the component K
-    of its complex that contains (e, 0, 0) (arXiv:2512.20532, Sec. 1).  The bipartite
-    ``QTCode(A, B, C_A, C_B, bipartite=True)`` likewise has the qudits, up to their order, and the
-    stabilizer group of the quotient of this LQTCode by the involution
-    ``σ: (g, s, t) -> (g, 1-s, 1-t)`` of its complex, restricted to the image of K.  The parity
-    checks of corresponding codes can differ: for example, the minimum-weight basis that
+    of its complex that contains (e, 0, 0) (arXiv:2512.20532, Sec. 1).  The face ``f(g,a_i,b_j)`` of
+    this QTCode for a vertex g of class (0, 0) is the square (i, j, g).  The bipartite
+    ``QTCode(A, B, C_A, C_B, bipartite=True)`` has the qudits, up to their order, and the stabilizer
+    group of the quotient of this LQTCode by the involution ``σ: (g, s, t) -> (g, 1-s, 1-t)`` of its
+    complex, restricted to the image of K.  If σ does not map K onto itself, the two QTCodes have
+    the same qudits, up to their order, and the same stabilizer group.
+
+    These relations are between stabilizer groups.  The parity checks also correspond, up to the
+    order of qudits and checks, if the QTCode and the LQTCode both use local_checks="from_codes",
+    and C_A^1 and C_B^1 carry the matrices of C_A and C_B with permuted columns, as
+    ``ClassicalCode(H_A[:, ι_A]).set_generator(G_A[:, ι_A])`` does for the parity check matrix H_A
+    and generator matrix G_A of C_A.  Then the checks of the quadripartite QTCode are those of the
+    LQTCode at the vertices of K, and the checks of the bipartite QTCode are their images under the
+    quotient by σ.  Each check of the bipartite QTCode is the image of two checks at vertices of K
+    if σ maps K onto itself, and of one otherwise.  Without these conditions on local_checks and on
+    C_A^1 and C_B^1, the parity checks can differ: for example, the minimum-weight basis that
     "min_weight" picks can depend on the order of coordinates.
+
+    The group that LQTCode.get_known_permutation_automorphism_group returns includes translations of
+    the complex that preserve the local codes and match repeated members of A and B in order.  With
+    the optional pybliss package, it also includes the automorphisms that bliss finds, as for
+    QTCode.  It can omit other symmetries, such as translations that match repeated members in other
+    orders, and symmetries from automorphisms of G or from exchanging A and B.
 
     References:
 
@@ -1056,21 +1082,36 @@ class LQTCode(_SquareComplexCode):
             ``H_Z = [(G_0 ⨂ H'_1 ⨂ I) R_B; (G_1 ⨂ H'_0 ⨂ I) L_A]``,
 
         where I is the identity on the members of G, L_A maps qubit (i, j, g) to (i, j, a_i g), and
-        R_B maps it to ``(i, j, g b_j^-1)``.  This method returns the LQTCode with members
-        ``a_i^-1`` in place of a_i, members b_j, and local codes ``C_A^s = ~C_s`` and
-        ``C_B^t = C'_t``, which has the paper's qubits, in the order above, and the stabilizer group
-        of H_X and H_Z.
+        R_B maps it to ``(i, j, g b_j^-1)``.  So the checks of the four blocks, for each g in G, are
+        products of local words on the qubits:
+
+        - ``(i, j, g)``, with words of ``~C_0 ⨂ C'_0`` (X-type);
+        - ``(i, j, a_i g b_j^-1)``, with words of ``~C_1 ⨂ C'_1`` (X-type);
+        - ``(i, j, g b_j^-1)``, with words of ``C_0 ⨂ ~C'_1`` (Z-type); and
+        - ``(i, j, a_i g)``, with words of ``C_1 ⨂ ~C'_0`` (Z-type).
+
+        These are the local views of the vertices (g, s, t) of classes (0, 0), (1, 1), (0, 1), and
+        (1, 0) of the LQTCode with members ``a_i^-1`` in place of a_i, members b_j, and local codes
+        ``C_A^s = ~C_s`` and ``C_B^t = C'_t``, whose local check spaces are the same products.  This
+        method returns that LQTCode.
 
         With local_checks="from_codes", the parity checks of the returned code are the rows of H_X
         and H_Z, up to their order, if each code carries the matrices of the paper: its parity check
         matrix as code.matrix, and its generator matrix as code.generator, which
-        ClassicalCode.set_generator sets.  Otherwise, the checks of the returned code span the same
-        spaces as those of the paper, but can differ from them.
+        ClassicalCode.set_generator sets.  This method builds each code ``~C_s`` with the matrices
+        of C_s exchanged: its parity check matrix is G_s, and its generator matrix is H_s.  So the
+        X-type checks at the vertices of class (s, s) are the rows of ``H_s ⨂ G'_s``, and the Z-type
+        checks at the vertices of class (s, t) are the rows of ``G_s ⨂ H'_t``.  For a code given
+        only as a parity check matrix, qLDPC computes a generator matrix, so the checks of the
+        returned code span the same spaces as those of the paper, but can differ from them.
 
         The check matrices that the authors published for the paper's [[144, 12, 11]] code, whose
         group G is Z_2 × Z_2, order the qubits by g first.  With G written as {0, 1, 2, 3} under
         bitwise XOR, qubit (i, j, g) is their qubit ``36 h + 6 i + j``, where h is the number that
-        stands for g.
+        stands for g.  So a comparison with those matrices needs a relabeling of the qubits.
+
+        The paper's codes are binary.  Over other finite fields, this method builds the LQTCode in
+        the same way.
 
         Args:
             group: The group G.

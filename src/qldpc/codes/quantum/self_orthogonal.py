@@ -57,7 +57,10 @@ class QuantumHammingCode(CSSCode):
         self._distance_x = self._distance_z = 3
 
         if size == 4 and set_logicals and self.field is galois.GF2:
-            # the comments below name cells of the TetrahedralCode (see its docstring)
+            # make a "nice" choice of logical operators for the [[15, 7, 3]] quantum Hamming code,
+            # for which pinning all but the last logical qubit to |0> results in the
+            # TetrahedralCode; the comments below name cells of the TetrahedralCode (see its
+            # docstring)
             support_x = [
                 # red / green / blue 2-cells in the middle
                 [8, 10, 12, 14],  # red
@@ -93,10 +96,14 @@ class QuantumHammingCode(CSSCode):
 class QuantumReedMullerCode(CSSCode):
     """Self-orthogonal CSS code from a classical Reed-Muller code.
 
-    With r = ``order`` and m = ``size``, the code CSS(RM(r, m), RM(r, m)), whose X-type and Z-type
-    stabilizers both span RM(r, m), is a [[2**m, 2**m - 2 * dim(RM(r, m)), 2**(r + 1)]] code for
-    0 <= r < (m - 1) / 2, that is, whenever RM(r, m) is strictly contained in its dual,
-    RM(m - r - 1, m).
+    With r = ``order`` and m = ``size``, the code CSS(RM(r, m), RM(r, m)) is a
+    [[2**m, 2**m - 2 * dim(RM(r, m)), 2**(r + 1)]] code for 0 <= r < (m - 1) / 2, i.e. whenever
+    RM(r, m) is strictly self-orthogonal::
+
+        RM(r, m) ⊆ RM(r, m)⊥ = RM(m - r - 1, m).
+
+    The stabilizer generators are the rows of the generator matrix of RM(r, m), whose pairwise
+    orthogonality follows from self-orthogonality.  Both the X- and the Z-distance equal 2**(r + 1).
 
     References:
 
@@ -179,6 +186,7 @@ class ManyHypercubeCode(CSSCode):
 
         code: CSSCode
         if level == 1:
+            # construct a [6, 4, 2] Iceberg code
             code = IcebergCode(6)
             super().__init__(code.code_x, code.code_z)
             self._is_subsystem_code = False  # known by construction

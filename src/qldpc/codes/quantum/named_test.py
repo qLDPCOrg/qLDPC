@@ -21,8 +21,8 @@ def test_hamming_and_tetrahedral_codes() -> None:
     assert tetrahedral_code.get_code_params() == (15, 1, 3)
     assert tetrahedral_code.is_equiv_to(codes.TetrahedralCode(algebraic=True))
 
-    # this permutation maps the geometric checks to Eqs. 2-3 of arXiv:2409.13465v2, whose X and Z
-    # conventions are reversed relative to this implementation
+    # the documented permutation maps the geometric checks to Eqs. 2-3 of arXiv:2409.13465v2, whose
+    # X and Z conventions are reversed relative to this implementation
     qubit_map = [0, 10, 3, 14, 7, 13, 6, 8, 1, 9, 2, 12, 4, 11, 5]
     paper_faces = {
         frozenset(support)
