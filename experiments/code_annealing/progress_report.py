@@ -1,13 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Report how many annealing runs of each code size have finished.
+"""Report how many annealing runs of each code size have finished, and their best codes.
 
-Run with ``python -m experiments.code_annealing.progress_report [--test]``.  The script prints a
-table with a row for each code size in the logs.  For each code type, it shows the finished runs out
-of the runs with a checkpoint, and the best code that any of them has found: its distance and its
-number of minimum-weight logical operators.  The script reads only the chain checkpoints, so it is
-fast and rechecks no code.  A run appears once it has saved its first checkpoint: look for a missing
-run's error in its ``.log`` file in the logs.
+Run with ``python -m experiments.code_annealing.progress_report [--test]``.  A run appears once it
+has saved its first checkpoint: look for a missing run's error in its ``.log`` file in the logs.
 """
 
 from __future__ import annotations
