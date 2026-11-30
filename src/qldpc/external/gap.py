@@ -8,7 +8,8 @@ qLDPC runs GAP in process through ``passagemath-gap`` when that package is insta
 qLDPC runs GAP as a separate program.  It also does so after :func:`require_package` fails to
 install a GAP package through ``passagemath-gap`` and the package is available to the separate
 program, either already or after qLDPC installs it there, until the Python session ends or
-:func:`clear_cache` is called.
+:func:`clear_cache` is called.  If qLDPC can run GAP in neither way, :func:`get_output` offers a
+manual fallback, in which the user copies GAP code into a GAP session and pastes GAP's output back.
 
 qLDPC starts the separate program with a *launch command*: the value of the environment variable
 ``QLDPC_GAP_COMMAND``, or ``gap`` if that variable is unset or blank.  For example, to use a GAP
@@ -23,8 +24,9 @@ unmatched double quote raises a ``ValueError``.
 
 qLDPC runs the launch command as a new process, directly rather than through a shell, and appends
 options for GAP to its arguments.  If the launch command starts a wrapper, such as a script, rather
-than GAP itself, the wrapper must pass the options that qLDPC appends on to GAP.  Two of these
-options have further requirements:
+than GAP itself, the wrapper must pass the options that qLDPC appends on to GAP.  For example, the
+script ``gap.bat`` of GAP's Windows installer ignores its arguments, so it cannot be a launch
+command.  Two of these options have further requirements:
 
 * ``-l ;DIR`` adds the directory ``DIR``, in qLDPC's user cache directory, to GAP's root
   directories, and GAP looks for packages in the ``pkg`` subdirectories of its root directories.
