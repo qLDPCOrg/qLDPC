@@ -15,11 +15,11 @@ Packages
    * - `qldpc.codes <../../src/qldpc/codes>`__
      - Classical and quantum code classes, including CSS and subsystem codes; built-in code families; code distances and code-capacity logical error rates.
    * - `qldpc.decoders <../../src/qldpc/decoders>`__
-     - Decoders for parity-check matrices and Stim detector error models, built in or from other packages; adapters for Sinter and windowed decoding.
+     - Built-in decoders and decoders from other packages, for parity-check matrices and Stim detector error models; Sinter adapters and windowed decoders.
    * - `qldpc.circuits <../../src/qldpc/circuits>`__
      - Stim circuits for encoding and memory experiments; noise models; fault-tolerance analysis; transversal gates.
    * - `qldpc.abstract <../../src/qldpc/abstract>`__
-     - Groups, finite rings, and arrays and linear algebra over rings.
+     - Groups and finite rings, with arrays and linear algebra over rings.
    * - `qldpc.objects <../../src/qldpc/objects>`__
      - Pauli operators, Tanner graphs, and Cayley and chain complexes.
    * - `qldpc.math <../../src/qldpc/math.py>`__
@@ -29,11 +29,12 @@ Packages
    * - `qldpc.cache <../../src/qldpc/cache.py>`__
      - Caching of function results on disk.
    * - `qldpc.experimental <../../src/qldpc/experimental>`__
-     - Lattice surgery, bases of logical operators, benchmarks of state preparation, and other research code, which can change without notice.
+     - Research code for lattice surgery, bases of logical operators, and benchmarks of state preparation; its API can change without notice.
 
 Some code constructors take groups and rings from `qldpc.abstract <../../src/qldpc/abstract>`__, and some build complexes from `qldpc.objects <../../src/qldpc/objects>`__.
 Code-capacity estimates and some distance bounds use decoders from `qldpc.decoders <../../src/qldpc/decoders>`__.
-Circuit builders in `qldpc.circuits <../../src/qldpc/circuits>`__ make Stim circuits from qubit codes, and the detector error models of these circuits go to `qldpc.decoders <../../src/qldpc/decoders>`__ directly or through Sinter.
+Circuit builders in `qldpc.circuits <../../src/qldpc/circuits>`__ make Stim circuits from qubit codes.
+`qldpc.decoders <../../src/qldpc/decoders>`__ decodes the detector error models of these circuits, directly or through Sinter.
 
 Where to read more
 ------------------
