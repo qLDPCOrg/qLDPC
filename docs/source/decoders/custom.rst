@@ -1,9 +1,11 @@
 Using your own decoder
 ======================
 
-The ``decoder=`` arguments of code-capacity estimates and Sinter decoders also accept your own decoder class or factory.
-To contribute a decoder to qLDPC itself, follow the `decoder standard <../contributing/standards/decoders.rst>`__.
-The workflow determines what input the factory receives and which method its decoder must provide:
+This page shows how to write a decoder that code-capacity estimates and Sinter decoders accept in place of a decoder specification.
+To add a decoder to qLDPC itself, follow the `decoder standard <../contributing/standards/decoders.rst>`__.
+
+Pass a decoder class, or another factory, as ``decoder=``.
+Each workflow calls the factory with one input, and calls one method of the decoder that it returns:
 
 .. list-table::
    :header-rows: 1
@@ -12,23 +14,21 @@ The workflow determines what input the factory receives and which method its dec
    * - Workflow
      - Factory input
      - Decoder method
-   * - Code capacity, ordinary factory
+   * - Code capacity
      - Parity-check matrix
      - ``decode_errors``
-   * - Binary code capacity, ``decoders.from_dem(factory)``
+   * - Binary code capacity, with ``decoders.from_dem(factory)``
      - Detector error model (DEM)
      - ``decode_observables``
-   * - Ordinary ``SinterDecoder``
+   * - ``SinterDecoder``
      - DEM
      - ``decode_errors`` or ``decode_observables``
-   * - Sliding-window decoder
+   * - ``SlidingWindowDecoder``
      - Each window's DEM
      - ``decode_errors``
 
-An error decoder returns a physical error with ``decode_errors(syndrome)``.
-The result has one entry per matrix column, over the code's field.
-Protocol subclassing is optional; the object only needs the method required by the workflow.
-For example, for an identity parity-check matrix:
+An error decoder's ``decode_errors(syndrome)`` returns an error with one entry per matrix column, over the code's field.
+Subclassing `qldpc.decoders.ErrorDecoder` is optional:
 
 .. code-block:: python
 
@@ -39,35 +39,24 @@ For example, for an identity parity-check matrix:
    from qldpc import codes, decoders
 
    class IdentityDecoder(decoders.ErrorDecoder):
+       """Decode an identity parity-check matrix, for which the syndrome is the error."""
+
        def __init__(self, matrix: galois.FieldArray) -> None:
-           if not np.array_equal(matrix, type(matrix).Identity(matrix.shape[1])):
-               raise ValueError("IdentityDecoder requires an identity parity-check matrix")
+           pass
 
        def decode_errors(self, syndrome: npt.NDArray[np.int_]) -> npt.NDArray[np.int_]:
            return np.asarray(syndrome, dtype=int)
 
-   matrix = galois.GF2.Identity(2)
-   syndrome = np.array([1, 0], dtype=int)
-   correction = IdentityDecoder(matrix).decode_errors(syndrome)
-   assert np.array_equal(matrix @ type(matrix)(correction), syndrome)
+   code = codes.ClassicalCode(galois.GF2.Identity(2))
+   estimator = code.get_logical_error_rate_func(3, decoder=IdentityDecoder)
 
-   estimator = codes.ClassicalCode(matrix).get_logical_error_rate_func(
-       3, decoder=IdentityDecoder
-   )
+To pass options to the decoder, pass a factory such as ``functools.partial(MyDecoder, option=value)``.
 
-Make a code-capacity factory accept the parity-check matrix as its only argument, as ``IdentityDecoder`` does.
-For configurable construction, pass a factory such as ``functools.partial`` as ``decoder=``.
-
-An observable decoder implements ``decode_observables(syndrome)``, which returns one value per observable.
-An ordinary Sinter decoder supplies a Stim detector error model (DEM) to its constructor:
+An observable decoder's ``decode_observables(syndrome)`` returns one value per observable:
 
 .. code-block:: python
 
-   import numpy as np
-   import numpy.typing as npt
    import stim
-
-   from qldpc import decoders
 
    class NoFlipDecoder:
        def __init__(self, dem: stim.DetectorErrorModel) -> None:
@@ -77,18 +66,11 @@ An ordinary Sinter decoder supplies a Stim detector error model (DEM) to its con
            return np.zeros(self.num_observables, dtype=int)
 
    sinter_decoder = decoders.SinterDecoder(decoder=NoFlipDecoder)
-   dem = stim.DetectorErrorModel("error(0.1) D0 L0")
-   assert sinter_decoder.compile_decoder_for_dem(dem).decode_observables(
-       np.array([1], dtype=int)
-   ).tolist() == [0]
-
-For a **binary** code-capacity sector, pass ``decoder=decoders.from_dem(NoFlipDecoder)`` to supply the DEM to this constructor.
-Do not pass ``from_dem`` observable factories to workflows that require inferred errors.
 
 Optional capabilities:
 
 * **Batch decoding:** implement ``decode_errors_batch`` or ``decode_observables_batch``.
-* **Erasure signaling:** set ``has_erasure_bit = True`` and append one binary flag at the end of each prediction.
-* **Detailed results:** implement `qldpc.decoders.DetailedErrorDecoder` or `qldpc.decoders.DetailedObservableDecoder` to return per-shot diagnostics.
-* **Nonbinary inputs:** preserve the matrix's concrete field and reject unsupported fields explicitly.
-* **Sinter multiprocessing:** define classes and builders in an importable module.
+* **Erasure signaling:** set ``has_erasure_bit = True``, and append one binary flag to each prediction.
+* **Detailed results:** implement `qldpc.decoders.DetailedErrorDecoder` or `qldpc.decoders.DetailedObservableDecoder`.
+* **Nonbinary codes:** return errors over the field of the parity-check matrix, and raise an error for fields that the decoder does not support.
+* **Sinter with several workers:** define the decoder in an importable module.

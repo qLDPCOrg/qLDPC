@@ -1,15 +1,14 @@
 Decoder reference
 =================
 
-The example on this page reuses ``dem`` and ``events`` from the observable-decoding example in the `decoder guide <index.rst>`__.
-The `qldpc.decoders` API reference documents concrete backend classes and low-level adapters.
+This page lists the decoder specifications that qLDPC provides, and explains detailed decoding results.
 
 .. _specification-helpers:
 
 Specification helpers
 ---------------------
 
-The specification helpers are the public functions of `qldpc.decoders`, such as `qldpc.decoders.bp_osd`; the site renders their documentation here.
+The specification helpers are the functions of `qldpc.decoders` (`source <../../../src/qldpc/decoders/__init__.py>`__) that return a `qldpc.decoders.DecoderSpec`, such as `qldpc.decoders.bp_osd`; the site renders their documentation here.
 
 .. github display off
 
@@ -31,13 +30,12 @@ The specification helpers are the public functions of `qldpc.decoders`, such as 
 Detailed decoding results
 -------------------------
 
-Decoders that expose per-shot diagnostics have ``decode_errors_detailed`` or ``decode_observables_detailed`` methods, which return a `qldpc.decoders.ErrorDecodeResult` or `qldpc.decoders.ObservableDecodeResult`:
+Decoders with per-shot diagnostics have a ``decode_errors_detailed`` or ``decode_observables_detailed`` method, which returns a `qldpc.decoders.ErrorDecodeResult` or `qldpc.decoders.ObservableDecodeResult`.
+Each such method documents its diagnostics.
+For ``dem`` and ``events`` from the observable-decoding example of the `decoder guide <index.rst>`__:
 
 .. code-block:: python
 
    decoder = decoders.mwpm().build_observable_decoder(dem)
-   assert isinstance(decoder, decoders.DetailedObservableDecoder)
    result = decoder.decode_observables_detailed(events)
    print(result.observable_flips, result.erasure, result.diagnostics)
-
-The detailed method of each decoder documents its diagnostics.
