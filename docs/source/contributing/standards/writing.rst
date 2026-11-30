@@ -11,6 +11,7 @@ Prose style
   For each paragraph, docstring section, or comment, ask what its reader needs from it, and whether that reader would miss it if it were gone.
   If not, delete it, or point to where the information lives.
   If unsure, do the same, unless a standard may call for it, such as a contract, a limitation, or a correctness argument.
+  Judge text by the effort that its reader spends, not by its length.
   If so, state its message in one line, then write the simplest text that gets that message across, without tangents or restated implementation details.
 * Fix unclear text by cutting or restructuring it before adding words.
 * A docstring says what its object does, and what its arguments and results mean where the signature and summary line leave that unclear.
@@ -18,8 +19,10 @@ Prose style
   An expectation is reasonable if it has a source, such as the literature, a similar function, or a name.
   Also state limitations and security risks, and what other standards call for, such as assumptions and side effects.
   For example, say that the distance of a subsystem code is dressed, since the literature also defines a bare distance, but not that an empty batch of syndromes decodes to an empty batch of errors.
+  A docstring may also teach its subject, as with an example or a list of conventions, where that helps a reader use its object.
 * Prefer short sentences with one idea each.
   Split a sentence with stacked clauses, parenthetical asides, or chains of semicolons rather than compressing it.
+  Lay out structure, cases, conventions, and steps point by point, as in a list, rather than in a dense paragraph.
 * Describe what code does, not how it used to work.
   Give readers a sense of what happens, and point to where details live rather than repeating or counting them.
   Check that comments and docstrings match what the code does, and update them when the code changes.
