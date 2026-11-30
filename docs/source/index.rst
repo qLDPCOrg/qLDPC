@@ -3,9 +3,9 @@ qLDPC documentation
 
 ``qLDPC`` is a Python toolkit for constructing and analyzing finite-size `quantum low-density parity-check codes <https://errorcorrectionzoo.org/c/qldpc>`_, as well as `stabilizer <https://errorcorrectionzoo.org/c/stabilizer>`_ and `subsystem <https://errorcorrectionzoo.org/c/oecc>`_ codes more broadly.
 It provides shared implementations and scientific conventions that researchers and their AI assistants can inspect, combine, and extend.
-The :repo:`project goals <README.md#sec-goals>` guide its support for exploration, scientific clarity, checking and reproduction, and learning.
+The `project goals <../../README.md#sec-goals>`__ guide its support for exploration, scientific clarity, checking and reproduction, and learning.
 
-Use the :doc:`library map <library_map>` to understand qLDPC's data model and package structure, the :doc:`examples <examples/index>` to learn concepts and adapt complete workflows, and the :doc:`API reference <autoapi/index>` for exact signatures and construction-specific literature.
+Use the `library map <library_map.rst>`__ to understand qLDPC's data model and package structure, the `examples <examples/index.rst>`__ to learn concepts and adapt complete workflows, and the `qldpc` API reference for exact signatures and construction-specific literature.
 
 Installation
 ------------
@@ -16,7 +16,7 @@ Installation
 
    python -m pip install qldpc
 
-See the :doc:`installation guide <installation>` for optional decoders, GAP integration, GPU distance estimation, and troubleshooting.
+See the `installation guide <installation.rst>`__ for optional decoders, GAP integration, GPU distance estimation, and troubleshooting.
 
 Quickstart
 ----------
@@ -39,14 +39,15 @@ The gross code is also available as the named construction, ``codes.GrossCode()`
 Where to go next
 ----------------
 
-* :doc:`Installation <installation>` explains the standard setup and optional tools for specific tasks.
-* :doc:`Library map <library_map>` explains how qLDPC represents codes, what each package does, common tasks, and current limitations.
-* :doc:`Decoders <decoders/index>` explains how to choose a decoder, use it in decoding workflows, or use a decoder of your own.
-* :doc:`Examples <examples/index>` walk from code construction through code-capacity and circuit-level simulations to exact fault-tolerance certificates.
-* :doc:`API reference <autoapi/index>` documents every public class and function.
-* :doc:`Contributing <contributing/index>` explains how to make a change and the standards that a change must satisfy.
-* :doc:`Reviewing changes <contributing/reviewing>` describes the maintainer workflow for reviewing changes.
-* :doc:`Decisions and recommendations <contributing/decisions>` describes the maintainer workflow for recommending and making decisions.
+* `Installation <installation.rst>`__ explains the standard setup and optional tools for specific tasks.
+* `Library map <library_map.rst>`__ explains how qLDPC represents codes, what each package does, common tasks, and current limitations.
+* `Exact-search performance and tuning <exact_search_tuning.rst>`__ suggests what to try when exact distance searches or logical-operator counts are slow or memory-hungry.
+* `Decoders <decoders/index.rst>`__ explains how to choose a decoder, use it in decoding workflows, or use a decoder of your own.
+* `Examples <examples/index.rst>`__ walk from code construction through code-capacity and circuit-level simulations to exact fault-tolerance certificates.
+* The `qldpc` API reference documents every public class and function.
+* `Contributing <contributing/index.rst>`__ explains how to make a change and the standards that a change must satisfy.
+* `Reviewing changes <contributing/reviewing.rst>`__ describes the maintainer workflow for reviewing changes.
+* `Decisions and recommendations <contributing/decisions.rst>`__ describes the maintainer workflow for recommending and making decisions.
 
 .. toctree::
    :maxdepth: 2

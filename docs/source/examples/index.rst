@@ -1,7 +1,7 @@
 Examples
 ========
 
-These notebooks live in the :repo:`examples/ directory <examples>` of the repository.
+These notebooks live in the `examples/ directory <../../../examples>`__ of the repository.
 They serve three purposes: an introduction to using ``qLDPC``, pedagogical material for learning about quantum error correction, and code you can copy and adapt for your own use case.
 
 Each notebook runs independently from a fresh kernel.
@@ -12,11 +12,12 @@ The stored simulations use bounded sample budgets for documentation; they are no
 Getting started
 ---------------
 
-Start with :doc:`basics` for matrix-defined classical and CSS codes, logical operators, Tanner graphs, subsystem-code terminology, and codes over other finite fields.
-The other notebooks in this group are standalone technical examples.
+Start with `qLDPC basics: classical and quantum codes <basics.ipynb>`__ for matrix-defined classical and CSS codes, logical operators, Tanner graphs, subsystem-code terminology, and codes over other finite fields.
+The other notebooks in this group are standalone technical examples: `choosing a decoder <decoders.ipynb>`__, `bivariate bicycle codes <bivariate_bicycle_codes.ipynb>`__, `quantum Tanner codes <quantum_tanner_codes.ipynb>`__, `adding noise to a Stim circuit <noise_models.ipynb>`__, and `finding transversal Clifford gates <transversal_gates.ipynb>`__.
 
 .. toctree::
    :maxdepth: 1
+   :hidden:
 
    basics
    decoders
@@ -33,12 +34,12 @@ Logical error rates
 The numbered route progresses from sampled logical error rates of codes and memory circuits to state preparation, exact fault-tolerance certificates, and a complete error-correction workflow.
 Each notebook answers a different scientific question, and none relies on files or state produced by an earlier notebook.
 
-* :doc:`Code capacity <logical_error_rates/1_code_capacity>` isolates the code and decoder with perfect checks.
-* :doc:`Fixed-basis memory <logical_error_rates/2_quantum_memory_x_or_z>` includes circuit-level faults and tracks one logical basis at a time.
-* :doc:`Combined-basis memory <logical_error_rates/3_quantum_memory_combined>` uses ideal reference qubits to track both logical bases in one diagnostic experiment.
-* :doc:`State preparation <logical_error_rates/4_state_preparation>` samples logical error and discard rates of a flagged preparation circuit.
-* :doc:`Fault-tolerance certificates <logical_error_rates/5_fault_tolerance_certificates>` computes the fault distance of memory circuits and checks bounded fault propagation in state preparation.
-* :doc:`Steane-swap QEC <logical_error_rates/6_steane_qec>` uses fresh encoded blocks in a complete correction workflow.
+* `Code capacity <logical_error_rates/1_code_capacity.ipynb>`__ isolates the code and decoder with perfect checks.
+* `Fixed-basis memory <logical_error_rates/2_quantum_memory_x_or_z.ipynb>`__ includes circuit-level faults and tracks one logical basis at a time.
+* `Combined-basis memory <logical_error_rates/3_quantum_memory_combined.ipynb>`__ uses ideal reference qubits to track both logical bases in one diagnostic experiment.
+* `State preparation <logical_error_rates/4_state_preparation.ipynb>`__ samples logical error and discard rates of a flagged preparation circuit.
+* `Fault-tolerance certificates <logical_error_rates/5_fault_tolerance_certificates.ipynb>`__ computes the fault distance of memory circuits and checks bounded fault propagation in state preparation.
+* `Steane-swap QEC <logical_error_rates/6_steane_qec.ipynb>`__ uses fresh encoded blocks in a complete correction workflow.
 
 For a memory study, follow the first three notebooks and then the fault-distance section of the certificates notebook.
 For preparation protocols, start directly with state preparation, then continue to its certificate and to Steane-swap QEC; the ideal-reference construction of Steane-swap QEC is explained in the combined-basis memory notebook.
@@ -47,6 +48,7 @@ The Sinter examples on this route use one worker by default and keep collected s
 
 .. toctree::
    :maxdepth: 1
+   :hidden:
 
    logical_error_rates/1_code_capacity
    logical_error_rates/2_quantum_memory_x_or_z
@@ -59,13 +61,14 @@ Specialized topics
 ------------------
 
 Self-contained logical-error-rate examples on narrower topics that fall outside the progressive series above.
-Use :doc:`individual-observable rates <logical_error_rates/specialized/per_observable_error_rates>` to unpack aggregate memory failures, and :doc:`sliding-window decoding <logical_error_rates/specialized/sliding_window_decoding>` for longer detector histories.
-The :doc:`AlphaSyndrome example <logical_error_rates/specialized/alpha_syndrome>` explores extraction schedules, while the :doc:`magic-state preparation proxy <logical_error_rates/specialized/magic_state_proxy>` applies preparation diagnostics to a circuit inspired by a non-Clifford protocol without simulating that protocol.
-The :doc:`TQEC example <logical_error_rates/specialized/decoding_tqec_circuits>` connects externally generated lattice-surgery circuits to qLDPC decoders.
+Use `individual-observable rates <logical_error_rates/specialized/per_observable_error_rates.ipynb>`__ to unpack aggregate memory failures, and `sliding-window decoding <logical_error_rates/specialized/sliding_window_decoding.ipynb>`__ for longer detector histories.
+The `AlphaSyndrome example <logical_error_rates/specialized/alpha_syndrome.ipynb>`__ explores extraction schedules, while the `magic-state preparation proxy <logical_error_rates/specialized/magic_state_proxy.ipynb>`__ applies preparation diagnostics to a circuit inspired by a non-Clifford protocol without simulating that protocol.
+The `TQEC example <logical_error_rates/specialized/decoding_tqec_circuits.ipynb>`__ connects externally generated lattice-surgery circuits to qLDPC decoders.
 The TQEC example requires Python 3.11--3.13 because its pinned ``tqec==0.2.0`` dependency does not support Python 3.14.
 
 .. toctree::
    :maxdepth: 1
+   :hidden:
 
    logical_error_rates/specialized/alpha_syndrome
    logical_error_rates/specialized/decoding_tqec_circuits
@@ -77,11 +80,12 @@ Experimental
 ------------
 
 Examples built on ``qldpc.experimental``, whose public API is unstable and may change without notice.
-The lattice-surgery notebook is an advanced, bounded tutorial with separate scripts for publication-scale data collection.
-The notebook on benchmarking logical state preparation scores noisy preparation circuits by the change that they cause in the failure probability of a short run of Steane error-correction steps, from one calibration of that run.
+The `lattice-surgery notebook <lattice_surgery.ipynb>`__ is an advanced, bounded tutorial with separate scripts for publication-scale data collection.
+The `notebook on benchmarking logical state preparation <experimental/logical_state_preparation.ipynb>`__ scores noisy preparation circuits by the change that they cause in the failure probability of a short run of Steane error-correction steps, from one calibration of that run.
 
 .. toctree::
    :maxdepth: 1
+   :hidden:
 
    lattice_surgery
    experimental/logical_state_preparation

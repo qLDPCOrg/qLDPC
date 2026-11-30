@@ -2,8 +2,8 @@ Implementation standard
 =======================
 
 This standard lists requirements for changing qLDPC's code constructions, algebra, circuits, and external integrations.
-Use the :doc:`library map </library_map>` and source docstrings for the data model and scientific conventions.
-The :doc:`decoder standard <decoders>` covers decoders.
+Use the `library map <../../library_map.rst>`__ and source docstrings for the data model and scientific conventions.
+The `decoder standard <decoders.rst>`__ covers decoders.
 
 .. _implementation-code-constructions:
 
@@ -21,7 +21,7 @@ Code constructions
 * If the construction of a code comes with a group of qudit or bit permutations that preserve the code, consider overriding ``_get_permutation_automorphisms`` to return generators of that group, as ``MBCode._get_permutation_automorphisms`` and ``CyclicCode._get_permutation_automorphisms`` do.
   Prove that each generator maps the row space of the parity check matrix onto itself, and test that it does.
   For a CSS code, prove this for the row spaces of both ``matrix_x`` and ``matrix_z``.
-  Give the proof in the docstring of the override or of a function that it calls, directly or through other functions, unless the :ref:`writing standard <writing-documentation>` puts the proof in a guide.
+  Give the proof in the docstring of the override or of a function that it calls, directly or through other functions, unless the `writing standard <writing.rst#writing-documentation>`__ puts the proof in a guide.
 
 .. _implementation-algebra:
 

@@ -2,7 +2,7 @@ Code standard
 =============
 
 This standard covers which names are public, how source files are organized, and how to keep code simple and clear.
-The :doc:`writing standard <writing>` covers the prose of comments and docstrings.
+The `writing standard <writing.rst>`__ covers the prose of comments and docstrings.
 
 Public API and private code
 ---------------------------

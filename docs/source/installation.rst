@@ -35,15 +35,15 @@ Choose tools for the task
    * - Construct and inspect codes, build Stim circuits, or use the standard decoders
      - Standard installation.
    * - Use an additional decoder backend
-     - :ref:`Additional decoders <installation-decoders>`.
+     - `Additional decoders <installation-decoders_>`__.
    * - Use algebra tools, named-code lookups, or distance estimates that require GAP
-     - :ref:`GAP integration <installation-gap>`.
+     - `GAP integration <installation-gap_>`__.
    * - Find symmetries of parity check matrices, as for some balanced product codes, or to speed up exact distances of symmetric codes
-     - :ref:`Matrix automorphisms <installation-bliss>`.
+     - `Matrix automorphisms <installation-bliss_>`__.
    * - Estimate binary CSS code distances with the GPU-based ``sqetch`` backend
-     - :ref:`GPU distance estimation <installation-sqetch>`.
+     - `GPU distance estimation <installation-sqetch_>`__.
    * - Modify qLDPC itself
-     - :ref:`Development installation <development-installation>` and the :doc:`contributing guide <contributing/index>`.
+     - `Development installation <contributing/index.rst#development-installation>`__ and the `contributing guide <contributing/index.rst>`__.
 
 .. _installation-decoders:
 
@@ -67,7 +67,7 @@ Alternatively, install only the extra needed for a specific decoder:
 The `Tesseract <https://github.com/quantumlib/tesseract-decoder>`_ decoder requires CPython 3.12--3.14 on macOS arm64 or Linux x86-64.
 `Frontier <https://github.com/aleverrier/frontier>`_ is not published on PyPI and is not included in an extra.
 Building a Frontier decoder without Frontier installed raises an error that shows how to install the version that qLDPC is tested against.
-See the :doc:`decoder reference <decoders/reference>` for backend capabilities.
+See the `decoder reference <decoders/reference.rst>`__ for backend capabilities.
 
 .. _installation-gap:
 
@@ -88,9 +88,9 @@ On Linux and macOS, ``conda install -c conda-forge gap`` installs a GAP program 
 To use another GAP program, such as one that is not on ``PATH``, set the environment variable ``QLDPC_GAP_COMMAND`` to a launch command that starts it, such as its full path.
 If the path contains spaces, the value of ``QLDPC_GAP_COMMAND`` must itself contain double quotes around the path.
 If your shell removes double quotes, as bash does, quote or escape them.
-The docstring of :mod:`qldpc.external.gap` says how qLDPC splits the launch command into arguments, and what a GAP program started this way must do.
+The docstring of `qldpc.external.gap` says how qLDPC splits the launch command into arguments, and what a GAP program started this way must do.
 If qLDPC cannot run GAP at all, some operations offer a manual fallback, in which you copy GAP code from qLDPC into a GAP session and paste GAP's output back.
-See the :doc:`library map <library_map>` for GAP calls, prompts, other side effects, and caching.
+See the `library map <library_map.rst>`__ for GAP calls, prompts, other side effects, and caching.
 
 GAP on Windows
 ~~~~~~~~~~~~~~
@@ -100,7 +100,7 @@ GAP's own Windows installer provides no ``gap`` command either.
 Instead, the GAP that it installs runs in a bundled copy of Cygwin, through the scripts ``gap.bat`` and ``gap-mintty.bat``.
 The GAP developers recommend the `Windows Subsystem for Linux <https://learn.microsoft.com/en-us/windows/wsl/about>`_ (WSL) over this installer for users who are familiar with Linux.
 If you install Python and qLDPC inside WSL, qLDPC runs on Linux, where ``python -m pip install 'qldpc[gap]'`` provides GAP on Python 3.13.
-With Python on Windows, qLDPC can start GAP only through a launch command that meets the requirements in the docstring of :mod:`qldpc.external.gap`.
+With Python on Windows, qLDPC can start GAP only through a launch command that meets the requirements in the docstring of `qldpc.external.gap`.
 Set this launch command with ``QLDPC_GAP_COMMAND``.
 The installer's ``gap.bat`` does not meet these requirements, since it ignores its arguments.
 Without such a command, use the manual fallback with the GAP console that the installer provides.
@@ -117,9 +117,9 @@ Finding the automorphisms (symmetries) of a parity check matrix, as needed to co
 
    python -m pip install 'qldpc[bliss]'
 
-With ``pybliss`` installed, the Brouwer-Zimmermann and connected-cluster searches of exact distances of binary classical and quantum codes also find and use symmetries of these codes, which can make the searches much faster.
+With ``pybliss`` installed, the `Brouwer-Zimmermann <../../src/qldpc/codes/distance/brouwer_zimmermann.md#sec-automorphisms>`__ and `connected-cluster <../../src/qldpc/codes/distance/connected_cluster.md#sec-symmetries>`__ searches of exact distances of binary classical and quantum codes also find and use symmetries of these codes, which can make the searches much faster.
 These symmetries include qubit permutations that map the X-type logical operators of a CSS code onto its Z-type ones.
-Without ``pybliss``, these searches still use the symmetries that the constructions of some codes supply, such as the cyclic shifts of a :class:`~qldpc.codes.CyclicCode`.
+Without ``pybliss``, these searches still use the symmetries that the constructions of some codes supply, such as the cyclic shifts of a `qldpc.codes.CyclicCode`.
 ``pybliss`` publishes wheels for macOS arm64 and Linux x86-64; on other platforms, ``pip`` attempts to build it from source.
 Unlike qLDPC, ``pybliss`` is distributed under the GPL/LGPL v3 licenses.
 
@@ -154,4 +154,4 @@ For a Conda-managed environment, install ``cvxpy`` with:
 Working on qLDPC
 ----------------
 
-Follow the :ref:`development installation <development-installation>` instructions in the contributing guide for an editable checkout and the project's validation tools.
+Follow the `development installation <contributing/index.rst#development-installation>`__ instructions in the contributing guide for an editable checkout and the project's validation tools.

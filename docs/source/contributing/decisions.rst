@@ -31,22 +31,22 @@ Consider only options that meet these constraints in what they change; if none d
 
 * **Correctness:** for supported inputs, a correct result or an explicit failure, never a mathematically wrong or materially misleading result.
 * **Transparency:** each result that users see says whether it is exact, a bound, an estimate, or a trusted input, with the assumptions and limits needed to interpret it.
-* **Standards:** the :doc:`standards <standards/index>` are met, unless changing a standard is the decision.
+* **Standards:** the `standards <standards/index.rst>`__ are met, unless changing a standard is the decision.
 * **Task limits:** the limits that the task sets, such as a memory ceiling, are met.
 
 Values
 ~~~~~~
 
-Among the options that meet the constraints, the first of these values on which they :ref:`materially differ <decisions-material>` decides, whatever the later values say:
+Among the options that meet the constraints, the first of these values on which they `materially differ <decisions-material_>`__ decides, whatever the later values say:
 
-* **Capability:** the :ref:`key uses <decisions-key-uses>` that users can carry out within practical time and memory.
+* **Capability:** the `key uses <decisions-key-uses_>`__ that users can carry out within practical time and memory.
 * **Simplicity:** the lasting code, API, state, and concepts that the option adds, for the code and for its users.
 * **Reproducibility:** whether someone can reconstruct the inputs and configuration, repeat the work, and check it.
 * **Performance:** the absolute time and memory that it saves or costs on the key uses.
 * **Compatibility:** the existing uses of public behavior that must change, and the cost of migrating them.
 
-A recommendation says what decided it, where possible in a sentence that it already needs: a value, by name; a constraint that leaves one option; or, when the evidence cannot separate the options, :ref:`reversibility <decisions-reversibility>`.
-It adds two lines when it has something to say in them, and the :ref:`standard format <decisions-standard-format>` always has them:
+A recommendation says what decided it, where possible in a sentence that it already needs: a value, by name; a constraint that leaves one option; or, when the evidence cannot separate the options, `reversibility <decisions-reversibility_>`__.
+It adds two lines when it has something to say in them, and the `standard format <decisions-standard-format_>`__ always has them:
 
 * **Tension:** the values or evidence that pull the other way, and what the choice costs on them; or "none".
 * **Independent opinion:** "not warranted", "suggested", or "obtained", with whether it agreed.
@@ -120,7 +120,7 @@ You may tell a subagent to use triage only on work for which you were told to us
 
 For each such decision, or for a few closely related ones together:
 
-1. Form your own recommendation, then write a brief that gives the Question, Context, Risk, and Options of the :ref:`standard format <decisions-standard-format>`, and the constraints, key uses, and evidence that an independent opinion gets, but not your recommendation.
+1. Form your own recommendation, then write a brief that gives the Question, Context, Risk, and Options of the `standard format <decisions-standard-format_>`__, and the constraints, key uses, and evidence that an independent opinion gets, but not your recommendation.
 2. Give the brief to at least two independent agents, each with fresh context and without the others' answers; if you cannot, leave the decision open.
    Ask each to check the brief critically, such as for a misstated scope or risk, a missing or misdescribed option, or weak evidence.
    Then ask each to recommend an option as the principles for recommendations describe.
@@ -136,7 +136,7 @@ Even when asked to settle decisions, triage leaves open each decision to:
 
 * change, deprecate, or remove a public name, signature, argument, mode, default, or result, except to fix a reproduced bug without changing a public contract;
 * weaken or relabel a guarantee, such as by loosening a test, tolerance, or check, by skipping a test or marking it as expected to fail, or by changing whether a result is exact, a bound, or an estimate;
-* add :ref:`process <decisions-adding-process>` that the request does not call for, or that guards against a problem that other process caused or left open;
+* add `process <decisions-adding-process_>`__ that the request does not call for, or that guards against a problem that other process caused or left open;
 * approve a change to a protected file in a maintainer's place, such as by applying a patch that they have not approved, or by handing off a branch whose current protected-file changes they have not approved;
 * change the dependencies or the build;
 * go beyond the request, such as by starting work that it did not ask for or by exceeding the limits that it set;
@@ -145,9 +145,9 @@ Even when asked to settle decisions, triage leaves open each decision to:
 * waive a review or a check that the rules call for, or answer a review's question on how to proceed, such as after it does not pass.
 
 For a decision that triage leaves open, stop only the work that it blocks.
-For example, if the fix for a significant finding of a review would change a public default, the review stops as :doc:`reviewing changes <reviewing>` describes, while work on other changes continues.
+For example, if the fix for a significant finding of a review would change a public default, the review stops as `reviewing changes <reviewing.rst>`__ describes, while work on other changes continues.
 
-In the hand-off or the report on the work, present each decision that triage settled or left open as :ref:`the standard format <decisions-standard-format>` section describes, with each agent's initial recommendation, what decided it, and its tension.
+In the hand-off or the report on the work, present each decision that triage settled or left open as `the standard format <decisions-standard-format_>`__ section describes, with each agent's initial recommendation, what decided it, and its tension.
 Say how each disagreement was reconciled, or, if it was not, the claim or value on which it turns.
 For an open decision on which the agents agree, also give the agreed option.
 For a settled decision, also give the option taken and how to undo it, such as the commit to revert.

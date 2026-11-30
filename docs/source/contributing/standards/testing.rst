@@ -10,14 +10,14 @@ This standard covers what tests should guard and the conditions under which they
   Reach a hard-to-reach branch with a focused test rather than a broad scenario.
 * The coverage gate runs qLDPC's compiled functions as plain Python, so that coverage can trace them.
   So every test must be fast as plain Python.
-  CI also runs some test files with these functions compiled, in the compiled runs of the :ref:`validation commands <validation-commands>`.
+  CI also runs some test files with these functions compiled, in the compiled runs of the `validation commands <../index.rst#validation-commands>`__.
   A test of behavior that only compiled code has must also pass as plain Python, and must be in a test file that a compiled run selects, unless it compiles its own functions even in the coverage gate, as ``src/qldpc/_compilation_test.py`` does.
 * Tests run with network sockets disabled.
   Mock only external boundaries such as web, subprocess, clipboard, prompt, and optional-package paths, or a module's own thin wrappers around them, never the logic under test, and do not add a live-service test.
 * A test may wrap a function so that the wrapper records its arguments or results and passes them through unchanged, to observe behavior that no result of the code under test shows.
   Such a wrapper is not a mock, since the function still runs.
 * Disk caches are bypassed while pytest is imported, so tests must not depend on cache persistence.
-* Pytest turns every ``DeprecationWarning`` and ``FutureWarning`` into an error, so tests use the modern API, and test deprecated usage and future-change warnings with ``pytest.warns`` (see :doc:`deprecations`).
+* Pytest turns every ``DeprecationWarning`` and ``FutureWarning`` into an error, so tests use the modern API, and test deprecated usage and future-change warnings with ``pytest.warns`` (see `Deprecation standard <deprecations.rst>`__).
   This applies to warnings from other packages too; avoid the call that triggers one, or add a narrow ``ignore`` entry to ``filterwarnings`` in ``pyproject.toml``.
 * A test should guard behavior that matters: results, invariants, documented errors, and contracts between modules.
   Do not pin implementation choices such as internal call order, cache layouts, or incidental error-message wording.
