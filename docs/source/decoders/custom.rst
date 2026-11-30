@@ -55,7 +55,11 @@ An observable decoder's ``decode_observables(syndrome)`` returns one value per o
 
 .. code-block:: python
 
+   import numpy as np
+   import numpy.typing as npt
    import stim
+
+   from qldpc import decoders
 
    class NoFlipDecoder:
        def __init__(self, dem: stim.DetectorErrorModel) -> None:

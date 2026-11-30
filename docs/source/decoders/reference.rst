@@ -1,8 +1,8 @@
 Decoder reference
 =================
 
-This page documents the decoder specifications that qLDPC provides: the functions of `qldpc.decoders` that return a `qldpc.decoders.DecoderSpec`.
-On GitHub, see their `source <../../../src/qldpc/decoders/__init__.py>`__.
+This page documents the functions that configure qLDPC's decoders: `qldpc.decoders.bp_osd`, `qldpc.decoders.bp_lsd`, `qldpc.decoders.bf`, `qldpc.decoders.mwpm`, `qldpc.decoders.frontier`, `qldpc.decoders.relay_bp`, `qldpc.decoders.min_sum_bp`, `qldpc.decoders.tesseract`, `qldpc.decoders.tesseract_preset`, `qldpc.decoders.lookup`, `qldpc.decoders.ilp`, and `qldpc.decoders.guf`.
+Each one returns a `qldpc.decoders.DecoderSpec`, and its docstring lists its options.
 
 .. github display off
 
