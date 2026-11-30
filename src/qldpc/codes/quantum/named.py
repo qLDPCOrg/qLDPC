@@ -103,8 +103,9 @@ class TetrahedralCode(CSSCode):
     - https://errorcorrectionzoo.org/c/stab_15_1_3
 
     Args:
-        algebraic: If True, use the parity checks of RM(1, 4), punctured at bit 0, as the Z-type
-            parity checks, rather than the 2-cells.  Both choices define the same code, with the
+        algebraic: If True, use the parity checks of the punctured Reed-Muller code
+            ``ReedMullerCode(1, 4).punctured([0])`` as the Z-type parity checks, rather than the
+            2-cells.  Both choices define the same code, with the
             same logical operators.  Default: False.
     """
 

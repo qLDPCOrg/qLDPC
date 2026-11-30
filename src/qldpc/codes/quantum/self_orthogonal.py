@@ -28,8 +28,9 @@ from ..distance import DistanceMethod, NoDistance
 class QuantumHammingCode(CSSCode):
     """Quantum Hamming code, whose parity check matrices are classical Hamming codes.
 
-    A quantum Hamming code of rank m over GF(q) is an [[n, n - 2m, 3]] code, with
-    n = (q**m - 1) / (q - 1).
+    A quantum Hamming code of rank m = ``size`` over GF(q) has checks that commute only over GF(2)
+    with m >= 3 and over GF(3), where it is an [[n, n - 2m, 3]] code, with n = (q**m - 1) / (q - 1).
+    Other fields give checks that do not commute, without an error.
 
     References:
 
@@ -37,9 +38,7 @@ class QuantumHammingCode(CSSCode):
 
     Args:
         size: The rank of the classical Hamming code.
-        field: The finite field of the code.  Default: GF(2).  The checks commute only over GF(2)
-            with ``size >= 3`` and over GF(3).  Other choices give checks that do not commute,
-            without an error.
+        field: The finite field of the code.  Default: GF(2).
         set_logicals: If True and the code is the binary ``[[15, 7, 3]]`` code (``size == 4``),
             choose logical operators such that pinning all but the last logical qubit to ``|0>``
             yields the TetrahedralCode.  Default: True.

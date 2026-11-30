@@ -45,7 +45,7 @@ class TBCode(CSSCode):
     Args:
         matrix_a: The matrix A.
         matrix_b: The matrix B.
-        field: The finite field of the matrices, if they are not ``galois.FieldArray`` objects.
+        field: The finite field of the matrices.  Default: GF(2).
         promise_equal_distance_xz: A promise, which is not verified, that the X-distance and
             Z-distance of this code are equal.  Default: False.
         skip_validation: If True, skip the check that A and B commute.  Default: False.
@@ -93,8 +93,7 @@ class GALACode(CSSCode):
     The first J block rows of each parent matrix are the active rows that define the parity checks
     of the code.  The remaining rows are latent rows and do not define stabilizers.
 
-    GALA codes are currently supported only over GF(2).  Group algebras over other fields raise a
-    ValueError.
+    Group algebras over other fields raise a ValueError.
 
     References:
 

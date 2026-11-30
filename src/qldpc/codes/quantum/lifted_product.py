@@ -42,8 +42,7 @@ class LPCode(CSSCode):
     LPCode raises a NotImplementedError if requirement 1 fails, and otherwise a ValueError if
     requirement 2 or 3 fails.  LPCode raises a ValueError if the X and Z checks do not commute,
     which can happen only if the involution of the ring does not transpose lifts (see
-    ``RingMember.T``).  The involution of a ``MatrixRing`` transposes lifts, as does that of a group
-    algebra whose group members lift to orthogonal matrices, such as permutation matrices.
+    ``RingMember.T``).
 
     References:
 
@@ -127,16 +126,16 @@ class LPCode(CSSCode):
 
         Let ``matrix_a`` and ``matrix_b`` have shapes ``(ma, na)`` and ``(mb, nb)``, and write
         ``matrix_a = [A_free | A_pivot]`` and ``matrix_b = [B_free | B_pivot]``, where the square
-        pivot blocks are the last ``ma`` and ``mb`` columns.  Index the qudits of sector (0, 0) by
-        cells ``(i, j, g)``, where ``i`` and ``j`` index the columns of ``matrix_a`` and
-        ``matrix_b``, and ``g`` indexes the coordinates of a lifted block.  The seed matrices split
-        at these pivot blocks if ``kron(A_pivot, I).lift()`` and ``kron(I, B_pivot).lift()`` are
-        invertible, where ``I`` is the ``1 × 1`` identity matrix.  Seed matrices with invertible
-        pivot blocks elsewhere need their columns reordered first.
+        pivot blocks are the last ``ma`` and ``mb`` columns.  The seed matrices split at these pivot
+        blocks if ``kron(A_pivot, I).lift()`` and ``kron(I, B_pivot).lift()`` are invertible, where
+        ``I`` is the ``1 × 1`` identity matrix.  Seed matrices with invertible pivot blocks
+        elsewhere need their columns reordered first.
 
-        For each free cell, with ``i < na - ma`` and ``j < nb - mb``, the split route builds an X
-        operator on the line of fixed ``i`` and a Z operator on the line of fixed ``j``, each equal
-        to the unit vector at ``(i, j, g)`` on the free cells of its line.  The
+        Index the qudits of sector (0, 0) by cells ``(i, j, g)``, where ``i`` and ``j`` index the
+        columns of ``matrix_a`` and ``matrix_b``, and ``g`` indexes the coordinates of a lifted
+        block.  For each free cell, with ``i < na - ma`` and ``j < nb - mb``, the split route builds
+        an X operator on the line of fixed ``i`` and a Z operator on the line of fixed ``j``, each
+        equal to the unit vector at ``(i, j, g)`` on the free cells of its line.  The
         ``(na - ma) * (nb - mb) * d`` pairs, where ``d`` is the size of lifted blocks, are ordered
         by ``(i, j, g)``, and ``logical_ops_x @ logical_ops_z.T`` is the identity.
 
