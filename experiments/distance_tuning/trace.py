@@ -21,10 +21,12 @@ named in parentheses as in its output, and the wrapper of each event says what t
   whether the X and Z checks span the same space (``self-dual test``).
 
 Each layer and weight limit numbers its sector, such as the X-type logical operators of a CSS code,
-in a ``sector`` field (see ``wrap_sectors``).  The script prints the events, and with ``--output``
-saves them as JSON with the tuning and a fingerprint of the qLDPC source.  With ``--setup-only``, it
-ends a ``distance`` or ``hadamard`` workload before the first layer of its search, after setup;
-workloads of other kinds run in full.
+in a ``sector`` field (see ``wrap_sectors``).  Within an "auto" search by cost, the layers of the
+probe and the weight limits of the connected-cluster search have sector None, and only the layers of
+the BZ search to which it switches are numbered.  The script prints the events, and with
+``--output`` saves them as JSON with the tuning and a fingerprint of the qLDPC source.  With
+``--setup-only``, it ends a ``distance`` or ``hadamard`` workload before the first layer of its
+search, after setup; workloads of other kinds run in full.
 
 With ``--compare``, the script instead says whether two saved traces of one workload, such as traces
 under two tunings or of two checkouts, make the same decisions, and prints the first that differs,
@@ -56,7 +58,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from qldpc.codes.distance import CSSLogicalCounter, _tuning, distances, logical_counts
+from qldpc.codes.distance import CSSLogicalCounter, _auto, _tuning, distances, logical_counts
 from qldpc.codes.distance._brouwer_zimmermann import affine_search, distance
 from qldpc.codes.distance._connected_cluster import search as support_search
 from qldpc.codes.distance._counting import macwilliams
@@ -218,6 +220,7 @@ def install_wrappers() -> None:
         (completion_bounds, "considers_tables", wrap_considers),
         (completion_bounds, "is_within_cost_limit", wrap_limit),
         (distances, "search_by_brouwer_zimmermann", wrap_sectors),
+        (_auto, "search_by_brouwer_zimmermann", wrap_sectors),
         (distances, "get_distance_connected_cluster", wrap_sectors),
         (logical_counts, "get_distance_brouwer_zimmermann", wrap_sectors),
         (distance, "_prepare_sector_search", wrap_prepare),
@@ -239,7 +242,9 @@ def wrap_sectors(function: Callable[..., Any]) -> Callable[..., Any]:
     which it receives them, and ``wrap_prepare`` and ``wrap_support_search`` record the index of the
     sector of each search.  So a call with one sector has only sector 0.  ``distances._search_css``
     puts the X sector, of the X-type logical operators, before the Z sector, and so does the
-    distance search of a count.
+    distance search of a count.  ``search_by_brouwer_zimmermann`` is wrapped both where
+    ``distances`` calls it, for the BZ method, and where ``_auto.search_by_cost`` calls it, for its
+    switch to BZ.  A wrapped call ends the numbering, so no wrapped call may run inside another.
     """
 
     @functools.wraps(function)
