@@ -193,6 +193,9 @@ def test_orthonormal_basis() -> None:
     assert basis is not None and basis.shape == (2, 2)
     assert np.array_equal(basis @ basis.T, galois.GF(3).Identity(2))
 
+    # promising full rank for dependent rows gives None, although their row space has a basis
+    assert qldpc.math.get_orthonormal_basis(vectors, promise_full_rank=True) is None
+
 
 def test_min_weight_basis(pytestconfig: pytest.Config) -> None:
     """Minimum-weight bases agree with brute force over all vectors of small spaces."""

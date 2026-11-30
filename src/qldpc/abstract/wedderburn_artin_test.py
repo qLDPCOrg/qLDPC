@@ -192,6 +192,17 @@ def test_wedderburn_artin_errors(ring_cyclic3_gf2: abstract.GroupRing) -> None:
         abstract.WedderburnArtinComponentTransformer(ring.one)
 
 
+def test_components_follow_primitive_central_idempotents(
+    ring_dihedral3_gf5: abstract.GroupRing,
+) -> None:
+    """Components come in the order of the primitive central idempotents, whatever their sizes."""
+    transformer = abstract.WedderburnArtinTransformer(ring_dihedral3_gf5, seed=0)
+    assert sorted(component.size for component in transformer.transformers) == [1, 1, 2]
+    assert [component.pci for component in transformer.transformers] == list(
+        ring_dihedral3_gf5.get_primitive_central_idempotents()
+    )
+
+
 def test_blocks_of_matrix_components(ring_dihedral3_gf5: abstract.GroupRing) -> None:
     """Arrays of blocks must have shapes that are multiples of the size of their component."""
     transformer = ring_dihedral3_gf5.get_transformer()

@@ -707,6 +707,7 @@ def test_SL(dimension: int, field: int, linear_rep: bool) -> None:
     assert all(mat.shape == (dimension, dimension) for mat in mats)
     assert_lift_is_homomorphism(group)
     assert_lifts_generating_mats(group, abstract.SL.get_generating_mats(dimension, field))
+    assert group.degree == (field**dimension - 1 if linear_rep else group.order)
 
 
 def test_matrix_groups_require_dimension_2() -> None:
@@ -744,9 +745,13 @@ def test_PSL(dimension: int, field: int, linear_rep: bool | None) -> None:
     assert all(mat.shape == (dimension, dimension) for mat in mats)
     assert_lift_is_homomorphism(group)
 
-    assert_lift_dim(
-        group, dimension, linear_rep, has_linear_rep=math.gcd(dimension, field - 1) == 1
+    has_linear_rep = math.gcd(dimension, field - 1) == 1
+    assert_lift_dim(group, dimension, linear_rep, has_linear_rep=has_linear_rep)
+    uses_linear_rep = has_linear_rep if linear_rep is None else linear_rep
+    get_mats = (
+        abstract.SL.get_generating_mats if uses_linear_rep else abstract.PSL.get_generating_mats
     )
+    assert_lifts_generating_mats(group, get_mats(dimension, field))
 
     # each matrix is the first of its orbit under roots of unity, and the matrices are sorted, both
     # by bytes
@@ -805,6 +810,7 @@ def test_GL(dimension: int, field: int, linear_rep: bool) -> None:
     assert all(mat.shape == (dimension, dimension) for mat in mats)
     assert_lift_is_homomorphism(group)
     assert_lifts_generating_mats(group, abstract.GL.get_generating_mats(dimension, field))
+    assert group.degree == (field**dimension - 1 if linear_rep else group.order)
 
 
 @pytest.mark.parametrize(
@@ -826,6 +832,11 @@ def test_PGL(dimension: int, field: int, linear_rep: bool | None) -> None:
     assert all(mat.shape == (dimension, dimension) for mat in mats)
     assert_lift_is_homomorphism(group)
     assert_lift_dim(group, dimension, linear_rep, has_linear_rep=field == 2)
+    uses_linear_rep = field == 2 if linear_rep is None else linear_rep
+    get_mats = (
+        abstract.GL.get_generating_mats if uses_linear_rep else abstract.PGL.get_generating_mats
+    )
+    assert_lifts_generating_mats(group, get_mats(dimension, field))
     assert_orbit_representatives(mats, [scalar for scalar in group.field.elements if scalar])
 
 
