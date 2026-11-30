@@ -52,9 +52,12 @@ _CODEWORD_BATCH_SIZE = 2**10
 # threads, so that a thread checks often whether to stop (see ``fault_propagation.md#sec-threads``).
 _PROBES_PER_CALL = 2**20
 
-# The walk by shared flags counts its work in probes of the map of classes by hash, and counts a
-# reduction of flags as this many probes (``fault_propagation.md#sec-listing-on-threads`` lists what
-# the walk is charged for).
+# The walk by shared flags counts its work in probes of the map of classes by hash: one for each bit
+# of the flags that it examines to choose a bit, and one for each class with the chosen bit that it
+# examines, chosen and forbidden classes included.  It counts this many probes for each reduction of
+# flags: that of the root at each pass, that of each candidate below the last depth, and, at the
+# last depth, that of the candidate for each closing class that a probe finds.  The work decides
+# only when a listing moves to threads and when a thread pauses, never what the walk lists.
 _PROBES_PER_REDUCTION = 64
 
 # The number of rows of the array into which the walk by shared flags lists the class codewords of
@@ -662,8 +665,7 @@ def _get_root_weights(
     that share each flag bit are spread over the order of the classes.  The weights are divided by
     ``C(q - 1, m - 2)``, so that each is the product of the factors
     ``(q - 1 - r - j) / (q - 1 - j)`` for ``j < m - 2``, each from 0 to 1, and never overflows.  A
-    weight is zero if ``q - 1 - r < m - 2``.  ``fault_propagation.md#sec-listing-on-threads``
-    explains how the weights split a listing.
+    weight is zero if ``q - 1 - r < m - 2``.
     """
     remaining = num_classes - 1 - np.arange(num_roots, dtype=np.float64)
     offsets = np.arange(fault_weight - 2, dtype=np.float64)
@@ -830,7 +832,7 @@ def _list_by_shared_flags(
     passes that it has not yet returned.  If the kept class codewords fill the array when the
     listing examines another class at the last depth, it keeps the first ``⌊D/2⌋`` of them in
     lexicographic order, for ``D`` rows, and makes another pass for the others.  The listing counts
-    its work in probes, as ``fault_propagation.md#sec-listing-on-threads`` describes, with
+    its work in probes, as the comment of ``_PROBES_PER_REDUCTION`` describes, with
     ``reduction_cost`` probes for each reduction of flags.
 
     The listing keeps its position between calls in the other arrays.  The depth is the index, among
