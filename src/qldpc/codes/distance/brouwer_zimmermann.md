@@ -10,7 +10,7 @@ It argues about words, bases, and layers, and leaves out how the code schedules 
 <a name="sec-algorithm"></a>
 ## The Brouwer-Zimmermann algorithm
 
-This section describes the Brouwer-Zimmermann (BZ) algorithm as presented for classical codes in [arXiv:1603.06757](https://arxiv.org/abs/1603.06757v2) and for quantum codes in [arXiv:2408.10743](https://arxiv.org/abs/2408.10743v2).
+This section describes the Brouwer-Zimmermann (BZ) algorithm for classical codes ([arXiv:1603.06757](https://arxiv.org/abs/1603.06757v2)) and its adaptation to quantum codes ([arXiv:2408.10743](https://arxiv.org/abs/2408.10743v2)).
 
 <a name="sec-problem"></a>
 ### The problem
@@ -126,11 +126,10 @@ $$
 \mathrm{wt}(v) \ge \sum_{i \le j} b_i(t) + \sum_{i > j} b_i(t-1) =: L(t, j).
 $$
 
-`L(t, 0) = L(t-1)` and `L(t, m) = L(t)`.
+`L(t, 0) = L(t-1)` and `L(t, m) = L(t)`, and equation (5) of Lisoněk and Trummer gives this certificate ([References](#sec-references)).
 Completing layer `t` in search basis `j` is step `(t, j)`, and the steps run in the order `(1, 1), ..., (1, m), (2, 1), ...`.
 When layer `t` starts, qLDPC finds the least `j` with `L(t, j) ≥ U`, or `m` if there is none, and searches only the first `j` bases in that layer.
 It searches these bases one at a time, and stops sooner once a word lowers `U` to at most the bound of a completed step.
-Equation (5) of Lisoněk and Trummer gives this certificate ([References](#sec-references)).
 
 The cost of a search is counted in **candidate/set evaluations**, examinations of one candidate in one search basis, which code comments and `brouwer_zimmermann_code.md` call a **set** for short ([Work estimates and exhaustive enumeration](#sec-work-estimates)).
 
@@ -244,14 +243,15 @@ Every row operation `G' = EG` that builds a search basis must also give `M' = EM
 <a name="sec-packed-enumeration"></a>
 ### Packed enumeration with pivot-column deletion
 
-A search packs the rows of a search basis into 64-bit machine words, over its `N_stored` columns, which, unlike the `N` coordinates of [The idea: upper bounds and lower certificates](#sec-bounds-and-certificates), include all-zero ones.
+A search basis is stored with `N_stored` columns, which, unlike the `N` coordinates of [The idea: upper bounds and lower certificates](#sec-bounds-and-certificates), include all-zero ones.
+A search packs its rows into 64-bit machine words.
 It enumerates the **supports** of a layer, its sets of selected row indices, in lexicographic order.
 
 In `G_i`, each pivot row has a one in its own pivot column of `B_i`, and the other rows are zero on `B_i`, so the word of a support of `w` rows has a **pivot one** for each selected row below `r_i` (counting from 0): `w` for an information set.
 The support alone determines that count, so qLDPC deletes the pivot columns before packing, and weighs a word as its pivot ones plus the population count of its **tail**, its restriction to the remaining columns.
 For example, with `r = 2` and rows `1 0 | 1 1` and `0 1 | 1 0`, the support `{0, 1}` has the tail `0 1` and the weight `2 + 1 = 3` of the full word `1 1 0 1`.
 
-Coset searches by Hamming weight ([Terms](README.md#sec-terms) in README.md) also weigh words by their tails, in the queries that they predict to examine many words ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)).
+Coset searches by Hamming weight ([Terms](README.md#sec-terms) in README.md) can also weigh words by their tails.
 The offset of a search basis is zero on its pivot columns ([Families for coset searches](#sec-coset-families)), so the count of pivot ones still holds, and the tail keeps every remaining column, even one on which no row has a one, since an offset can have ones there.
 
 <a name="sec-work-estimates"></a>
@@ -375,7 +375,7 @@ Take the X sector of the 64-qubit `MBCode` of a test in [_brouwer_zimmermann/dis
 It has 64 coordinates and dimension `r = 41`.
 Its lightest eligible row has weight eight, so initially `U = 8`, and all its words are even, so `D = 2`.
 
-A disjoint family holds `floor(64/41) = 1` information set, and the rank-deficient block of the other columns adds nothing to `L(t)` for `t ≤ 17`.
+A disjoint family holds `floor(64/41) = 1` information set, and the rank-deficient block of the other columns adds nothing to `L(t)` for `t ≤ 17`, so the search leaves it out.
 Then `L(t) = t + 1`, and the search stops after layer six, when `L(6) = 7` rounds up to eight.
 An overlapping family of `m = 3` information sets with `C = 2`, for example, reaches `L(4) = ceil(3·5/2) = 8` after layer four, even before rounding.
 Within a layer ([The stopping certificate](#sec-stopping-certificate)), qLDPC stops sooner: after the first search basis of layer four, the bound `ceil((5+4+4)/2) = 7` rounds up to eight.
@@ -393,7 +393,7 @@ The counts leave out layer one, whose rows give the initial `U`, and the cost of
 The layers that a search scans last dominate its cost, and most of their words weigh far more than `U`.
 qLDPC skips whole groups of supports when a lower bound read from **completion tables** proves that none of their words is lighter than `U`.
 A distance search can build tables for each search basis whose block is an information set, such as the one set of an automorphism family, if they pay (see [When a search uses the tables](#sec-completion-gate) below).
-Coset searches by Hamming weight use them too, in the queries that they predict to examine many words ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)), even in search bases whose blocks are not information sets.
+Coset searches by Hamming weight can use them too, even in search bases whose blocks are not information sets.
 
 <a name="sec-completion-bound"></a>
 #### The bound
@@ -446,7 +446,7 @@ A coset query of maximum weight `ω` skips with the limit `h(ω)` of [Coset sear
 <a name="sec-completion-cosets"></a>
 #### Coset searches
 
-In a coset search by Hamming weight, the queries that the search predicts to examine many words ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)) skip completions by tables in layers of two or more rows.
+A coset search by Hamming weight can skip completions by tables in layers of two or more rows.
 The scan seeds every prefix with the tail `o` of the offset ([Families for coset searches](#sec-coset-families)), so the tables bound `wt(o + p + P_i + P_j)`.
 The tables cover the tail columns up to the last on which a row has a one.
 Ones of `o` beyond that column only weaken the bound.
@@ -464,8 +464,6 @@ Otherwise, it returns the lightest word that it weighed, possibly heavier than w
 If it skipped any word, it also returns the lower bound `R`: `h(ω)`, rounded up to the coset's parity where the search rounds, then divided by `η` and rounded up ([Rounding the certificate to a proven weight multiple](#sec-weight-multiples)).
 Every word that the query skipped, weighed, or did not visit lies beyond `ω`, so it weighs at least `R`, the least weight beyond `ω` that a word of the coset can have.
 A query that skipped nothing returns the bound of a scan without tables, which is never below `R`.
-
-Until a query finds a word within `ω`, its lightest word has a Hamming weight of at least `h(ω)`, so skipping at `h(ω)` weighs no more words than skipping at that weight, as a distance search does.
 
 <a name="sec-completion-gate"></a>
 #### When a search uses the tables
@@ -542,7 +540,7 @@ So the gate maps the gauge operators, stabilizers, and sectors of a code onto th
 For each basis family that a counter keeps, the deformed counter reduces each mapped search basis again on the pivot columns of its block, with its labels.
 If every search basis keeps its rank there, the family keeps its blocks, ranks, and coverage; otherwise the counter builds the family again.
 A gate can change the parity of words, so the counter infers the weight divisor of [Rounding the certificate to a proven weight multiple](#sec-weight-multiples) again.
-It can also change the distance and the weights of check words, so the counter searches for the distance again, and the MacWilliams method recomputes the weight distributions of the checks.
+It can also change the distance and the weights of check words, so the counter searches for the distance again.
 
 <a name="sec-references"></a>
 ## References
