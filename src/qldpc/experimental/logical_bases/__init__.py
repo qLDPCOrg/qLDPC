@@ -8,9 +8,9 @@ without notice or deprecation.
 Logical operators that share no physical qubits can be acted on at the same time, for example by
 parallel lattice surgery, so a basis whose operators are light and overlap little allows more
 parallel logical operations.  This subpackage measures the weights and overlaps of a basis, finds
-the smallest weights that a basis can have, searches for a complete basis with low weights, and
-chooses an operator in each logical class of a basis so that the chosen operators can be acted on in
-few parallel rounds.
+the smallest weights that a basis of one Pauli type can have, searches for a complete basis with low
+weights, and chooses an operator in each logical class of a basis so that the chosen operators can
+be acted on in few parallel rounds.
 """
 
 from __future__ import annotations

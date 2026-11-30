@@ -31,8 +31,10 @@ def get_lightest_logical_basis(
     The ``i``-th weight of this basis is the smallest ``w`` for which ``i`` operators of weight at
     most ``w`` have independent logical classes.  Logical classes form a matroid, so a greedy choice
     of lightest operators with independent classes finds these weights exactly.  The weights come
-    from exact distance searches, whose cost generally grows exponentially with the weight.  Results
-    are cached on disk with :mod:`qldpc.cache` under the name ``"lightest_logical_basis_v1"``.
+    from exact distance searches, whose cost generally grows exponentially with the weight.  Among
+    operators of equal weight, the choice ignores overlaps, which
+    :attr:`LightestLogicalBasis.metrics` measures.  Results are cached on disk with
+    :mod:`qldpc.cache` under the name ``"lightest_logical_basis_v1"``.
 
     Args:
         code: A binary CSS code, which may be a subsystem code.
@@ -96,7 +98,9 @@ class LightestLogicalBasis:
     def load_lower_bound(self) -> int:
         """A lower bound on the ``max_load`` of every basis of the same Pauli type and kind.
 
-        Every such basis has total weight at least ``total_weight``, spread over ``n`` qubits.
+        The bound is ``ceil(total_weight / n)``, since every such basis has total weight at least
+        ``total_weight``, spread over ``n`` qubits.  ``max_load`` is as in
+        :attr:`~qldpc.experimental.logical_bases.LogicalOpsMetrics.max_load`.
         """
         num_qubits = self.logical_ops.shape[1]
         return math.ceil(self.total_weight / num_qubits) if num_qubits else 0

@@ -17,11 +17,10 @@ post-selection on measurement records is a projection at the end of the circuit.
 
 ``to_deferred_measurement_form`` rewrites a circuit into this form by the principle of deferred
 measurement (Nielsen and Chuang, *Quantum Computation and Quantum Information*, Section 4.4).  It
-runs the passes ``split_measure_resets``, ``defer_resets``, ``defer_measurements``, and
-``simplify_measurements`` in order.
+runs four passes, which are also public.
 
-Each pass preserves the probability of every string of measurement records, and, conditioned on
-those records, the state of the qubits of its input that the pass does not measure or reset;
+Each pass preserves the probability of every string of measurement records.  Given those records,
+it also preserves the state of each qubit of its input that it does not measure or reset.  Only
 ``simplify_measurements`` changes the states of measured qubits after their measurements.  In
 particular, each pass preserves the detector error model of a Clifford circuit, and detectors and
 observables keep their meaning, since the passes keep the order of measurement records.  No pass
@@ -29,10 +28,10 @@ depends on which unitary gates a circuit applies, so the passes also apply to no
 circuits, such as those of the tsim simulator, which encodes T gates as tagged instructions.
 Instructions keep their tags, and the gates that the passes add are untagged.
 
-All passes except ``split_measure_resets``:
+Every pass flattens the circuit, which unrolls ``REPEAT`` blocks, removes ``SHIFT_COORDS``, and
+writes the coordinates of detectors in absolute form.  All passes except ``split_measure_resets``:
 
-- drop ``TICK``, ``QUBIT_COORDS``, and ``SHIFT_COORDS``, and write the coordinates of detectors in
-  absolute form;
+- drop ``TICK`` and ``QUBIT_COORDS``;
 - give fresh ancilla qubits indices after those of the input circuit, and raise a ValueError if an
   index would exceed stim's largest qubit index, ``2**24 - 1``;
 - raise a ValueError for classically controlled gates, heralded noise, ``MPAD``,
@@ -77,10 +76,8 @@ _PAULI_PRODUCTS = frozenset({"MPP", "SPP", "SPP_DAG"})
 def to_deferred_measurement_form(circuit: stim.Circuit) -> stim.Circuit:
     """Rewrite a circuit into deferred-measurement form (see the module docstring).
 
-    The result is that of ``split_measure_resets``, ``defer_resets``, ``defer_measurements``, and
-    ``simplify_measurements``, run in order, except that fresh ancilla qubits get indices after all
-    qubits of the input circuit, including qubits that earlier passes remove, such as qubits that
-    only annotations address.
+    Equivalent to running ``split_measure_resets``, ``defer_resets``, ``defer_measurements``, and
+    ``simplify_measurements`` in order, up to the indices of fresh ancilla qubits.
 
     Raises:
         ValueError: If the circuit is unsupported, as the module docstring describes.
@@ -152,7 +149,7 @@ def _has_shift_coords(circuit: stim.Circuit) -> bool:
 def split_measure_resets(circuit: stim.Circuit) -> stim.Circuit:
     """Replace each measure-reset (``MR``, ``MRX``, ...) by a measurement and then a reset.
 
-    The result is flattened, and equivalent to the input circuit.
+    The result is equivalent to the input circuit.
     """
     return _get_circuit(_split_measure_resets(_get_instructions(circuit)))
 
@@ -161,8 +158,8 @@ def defer_resets(circuit: stim.Circuit) -> stim.Circuit:
     """Defer each reset by swapping in a fresh ancilla qubit.
 
     A reset of a qubit that nothing has acted on yet becomes the gates that prepare the reset state.
-    A reset of any other qubit prepares that state on a fresh ancilla qubit and swaps it into the
-    reset qubit, whose previous state, with any error on it, moves to the ancilla, which nothing
+    A reset of any other qubit prepares that state on a fresh ancilla qubit and swaps it in.  The
+    previous state of the reset qubit, with any error on it, moves to the ancilla, which nothing
     acts on afterward.  Noise whose qubits are all reset next is removed, since the resets erase it.
     Measure-resets are split first (see ``split_measure_resets``).
 
@@ -194,11 +191,13 @@ def simplify_measurements(circuit: stim.Circuit) -> stim.Circuit:
     """Turn terminal measurements into noiseless ``M`` measurements of single qubits at the end.
 
     Every measurement must be terminal: no later instruction may address its qubits, including Pauli
-    targets of observables.  Each measurement becomes gates in its place, which may use a fresh
-    ancilla qubit, and an ``M`` measurement of one qubit at the end of the circuit, in the order of
-    the records.  The result is in deferred-measurement form if the circuit has no resets.  Removing
-    an inversion can change stim's reference sign of an observable whose Pauli targets make it
-    deterministic, since that sign ignores Pauli targets, but not the value of the observable.
+    targets of observables.  Each measurement becomes gates in its place and an ``M`` measurement of
+    one qubit at the end of the circuit.  A measurement of a Pauli product is copied onto a fresh
+    ancilla qubit, and a readout error becomes an ``X_ERROR`` before the ``M`` measurement.  The
+    ``M`` measurements keep the order of their records, and the result is in deferred-measurement
+    form if the circuit has no resets.  Removing an inversion can change stim's reference sign of an
+    observable whose Pauli targets make it deterministic, since that sign ignores Pauli targets, but
+    not the value of the observable.
 
     Raises:
         ValueError: If a measurement is not terminal, or the circuit is unsupported, as the module

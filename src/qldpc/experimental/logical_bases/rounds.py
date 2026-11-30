@@ -32,8 +32,8 @@ from .evaluation import (
 )
 from .lightest_basis import _get_min_weight, _get_min_weight_word
 
-# The candidates of a class are listed from sums of at most _MAX_ROWS_PER_SAMPLE rows of a basis of
-# the class, reduced on each of up to _MAX_SAMPLES sampled information sets.
+# The candidates of a class are found among sums of at most _MAX_ROWS_PER_SAMPLE rows of a basis of
+# the class's span, reduced on each of up to _MAX_SAMPLES sampled information sets.
 _MAX_ROWS_PER_SAMPLE = 3
 _MAX_SAMPLES = 2000
 
@@ -53,11 +53,10 @@ def optimize_logical_rounds(
 
     For each Pauli type, this function keeps the logical class of every operator of ``logical_ops``,
     and chooses an operator in each class from its candidates: the operators of the class with
-    weight at most the minimum weight of the class plus ``weight_slack``.  It minimizes the number
-    of rounds needed to act on all of the chosen operators, where operators in one round share no
-    qubit, then the largest number of chosen operators on one qubit, and then their total weight.
-    Keeping the classes keeps the X-type and Z-type operators paired, so the result is a complete
-    basis.
+    weight at most the minimum weight of the class plus ``weight_slack``.  Operators in one round
+    share no qubit.  It minimizes the number of rounds needed to act on all of the chosen operators,
+    then the largest number of chosen operators on one qubit, and then their total weight.  Keeping
+    the classes keeps the X-type and Z-type operators paired, so the result is a complete basis.
 
     The candidates are listed by sampling, which can miss some, and the choice is found by integer
     programs, which can run out of time; the result's ``optimal`` says whether neither happened.
@@ -76,8 +75,7 @@ def optimize_logical_rounds(
             :func:`~qldpc.experimental.logical_bases.evaluate_logical_ops`.
         time_limit: If given, a limit in seconds on the time spent solving integer programs, for
             both Pauli types together.  The X-type operators are chosen first, so they can use up
-            the limit.  Finding minimum weights, and counting and listing candidates, are not
-            limited.
+            the limit.  Finding minimum weights and listing candidates are not limited.
 
     Returns:
         The chosen basis, with the round of each operator, a lower bound on the rounds, and why the
@@ -135,7 +133,12 @@ class OptimizedLogicalRounds:
 
     @property
     def optimal(self) -> bool:
-        """Whether the choice of operators of both Pauli types is proven optimal."""
+        """Whether the choice of operators of both Pauli types is proven optimal.
+
+        Optimality is among the choices of candidates in the classes of ``logical_ops``, with
+        candidates as :func:`~qldpc.experimental.logical_bases.optimize_logical_rounds` defines
+        them.
+        """
         return self.x.optimal and self.z.optimal
 
     @property
@@ -163,9 +166,9 @@ class LogicalOpsRounds:
             all choices of candidates in the classes of these operators.
             ``"incomplete_candidates"``: the sampling did not find every candidate, so a better
             choice may exist.  ``"time_limit"``: the candidates are complete, but the time limit ran
-            out before the choice was proven optimal.  If it ran out before any choice was found,
-            the lightest candidates are used, in rounds found by greedy coloring, which may be many
-            more rounds than needed.
+            out before the choice was proven optimal.  Whatever the reason, if the time limit ran
+            out before any choice was found, the lightest candidates are used, in rounds found by
+            greedy coloring, which may be many more rounds than needed.
     """
 
     rounds: npt.NDArray[np.int_]

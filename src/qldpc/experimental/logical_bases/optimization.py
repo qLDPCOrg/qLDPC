@@ -69,7 +69,8 @@ def optimize_logical_basis(
     two Pauli types (see :func:`~qldpc.experimental.logical_bases.get_lightest_logical_basis`) bound
     the objective from below, and the search stops once it reaches this bound, which proves the
     basis optimal among complete bases of the kind that ``logicals`` selects.  Otherwise, it stops
-    once ``patience`` or ``max_searches`` runs out.
+    once ``patience`` or ``max_searches`` runs out.  The weights of the classes come from exact
+    distance searches, whose cost generally grows exponentially with the weight.
 
     Args:
         code: A binary CSS code, which may be a subsystem code.
@@ -84,7 +85,7 @@ def optimize_logical_basis(
             :func:`~qldpc.experimental.logical_bases.evaluate_logical_ops`.
         patience: The number of local searches in a row, each from a random perturbation of the
             best basis, that may bring no improvement before the search stops.  With zero, the
-            search tries none.
+            search stops after its first local search, from its starting basis.
         max_searches: If given, a budget for the exact distance searches that find the weights of
             classes, which the result's ``searches`` counts.  The search always finds its starting
             basis, however many searches that takes, and may then exceed the budget by a few
@@ -131,7 +132,8 @@ class OptimizedLogicalBasis:
         lower_bound: The value of the objective for the lightest bases of the two Pauli types, which
             no complete basis of that kind can beat.  For ``"max_weight"`` and ``"total_weight"``,
             it is a tuple, as that function's ``objective`` describes.  It is None for an objective
-            given as a function, unless the code has no logical qubits.
+            given as a function, unless the code has no logical qubits.  Pairing can force every
+            complete basis above it, so a basis that does not reach it may still be optimal.
         stop_reason: Why the search stopped.  ``"optimal"``: the search reached ``lower_bound``,
             which proves the basis optimal for the objective among all complete bases of that kind.
             ``"patience"``: the search stopped improving.  ``"max_searches"``: the search used up

@@ -41,7 +41,9 @@ class RotatedPauliString:
     ``a``.  Axes are listed innermost (first applied) first.  "Rotated" means that the rotations are
     applied after ``P``, not that they conjugate ``P``.  Such operators are exactly the Clifford+T
     operators, and those without π/4 rotations (``k = 0``) are the Clifford operators.  Unlike a
-    ``stim.PauliString``, a ``RotatedPauliString`` has no sign.
+    ``stim.PauliString``, a ``RotatedPauliString`` has no sign.  Its main use is to propagate Pauli
+    errors through Clifford+T circuits with ``after`` and ``before``, where each π/4 rotation of the
+    circuit adds at most two π/4 rotations to the operator.
 
     Objects are stored in a simplified form, which drops π/4 rotations about the identity, merges
     π/4 rotations about ``±a`` that can be brought next to each other, and puts the Clifford part
@@ -54,12 +56,14 @@ class RotatedPauliString:
     instructions with the tag ``T`` or ``T:<label>``.  Up to global phases, ``S[T]`` is the T gate
     ``R_{π/4}(Z)`` on each target qubit, ``SPP[T]`` is the rotation ``R_{π/4}(a)`` about each target
     Pauli product ``a``, and ``S_DAG[T]`` and ``SPP_DAG[T]`` are their inverses.  Stim ignores tags,
-    so it simulates these instructions as Clifford gates.  Circuits may contain
-    only unitary gates and annotations such as ``TICK``.  Classically controlled gates, Pauli
-    products that repeat a qubit, a T tag on any other gate, and other tags on ``I``, ``S``,
-    ``S_DAG``, ``SPP``, and ``SPP_DAG``, which tsim uses for other rotations, are rejected; other
-    tags on other gates are ignored.  Users of tsim
-    can pass the ``stim_circuit`` of a tsim circuit.
+    so it simulates these instructions as Clifford gates.  Users of tsim can pass the
+    ``stim_circuit`` of a tsim circuit.
+
+    Circuits may contain only unitary gates and annotations such as ``TICK``.  ``after`` and
+    ``before`` reject classically controlled gates, Pauli products that repeat a qubit, and a T tag
+    on any gate other than ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``.  They also reject other tags
+    on these gates and on ``I``, which tsim uses for other rotations, and ignore tags on other
+    gates.
 
     Args:
         pauli: A Pauli string, whose sign does not matter.  Default: the identity on no qubits.
@@ -156,8 +160,8 @@ class RotatedPauliString:
         """Whether this operator has no rotations, so that it is a Pauli string.
 
         An operator without π/4 rotations is a Pauli string, up to a global phase, if and only if it
-        has no rotations.  An operator with π/4 rotations can be a Pauli string too (see the class
-        docstring).
+        has no rotations.  An operator with π/4 rotations can still be a Pauli string, up to a
+        global phase.
         """
         return not len(self._s_axes) and not len(self._t_axes)
 
@@ -165,7 +169,7 @@ class RotatedPauliString:
     def is_clifford(self) -> bool:
         """Whether this operator has no π/4 rotations, so that it is a Clifford operator.
 
-        An operator with π/4 rotations can be a Clifford operator too (see the class docstring).
+        An operator with π/4 rotations can still be a Clifford operator.
         """
         return not len(self._t_axes)
 

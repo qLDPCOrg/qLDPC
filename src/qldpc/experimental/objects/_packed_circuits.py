@@ -48,15 +48,15 @@ class PackedCircuit:
     Each operation has one of the following types, which ``operation_types`` lists.
 
     - ``LOCAL_GATE``: a local gate (see ``_packed_paulis.ConjugationTables``), including untagged
-      ``S`` and ``S_DAG`` gates, applied through its conjugation table.
+      ``S`` and ``S_DAG`` gates, applied through the shared conjugation tables of
+      ``_packed_paulis.get_conjugation_tables``.
     - ``S_ROTATION``: a π/2 rotation about a Pauli product, from an untagged ``SPP`` or ``SPP_DAG``
       instruction, applied through its axis, since a conjugation table for a product on ``m``
       qubits would have ``4^m`` entries.
     - ``T_ROTATION``: a π/4 rotation about a Pauli product, from a T-tagged instruction.
 
-    Operations are indexed in the order in which they act, and so are rotations.  Local gates use
-    the shared conjugation tables of ``_packed_paulis.get_conjugation_tables``.  All arrays are
-    read-only, since packed circuits are cached and shared.
+    Rotations are indexed in the order in which they act.  All arrays are read-only, since packed
+    circuits are cached and shared.
 
     Attributes:
         operation_types: Indexed by operation, the type of each operation, ``LOCAL_GATE``,
@@ -196,7 +196,10 @@ def _get_packed_circuit(circuit_text: str, num_qubits: int, inverse: bool) -> Pa
 
 
 def _check_instruction(instruction: stim.CircuitInstruction) -> None:
-    """Raise a ValueError if packed circuits cannot represent an instruction."""
+    """Raise a ValueError if packed circuits cannot represent an instruction.
+
+    The instruction must not be an annotation.
+    """
     if not stim.gate_data(instruction.name).is_unitary:
         raise ValueError(f"Instruction is not unitary: {instruction}")
 
