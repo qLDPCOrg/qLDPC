@@ -439,11 +439,7 @@ def _pauli_channel_2_shortcut(args: list[float]) -> tuple[str, list[float]]:
 
 
 def _is_uniform_depolarizing(args: list[float]) -> bool:
-    """Return True if all ``args`` are nonzero and equal, up to rounding errors.
-
-    Detects a ``PauliChannel.depolarizing(k, p)`` shape, so that it can be written as
-    ``DEPOLARIZE{k}(p)`` rather than as ``PAULI_CHANNEL_{k}`` with equal arguments.
-    """
+    """Return True if all ``args`` are nonzero and equal, up to rounding errors."""
     return (
         bool(args)
         and args[0] > 0

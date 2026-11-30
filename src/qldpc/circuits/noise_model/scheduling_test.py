@@ -264,13 +264,7 @@ def test_single_qubit_gates_take_time() -> None:
 
 
 def test_operations() -> None:
-    """The operations of a circuit are its gate applications, annotations, and noise channels.
-
-    A gate application is one target of a one-qubit gate, one pair of targets of a two-qubit gate,
-    or one Pauli product of an MPP or SPP gate, and noise channels split likewise.  An observable
-    splits into its measurement records and each of its Pauli targets, and one without targets stays
-    whole.
-    """
+    """The operations of a circuit are its gate applications, annotations, and noise channels."""
     circuit = stim.Circuit("""
         MPP X0*Z1 Z2
         X_ERROR(0.1) 0 1

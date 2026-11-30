@@ -26,9 +26,8 @@ from ..noise_model import NoiseModel, as_noiseless_circuit
 from ..transforms import with_remapped_qubits
 from .syndrome_measurement import SyndromeMeasurementStrategy, _validate_syndrome_qubit_ids
 
-# Scrappy type to represent a schedule of two-qubit gates: A list whose t-th entry is a list of
-# gates to apply at time t.  For the purposes of this schedule, a "gate" is just an ordered pair of
-# target qubits.
+# A schedule of two-qubit gates: a list whose t-th entry lists the gates to apply at time t, each as
+# an ordered pair of target qubits.
 _GateSchedule = list[list[tuple[int, int]]]
 
 # default decoder used to estimate logical error rates while searching for a measurement schedule
@@ -40,34 +39,25 @@ _DEFAULT_SINTER_DECODER = decoders.SinterDecoder()
 
 
 class AlphaSyndrome(SyndromeMeasurementStrategy):
-    """AlphaSyndrome strategy for constructing a syndrome measurement circuit.
+    """AlphaSyndrome strategy for constructing a syndrome measurement circuit of a CSS code.
 
-    Uses Monte-Carlo tree search (MCTS) to suppress hook errors.  Currently only supports CSS codes.
-
-    For more information, see the paper at https://arxiv.org/abs/2601.12509.
+    This strategy schedules gates by a Monte Carlo tree search (MCTS) that minimizes logical error
+    rates, which suppresses hook errors.  It estimates these rates by sampling noisy circuits and
+    decoding them.  See arXiv:2601.12509.
 
     .. warning::
         This strategy is extremely slow because of unresolved multiprocessing and MCTS performance
         problems.
 
-    This strategy uses a Monte Carlo tree search (MCTS) to construct a syndrome measurement
-    circuit that minimizes logical error rates.
-
-    The MCTS requires building and simulating noisy evaluation circuits, which naturally
-    requires defining a noise model.  Computing a logical error rate, in turn, requires
-    specifying a decoder.  These are provided by the ``noise_model`` and ``decoder`` arguments
-    described below.
-
     Args:
-        noise_model: The noise model to append to the syndrome measurement circuit.
-        decoder: The decoder that Sinter will use to compute logical error rates.  If this
-            argument is a string, it must be a decoder name recognized by Sinter, such as
-            "pymatching" or "fusion_blossom".  A qLDPC decoder input, such as the specification
-            ``decoders.bp_osd()``, is wrapped in ``decoders.SinterDecoder(decoder=decoder)``.
-        iters_per_step: Cumulative visit budget for each MCTS root as scheduling advances
-            (default: 1000).  Existing subtree visits count toward this budget.
-        shots_per_iter: Number of times to sample evaluation circuits (default: 10000).
-        exploration_weight: Exploration parameter of MCTS (default: sqrt(2)).
+        noise_model: The noise model of the circuits that estimate logical error rates.
+        decoder: The decoder that estimates logical error rates: a decoder name that Sinter
+            recognizes, such as "pymatching", a ``sinter.Decoder``, or a qLDPC decoder input, such
+            as ``decoders.bp_osd()``.
+        iters_per_step: Cumulative visit budget for each MCTS root as scheduling advances.
+            Existing subtree visits count toward this budget.
+        shots_per_iter: Number of times to sample evaluation circuits.
+        exploration_weight: Exploration parameter of MCTS.
         verbose: If True, print updates when constructing a syndrome extraction circuit.
         seed: Seed for the schedule-search random number generator.  If None, use an
             independently seeded generator.
@@ -393,18 +383,12 @@ class _TreeState:
         return _TreeState(self.gates, gate_to_time, min_time_for_target)
 
     def to_schedule(self) -> _GateSchedule:
-        """Convert this _TreeState into a gate schedule.
-
-        The schedule is provided as a list whose t-th entry is a list of gates to apply at time t.
-        Unscheduled gates are excluded from the returned schedule.
-        """
+        """Convert this _TreeState into a gate schedule, excluding unscheduled gates."""
         # collect gates according to their time index
         time_to_gates: dict[int, list[tuple[int, int]]] = collections.defaultdict(list)
         for gate, time in zip(self.gates, self.gate_to_time):
             if time is not None:
                 time_to_gates[time].append(gate)
-
-        # return a schedule of gates: a list whose t-th index is a list of gates to apply at time t
         return [time_to_gates[time] for time in sorted(time_to_gates.keys())]
 
 

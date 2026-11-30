@@ -100,7 +100,7 @@ def test_memory_experiment() -> None:
     with pytest.raises(ValueError, match=r"Pauli\.X or Pauli\.Z"):
         circuits.get_memory_experiment(rep_code, basis=Pauli.Y)  # type:ignore[arg-type]
 
-    # non-CSS and subsystem codes are not always supported
+    # subsystem codes, and non-CSS codes in a fixed basis, are rejected
     with pytest.raises(ValueError, match=r"only support stabilizer \(non-subsystem\) codes"):
         circuits.get_memory_experiment(codes.BaconShorCode(2))
     with pytest.raises(TypeError, match=r"only support CSS codes"):

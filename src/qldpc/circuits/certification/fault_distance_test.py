@@ -37,7 +37,7 @@ def test_fault_distance(measurement: int, expected_distance: int, method: Distan
 
 
 def test_fault_distance_takes_auto_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without a method, the fault distance searches with "auto", the default."""
+    """The default method is "auto"."""
     methods = []
     get_distance_from_checks = fault_distance.get_distance_from_checks
 
@@ -52,13 +52,13 @@ def test_fault_distance_takes_auto_by_default(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_fault_distance_without_logical_faults() -> None:
-    """Without an undetected observable flip, a circuit has no distance, and gives NO_DISTANCE."""
+    """A circuit without an undetected observable flip has distance NO_DISTANCE."""
     circuit = stim.Circuit("R 0\nX_ERROR(0.01) 0\nM 0\nDETECTOR rec[-1]")
     assert circuits.get_fault_distance(circuit) is codes.NO_DISTANCE
 
 
 def test_fault_distance_errors() -> None:
-    """Unknown methods raise errors before conversion, as do circuits that Stim cannot convert."""
+    """Unknown methods and circuits that Stim cannot convert raise errors."""
     circuit = stim.Circuit("H 0\nM 0\nDETECTOR rec[-1]")
     with pytest.raises(ValueError):
         circuits.get_fault_distance(circuit)

@@ -41,22 +41,18 @@ class SyndromeMeasurementStrategy(abc.ABC):
 class EdgeColoring(SyndromeMeasurementStrategy):
     """Edge coloration strategy for constructing a syndrome measurement circuit.
 
-    Every edge of a code's Tanner graph is associated with a two-qubit gate that needs to be applied
-    to "write" parity checks onto ancilla qubits (i.e., for syndrome extraction).  This syndrome
-    measurement strategy iterates over the subgraphs of a code's Tanner graph in the order specified
-    by code.get_syndrome_subgraphs().  For each subgraph, this strategy colors the edges of that
-    subgraph such that no pair of vertex-adjacent edges share the same color, and then applies the
-    corresponding gates one color at a time.
+    Each edge of a code's Tanner graph is a two-qubit gate between a data qubit and a check qubit.
+    For each subgraph of ``code.get_syndrome_subgraphs()``, in order, this strategy colors the
+    edges so that edges that share a vertex have different colors, and then applies the gates one
+    color at a time.
 
     .. warning::
         This strategy is not guaranteed to be distance-preserving or fault-tolerant.
 
     Args:
         strategy: The graph coloration strategy passed to nx.greedy_color when coloring edges.
-            Defaults to "smallest_last".
-        subgraph_kwargs: Keyword arguments to pass to custom ``code.get_syndrome_subgraphs``
-            overrides.  Built-in code families accept only their own ``strategy`` argument; this
-            extension point is intentionally not used by them.
+        subgraph_kwargs: Keyword arguments for ``code.get_syndrome_subgraphs``, for codes that
+            override it with arguments other than ``strategy``.
     """
 
     def __init__(self, strategy: str = "smallest_last", **subgraph_kwargs: object) -> None:
@@ -88,18 +84,14 @@ class EdgeColoring(SyndromeMeasurementStrategy):
     def graph_to_circuit(graph: nx.DiGraph, qubit_ids: QubitIDs, strategy: str) -> stim.Circuit:
         """Convert a Tanner (sub)graph into a syndrome extraction circuit.
 
-        Edges of the graph correspond to two-qubit controlled-pauli (i.e., CX, CY, or CZ) gates.
-        This method colors all edges to identify subsets of qubit-disjoint gates, and then applies
-        the corresponding gates one color at a time.
+        Edges of the graph correspond to two-qubit controlled-Pauli (CX, CY, or CZ) gates.  This
+        method colors all edges to identify subsets of qubit-disjoint gates, and then applies the
+        corresponding gates one color at a time, each followed by a ``TICK``.
 
         Assumptions:
 
         - All two-qubit gates associated with edges in the graph commute.
         - Check qubits are initialized ``|+>``.
-
-        The caller supplies the initial framing ``TICK``; each colored layer contributes one
-        trailing ``TICK``.  This keeps ``num_ticks`` equal to the scheduled gate depth while making
-        standalone rounds composable.
         """
         # color the edges of the Tanner graph
         coloring = nx.greedy_color(nx.line_graph(graph.to_undirected()), strategy)
@@ -156,7 +148,6 @@ class EdgeColoringXZ(EdgeColoring):
 
     Args:
         strategy: The graph coloration strategy passed to nx.greedy_color when coloring edges.
-            Defaults to "smallest_last".
     """
 
     def __init__(self, strategy: str = "smallest_last") -> None:

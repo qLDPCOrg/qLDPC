@@ -66,12 +66,8 @@ def get_encoding_tableau(code: codes.QuditCode, *, only_zero: bool = False) -> s
 def get_encoding_circuit(code: codes.QuditCode, *, only_zero: bool = False) -> stim.Circuit:
     """Circuit to encode physical states at its input into logical states of the given code.
 
-    If ``only_zero is True``, this circuit maps an all-0 physical state at its input to an all-0
-    logical state at its output.  Otherwise, for all ``j`` in ``{0, 1, ..., code.dimension - 1}``,
-    this circuit maps weight-one ``X_j`` and ``Z_j`` operators at its input to the logical X and Z
-    operators of the j-th logical qubit of the code.  Weight-one ``Z_j`` operators for
-    ``j >= code.dimension`` get mapped to "Z-type" gauge operators and stabilizers, and their
-    conjugate ``X_j`` get mapped to "X-type" gauge operators and destabilizers.
+    The circuit implements the tableau of :func:`get_encoding_tableau`, which says how it maps
+    operators.
 
     .. warning::
         The resulting encoding circuit is not fault-tolerant.
@@ -96,17 +92,13 @@ def get_encoder_and_decoder(
 ) -> tuple[stim.Tableau, stim.Tableau]:
     """Encoder for a code, and decoder for either the same code or a deformed code.
 
-    The encoder is the tableau of :func:`get_encoding_tableau`, which maps weight-one ``X_j`` and
-    ``Z_j`` operators at its input to the logical operators, gauge operators, stabilizers, and
-    destabilizers of the code.  Without a deformation, the decoder is the inverse of the encoder.
-    With a deformation, the decoder is the inverse of the encoding tableau of the deformed code
-    ``code.deformed(deformation, preserve_logicals=True)``, whose stabilizers are those of the code
-    transformed by the deformation, and whose logical operators are those of the original code.
+    The encoder is the tableau of :func:`get_encoding_tableau`.  Without a deformation, the decoder
+    is its inverse.  With a deformation, the decoder is the inverse of the encoding tableau of
+    ``code.deformed(deformation, preserve_logicals=True)``.
 
-    Use this pair to view a physical circuit in the encoded frame: the first ``code.dimension``
-    qubits of ``encoder.then(physical_tableau).then(decoder)`` carry the logical operation that the
-    physical circuit implements, as in :func:`get_logical_tableau`.  Pass the physical circuit as
-    the deformation if it maps the code to a different code, rather than to itself.
+    The first ``code.dimension`` qubits of ``encoder.then(physical_tableau).then(decoder)`` carry
+    the logical operation that a physical circuit implements, as in :func:`get_logical_tableau`.
+    Pass the physical circuit as the deformation if it maps the code to a different code.
 
     Args:
         code: The qubit code to encode and decode.
@@ -139,11 +131,12 @@ def get_logical_tableau(
 ) -> stim.Tableau:
     """Identify the logical tableau implemented by the physical circuit or tableau.
 
-    If ``deform_code is True``, then the physical circuit is required to have two effects, namely
-    (a) transforming a logical state of the QuditCode by a corresponding logical Clifford gate, and
-    (b) changing the code that encodes the logical state to::
+    If ``deform_code is True``, then the physical circuit may also change the code that encodes the
+    logical state, to ``code.deformed(physical_circuit, preserve_logicals=True)``.
 
-        code.deformed(physical_circuit, preserve_logicals=True)
+    Raises:
+        ValueError: If the code is not a qubit code, or if the physical circuit does not implement
+            a logical operation.
     """
     physical_circuit = (
         physical_circuit_or_tableau
@@ -160,9 +153,7 @@ def restrict_tableau(tableau: stim.Tableau, qubits: Sequence[int]) -> stim.Table
     """Restrict the given stabilizer tableau to the sub-tableau at the specified qubits.
 
     The selected qubits must be a closed subsystem: the tableau must not map a selected Pauli to
-    support outside ``qubits``.  This function does not check that precondition; if it is violated,
-    the result is simply the submatrices restricted to ``qubits``, silently discarding any support
-    that spilled outside the selection.
+    support outside ``qubits``.  This is not checked, and any such support is silently dropped.
     """
     x2x, x2z, z2x, z2z, x_signs, z_signs = tableau.to_numpy()
     return stim.Tableau.from_numpy(
@@ -186,19 +177,11 @@ def get_state_stabilizers(
     qubits that stabilize the prepared state with the same sign in every run.
 
     The circuit's detectors count as post-selected, and its observables are ignored.  The
-    detectors' combined outcomes should be deterministic in a noiseless run, as Stim assumes.  A
-    stabilizer on the specified qubits that holds only because of post-selection on detectors with
-    a random combined outcome has no fixed sign, since these detectors have no noiseless outcome to
-    post-select on, and this function raises an error for it.  Every other stabilizer has the same
-    sign in every noiseless run, and a simulation of one run finds this sign.
-
-    To find these stabilizers, this function simulates one run of the circuit, and analyzes its
-    random outcomes with Stim's detector error model, allowing gauge detectors.
+    detectors' combined outcomes should be deterministic in a noiseless run, as Stim assumes.
 
     Args:
         state_prep_circuit: The circuit that prepares the state.
-        qubits: The qubits on which we are looking for stabilizers.  If provided an integer, target
-            the qubits indexed by range(qubits).
+        qubits: The qubits on which to find stabilizers, or an integer n for ``range(n)``.
 
     Returns:
         A list of Pauli strings supported on the specified qubits.  The strings are compacted into
@@ -236,14 +219,9 @@ def get_state_stabilizers(
     else:
         _do_with_cheap_resets(simulator, circuit)
 
-    # Find the parities that the circuit fixes: the pairs (D, P) of a set D of detectors and a Pauli
-    # string P on the requested qubits for which the outcome of measuring P after the circuit,
-    # combined with the outcomes of the detectors in D, is deterministic.  Simulation finds them
-    # about 15 times faster than stim.Circuit.flow_generators on a circuit of about 8000 qubits and
-    # measurements, since flows track every measurement.  _get_fixed_parities_by_simulation returns
-    # some detectors, and the reduced row echelon form of the fixed parities whose D is among them,
-    # in the column order [D | X part of P | Z part of P].  Each detector that it leaves out is
-    # deterministic on its own, so leaving it out changes no row with a Pauli string.
+    # Find the parities (D, P) that the circuit fixes.  Simulation finds them about 15 times faster
+    # than stim.Circuit.flow_generators on a circuit of about 8000 qubits and measurements, since
+    # flows track every measurement.
     detectors, rows = _get_fixed_parities_by_simulation(circuit, simulator, state_qubits)
     num_detectors = len(detectors)
     on_detectors = np.any(rows[:, :num_detectors], axis=1)
@@ -297,15 +275,13 @@ def get_logical_state_stabilizers(
 ) -> list[stim.PauliString]:
     """Identify pure logical operators that stabilize the state prepared by the provided circuit.
 
-    The data qubits of the code are those specified by qubit_ids, and the circuit may address other
-    qubits as well.
-
     Args:
         code: The code whose logical state is prepared by the provided state_prep_circuit.
-        state_prep_circuit: A circuit that prepares a logical state of the provided code.  The
-            argument order (state_prep_circuit, code) is deprecated; pass the code first.
-        qubit_ids: A QubitIDs object specifying the indices of the data qubits of the code.  If
-            None, the data qubits of the code are assumed to be range(len(code)).
+        state_prep_circuit: A circuit that prepares a logical state of the provided code, and may
+            address qubits other than its data qubits.  The argument order (state_prep_circuit,
+            code) is deprecated; pass the code first.
+        qubit_ids: The qubits of the code in the circuit.  Default: ``QubitIDs.from_code(code)``,
+            whose data qubits are ``range(len(code))``.
 
     Returns:
         A list of Pauli strings on len(code) qubits, whose j-th qubit is the data qubit
@@ -392,18 +368,12 @@ def _do_with_cheap_resets(simulator: stim.TableauSimulator, circuit: stim.Circui
     TEMPORARY until stim.TableauSimulator resets an unentangled qubit in linear time: see
     circuits/stim_workarounds.md#sec-tableau-resets.
 
-    A reset whose outcome is random costs Stim's tableau simulator time quadratic in the number of
-    qubits, since it collapses the qubit by transposing the whole tableau.  But if the qubit is in
-    an eigenstate of a single-qubit Pauli other than that of the reset, then it is unentangled with
-    the other qubits, and a single-qubit Clifford that maps this eigenstate to the state that the
-    reset prepares has the same effect as the reset, at a cost linear in the number of qubits.  This
-    is the case for a reset of a fresh qubit in another basis, or of a qubit measured in another
-    basis.
-
-    So this function simulates the circuit one top-level instruction at a time, and replaces the
-    reset of each such qubit by such a Clifford.  This changes neither the state after the reset nor
-    the distribution of later measurement outcomes, so the simulator ends in the state of a run of
-    the circuit, as after simulator.do(circuit).  Resets in REPEAT blocks run as they are.
+    A qubit in an eigenstate of a single-qubit Pauli other than that of its reset, such as a qubit
+    reset or measured in another basis, is unentangled with the other qubits.  So a single-qubit
+    Clifford that maps this eigenstate to the state that the reset prepares has the same effect as
+    the reset, at a cost linear in the number of qubits.  This function simulates the circuit one
+    top-level instruction at a time, and replaces the reset of each such qubit by such a Clifford.
+    Resets in REPEAT blocks run as they are.
     """
     peeks = {"X": simulator.peek_x, "Y": simulator.peek_y, "Z": simulator.peek_z}
     for index in range(len(circuit)):
@@ -433,13 +403,20 @@ def _do_with_cheap_resets(simulator: stim.TableauSimulator, circuit: stim.Circui
 def _get_fixed_parities_by_simulation(
     circuit: stim.Circuit, simulator: stim.TableauSimulator, state_qubits: npt.NDArray[np.int_]
 ) -> tuple[npt.NDArray[np.int_], npt.NDArray[np.uint8]]:
-    """Find the fixed parities of a circuit by simulation.
+    """Find the parities that a circuit fixes, by simulation.
 
-    Fixed parities are as the comment in get_state_stabilizers defines them.  The circuit must be
-    noiseless and reset every qubit first, and the simulator must have run it.  The requested
-    qubits, state_qubits, must be distinct qubits of the circuit.  get_state_stabilizers ensures all
-    of this.  Returns the circuit's detectors that some random outcome flips, and the reduced row
-    echelon form of the fixed parities whose detectors are among them.
+    A fixed parity is a pair (D, P) of a set D of detectors and a Pauli string P on state_qubits for
+    which the outcome of measuring P after the circuit, combined with the outcomes of the detectors
+    in D, is deterministic.
+
+    The circuit must be noiseless and reset every qubit first, the simulator must have run it, and
+    state_qubits must be distinct qubits of the circuit.
+
+    Returns:
+        npt.NDArray[np.int_]: The circuit's detectors that some random outcome flips.  Each other
+            detector is deterministic on its own, so leaving it out of D changes no P.
+        npt.NDArray[np.uint8]: The reduced row echelon form of the fixed parities whose D is among
+            these detectors, in the column order [D | X part of P | Z part of P].
     """
     num_qubits = circuit.num_qubits
     num_state_qubits = len(state_qubits)

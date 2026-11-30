@@ -109,7 +109,7 @@ def test_syndrome_measurement_scheduling(code: codes.CSSCode) -> None:
 
 
 def test_edge_coloring_xz_distance_tradeoff() -> None:
-    """The documented EdgeColoringXZ distance tradeoff remains observable."""
+    """EdgeColoringXZ can reduce the circuit distance, here of a distance-5 surface code to 4."""
     circuit = circuits.get_memory_experiment(
         codes.SurfaceCode(5, rotated=True),
         basis=Pauli.Z,

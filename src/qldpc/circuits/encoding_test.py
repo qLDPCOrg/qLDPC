@@ -81,7 +81,7 @@ def _get_logical_pauli_string(  # pragma: no cover
 
 def test_encoding_overcomplete_stabilizers() -> None:
     """Build an encoding circuit for a code with an overcomplete stabilizer matrix."""
-    code = codes.ToricCode(4)  # has more stabilizer generators than len(code) - dimension
+    code = codes.ToricCode(4)
     assert len(code.get_stabilizer_ops()) != len(code) - code.dimension - code.gauge_dimension
 
     simulator = stim.TableauSimulator()
@@ -180,11 +180,7 @@ def test_state_stabilizers(pytestconfig: pytest.Config, monkeypatch: pytest.Monk
 
 @pytest.mark.parametrize("qubits", [[0, 1, 0], [-1], -1, [0.5, 1]])
 def test_state_stabilizers_of_invalid_qubits(qubits: list[int] | int) -> None:
-    """Reject negative, repeated, or non-integer requested qubits, and a negative number of qubits.
-
-    Position i of a returned string refers to qubits[i], so with qubits [0, 1, 0] after
-    ``H 0; CX 0 1``, a returned XXX would stand for X0 X1 X0 = X1, which is not a stabilizer.
-    """
+    """Reject negative, repeated, or non-integer qubits, and a negative number of qubits."""
     with pytest.raises(ValueError, match="distinct nonnegative integers"):
         circuits.get_state_stabilizers(stim.Circuit("H 0\nCX 0 1"), qubits)
 

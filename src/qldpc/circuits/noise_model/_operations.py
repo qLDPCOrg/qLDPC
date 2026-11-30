@@ -54,9 +54,7 @@ def op_type(op_name: str) -> str:
     except IndexError:
         return UNSUPPORTED
     if data.flows is None:
-        # Pure noise (X_ERROR, DEPOLARIZE1, HERALDED_ERASE, ...) or annotation (TICK, DETECTOR,
-        # MPAD, QUBIT_COORDS, SHIFT_COORDS, OBSERVABLE_INCLUDE).  These are the gates that lack a
-        # tableau-based flow specification.
+        # noise channels and annotations, such as DEPOLARIZE1, TICK, and MPAD, have no flows
         return NOISE if data.is_noisy_gate else ANNOTATION
     if data.is_reset:
         assert data.is_single_qubit_gate
@@ -102,16 +100,10 @@ MEASURE_OR_RESET_OPS = JUST_MEASURE_OPS | JUST_RESET_OPS | MEASURE_AND_RESET_OPS
 
 @functools.lru_cache(maxsize=4096)
 def involves_classical_bits(op: stim.CircuitInstruction) -> bool:
-    """Determines if an operation involves classical bits.
+    """Whether an operation has measurement-record or sweep-bit targets.
 
     Noise models and schedulers check each operation several times, and circuits repeat
-    instructions, so recent results are cached.  Instructions are hashed by value.
-
-    Args:
-        op: The circuit instruction to check.
-
-    Returns:
-        True if the operation involves classical control bits.  False otherwise.
+    instructions, so recent results are cached, with instructions hashed by value.
     """
     return any(
         target.is_measurement_record_target or target.is_sweep_bit_target
@@ -166,7 +158,7 @@ def canonical_rule_key(op_name: str) -> str:
     try:
         gate_data = stim.gate_data(op_name)
     except IndexError:
-        # a name that stim does not know must name a Pauli product, as in "MXYZ" or "SXY_DAG"
+        # a name that stim does not know must name a Pauli product
         match = _BASIS_SUFFIXED_RULE_KEY.fullmatch(op_name)
         if match is None:
             raise ValueError(f"Unrecognized noise rule key {op_name!r}") from None
@@ -199,7 +191,7 @@ def known_gate_shape(op_name: str) -> tuple[int, bool, bool] | None:
         gate_data = stim.gate_data(op_name)
         arity = 2 if gate_data.is_two_qubit_gate else 1
         return arity, gate_data.produces_measurements, gate_data.is_reset
-    # a key that names a Pauli product, as in "MXYZ" or "SXY_DAG", has a qubit per Pauli
+    # a key that names a Pauli product has a qubit per Pauli
     match = _BASIS_SUFFIXED_RULE_KEY.fullmatch(op_name)
     if match is None:
         return None

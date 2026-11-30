@@ -23,33 +23,22 @@ def get_fault_distance(
 ) -> int | Literal[NoDistance.NAN]:
     r"""Compute the exact fault distance of a noisy circuit.
 
-    The detector error model (DEM) of the circuit, which
-    ``circuit.detector_error_model(approximate_disjoint_errors=True)`` returns, lists error
-    mechanisms and the detectors and observables that each flips.
-    ``decoders.DetectorErrorModelArrays`` merges error mechanisms with identical effects, and
-    collects these flips into its ``detector_flip_matrix`` :math:`D` and ``observable_flip_matrix``
-    :math:`L`, with one column per error mechanism and one row per detector or observable.
-
-    A fault :math:`e` is a binary vector indicating which error mechanisms have occurred, and its
-    fault weight :math:`|e|` is its number of error mechanisms.  It flips the detectors
-    :math:`D \cdot e` and the observables :math:`L \cdot e`.  The circuit fault distance is the
-    smallest fault weight of an undetected fault that flips an observable:
+    Let :math:`D` and :math:`L` be the detector and observable flip matrices of the circuit's
+    detector error model (DEM), from
+    ``circuit.detector_error_model(approximate_disjoint_errors=True)``, with one column per error
+    mechanism.  A fault :math:`e` is a binary vector indicating which error mechanisms have
+    occurred, and its fault weight :math:`|e|` is its number of error mechanisms.  The circuit
+    fault distance is the smallest fault weight of an undetected fault that flips an observable:
 
     .. math::
 
         d_{\mathrm{fault}} = \min_{D \cdot e=0,\;L \cdot e\ne0}|e|.
 
-    This function computes it with :func:`~qldpc.codes.distance.get_distance_from_checks`, with
-    :math:`D` as the checks, excluding the faults that flip no detector or observable.  The exact
-    calculation can be expensive for larger circuits.
+    The exact calculation can be expensive for larger circuits.
 
     Args:
         circuit: A noisy Stim circuit annotated with detectors and logical observables.
-        method: The exact-distance method: ``"auto"`` (the default), ``"brouwer_zimmermann"``,
-            ``"brute_force"``, or ``"connected_cluster"`` (see
-            :data:`~qldpc.codes.distance.DistanceMethod`).  ``"auto"`` chooses among the others.
-            ``"connected_cluster"`` searches the sparse detector matrix :math:`D` for undetected
-            faults that are connected through its detectors.
+        method: The exact-distance method; see :data:`~qldpc.codes.distance.DistanceMethod`.
 
     Returns:
         The minimum number of DEM error mechanisms causing an undetected observable flip, or
