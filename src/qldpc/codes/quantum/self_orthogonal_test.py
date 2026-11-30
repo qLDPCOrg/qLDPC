@@ -61,6 +61,17 @@ def test_iceberg_code_requires_an_even_length() -> None:
         codes.IcebergCode(3)
 
 
+def test_quantum_hamming_code_fields() -> None:
+    """Quantum Hamming codes reject the fields and ranks whose checks do not commute."""
+    code = codes.QuantumHammingCode(2, field=3)
+    assert not np.any(code.matrix_x @ code.matrix_z.T)
+    assert code.dimension == 0
+
+    for size, field in [(2, 2), (3, 4), (2, 9)]:
+        with pytest.raises(ValueError, match="Quantum Hamming codes require"):
+            codes.QuantumHammingCode(size, field)
+
+
 def test_cached_parameters_are_genuine() -> None:
     """Codes that cache their parameters agree with a computation that ignores the cache."""
     assert_cached_parameters_are_genuine(
@@ -70,6 +81,7 @@ def test_cached_parameters_are_genuine() -> None:
             (codes.IcebergCode(8), (8, 6, 2)),
             (codes.QuantumHammingCode(3), (7, 1, 3)),
             (codes.QuantumHammingCode(4), (15, 7, 3)),
+            (codes.QuantumHammingCode(3, field=3), (13, 7, 3)),
             (codes.ManyHypercubeCode(1), (6, 4, 2)),
             (codes.ManyHypercubeCode(2), (36, 16, 4)),
         ]

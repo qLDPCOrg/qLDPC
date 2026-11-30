@@ -10,7 +10,7 @@ Choosing and building a decoder
 A decoder specification, a `qldpc.decoders.DecoderSpec`, chooses a decoding algorithm and its options, as in ``decoders.bp_osd(max_iter=30)``.
 The `decoder reference <reference.rst>`__ lists the specifications, and `Additional decoders <../installation.rst#installation-decoders>`__ explains how to install the optional ones.
 Over fields other than GF(2), use `qldpc.decoders.guf` or `qldpc.decoders.lookup`, or, over a prime field, `qldpc.decoders.ilp`.
-The other decoders support only binary matrices, and some of them may silently misdecode a matrix over another field.
+The other decoders support only binary matrices, and raise an error for a field array over another field.
 
 ``spec.build(matrix)`` builds an error decoder, a `qldpc.decoders.ErrorDecoder`, whose ``decode_errors`` infers an error from a syndrome:
 
