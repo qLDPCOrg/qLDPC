@@ -178,7 +178,8 @@ def restrict_tableau(tableau: stim.Tableau, qubits: Sequence[int]) -> stim.Table
     """Restrict the given stabilizer tableau to the sub-tableau at the specified qubits.
 
     The selected qubits must be a closed subsystem: the tableau must not map a selected Pauli to
-    support outside ``qubits``.  This is not checked, and any such support is silently dropped.
+    support outside ``qubits``.  This is not checked.  Any such support is dropped, and if what
+    remains is not a valid tableau, ``stim.Tableau.from_numpy`` raises a ValueError.
     """
     x2x, x2z, z2x, z2z, x_signs, z_signs = tableau.to_numpy()
     return stim.Tableau.from_numpy(
@@ -321,6 +322,7 @@ def get_logical_state_stabilizers(
         qubit_ids.data[j] of the provided code.
 
     Raises:
+        ValueError: If the code is not a qubit code.
         ValueError: If qubit_ids does not have one data qubit for each qubit of the code and one
             check qubit for each of its checks.
         ValueError: If the sign of a logical stabilizer depends on detectors whose combined outcome
@@ -455,7 +457,8 @@ def _get_fixed_parities_by_simulation(
 
     Returns:
         npt.NDArray[np.int_]: The circuit's detectors that some random outcome flips.  Each other
-            detector is deterministic on its own, so leaving it out of D changes no P.
+            detector is deterministic on its own, so removing it from the D of a fixed parity
+            (D, P) leaves a fixed parity with the same P.
         npt.NDArray[np.uint8]: The reduced row echelon form of the fixed parities whose D is among
             these detectors, in the column order [D | X part of P | Z part of P].
     """

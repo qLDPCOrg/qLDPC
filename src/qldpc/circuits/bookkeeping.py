@@ -80,9 +80,9 @@ class QubitIDs:
     ) -> QubitIDs:
         """Initialize from an error-correcting code with specific parity checks.
 
-        Data qubits are numbered from 0, followed by check, ancilla, and reference qubits, all
-        offset by shift.  For a CSS code, the first ``code.num_checks_x`` check qubits form
-        ``checks_x``, and the rest ``checks_z``; for any other code, both are empty.
+        Data qubits are numbered from ``shift``, followed in turn by check, ancilla, and reference
+        qubits.  For a :class:`~qldpc.codes.CSSCode`, the first ``code.num_checks_x`` check qubits
+        form ``checks_x``, and the rest ``checks_z``; for any other code, both are empty.
         """
         data = tuple(range(len(code)))
         check = tuple(range(len(code), len(code) + code.num_checks))
