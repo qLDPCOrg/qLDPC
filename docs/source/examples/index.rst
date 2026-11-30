@@ -13,7 +13,7 @@ Getting started
 ---------------
 
 Start with `qLDPC basics: classical and quantum codes <basics.ipynb>`__ for matrix-defined classical and CSS codes, logical operators, Tanner graphs, subsystem-code terminology, and codes over other finite fields.
-The other notebooks in this group are standalone technical examples: `choosing a decoder <decoders.ipynb>`__, `bivariate bicycle codes <bivariate_bicycle_codes.ipynb>`__, `quantum Tanner codes <quantum_tanner_codes.ipynb>`__, `adding noise to a Stim circuit <noise_models.ipynb>`__, and `finding transversal Clifford gates <transversal_gates.ipynb>`__.
+The other notebooks in this group are standalone technical examples: `configuring and using decoders <decoders.ipynb>`__, `bivariate bicycle codes <bivariate_bicycle_codes.ipynb>`__, `quantum Tanner codes <quantum_tanner_codes.ipynb>`__, `adding noise to a Stim circuit <noise_models.ipynb>`__, and `finding transversal Clifford gates <transversal_gates.ipynb>`__.
 
 .. github display off
 
@@ -33,7 +33,7 @@ The other notebooks in this group are standalone technical examples: `choosing a
 .. _examples-logical-error-rates:
 
 Logical error rates
---------------------
+-------------------
 
 The numbered route progresses from sampled logical error rates of codes and memory circuits to state preparation, exact fault-tolerance certificates, and a complete error-correction workflow.
 Each notebook answers a different scientific question, and none relies on files or state produced by an earlier notebook.
@@ -68,11 +68,14 @@ The Sinter examples on this route use one worker by default and keep collected s
 Specialized topics
 ------------------
 
-Self-contained logical-error-rate examples on narrower topics that fall outside the progressive series above.
-Use `individual-observable rates <logical_error_rates/specialized/per_observable_error_rates.ipynb>`__ to unpack aggregate memory failures, and `sliding-window decoding <logical_error_rates/specialized/sliding_window_decoding.ipynb>`__ for longer detector histories.
-The `AlphaSyndrome example <logical_error_rates/specialized/alpha_syndrome.ipynb>`__ explores extraction schedules, while the `magic-state preparation proxy <logical_error_rates/specialized/magic_state_proxy.ipynb>`__ applies preparation diagnostics to a circuit inspired by a non-Clifford protocol without simulating that protocol.
-The `TQEC example <logical_error_rates/specialized/decoding_tqec_circuits.ipynb>`__ connects externally generated lattice-surgery circuits to qLDPC decoders.
-The TQEC example requires Python 3.11--3.13 because its pinned ``tqec==0.2.0`` dependency does not support Python 3.14.
+Self-contained logical-error-rate examples on narrower topics that fall outside the progressive series above:
+
+* `Individual-observable rates <logical_error_rates/specialized/per_observable_error_rates.ipynb>`__ unpacks aggregate memory failures into the failures of each logical observable and logical qubit.
+* `Sliding-window decoding <logical_error_rates/specialized/sliding_window_decoding.ipynb>`__ decodes longer detector histories a window at a time.
+* `AlphaSyndrome <logical_error_rates/specialized/alpha_syndrome.ipynb>`__ explores syndrome-extraction schedules.
+* `Magic-state preparation proxy <logical_error_rates/specialized/magic_state_proxy.ipynb>`__ applies preparation diagnostics to a circuit inspired by a non-Clifford protocol, without simulating that protocol.
+* `TQEC circuits <logical_error_rates/specialized/decoding_tqec_circuits.ipynb>`__ connects externally generated lattice-surgery circuits to qLDPC decoders.
+  It requires Python 3.11--3.13 because its pinned ``tqec==0.2.0`` dependency does not support Python 3.14.
 
 .. github display off
 

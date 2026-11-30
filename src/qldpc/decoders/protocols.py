@@ -61,6 +61,9 @@ class ErrorDecoder(Protocol):
     Methods of qLDPC that accept an error decoder also accept an object that implements only one of
     these methods, such as a decoder from the ldpc package, whose ``decode`` method returns an
     inferred error, and wrap it to provide the other.
+
+    If an error decoder signals erasure (``has_erasure_bit = True``), it appends an erasure flag to
+    each inferred error.
     """
 
     def decode_errors(self, syndrome: npt.NDArray[np.int_]) -> npt.NDArray[np.int_]:
