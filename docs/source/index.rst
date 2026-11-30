@@ -35,6 +35,7 @@ Where to go next
 ----------------
 
 * `Library map <library_map.rst>`__ shows what each package does and how the packages connect.
+* `Exact-search performance and tuning <exact_search_tuning.rst>`__ suggests what to try when exact distance searches or logical-operator counts are slow or memory-hungry.
 * `Decoders <decoders/index.rst>`__ explains how to choose and use a decoder.
 * `Examples <examples/index.rst>`__ are notebooks of complete workflows.
 * The `qldpc` API reference documents every public class and function.
@@ -50,6 +51,7 @@ Where to go next
 
    installation
    library_map
+   exact_search_tuning
    decoders/index
 
 .. toctree::

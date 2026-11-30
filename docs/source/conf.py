@@ -396,18 +396,6 @@ def _warn_on_missing_tuning_reference(
         )
 
 
-# Pages that docstrings cite but that the site's navigation does not list, such as the page on the
-# private settings of exact searches.  An ":orphan:" field in such a page would also show on GitHub,
-# so conf.py marks them instead.
-_ORPHAN_PAGES = frozenset({"exact_search_tuning"})
-
-
-def _mark_orphan_pages(app: typing.Any, docname: str, source: list[str]) -> None:
-    """Mark each page of _ORPHAN_PAGES as an orphan, which no toctree needs to include."""
-    if docname in _ORPHAN_PAGES:
-        source[0] = ":orphan:\n\n" + source[0]
-
-
 def setup(app: typing.Any) -> None:
     """Register the transform and the Sphinx event handlers."""
     import nbsphinx
@@ -420,7 +408,6 @@ def setup(app: typing.Any) -> None:
         )
     app.connect("autoapi-skip-member", _skip_decoder_specification_helpers)
     app.add_transform(_RepositoryLinks)
-    app.connect("source-read", _mark_orphan_pages)
     app.connect("doctree-read", _warn_on_unresolved_page_links)
     app.connect("missing-reference", _resolve_package_reexports)
     app.connect("missing-reference", _resolve_section_links)
