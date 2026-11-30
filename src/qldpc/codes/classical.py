@@ -100,9 +100,9 @@ class CyclicCode(ClassicalCode):
 class GolayCode(CyclicCode):
     """Classical binary [23, 12, 7] Golay code.
 
-    Its code words are the multiples (mod ``x**23 - 1``) of the generator polynomial ``g(x) = x**11
-    + x**9 + x**7 + x**6 + x**5 + x + 1``, and its parity checks are the cyclic shifts of
-    ``(x + 1) g(x)``.
+    Its code words are the multiples (mod ``x**23 - 1``) of the generator polynomial
+    ``g(x) = x**11 + x**9 + x**7 + x**6 + x**5 + x + 1``, and its parity checks are the cyclic
+    shifts of ``(x + 1) g(x)``.
 
     References:
 
