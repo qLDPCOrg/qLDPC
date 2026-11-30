@@ -224,6 +224,7 @@ def require_package(name: str, repo: str | None = None) -> bool:
     Raises:
         EOFError: If a missing package needs confirmation to install, but standard input is closed.
         ModuleNotFoundError: If the package is missing and GAP cannot be called to install it.
+        FileNotFoundError: If the package must be cloned with Git, but Git is not installed.
         ValueError: If the user declines to install a missing package, or the installation fails.
 
     Returns:

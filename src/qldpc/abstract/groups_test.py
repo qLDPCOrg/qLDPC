@@ -736,7 +736,9 @@ def assert_lifts_generating_mats(
 def test_PSL(dimension: int, field: int, linear_rep: bool | None) -> None:
     """Projective special linear group; its lift is a homomorphism.
 
-    The lift sends each generator to the transpose of its matrix.
+    The lift sends each generator to the transpose of its generating matrix: from
+    ``SL.get_generating_mats`` in the linear representation, and from ``PSL.get_generating_mats``
+    otherwise.
 
     ``linear_rep=None`` (the default) uses the linear representation where it exists (``gcd = 1``,
     as in ``PSL(2, 4)`` and ``PSL(3, 2)``), and otherwise the representation by conjugation
@@ -828,7 +830,9 @@ def test_GL(dimension: int, field: int, linear_rep: bool) -> None:
 def test_PGL(dimension: int, field: int, linear_rep: bool | None) -> None:
     """Projective general linear group; its lift is a homomorphism.
 
-    The lift sends each generator to the transpose of its matrix.
+    The lift sends each generator to the transpose of its generating matrix: from
+    ``GL.get_generating_mats`` in the linear representation, and from ``PGL.get_generating_mats``
+    otherwise.
 
     ``linear_rep=None`` (the default) uses the linear representation where it exists (the center of
     ``GL`` is trivial only for ``q == 2``, as in ``PGL(2, 2)`` and ``PGL(3, 2)``), and otherwise the
