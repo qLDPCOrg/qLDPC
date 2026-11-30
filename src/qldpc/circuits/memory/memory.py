@@ -165,10 +165,12 @@ def get_memory_experiment(
 
     Raises:
         TypeError: If basis is not None and the code is not a CSS code.
-        ValueError: If basis is not Pauli.X, Pauli.Z, or None, num_rounds is less than 1, the code
-            is a subsystem code or is not a qubit code, or qubit_ids does not match the code.  If
-            basis is None, also if the syndrome measurement strategy operates on the reference
-            qubits.
+        ValueError: If basis is not X, Z, or None.
+        ValueError: If num_rounds is less than 1.
+        ValueError: If the code is a subsystem code or is not a qubit code.
+        ValueError: If qubit_ids does not match the code.
+        ValueError: If basis is None and the syndrome measurement strategy operates on the
+            reference qubits.
 
     Example::
 
@@ -320,14 +322,15 @@ def get_observables(
     Args:
         code: The code whose observables we wish to annotate.
         data_qubits: Indices of the data qubits of the code.  Default: the first len(code) integers.
-        basis: The type of observable (Pauli.X or Pauli.Z, or equivalently a case-insensitive "X" or
-            "Z" string) we wish to annotate, or None for both.
+        basis: The type of logical operators (Pauli.X or Pauli.Z, or equivalently a case-insensitive
+            "X" or "Z" string) whose observables we wish to annotate, or None for both.
         on_measurements: How to define the observables.  Default: False.
 
-            - A sequence of measurement targets: on these measurements, which are of the data qubits
-              in the given basis.
-            - True: on the last len(code) measurements, as above.
-            - False: on Pauli targets.
+            - A sequence of measurement targets: on these measurements, the j-th of which must
+              measure data qubit j of the code in the given basis.
+            - True: on the last len(code) measurements, which must likewise measure the data
+              qubits in order.
+            - False: on Pauli targets of the data qubits.
 
             With a sequence or True, the basis must be Pauli.X or Pauli.Z, and the code a CSS code.
         observable_indices: Indices to use for the observables.  Default: range(num_observables).
@@ -336,9 +339,9 @@ def get_observables(
         A Stim circuit of OBSERVABLE_INCLUDE instructions.
 
     Raises:
-        ValueError: If basis is not Pauli.X, Pauli.Z, or None, if the code is not a qubit code, if
-            data_qubits, on_measurements, or observable_indices has the wrong length, or if
-            on_measurements is given for a non-CSS code or with basis None.
+        ValueError: If basis is not X, Z, or None, if the code is not a qubit code, if data_qubits,
+            on_measurements, or observable_indices has the wrong length, or if on_measurements is
+            given for a non-CSS code or with basis None.
     """
     basis = None if basis is None else Pauli.coerce_xz(basis)
     data_qubits = range(len(code)) if data_qubits is None else data_qubits

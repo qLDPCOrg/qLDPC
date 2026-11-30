@@ -24,10 +24,10 @@ _ReturnType = TypeVar("_ReturnType")
 _Params = ParamSpec("_Params")
 
 # Tags that, by default, keep noise models from adding noise.  DEFAULT_IMMUNE_OP_TAG does this for
-# a tagged operation, and, in a tagged REPEAT block, for its gates and for the qubits that they act
-# on.  DEFAULT_IMMUNE_QUBIT_TAG does it for the qubits of a tagged QUBIT_COORDS annotation.  The
-# noise models of qldpc.circuits use them, and they are defined here so that circuit transformations
-# can respect them.
+# a tagged operation, and, in a tagged REPEAT block, for its gates and, throughout the block, for
+# the qubits whose idle runs they end (see NoiseModel.noisy_circuit).  DEFAULT_IMMUNE_QUBIT_TAG
+# does it for the qubits of a tagged QUBIT_COORDS annotation.  The noise models of qldpc.circuits
+# use them, and they are defined here so that circuit transformations can respect them.
 DEFAULT_IMMUNE_OP_TAG = "__IMMUNE_TO_NOISE__"
 DEFAULT_IMMUNE_QUBIT_TAG = "__IMMUNE_QUBIT_TO_NOISE__"
 

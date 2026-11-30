@@ -178,8 +178,8 @@ def restrict_tableau(tableau: stim.Tableau, qubits: Sequence[int]) -> stim.Table
     """Restrict the given stabilizer tableau to the sub-tableau at the specified qubits.
 
     The selected qubits must be a closed subsystem: the tableau must not map a selected Pauli to
-    support outside ``qubits``.  This is not checked.  Any such support is dropped, and if what
-    remains is not a valid tableau, ``stim.Tableau.from_numpy`` raises a ValueError.
+    support outside ``qubits``.  This is not checked: any such support is silently dropped, and if
+    what remains is not a valid tableau, a ValueError is raised.
     """
     x2x, x2z, z2x, z2z, x_signs, z_signs = tableau.to_numpy()
     return stim.Tableau.from_numpy(
