@@ -1,4 +1,4 @@
-# Offline lattice-surgery LER experiments
+# Offline lattice-surgery logical-error-rate experiments
 
 > [!WARNING]
 > Lattice-surgery support in `qldpc` (`qldpc.experimental.surgery`) is experimental and unstable, and its implementation is still pending careful expert review.
@@ -70,9 +70,8 @@ The aggregate CSV file has one row per task and the following columns:
 | `collection_request` | The p-values, shot and error limits, and worker count of the request |
 
 The logical error rate of a row is `errors / (shots - discards)`.
-Rows for other p-values or legacy metadata in a shared resume file are not exported.
+Of the rows of a shared resume file, only those of the requested tasks, with the current task identity, are exported.
 For `bb18`, surgery uses 15 rounds while memory uses 9.
 The `rounds` column records that asymmetry; compare total failure probabilities with that distinction in mind, or normalize each curve to a per-cycle rate before plotting.
 
-The `bb18` preset is particularly expensive: existing measurements take roughly 60–100 CPU-seconds per surgery shot.
-Expect an overnight or multi-day run depending on worker count and error target.
+The `bb18` preset is particularly expensive: expect an overnight or multi-day run, depending on worker count and error target.
