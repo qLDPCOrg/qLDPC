@@ -62,9 +62,6 @@ Second, different seeds can draw the same subsets, and thereby the same code.
 The generating data of a saved code are its subsets, its local codes, and its complex, and saved codes count as distinct if their generating data differ.
 Different generating data can still give the same code, which then has several rows in the summary below.
 They can also give codes that are equivalent up to a permutation of qubits.
-With default settings, 40 of the search's 162 choices of group and local codes have no samples.
-The search enumerates the pairs of subsets for 89 choices, which gives 2,223 codes.
-It draws 100 random samples for each of the other 33 choices, and saves 5,523 codes in total, of which 4,953 are distinct.
 
 1. `run_search.py` constructs codes for every group and pair of local codes, and saves each code to a JSON file in `results/codes/`.
    Groups without symmetric subsets of the required sizes have no samples.
@@ -124,7 +121,5 @@ Saved code files record `d` as `nan` for codes with no logical qubits, and `comp
 The cost of an exact distance grows rapidly with the distance and the weights of parity checks, and is hard to predict from the number of qubits.
 Among codes of the default search, with up to 490 qubits, many exact distances take seconds, whereas some take minutes or more.
 Randomized bounds can be far from exact distances, especially with few trials.
-For example, the default search saves one code for `SmallGroup-7-1` and `Mittal-6`, with sample identifier `e0`.
-It has 252 qubits and distance 16, whereas single runs with `--num-trials 100` bounded its distance by values up to 29.
 
 Verification requires `codes.QTCode.random` to sample the same code for the same seed, enumerated subsets to be listed in the same order (see `saved_codes.get_symmetric_subsets`), and local codes to be constructed in the same way, so codes saved with a different version of `qldpc` may fail verification.
