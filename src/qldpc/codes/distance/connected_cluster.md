@@ -59,7 +59,7 @@ Let `H` and `G` be binary matrices with `rowspan(G) ⊆ ker(H)`.
 The vectors of `ker(H)` are **words**, a word outside `rowspan(G)` is a **witness**, and the distance of the pair is
 
 $$
-d(H, G) = \min \{ \operatorname{wt}(x) : Hx = 0,\; x \notin \operatorname{rowspan}(G) \}.
+d(H, G) = \min \{ \mathrm{wt}(x) : Hx = 0,\; x \notin \mathrm{rowspan}(G) \}.
 $$
 
 Coordinates are **variables**, and the rows of `H` are **checks**.

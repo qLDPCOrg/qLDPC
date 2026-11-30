@@ -27,8 +27,8 @@ BZ works over the binary field, where addition is bitwise XOR.
 For a classical code with generator matrix `G`, the distance is the smallest weight of a nonzero codeword:
 
 $$
-d = \min_{v \in V,\;v \ne 0} \operatorname{wt}(v),
-\qquad V = \operatorname{rowspan}(G).
+d = \min_{v \in V,\;v \ne 0} \mathrm{wt}(v),
+\qquad V = \mathrm{rowspan}(G).
 $$
 
 For a quantum code, the distance is the smallest weight of a nontrivial logical operator.
@@ -37,7 +37,7 @@ Words in `S` act trivially on the encoded information, so the nontrivial logical
 If the code encodes at least one logical qubit (`V ≠ S`), its distance is
 
 $$
-d = \min_{v \in V \setminus S} \operatorname{wt}(v).
+d = \min_{v \in V \setminus S} \mathrm{wt}(v).
 $$
 
 Both definitions are instances of one problem: given binary spaces `S ⊆ V` with `V ≠ S`, find the lightest word in `V \ S`, where a classical code has `S = {0}`.
@@ -95,7 +95,7 @@ If `B_i` has rank `r_i`, row reducing on `B_i` gives a basis `G_i` of `V` whose 
 A word `v` of coefficient weight at least `t+1` in `G_i` selects at least `t + 1 - (r - r_i)` pivot rows, each of which contributes a distinct one to `v|_{B_i}`, so
 
 $$
-\operatorname{wt}(v|_{B_i}) \ge b_i(t) := \max(0,\;t+1-(r-r_i)),
+\mathrm{wt}(v|_{B_i}) \ge b_i(t) := \max(0,\;t+1-(r-r_i)),
 $$
 
 which is `t + 1` for an information set, as in [Systematic bases and information sets](#sec-information-sets).
@@ -109,7 +109,7 @@ Suppose that every search basis of [Search bases and rank-deficient blocks](#sec
 An eligible word `v` that none of them examined has `wt(v|_{B_i}) ≥ b_i(t)` for every `i`, and since the blocks are disjoint,
 
 $$
-\operatorname{wt}(v) \ge \sum_i b_i(t) =: L(t),
+\mathrm{wt}(v) \ge \sum_i b_i(t) =: L(t),
 $$
 
 which is `m(t+1)` if every block is an information set.
@@ -130,7 +130,7 @@ The certificate can also advance within a layer.
 If the first `j` search bases have been searched through weight `t`, and the others through `t-1`, an unexamined eligible word has
 
 $$
-\operatorname{wt}(v) \ge \sum_{i \le j} b_i(t) + \sum_{i > j} b_i(t-1) =: L(t, j).
+\mathrm{wt}(v) \ge \sum_{i \le j} b_i(t) + \sum_{i > j} b_i(t-1) =: L(t, j).
 $$
 
 `L(t, 0) = L(t-1)` and `L(t, m) = L(t)`.
@@ -164,7 +164,7 @@ $$
 which has Hamming weight two on each qubit with a nontrivial Pauli operator and zero on the others, so
 
 $$
-\operatorname{wt}_{H}(T(v)) = 2\operatorname{wt}_{P}(v).
+\mathrm{wt}_{H}(T(v)) = 2\mathrm{wt}_{P}(v).
 $$
 
 `T` is linear and injective, so BZ searches `T(S) ⊆ T(V)` on `3n` coordinates, and the distance is half the Hamming weight that it finds.
@@ -195,7 +195,7 @@ Let the **maximum coverage** `C` of a family be the largest number of its blocks
 If every search basis of the family has been searched through weight `t`, an unexamined eligible word `v` has `wt(v|_{B_i}) ≥ b_i(t)` for every `i`, and each of its ones lies in at most `C` blocks, so
 
 $$
-\sum_i b_i(t) \le \sum_i \operatorname{wt}(v|_{B_i}) \le C\operatorname{wt}(v),
+\sum_i b_i(t) \le \sum_i \mathrm{wt}(v|_{B_i}) \le C\mathrm{wt}(v),
 \qquad\text{hence}\qquad
 L(t) = \left\lceil \frac{\sum_i b_i(t)}{C} \right\rceil.
 $$
@@ -467,9 +467,9 @@ The supports with that prefix whose next row is at least `s` are completed by th
 For disjoint blocks `J_b` of the tail columns, every pair satisfies
 
 $$
-\operatorname{wt}(p + P_i + P_j) \ge B = \sum_b m_b,
+\mathrm{wt}(p + P_i + P_j) \ge B = \sum_b m_b,
 \qquad
-m_b = \min_{s \le i < j < r} \operatorname{wt}\big((p + P_i + P_j)|_{J_b}\big),
+m_b = \min_{s \le i < j < r} \mathrm{wt}\big((p + P_i + P_j)|_{J_b}\big),
 $$
 
 so if `w + B ≥ U`, the search skips all these completions.
