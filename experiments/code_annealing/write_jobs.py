@@ -8,11 +8,11 @@ GNU parallel, one search per core, such as from the root of the repository::
     parallel -j 16 < experiments/code_annealing/results/logs/jobs.txt
 
 Without options, the jobs are the paper's campaign, of which ``--qubits``, ``--code-types``, and
-``--max-seeds`` select part.  The jobs run seed by seed, so a campaign stopped early has searches of
-every size.  ``--test`` writes a small trial campaign to the ``test/`` subdirectory instead.  To
-resume after an interruption, or to extend a campaign, run ``write_jobs`` again, changing only those
-three options: the new file skips finished searches and resumes unfinished ones with their old
-settings.
+``--max-seeds`` select part.  The jobs run seed by seed, so a campaign stopped early has about as
+many searches of each size.  ``--test`` writes a small trial campaign to the ``test/`` subdirectory
+instead.  To resume after an interruption, or to extend a campaign, run ``write_jobs`` again,
+changing only those three options: the new file skips finished searches and resumes unfinished ones
+with their old settings.
 """
 
 from __future__ import annotations
@@ -148,7 +148,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         f" or {_SMOKE_INIT_SAMPLES} with --test)",
     )
     parser.add_argument(
-        "--tag", default="", help="suffix of the search names and files, to tell campaigns apart"
+        "--tag",
+        default="",
+        help=(
+            "suffix of the search names and files; collect_data still collects every search in the"
+            " logs, whatever its tag"
+        ),
     )
     parser.add_argument("--python", default="python", help="the Python command of the jobs")
     add_results_dir_argument(parser)

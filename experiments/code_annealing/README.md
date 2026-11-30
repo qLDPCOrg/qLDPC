@@ -18,7 +18,8 @@ python -m experiments.code_annealing.reproduce_paper --skip-figures
 
 `check_claims` recounts every code of `paper_data/` exactly, and prints the evidence for the paper's headline claims, in seconds.
 `reproduce_paper --skip-figures` writes the paper's table and appendix listings to `results/paper/data/`, in about five minutes.
-Without `--skip-figures`, it also simulates every code, which takes many hours on one core, and saves to `results/paper/figures/` the paper's figures and also `error_rates.pdf`, which is not in the paper.
+Without `--skip-figures`, it also simulates every code and saves the paper's figures to `results/paper/figures/`, which takes many hours on one core.
+It also saves `error_rates.pdf` there, which is not in the paper.
 Small `--max-qubits` and `--num-samples` give a quick look.
 To simulate in parallel instead, run `make_figures` after `reproduce_paper --skip-figures`:
 
@@ -85,6 +86,6 @@ Under the results directory, `logs/` holds the jobs file and each search's check
 - qecdb.org changes, so a table made from a new scrape can differ from the paper's in its comparison with qecdb.org.
 - To resume after an interruption, or to extend a campaign, run `write_jobs` again and then its jobs.
   Change only `--qubits`, `--code-types`, or `--max-seeds`: unfinished searches resume with their old settings, so other changes would mix settings within a campaign.
-- `collect_data` keeps the best codes already in `data/`, and reads every search in `logs/` whatever its `--tag`, so give a campaign with other settings, such as the campaign of the smallest codes above, its own `--results-dir`.
+- `collect_data` keeps the best codes already in `data/`, and reads every search in `logs/` whatever its `--tag`, so run each campaign with other settings, such as the campaign of the smallest codes above and the paper's campaign, in a results directory of its own (`--results-dir`).
 - Run all the jobs of a results directory on one machine, since a search's lock does not stop a process on another machine from running it too.
 - The cache does not record the version of qLDPC or of the simulations, so delete `cache/` after updating qLDPC or changing `figures/`.
