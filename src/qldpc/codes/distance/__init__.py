@@ -48,8 +48,7 @@ returns :data:`~qldpc.codes.distance.NO_DISTANCE`.
 Numba compiles the inner loops of the searches on first use, and caches them on disk, in the
 directory of the ``NUMBA_CACHE_DIR`` environment variable if that is set, and otherwise in the
 ``numba`` directory of qLDPC's user cache directory (see :mod:`qldpc.cache`).  Importing qLDPC
-deletes cached code that has been unused for more than 7 days and was compiled from another version
-of the same installation of qLDPC, or from an installation that qLDPC cannot find.
+deletes the cached code of outdated or deleted installations of qLDPC after 7 days without use.
 If the cache cannot be used, qLDPC warns, and compiles again in every process; set
 ``NUMBA_CACHE_DIR`` to a writable directory, such as one that many jobs share, to avoid this.
 :func:`~qldpc.codes.distance.compile_search_setup` also compiles the code that sets those loops up,

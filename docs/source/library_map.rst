@@ -10,9 +10,9 @@ This page shows what each package of qLDPC does and how the packages connect.
    * - Package
      - What it does
    * - `qldpc.codes <../../src/qldpc/codes>`__
-     - Classical and quantum code classes, including CSS and subsystem codes; built-in code families; code distances and code-capacity logical error rates.
+     - Classical and quantum code classes; built-in code families; code distances and code-capacity logical error rates.
    * - `qldpc.decoders <../../src/qldpc/decoders>`__
-     - Built-in decoders and decoders from other packages, for parity-check matrices and Stim detector error models; Sinter adapters and windowed decoders.
+     - Decoders for parity-check matrices and Stim detector error models, including adapters for Sinter.
    * - `qldpc.circuits <../../src/qldpc/circuits>`__
      - Stim circuits for encoding and memory experiments; noise models; fault-tolerance analysis; transversal gates.
    * - `qldpc.abstract <../../src/qldpc/abstract>`__

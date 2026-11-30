@@ -5,7 +5,6 @@ This guide explains how to choose a decoder in qLDPC and how to use it.
 
 A decoder specification, a `qldpc.decoders.DecoderSpec`, chooses a decoding algorithm and its options, as in ``spec = qldpc.decoders.bp_osd(max_iter=30)``.
 Pass it as ``decoder=`` to a method such as `qldpc.codes.CSSCode.get_logical_error_rate_func`, which builds the decoders that it needs.
-You can also pass your own decoder class or factory as ``decoder=``.
 The `decoders example notebook <../examples/decoders.ipynb>`__ walks through these workflows.
 
 * `Decoding workflows <workflows.rst>`__ covers code-capacity estimates and Sinter, including sliding-window decoding.
