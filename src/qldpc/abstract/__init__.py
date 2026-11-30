@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Abstract algebra: groups, finite rings, ring-valued arrays, and linear algebra over rings."""
+"""Abstract algebra: groups, finite rings, ring-valued arrays, and linear algebra over rings.
+
+This package is not optimized for speed.  For heavy computations in abstract algebra, use a computer
+algebra system such as GAP, MAGMA, or SageMath.
+"""
 
 from typing import TYPE_CHECKING
 

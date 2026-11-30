@@ -54,10 +54,12 @@ def evaluate_logical_ops(
 
     Raises:
         TypeError: If ``code`` is not a CSS code.
-        ValueError: If ``code`` is not binary, or ``logicals`` is invalid.  Also if ``logical_ops``
-            has the wrong shape, has entries other than 0 and 1, is, or is a list or tuple that
-            contains, a ``galois`` array over a field other than GF(2), or is not a basis as
-            described above.
+        ValueError: If ``code`` is not binary, or ``logicals`` is invalid.  Also if ``logical_ops``:
+
+            - has the wrong shape, or entries other than 0 and 1;
+            - is a ``galois`` array over a field other than GF(2), or a list or tuple that contains
+              one; or
+            - is not a basis as described above.
     """
     sector_x = get_sector(code, Pauli.X, logicals)
     sector_z = get_sector(code, Pauli.Z, logicals)
@@ -151,10 +153,13 @@ class LogicalOpsMetrics:
         Raises:
             TypeError: If ``code`` is not a CSS code.
             ValueError: If ``code`` is not binary, or ``pauli`` or ``logicals`` is invalid.  Also if
-                ``logical_ops`` has the wrong shape, has entries other than 0 and 1, is, or is a
-                list or tuple that contains, a ``galois`` array over a field other than GF(2), does
-                not consist of logical operators of this type, or does not have independent logical
-                classes.
+                ``logical_ops``:
+
+                - has the wrong shape, or entries other than 0 and 1;
+                - is a ``galois`` array over a field other than GF(2), or a list or tuple that
+                  contains one;
+                - does not consist of logical operators of this type; or
+                - does not have independent logical classes.
         """
         sector = get_sector(code, pauli, logicals)
         ops = code.get_logical_ops(pauli) if logical_ops is None else logical_ops

@@ -3,7 +3,7 @@
 """Qubit permutations that map the X sector of a CSS code onto its Z sector.
 
 A distance search of both sectors of a CSS code needs to search only one of them if such a
-permutation exists.  ``problems.md#sec-one-sector`` proves this.
+permutation exists (``problems.md#sec-one-sector``).
 """
 
 from __future__ import annotations

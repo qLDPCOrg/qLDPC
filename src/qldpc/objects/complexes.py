@@ -48,9 +48,9 @@ class CayleyComplex:
     - subgraph_x with edges ( g, f(g,a,b)), and
     - subgraph_z with edges (ag, f(g,a,b)),
 
-    where g ranges over the vertices V_0 that carry X-type checks, as described below.  These graphs
-    are used to construct classical Tanner codes that serve as the X and Z sectors of a quantum CSS
-    code known as a quantum Tanner code.
+    where g ranges over the vertices V_0 that carry X-type checks, as described below.  These
+    graphs, which QTCode.get_subgraphs builds, are used to construct classical Tanner codes that
+    serve as the X and Z sectors of a quantum CSS code known as a quantum Tanner code.
 
     If the vertices were the members of G itself, there would be two complications.  First, in order
     for the faces to be nondegenerate (that is, for each face to contain four vertices), the

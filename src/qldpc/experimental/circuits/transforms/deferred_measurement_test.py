@@ -378,8 +378,13 @@ def test_too_many_qubits() -> None:
 
 
 def test_annotations() -> None:
-    """All passes but split_measure_resets drop TICK and coordinate annotations."""
-    circuit = stim.Circuit("QUBIT_COORDS(1) 0\nH 0\nTICK\nSHIFT_COORDS(2)\nQUBIT_COORDS(1) 0\nM 0")
+    """All passes but split_measure_resets drop TICK and QUBIT_COORDS.
+
+    Every pass flattens the circuit, which unrolls REPEAT blocks and removes SHIFT_COORDS.
+    """
+    circuit = stim.Circuit(
+        "QUBIT_COORDS(1) 0\nREPEAT 2 {\nH 0\nTICK\nSHIFT_COORDS(2)\nQUBIT_COORDS(1) 0\n}\nM 0"
+    )
     for rewrite in [
         deferred_measurement.defer_resets,
         deferred_measurement.defer_measurements,
@@ -387,8 +392,22 @@ def test_annotations() -> None:
         deferred_measurement.to_deferred_measurement_form,
     ]:
         names = {instruction.name for instruction in rewrite(circuit)}
-        assert not names & {"TICK", "QUBIT_COORDS", "SHIFT_COORDS"}
+        assert not names & {"TICK", "QUBIT_COORDS", "SHIFT_COORDS", "REPEAT"}
+        assert rewrite(circuit) == stim.Circuit("H 0\nH 0\nM 0")
     assert deferred_measurement.split_measure_resets(circuit) == circuit.flattened()
+
+
+def test_tags() -> None:
+    """Gates and noise keep their tags, including the T tags of tsim, through every pass."""
+    circuit = stim.Circuit("S[T] 0\nSPP_DAG[T:a] X0*Z1\nX_ERROR[n](0.1) 0\nM 0 1")
+    for rewrite in [
+        deferred_measurement.split_measure_resets,
+        deferred_measurement.defer_resets,
+        deferred_measurement.defer_measurements,
+        deferred_measurement.simplify_measurements,
+        deferred_measurement.to_deferred_measurement_form,
+    ]:
+        assert rewrite(circuit)[:3] == circuit[:3]
 
 
 def test_split_measure_resets() -> None:
@@ -442,14 +461,28 @@ def test_simplify_measurements() -> None:
 
 
 @pytest.mark.parametrize(
+    "rewrite",
+    [
+        deferred_measurement.defer_resets,
+        deferred_measurement.defer_measurements,
+        deferred_measurement.simplify_measurements,
+        deferred_measurement.to_deferred_measurement_form,
+    ],
+)
+@pytest.mark.parametrize(
     "text, message",
     [
         ("MPAD 0", "not supported"),
+        ("HERALDED_ERASE(0.1) 0", "not supported"),
+        ("E(0.1) X0\nELSE_CORRELATED_ERROR(0.1) X1", "not supported"),
         ("M 0\nCX rec[-1] 1", "Classically controlled"),
+        ("CX sweep[0] 0", "Classically controlled"),
         ("MPP X0*Z0", "repeat qubits"),
     ],
 )
-def test_unsupported_circuits(text: str, message: str) -> None:
+def test_unsupported_circuits(
+    rewrite: Callable[[stim.Circuit], stim.Circuit], text: str, message: str
+) -> None:
     """Unsupported instructions and measurements of Pauli products that repeat a qubit raise."""
     with pytest.raises(ValueError, match=message):
-        deferred_measurement.to_deferred_measurement_form(stim.Circuit(text))
+        rewrite(stim.Circuit(text))

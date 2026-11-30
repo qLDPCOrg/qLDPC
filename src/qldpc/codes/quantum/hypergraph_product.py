@@ -128,6 +128,13 @@ class HGPCode(CSSCode):
     - https://arxiv.org/abs/2204.10812
     - https://arxiv.org/abs/2502.07150
     - https://arxiv.org/abs/2308.15520
+
+    Args:
+        code_a: The first classical code, or its parity check matrix.
+        code_b: The second classical code, or its parity check matrix.  Default: ``code_a``.
+        field: The finite field of the classical codes, if they are given as matrices.
+        set_logicals: If True, set the canonical logical line operators of this code (see
+            ``get_canonical_logical_line_ops``).  Default: True.
     """
 
     code_a: ClassicalCode
@@ -502,14 +509,22 @@ class SHPCode(CSSCode):
     for the underlying classical codes.
 
     If the classical generating codes of an SHPCode have code parameters ``[n1, k1, d1]`` and
-    ``[n2, k2, d2]``, the SHPCode has parameters ``[n1 n2, k1 k2, min(d1, d2)]``, where the distance
-    is dressed: its logical operators may be multiplied by gauge operators.
+    ``[n2, k2, d2]``, the SHPCode has parameters ``[[n1 n2, k1 k2, min(d1, d2)]]``, with X-distance
+    ``d2`` and Z-distance ``d1``.  These distances are dressed: logical operators may be multiplied
+    by gauge operators.
 
     References:
 
     - https://errorcorrectionzoo.org/c/subsystem_quantum_parity
     - https://arxiv.org/abs/2002.06257
     - https://arxiv.org/abs/2502.07150
+
+    Args:
+        code_a: The first classical code, or its parity check matrix.
+        code_b: The second classical code, or its parity check matrix.  Default: ``code_a``.
+        field: The finite field of the classical codes, if they are given as matrices.
+        set_logicals: If True, set the canonical logical line operators of this code (see
+            ``get_canonical_logical_line_ops``).  Default: True.
     """
 
     def __init__(
@@ -645,6 +660,12 @@ class SHYPSCode(SHPCode):
 
     - https://errorcorrectionzoo.org/c/shyps
     - https://arxiv.org/abs/2502.07150
+
+    Args:
+        dim_x: The dimension of the first simplex code, ``code_a``.
+        dim_z: The dimension of the second simplex code, ``code_b``.  Default: ``dim_x``.
+        field: The finite field of the simplex codes.  Default: GF(2).
+        set_logicals: As for SHPCode.  Default: True.
     """
 
     def __init__(
