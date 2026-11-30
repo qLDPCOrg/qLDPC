@@ -60,7 +60,11 @@ def test_vectors() -> None:
 
 
 def test_symplectic_conjugate_identity(pytestconfig: pytest.Config) -> None:
-    """The symplectic inner product satisfies ``<P, Q>_s = P @ symplectic_conjugate(Q)``."""
+    """The symplectic inner product satisfies ``<P, Q>_s = P @ symplectic_conjugate(Q)``.
+
+    Anchors the identity documented on ``symplectic_conjugate``, including the ``-1`` on the Z
+    sector that only matters in odd characteristic.
+    """
     num_qubits = 6
     # GF(3)/GF(5) exercise the -1 on the Z sector, which is invisible over GF(2) (where -1 == 1).
     seed = pytestconfig.getoption("randomly_seed")

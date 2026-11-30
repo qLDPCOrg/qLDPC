@@ -62,7 +62,11 @@ def test_boost_gadget_distance_returns_a_commuting_layout() -> None:
 
 @pytest.mark.parametrize("basis", [Pauli.X, Pauli.Z])
 def test_boost_combinatorial_reaches_target(basis: PauliXZ) -> None:
-    """A combinatorial boost of Webster code 0 from h(F) = 1 to 2 yields a valid merged code."""
+    """A combinatorial boost of Webster code 0 from h(F) = 1 to 2 yields a valid merged code.
+
+    The boost adds rows, reaches the target, keeps the basis, is reproducible for a fixed seed, and
+    leaves a commuting merged code that still measures one logical (k = 10 - 1 = 9).
+    """
     from qldpc.experimental.surgery import boost_gadget, build_gadget, cheeger_constant
 
     data = load_webster_seed_set(0)
@@ -217,6 +221,8 @@ def test_cheeger_constant_raises_for_n_V_above_26() -> None:
     code = codes.SteaneCode()
     x = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
     g = build_gadget(code, x, basis=Pauli.X)
+    # Synthesize a gadget with wide incidence (n_V = 27) to exceed the exact-enumeration limit;
+    # cheeger_constant must raise rather than substitute an approximation for h.
     wide_incidence = np.zeros((2, 27), dtype=np.uint8)
     g_wide = dataclasses.replace(g, incidence=wide_incidence)
     with pytest.raises(ValueError, match="requires \\|V_0\\| ≤ 26 for an exact value"):
@@ -224,7 +230,10 @@ def test_cheeger_constant_raises_for_n_V_above_26() -> None:
 
 
 def test_augment_incidence_with_random_edges_adds_rows_disjoint_from_existing() -> None:
-    """_augment_incidence_with_random_edges adds degree-2 rows with new endpoint pairs."""
+    """_augment_incidence_with_random_edges adds degree-2 rows with new endpoint pairs.
+
+    The endpoint pairs are not already present in the base incidence.
+    """
     from qldpc.experimental.surgery.cheeger import _augment_incidence_with_random_edges
 
     base = np.zeros((1, 5), dtype=np.int_)
@@ -293,7 +302,8 @@ def test_boost_combinatorial_rejects_synthetic_n_V_above_26() -> None:
 def test_boost_combinatorial_raises_when_target_unreachable_in_budget() -> None:
     """When boost can't reach target_h within max_extra_qubits, it raises RuntimeError.
 
-    Webster0 (h0=1) with target=10 cannot be reached in max_extra=2.
+    It raises rather than silently returning an under-target (distance-degraded) gadget.  Webster0
+    (h0=1) with target=10 cannot be reached in max_extra=2.
     """
     from qldpc.experimental.surgery import build_gadget
     from qldpc.experimental.surgery.cheeger import _boost_gadget_cheeger_combinatorial
@@ -336,7 +346,11 @@ def _stub_distance_bound(
 
 
 def test_boost_distance_raises_when_target_unreachable_in_budget() -> None:
-    """_boost_gadget_distance raises RuntimeError when nothing clears the BP+OSD screen."""
+    """_boost_gadget_distance raises RuntimeError when nothing clears the BP+OSD screen.
+
+    A returned gadget has always met target_distance, so exhausting the budget is an error rather
+    than a result.  Webster0 cannot reach target_distance=999.
+    """
     from qldpc.experimental.surgery.cheeger import _boost_gadget_distance
 
     with pytest.raises(RuntimeError, match="could not reach target_distance"):
@@ -390,9 +404,9 @@ def test_boost_distance_skips_a_sample_with_no_fresh_pair(monkeypatch: pytest.Mo
 def test_boost_distance_moves_past_an_empty_sample(monkeypatch: pytest.MonkeyPatch) -> None:
     """A sample yielding no fresh degree-2 rows is skipped, and the search moves to the next sample.
 
-    The first sample is empty and the second comes from the real sampler, so a boosted gadget comes
-    back only if the search skips the empty sample rather than ending.  The scripted bound fails the
-    bare gadget and passes the next candidate.
+    The first sample returns None and the second delegates to the real sampler, so a boosted gadget
+    comes back only if the empty sample is skipped rather than ending the search.  The bound is
+    scripted so that the bare gadget fails and the next candidate passes.
     """
     from qldpc.experimental.surgery import cheeger as cheeger_module
 
@@ -417,7 +431,11 @@ def test_boost_distance_moves_past_an_empty_sample(monkeypatch: pytest.MonkeyPat
 def test_boost_distance_returns_the_first_passing_augmentation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """When the bare gadget fails the screen and a sampled augmentation passes, it is returned."""
+    """When the bare gadget fails the screen and a sampled augmentation passes, it is returned.
+
+    The bound is scripted so that the bare gadget fails and the first candidate passes, which
+    reaches the accept path without paying for BP+OSD.
+    """
     from qldpc.experimental.surgery.cheeger import _boost_gadget_distance
 
     g = _webster0_gadget()
@@ -447,8 +465,8 @@ def test_boost_combinatorial_stops_when_every_cut_edge_is_already_a_row() -> Non
     """The greedy search ends when every pair spanning the worst cut already shares a row of F.
 
     Steane's F is the weight-2 complement of the identity on 3 columns, so all three cut pairs are
-    already present.  The budget is generous, so the supply of pairs, not the budget, stops the
-    search.
+    already present.  The budget is left generous to pin that the pair supply, not the budget, is
+    what stops the search.
     """
     from qldpc.experimental.surgery import build_gadget
     from qldpc.experimental.surgery.cheeger import _boost_gadget_cheeger_combinatorial

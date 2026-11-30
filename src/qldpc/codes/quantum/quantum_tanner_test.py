@@ -89,8 +89,8 @@ def test_quantum_tanner(pytestconfig: pytest.Config, tmp_path: pathlib.Path) -> 
         saved_code.save_json(str(path))
         assert_loads_equal_code(saved_code, path)
 
-    # random subsets can exclude the identity.  About a third of random symmetric subsets of size 3
-    # in this group contain it, so ten seeds would catch a subset that does.
+    # Random subsets can exclude the identity.  Without that exclusion, about a third of random
+    # symmetric subsets of size 3 in this group would contain it, so ten seeds would catch it.
     symmetric_group = abstract.SymmetricGroup(3)
     first_seed = np.random.randint(2**31)
     for seed in range(first_seed, first_seed + 10):
@@ -519,8 +519,11 @@ def test_quantum_tanner_min_weight_regression() -> None:
 def test_quantum_tanner_parity_check_regression(tmp_path: pathlib.Path) -> None:
     """Saved files load with pinned parity check matrices.
 
-    The pins include the order of checks and qudits, and which of several minimum-weight bases
-    QTCode chooses for each local check space of the "min_weight" codes.
+    This test pins the parity check matrices, including the order of checks and qudits, that
+    QTCode.load_json builds from the data of files that QTCode.save_json writes.  The codes are over
+    GF(2) on both complexes, over GF(3) with each choice of local checks, and over GF(4).  Each
+    local check space of the "min_weight" codes has several minimum-weight bases, so the pins also
+    fix which one QTCode chooses.
     """
 
     def get_digest(matrix: galois.FieldArray) -> tuple[tuple[int, ...], str]:
@@ -1666,14 +1669,22 @@ def test_lifted_quantum_tanner_qtcode() -> None:
 def get_s3_lifted_qt_code(exchange_classes: bool = False) -> codes.LQTCode:
     """An LQTCode over S3 whose lists repeat members, with a group of 6 translations.
 
-    The list A holds each transposition twice, in adjacent positions, and B = (e, r, r^-1).  Every
-    conjugation maps the pairs of A to pairs in order, so it preserves C_A^0, whose words are equal
-    at the first copy of each transposition.  Only the identity and the transposition of the first
-    pair, which fixes it, preserve C_A^1, whose words are equal on the first pair and have even
-    weight on the other two pairs.  Every conjugation fixes e and fixes or exchanges r and r^-1, so
-    it preserves C_B^0, whose words are equal at r and r^-1.  Only rotations preserve C_B^1, whose
-    words are zero at r.  So the translations from the left and from the right form commuting
-    groups of orders 2 and 3.
+    The list A holds each transposition twice, in adjacent positions, and B = (e, r, r^-1).
+    Conjugation by any member of S3 permutes A and B.  Since it matches repeated members in order,
+    it maps the first and second positions of each pair of A to the first and second positions of a
+    pair.  So for the local codes:
+
+    - Every conjugation preserves C_A^0, whose words have equal entries at the first positions of
+      the pairs.
+    - The words of C_A^1 have equal entries on the first pair, and even weight on the other four
+      positions.  So only conjugation by the identity and by the transposition of the first pair,
+      which exchanges the other two transpositions, preserves C_A^1.
+    - Rotations fix each member of B, and transpositions fix e and exchange r and r^-1.  So every
+      conjugation preserves C_B^0, whose words have equal entries at r and r^-1.
+    - Only conjugation by a rotation preserves C_B^1, whose words are zero at r.
+
+    So the translations from the left and from the right form groups of orders 2 and 3, which
+    commute and generate a group of order 6.
 
     If exchange_classes is True, the local codes of classes 0 and 1 are exchanged on each side,
     which does not change the translations.

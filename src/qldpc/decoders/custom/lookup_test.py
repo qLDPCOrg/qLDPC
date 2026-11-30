@@ -547,9 +547,13 @@ def test_quantum_observable_flip_prediction() -> None:
     """A predicted observable flip is one that some error consistent with the syndrome induces.
 
     The flip that an error induces in a logical operator is their symplectic product, which pairs
-    the X sector of one with the Z sector of the other, so a plain matrix product would predict
-    unachievable flips over every field.  The errors come from the decoder's own enumeration, but
-    their flips are computed here.
+    the X sector of one with the Z sector of the other.  A plain matrix product pairs each sector
+    with itself, and exchanging the sectors is independent of the characteristic, so getting this
+    wrong predicts unachievable flips over every field rather than only in odd characteristic.
+
+    A lookup table has nothing to predict from but the errors it enumerates, so the flips induced by
+    those errors are exactly the flips it may return.  The enumeration is shared with the decoder;
+    the symplectic product it is checked against is written out here.
     """
     for order in [2, 3]:
         code = codes.SurfaceCode(3, field=order)
@@ -560,7 +564,8 @@ def test_quantum_observable_flip_prediction() -> None:
             flip = tuple((logicals @ conjugate).view(np.ndarray).tolist())
             achievable_flips[tuple(syndrome_array.tolist())].add(flip)
 
-        # at this weight every syndrome admits exactly one flip, so the check below is an equality
+        # at this weight every syndrome admits exactly one flip, so the check below is an equality;
+        # this pins that, since a syndrome admitting several flips would check much less
         assert max(map(len, achievable_flips.values())) == 1
 
         weighted = decoders.custom.WeightedObservableLookupDecoder(
@@ -704,7 +709,8 @@ def test_confidence_ratio() -> None:
     assert np.array_equal(observable_decoder.decode_observables(np.array([1], dtype=int)), [1, 0])
 
     # An infinite confidence_ratio erases every syndrome that has a competing flip which can occur,
-    # so a competing flip of zero probability is no competition.
+    # so a competing flip of zero probability is no competition.  The large finite ratio above does
+    # not cover that case.
     syndrome = np.array([1], dtype=int)
     for model, expected in [
         ("error(0.1) D0 L0\nerror(0.2) D0", [0, 1]),  # both flips can occur, so erase
@@ -758,9 +764,14 @@ def test_callable_error_channel() -> None:
 def test_observable_flip_matrix_arithmetic() -> None:
     """An observable flip matrix is read over the field of the parity check matrix.
 
-    A plain integer matrix predicts the same flips as the galois.FieldArray holding it.  Its product
-    with an error neither overflows the narrow dtype of a small field nor ignores the arithmetic of
-    an extension field.
+    A plain integer matrix names the same operators as the galois.FieldArray holding them, and so
+    predicts the same flips.  Two cases need care:
+
+    - galois stores a small field in a narrow dtype, whose wrap-around at 256 does not commute with
+      reducing modulo an odd order, so the product needs a wider one.
+    - An extension field is not the integers modulo its order (over GF(4), 2 * 2 is 3 rather than
+      0), so the product there has to be taken with field arithmetic, which reports flips that an
+      integer product does not.
     """
     # A syndrome of (16, 0) over GF(17) is induced by the single error [16, 0, 0], so the flip that
     # the observable [16, 0, 0] takes from it is 16 * 16 = 1.  Every entry is in the field, and the

@@ -68,9 +68,11 @@ def assert_cached_parameters_are_genuine(
 ) -> None:
     """Codes that cache their parameters agree with a computation that ignores the cache.
 
-    Several constructors take a dimension and distance from the literature rather than computing
-    them.  Each code is compared with a copy rebuilt from its parity check matrices alone, which
-    carry no cached parameters.
+    Several constructors assign a dimension and distance taken from the literature rather than
+    computing them, and the public getters then return those values verbatim.  Rebuild each code
+    from its parity check matrices alone, which carry no cached parameters at all, and compare what
+    the code reports against what the rebuilt code computes, so that a constant which disagrees
+    with the code it describes cannot pass unnoticed.
 
     Args:
         expected: Pairs of a code and its expected ``(n, k, d)`` parameters.

@@ -358,7 +358,11 @@ def test_joint_ppm_rejects_an_identity_product() -> None:
 
 @pytest.mark.parametrize("code_index", [0, 1, 2, 3])
 def test_joint_xx_in_stabilizer_on_webster_intracode(code_index: int) -> None:
-    """Webster BB codes 0..3 intra-code: (x_1, x_2 padded, 0...) is in rowspan(H_X^merged)."""
+    """Webster BB codes 0..3 intra-code: (x_1, x_2 padded, 0...) is in rowspan(H_X^merged).
+
+    Pins the SkipTree adapter construction across the full Webster Table I code family rather than
+    just code 0.
+    """
     import galois
 
     from qldpc.experimental.surgery.bridge import build_bridge
@@ -385,7 +389,10 @@ def test_joint_xx_in_stabilizer_on_webster_intracode(code_index: int) -> None:
 
 
 def test_build_joint_ppm_circuit_intracode_noiseless_observables_zero() -> None:
-    """Intra-code Webster joint X̄_1·X̄_{k/2+1}: noiseless detectors + observables = 0."""
+    """Intra-code Webster joint X̄_1·X̄_{k/2+1}: noiseless detectors + observables = 0.
+
+    Covers the intra-code path on a real Webster fixture.
+    """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import (
@@ -645,7 +652,17 @@ def test_data_init_validation(bad_init: object, error_substr: str) -> None:
 
 
 def test_qubit_coords_layout_steane() -> None:
-    """Steane single-PPM circuit emits QUBIT_COORDS in 6 semantic lanes."""
+    """Steane single-PPM circuit emits QUBIT_COORDS in 6 semantic lanes.
+
+    - y=0: data (Steane ids 0..6);
+    - y=1: κ ancillas (3);
+    - y=2: data H_X ancillas (3);
+    - y=3: χ ancillas (3);
+    - y=4: data H_Z ancillas (3);
+    - y=5: G ancilla (1).
+
+    The lanes are ordered so that y is monotonic in qubit ID for basis=X.
+    """
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
@@ -694,8 +711,16 @@ def test_detector_coords_steane_round_1_reliable() -> None:
     """Steane single-PPM detector coordinates are (round, lane, check_id).
 
     Round 0 of a basis=X gadget has detectors for the 3 data H_X checks (lane 2) and the G check
-    (lane 5), since the χ and data H_Z checks are random on the default |+⟩ initialization.  The
-    final readout checks the same four at round 1.
+    (lane 5).  The χ and data H_Z checks have none, since they are random on the protocol-default
+    |+⟩ initialization.  The final readout re-checks the same four after one SHIFT_COORDS, so they
+    reappear at round 1.
+
+    The coordinates are:
+
+    - coordinate 0: the round, which is the time index that the sliding-window decoders read by
+      default;
+    - coordinate 1: the QUBIT_COORDS lane of the check's ancilla;
+    - coordinate 2: the qubit id of the check's ancilla.
     """
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -783,7 +808,8 @@ def test_detector_coords_basis_z_preserves_lane_semantics() -> None:
 def test_detector_round_coordinate_advances_once_per_round(joint: bool) -> None:
     """Coordinate 0 of every detector is its round, spanning 0 through ``rounds``.
 
-    Three rounds run the repeat block twice, so an advance outside the block would show.
+    Each builder advances it once per round inside its repeat block, and once more before the final
+    data readout, so rounds is set above 1 to reach the advance inside the repeat block.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import (
@@ -808,8 +834,10 @@ def test_detector_round_coordinate_advances_once_per_round(joint: bool) -> None:
 def test_sliding_window_decoder_windows_a_surgery_circuit_by_round() -> None:
     """A window decoder handed the DEM with no time mapping of its own recovers the rounds.
 
-    The round coordinates must survive keep_only_observable and the conversion to a DEM.  The seven
-    round values of 6 rounds give five windows at window_size=3, stride=1.
+    SlidingWindowDecoder's default time index is coordinate 0 of each detector, which is the reason
+    the round goes there.  This exercises that end to end -- through keep_only_observable and the
+    DEM conversion -- rather than reading the coordinates off the circuit.  The seven round values
+    of 6 rounds at window_size=3, stride=1 give five windows sliding one round at a time.
     """
     from qldpc.circuits.noise_model import DepolarizingNoiseModel
     from qldpc.decoders.sinter import SlidingWindowDecoder
@@ -836,7 +864,10 @@ def test_sliding_window_decoder_windows_a_surgery_circuit_by_round() -> None:
 
 
 def test_joint_ppm_qubit_coords_intercode_layout() -> None:
-    """Intercode joint Z̄⊗Z̄ on two Steane copies: both data blocks share lane y=0."""
+    """Intercode joint Z̄⊗Z̄ on two Steane copies: both data blocks share lane y=0.
+
+    n_l = n_r = 7; left data on y=0 at x=0..6; right data on y=0 at x=7..13.
+    """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -997,9 +1028,15 @@ def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0:
 def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
     """obs0 reads the merged Z̄ eigenvalue independently of R.
 
-    The XOR of one round's meas-check outcomes is the eigenvalue bit of Z̄ = ∏_{v ∈ support} A_v
-    (Webster, Smith, and Cohen, arXiv:2511.15989, §II A), so obs0 = int(state) for every R ≥ 1.
-    Even R is tested by test_single_ppm_even_rounds_truth_table.
+    Webster, Smith, and Cohen, arXiv:2511.15989, §II A give the single-round identity
+    Z̄ = ∏_{v ∈ support} A_v on the merged stabilizer group: the XOR of one round's meas-check
+    outcomes equals the eigenvalue bit of Z̄.  Therefore obs0 = int(state) for every R ≥ 1, since
+    |0⟩_L gives Z̄ = +1 and |1⟩_L gives Z̄ = −1.
+
+    Any round-index drift in _surgery_qec_cycle, _surgery_observable, or
+    MeasurementRecord.get_target_rec would break that invariance for some R.  Reading the observable
+    as an XOR across all R rounds instead collapses to R·m_v mod 2, which is 0 for every even R;
+    test_single_ppm_even_rounds_truth_table covers even R.
     """
     from qldpc.experimental.surgery.circuit import (
         build_single_ppm_circuit,
@@ -1038,8 +1075,14 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
 ) -> None:
     """An X error fires the round-0 detectors of exactly the Z checks whose support contains it.
 
+    The error goes between state preparation and the first QEC round of the Steane basis=Z PPM,
+    whose round-0 detectors compare the measured Z syndrome with +1.  An X error on data qubit i
+    flips the parity of every Z stabilizer whose support contains i, so exactly those detectors must
+    fire, and the assertion compares the fired set by row index rather than by count.
+
     The error is X_ERROR(1.0) rather than a change of data_init, since stim's detector sampler
-    reports deviations from a noiseless reference, which would include the prepared state.
+    reports how each detector deviates from a noiseless reference: a change of the prepared state
+    is already in that reference and fires nothing, while a noise channel is not.
     """
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -1079,9 +1122,11 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
     )
     events = detection_events[0]
 
-    # the round-0 detectors that never fire without noise, which are those of the rows of H_Z, in
-    # order; the final readout compares the data with round 0, and the error flips both, so its
-    # detectors stay silent
+    # Identify the round-0 detectors of the Z checks from the clean reference: the detectors with
+    # round coordinate 0 that never fire without noise.  Only those are flipped by an X error after
+    # state preparation: the final readout compares the data with round 0, and the error flips
+    # both, so its detectors stay silent.  They are emitted in the order of the rows of H_Z, so
+    # deterministic_zero[j] belongs to row j.
     clean_sampler = clean_circuit.compile_detector_sampler()
     clean_events, _ = clean_sampler.sample(
         shots=256,
@@ -1115,9 +1160,11 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
 def test_joint_ppm_even_rounds_truth_table() -> None:
     """obs0 encodes the parity of logical X̄_l X̄_r at an even number of rounds.
 
-    An observable that took the XOR over all rounds, rather than over one round, would vanish here.
-    The raw observable bit comes from ``compile_sampler``, since stim's noiseless reference derives
-    from the circuit under test.
+    _surgery_observable must read a single round's product of meas-check outcomes (Webster, Smith,
+    and Cohen, arXiv:2511.15989, §II A: Z̄ = ∏_v A_v).  XOR-ing across all R rounds instead would
+    give R · m_v ≡ 0 mod 2 at even R, so the parity would vanish exactly here.  The test uses
+    ``compile_sampler`` and a manual XOR to read the raw observable bit rather than stim's noiseless
+    flip, which is derived from the same prediction under test.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
@@ -1128,7 +1175,8 @@ def test_joint_ppm_even_rounds_truth_table() -> None:
     g_l = build_gadget(code, x, basis=Pauli.X)
     g_r = build_gadget(codes.SteaneCode(), x, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
-    # "-" flips the sign of X̄ on its block
+    # basis=X, so the cases sweep "+" and "-" on each block.  "-" flips the sign of X̄ on its
+    # block, and the parity bit is that of the product X̄_l X̄_r.
     cases = [
         (("+", "+"), 0),
         (("-", "+"), 1),
@@ -1161,7 +1209,9 @@ def test_joint_ppm_even_rounds_truth_table() -> None:
 def test_single_ppm_even_rounds_truth_table() -> None:
     """obs0 encodes the single-patch X̄ (or Z̄) parity at an even number of rounds.
 
-    This is the single-patch counterpart of test_joint_ppm_even_rounds_truth_table.
+    This is the single-patch counterpart of test_joint_ppm_even_rounds_truth_table.  It sweeps "+"
+    and "-" data inits in basis=X and "0" and "1" in basis=Z, and uses compile_sampler and a manual
+    XOR for the same reason as that test.
     """
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit, logical_state_init
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -1226,8 +1276,11 @@ def test_keep_only_observable_drops_others_and_recurses_into_repeat() -> None:
 
     kept = keep_only_observable(outer, keep_idx=0)
     text = str(kept)
+    # obs(0) outside REPEAT preserved
     assert "OBSERVABLE_INCLUDE(0)" in text
+    # obs(1) outside REPEAT removed
     assert text.count("OBSERVABLE_INCLUDE(1)") == 0
+    # REPEAT block still present and filtered (only obs(0) inside)
     assert "REPEAT 2" in text
     repeat_body_lines = [ln.strip() for ln in text.splitlines() if "OBSERVABLE_INCLUDE" in ln]
     assert all("OBSERVABLE_INCLUDE(0)" in ln for ln in repeat_body_lines)
@@ -1339,9 +1392,14 @@ def _lightest_undetectable_logical_fault(circuit: stim.Circuit) -> int | None:
 def test_repeated_rounds_close_the_single_fault_readout_path(basis: PauliXZ) -> None:
     """One error mechanism flips the PPM outcome undetectably at rounds=1, but never at rounds=3.
 
-    obs0 is the XOR of the last round's meas-check outcomes, so at rounds=1 no other round checks
-    them.  Steane's Z̄ gadget reaches a fault distance of only 2, so this asserts only that no
-    single fault suffices.
+    obs0 is the XOR of the last QEC round's meas-check (S'_meas) outcomes, so at rounds=1 nothing
+    compares that round against another and a single error mechanism on the readout suffices.  The
+    repeated rounds are what supply the detector redundancy, which is the circuit's whole
+    fault-tolerance argument; this pins that they deliver it.
+
+    The weight-2 search is exhaustive, so a rounds=3 result of 2 is a genuine pair and None means
+    the fault distance is at least 3.  Steane's Z̄ gadget reaches only 2, so distance preservation
+    is not asserted here -- see ``cheeger_constant`` for what is and is not established.
     """
     from qldpc.circuits.noise_model import DepolarizingNoiseModel
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit

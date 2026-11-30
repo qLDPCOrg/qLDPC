@@ -137,8 +137,9 @@ def test_special_codes() -> None:
         codes.HammingCode(4), codes.ExtendedHammingCode(4).punctured([0])
     )
 
-    # Hamming and extended Hamming codes report cached parameters, which a code rebuilt from their
-    # parity checks alone computes too
+    # Hamming and extended Hamming codes report the parameters that their parity checks bear out.
+    # Rebuilding a code from its parity check matrix alone carries none of the parameters that its
+    # constructor caches, so the rebuilt code has to compute them.
     for size in [2, 3, 4]:
         for code, params in [
             (codes.HammingCode(size), (2**size - 1, 2**size - 1 - size, 3)),
@@ -157,7 +158,13 @@ def test_special_codes() -> None:
 
 
 def test_simplex_codes_over_fields() -> None:
-    """A simplex code is the dual of a Hamming code: [(q**k - 1)/(q - 1), k, q**(k - 1)]."""
+    """A simplex code is the dual of a Hamming code: [(q**k - 1)/(q - 1), k, q**(k - 1)].
+
+    Over F_2 the code has a cyclic presentation whose parity checks all have weight 3, which makes
+    simplex codes useful as the building blocks of a SHYPSCode, so binary codes use it.  A cyclic
+    code of length q**k - 1 over a larger field would instead be the (q - 1)-fold repetition of a
+    simplex code, with (q - 1) times the block length and distance.
+    """
     for field in [2, 3, 4]:
         for dim in [2, 3]:
             code = codes.SimplexCode(dim, field)
@@ -175,8 +182,8 @@ def test_simplex_codes_over_fields() -> None:
                     codes.SimplexCode(dim, field), ~codes.HammingCode(dim, field)
                 )
 
-    # the binary presentation has weight-3 parity checks.  Dimension 8 has no primitive trinomial,
-    # so its defining polynomial comes from a brute-force search.
+    # the binary presentation has weight-3 parity checks, which SHYPS codes inherit.  Dimension 8
+    # has no primitive trinomial, so its defining polynomial comes from a brute-force search.
     for dim in [2, 8]:
         matrix = codes.SimplexCode(dim).matrix
         assert np.all(np.count_nonzero(matrix.view(np.ndarray), axis=1) == 3)
