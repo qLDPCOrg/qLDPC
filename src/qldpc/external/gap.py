@@ -8,7 +8,8 @@ qLDPC runs GAP in process through ``passagemath-gap`` when that package is insta
 qLDPC runs GAP as a separate program.  It also does so after :func:`require_package` fails to
 install a GAP package through ``passagemath-gap`` and the package is available to the separate
 program, either already or after qLDPC installs it there, until the Python session ends or
-:func:`clear_cache` is called.
+:func:`clear_cache` is called.  If qLDPC can run GAP in neither way, :func:`get_output` offers a
+manual fallback, in which the user copies GAP code into a GAP session and pastes GAP's output back.
 
 qLDPC starts the separate program with a *launch command*: the value of the environment variable
 ``QLDPC_GAP_COMMAND``, or ``gap`` if that variable is unset or blank.  For example, to use a GAP
