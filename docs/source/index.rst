@@ -3,9 +3,7 @@ qLDPC documentation
 
 ``qLDPC`` is a Python toolkit for constructing and analyzing finite-size `quantum low-density parity-check codes <https://errorcorrectionzoo.org/c/qldpc>`_, as well as `stabilizer <https://errorcorrectionzoo.org/c/stabilizer>`_ and `subsystem <https://errorcorrectionzoo.org/c/oecc>`_ codes more broadly.
 It provides shared implementations and scientific conventions that researchers and their AI assistants can inspect, combine, and extend.
-The `project goals <../../README.md#sec-goals>`__ guide its support for exploration, scientific clarity, checking and reproduction, and learning.
-
-Use the `library map <library_map.rst>`__ to see how qLDPC's packages fit together, the `examples <examples/index.rst>`__ to learn concepts and adapt complete workflows, and the `qldpc` API reference for exact signatures and construction-specific literature.
+Its `project goals <../../README.md#sec-goals>`__ guide its design.
 
 Installation
 ------------
@@ -16,7 +14,7 @@ Installation
 
    python -m pip install qldpc
 
-See the `installation guide <installation.rst>`__ for optional decoders, GAP integration, GPU distance estimation, and troubleshooting.
+See the `installation guide <installation.rst>`__ for optional tools and troubleshooting.
 
 Quickstart
 ----------
@@ -34,20 +32,16 @@ Quickstart
    print("physical qubits:", len(code))     # number of physical qubits, n
    print("logical qubits:", code.dimension) # number of logical qubits, k
 
-The gross code is also available as the named construction, ``codes.GrossCode()``.
-
 Where to go next
 ----------------
 
-* `Installation <installation.rst>`__ explains the standard setup and optional tools for specific tasks.
-* `Library map <library_map.rst>`__ shows what each package does, how the packages connect, and where to read about topics that span packages.
+* `Library map <library_map.rst>`__ shows what each package does and how the packages connect.
 * `Exact-search performance and tuning <exact_search_tuning.rst>`__ suggests what to try when exact distance searches or logical-operator counts are slow or memory-hungry.
-* `Decoders <decoders/index.rst>`__ explains how to choose a decoder, use it in decoding workflows, or use a decoder of your own.
-* `Examples <examples/index.rst>`__ walk from code construction through code-capacity and circuit-level simulations to exact fault-tolerance certificates.
+* `Decoders <decoders/index.rst>`__ explains how to choose and use a decoder.
+* `Examples <examples/index.rst>`__ are notebooks of complete workflows.
 * The `qldpc` API reference documents every public class and function.
-* `Contributing <contributing/index.rst>`__ explains how to make a change and the standards that a change must satisfy.
-* `Reviewing changes <contributing/reviewing.rst>`__ describes the maintainer workflow for reviewing changes.
-* `Decisions and recommendations <contributing/decisions.rst>`__ describes the maintainer workflow for recommending and making decisions.
+* `Contributing <contributing/index.rst>`__ explains how to make a change.
+* `Reviewing changes <contributing/reviewing.rst>`__ and `decisions and recommendations <contributing/decisions.rst>`__ describe maintainers' workflows.
 
 .. github display off
 

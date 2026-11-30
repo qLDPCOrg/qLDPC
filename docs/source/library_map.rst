@@ -1,10 +1,7 @@
 Library map
 ===========
 
-This page shows what each package of qLDPC does, how the packages connect, and where to read about topics that span packages.
-
-Packages
---------
+This page shows what each package of qLDPC does and how the packages connect.
 
 .. list-table::
    :header-rows: 1
@@ -23,7 +20,7 @@ Packages
    * - `qldpc.objects <../../src/qldpc/objects>`__
      - Pauli operators, Tanner graphs, and Cayley and chain complexes.
    * - `qldpc.math <../../src/qldpc/math.py>`__
-     - Pauli operators as [X|Z] vectors, and linear algebra over finite fields.
+     - Pauli strings as vectors of their X and Z parts, and linear algebra over finite fields.
    * - `qldpc.external <../../src/qldpc/external>`__
      - Interfaces to GAP and the ``sqetch`` distance estimator.
    * - `qldpc.cache <../../src/qldpc/cache.py>`__
@@ -35,12 +32,4 @@ Some code constructors take groups and rings from `qldpc.abstract <../../src/qld
 Code-capacity estimates and some distance bounds use decoders from `qldpc.decoders <../../src/qldpc/decoders>`__.
 Circuit builders in `qldpc.circuits <../../src/qldpc/circuits>`__ make Stim circuits from qubit codes.
 `qldpc.decoders <../../src/qldpc/decoders>`__ decodes the detector error models of these circuits, directly or through Sinter.
-
-Where to read more
-------------------
-
-* **Families:** the docstring of each family in `qldpc.codes <../../src/qldpc/codes>`__, and `qldpc.abstract <../../src/qldpc/abstract>`__ for the groups and rings of lifted-product codes.
-* **Distances:** the distance methods of each code class, and `qldpc.codes.distance <../../src/qldpc/codes/distance/__init__.py>`__.
-* **Logical error rates:** the `decoder guide <decoders/index.rst>`__ and the `code-capacity <examples/logical_error_rates/1_code_capacity.ipynb>`__ and `quantum-memory <examples/logical_error_rates/2_quantum_memory_x_or_z.ipynb>`__ notebooks.
-* **Fault tolerance:** `qldpc.circuits.certify_bounded_fault_propagation`, `qldpc.circuits.get_fault_distance`, and the `fault-tolerance certificates notebook <examples/logical_error_rates/5_fault_tolerance_certificates.ipynb>`__.
-* **External tools and caching:** the `installation guide <installation.rst>`__, `qldpc.external.gap <../../src/qldpc/external/gap.py>`__, and `qldpc.cache <../../src/qldpc/cache.py>`__.
+The `decoder guide <decoders/index.rst>`__ and the `logical-error-rate examples <examples/index.rst#examples-logical-error-rates>`__ show these workflows.
