@@ -96,8 +96,9 @@ def get_encoder_and_decoder(
     is its inverse.  With a deformation, the decoder is the inverse of the encoding tableau of
     ``code.deformed(deformation, preserve_logicals=True)``.
 
-    The first ``code.dimension`` qubits of ``encoder.then(physical_tableau).then(decoder)`` carry
-    the logical operation that a physical circuit implements, as in :func:`get_logical_tableau`.
+    For the tableau physical_tableau of a physical circuit, the first ``code.dimension`` qubits of
+    ``encoder.then(physical_tableau).then(decoder)`` carry the logical operation that the circuit
+    implements, as in :func:`get_logical_tableau`.
     Pass the physical circuit as the deformation if it maps the code to a different code.
 
     Args:
@@ -131,8 +132,15 @@ def get_logical_tableau(
 ) -> stim.Tableau:
     """Identify the logical tableau implemented by the physical circuit or tableau.
 
-    If ``deform_code is True``, then the physical circuit may also change the code that encodes the
-    logical state, to ``code.deformed(physical_circuit, preserve_logicals=True)``.
+    Args:
+        code: The qubit code whose logical operation to identify.
+        physical_circuit_or_tableau: The physical circuit, or its tableau.
+        deform_code: If True, the physical circuit may also change the code that encodes the
+            logical state, to ``code.deformed(physical_circuit, preserve_logicals=True)``, where
+            ``physical_circuit`` is the circuit of physical_circuit_or_tableau.
+
+    Returns:
+        stim.Tableau: The logical tableau on ``code.dimension`` qubits.
 
     Raises:
         ValueError: If the code is not a qubit code, or if the physical circuit does not implement
@@ -219,9 +227,9 @@ def get_state_stabilizers(
     else:
         _do_with_cheap_resets(simulator, circuit)
 
-    # Find the parities (D, P) that the circuit fixes.  Simulation finds them about 15 times faster
-    # than stim.Circuit.flow_generators on a circuit of about 8000 qubits and measurements, since
-    # flows track every measurement.
+    # Find the parities that the circuit fixes, as _get_fixed_parities_by_simulation defines them.
+    # Simulation finds them about 15 times faster than stim.Circuit.flow_generators on a circuit of
+    # about 8000 qubits and measurements, since flows track every measurement.
     detectors, rows = _get_fixed_parities_by_simulation(circuit, simulator, state_qubits)
     num_detectors = len(detectors)
     on_detectors = np.any(rows[:, :num_detectors], axis=1)
@@ -368,10 +376,10 @@ def _do_with_cheap_resets(simulator: stim.TableauSimulator, circuit: stim.Circui
     TEMPORARY until stim.TableauSimulator resets an unentangled qubit in linear time: see
     circuits/stim_workarounds.md#sec-tableau-resets.
 
-    A qubit in an eigenstate of a single-qubit Pauli other than that of its reset, such as a qubit
-    reset or measured in another basis, is unentangled with the other qubits.  So a single-qubit
-    Clifford that maps this eigenstate to the state that the reset prepares has the same effect as
-    the reset, at a cost linear in the number of qubits.  This function simulates the circuit one
+    A reset of a qubit in an eigenstate of another single-qubit Pauli, such as a qubit reset or
+    measured in another basis, has a random outcome.  But this qubit is unentangled with the others,
+    so a single-qubit Clifford that maps its state to the state that the reset prepares has the same
+    effect, at a cost linear in the number of qubits.  This function simulates the circuit one
     top-level instruction at a time, and replaces the reset of each such qubit by such a Clifford.
     Resets in REPEAT blocks run as they are.
     """

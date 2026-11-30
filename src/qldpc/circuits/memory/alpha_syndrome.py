@@ -42,8 +42,7 @@ class AlphaSyndrome(SyndromeMeasurementStrategy):
     """AlphaSyndrome strategy for constructing a syndrome measurement circuit of a CSS code.
 
     This strategy schedules gates by a Monte Carlo tree search (MCTS) that minimizes logical error
-    rates, which suppresses hook errors.  It estimates these rates by sampling noisy circuits and
-    decoding them.  See arXiv:2601.12509.
+    rates, which suppresses hook errors.  See arXiv:2601.12509.
 
     .. warning::
         This strategy is extremely slow because of unresolved multiprocessing and MCTS performance
@@ -53,7 +52,7 @@ class AlphaSyndrome(SyndromeMeasurementStrategy):
         noise_model: The noise model of the circuits that estimate logical error rates.
         decoder: The decoder that estimates logical error rates: a decoder name that Sinter
             recognizes, such as "pymatching", a ``sinter.Decoder``, or a qLDPC decoder input, such
-            as ``decoders.bp_osd()``.
+            as ``decoders.bp_osd()``.  Default: ``decoders.SinterDecoder()``.
         iters_per_step: Cumulative visit budget for each MCTS root as scheduling advances.
             Existing subtree visits count toward this budget.
         shots_per_iter: Number of times to sample evaluation circuits.

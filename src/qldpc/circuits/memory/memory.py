@@ -80,11 +80,10 @@ def get_memory_experiment(
     2. Runs the logical QEC cycle, with detectors for all stabilizers.
     3. Noiselessly measures all stabilizers, with MPP gates.
 
-    Each observable is the product of a logical X or Z operator before and after the logical QEC
-    cycle, which the Bell states make deterministic.  A noise model, if given, applies to the
-    logical QEC cycle alone.  Otherwise, initialization and readout are tagged with
-    "{DEFAULT_IMMUNE_OP_TAG}", and the reference qubits are declared immune, so that noise added
-    later leaves them noiseless.
+    Each observable compares a logical X or Z operator before and after the logical QEC cycle.  A
+    noise model, if given, applies to the logical QEC cycle alone.  The reference qubits are always
+    marked immune to noise.  Without a noise model, initialization and readout are also tagged with
+    "{DEFAULT_IMMUNE_OP_TAG}", so that noise added later leaves them noiseless.
 
     Qubits and detectors get coordinates as follows:
 
@@ -116,7 +115,8 @@ def get_memory_experiment(
     Raises:
         TypeError: If basis is not None and the code is not a CSS code.
         ValueError: If num_rounds is less than 1, the code is a subsystem code or is not a qubit
-            code, or qubit_ids does not match the code.
+            code, or qubit_ids does not match the code.  If basis is None, also if the syndrome
+            measurement strategy operates on the reference qubits.
 
     Example::
 
@@ -175,8 +175,9 @@ def get_memory_experiment_parts(
 ) -> MemoryExperimentParts:
     """Noiseless components of a memory experiment.
 
-    Concatenating the initialization, qec_cycle, and readout circuits gives the noiseless circuit
-    of :func:`get_memory_experiment`, which describes the arguments.
+    Concatenating the initialization, qec_cycle, and readout circuits gives a noiseless memory
+    experiment, which :func:`get_memory_experiment` describes along with the arguments.  Unlike that
+    function's circuit, the readout for basis None is not marked immune to noise added later.
 
     Returns:
         A MemoryExperimentParts named tuple with the following fields:
@@ -263,10 +264,10 @@ def get_observables(
         data_qubits: Indices of the data qubits of the code.  Default: the first len(code) integers.
         basis: The type of observables to annotate: Pauli.X or Pauli.Z (or a case-insensitive "X"
             or "Z"), or None for both.
-        on_measurements: Measurement targets of the data qubits, in the given basis, on which to
-            define the observables; True for the last len(code) measurements; or False to define
-            the observables on Pauli targets.  Measurement targets need a CSS code and a basis
-            other than None.
+        on_measurements: Measurement targets of the data qubits in the given basis, on which to
+            define the observables.  True means the last len(code) measurements, and False means
+            Pauli targets on the data qubits.  Observables on measurements need a CSS code and a
+            basis other than None.
         observable_indices: Indices to use for the observables.  Default: range(num_observables).
 
     Returns:
@@ -529,7 +530,7 @@ def _get_qec_cycle(
         num_rounds: The number of syndrome measurement rounds in one logical QEC cycle.
         qubit_ids: A QubitIDs object specifying the index of data and check qubits.
         check_ids: The check qubits whose stabilizers get detectors.  Must be a subset of
-            qubit_ids.check, which is not checked.
+            qubit_ids.check, which is not verified.
         syndrome_measurement_strategy: The syndrome measurement strategy that defines how each round
             of QEC measures the parity checks of the code.
 

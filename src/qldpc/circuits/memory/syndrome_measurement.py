@@ -51,8 +51,8 @@ class EdgeColoring(SyndromeMeasurementStrategy):
 
     Args:
         strategy: The graph coloration strategy passed to nx.greedy_color when coloring edges.
-        subgraph_kwargs: Keyword arguments for ``code.get_syndrome_subgraphs``, for codes that
-            override it with arguments other than ``strategy``.
+        subgraph_kwargs: Keyword arguments for ``code.get_syndrome_subgraphs``.  The ``strategy``
+            above does not reach that method.
     """
 
     def __init__(self, strategy: str = "smallest_last", **subgraph_kwargs: object) -> None:

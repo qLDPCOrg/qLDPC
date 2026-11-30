@@ -75,7 +75,11 @@ class QubitIDs:
         num_references: int = 0,
         shift: int = 0,
     ) -> QubitIDs:
-        """Initialize from an error-correcting code with specific parity checks."""
+        """Initialize from an error-correcting code with specific parity checks.
+
+        Data qubits are numbered from 0, followed by check, ancilla, and reference qubits, all
+        offset by shift.
+        """
         data = tuple(range(len(code)))
         check = tuple(range(len(code), len(code) + code.num_checks))
         ancilla_start = max(check, default=len(code) - 1) + 1
