@@ -118,7 +118,15 @@ def test_idle_errors() -> None:
     """A qubit gets the idle noise of the moments between its operations before the next one.
 
     A qubit also waits in each moment in which another qubit is measured or reset, including while
-    it undergoes a gate.
+    it undergoes a gate.  The test also checks the following:
+
+    - Single-qubit gates take no time by default.
+    - Idle errors may be custom rules, whose two Paulis are applied as independent errors over a
+      run.
+    - Tagged coordinate annotations make qubits immune.
+    - Annotations and noise channels join the moment of a gate.
+    - Classically controlled gates take no time.
+    - Zero errors are no noise.
     """
     ticks = circuits.TickScheduler()
 
@@ -272,7 +280,8 @@ class _Spaced(circuits.Scheduler):
 def test_moments_at_repeat_blocks() -> None:
     """The boundaries of REPEAT blocks are boundaries between moments, also for idle noise.
 
-    With a TICK at each boundary, the moments are those of the flattened circuit.
+    With a TICK at each boundary, as in qLDPC's memory experiments, the moments are those of the
+    flattened circuit.
     """
     noise_model = circuits.NoiseModel(
         idle_error={"Z": 0.1},

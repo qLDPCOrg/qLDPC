@@ -2,7 +2,8 @@
 
 """Circuit types, noise-immunity tags, Pauli-product measurements, and the qubit-only guard.
 
-This module imports no other module of ``qldpc.circuits``, so that all of them can import it.
+This module is the foundation of ``qldpc.circuits``: it imports no other module of
+``qldpc.circuits``, so that all of them can import it.
 """
 
 from __future__ import annotations
@@ -23,17 +24,31 @@ _ReturnType = TypeVar("_ReturnType")
 _Params = ParamSpec("_Params")
 
 # The default tags by which noise models leave an operation or REPEAT block noiseless, and treat the
-# qubits of a tagged QUBIT_COORDS annotation as immune to noise.
+# qubits of a tagged QUBIT_COORDS annotation as immune to noise.  They are defined here so that
+# circuit transformations can respect them.
 DEFAULT_IMMUNE_OP_TAG = "__IMMUNE_TO_NOISE__"
 DEFAULT_IMMUNE_QUBIT_TAG = "__IMMUNE_QUBIT_TO_NOISE__"
 
 
 class StimCircuitProtocol(Protocol):
-    """Structural type for circuits that behave like a ``stim.Circuit``, such as ``tsim.Circuit``.
+    """Structural type for circuit objects that behave like a ``stim.Circuit``.
 
-    A function that takes a ``StimCircuitLike`` and returns a circuit returns one of its input's
-    type, which it may build with ``type(circuit)()``.  So a conforming class must also be
-    constructible with no arguments.
+    A ``stim.Circuit`` satisfies this protocol, as do stim-wrapping circuit classes such as
+    ``tsim.Circuit``.  This lets qLDPC support such circuits structurally, without depending on the
+    packages that define them.
+
+    qLDPC's circuit-polymorphic functions, such as ``NoiseModel.noisy_circuit`` and
+    ``with_remapped_qubits``, are generic over the ``StimCircuitLike`` type variable, which is bound
+    to this protocol.  Such a function:
+
+    - reads a circuit as a sequence of ``stim`` operations, with ``range(len(circuit))`` and
+      indexing;
+    - if it returns a circuit, returns one of its input's type, which it may build by constructing
+      an empty instance with ``type(circuit)()`` and populating it with ``append`` or in-place
+      concatenation.
+
+    A conforming circuit must therefore be constructible with no arguments, in addition to
+    supporting the methods declared here.
     """
 
     def append(
@@ -61,7 +76,9 @@ class StimCircuitProtocol(Protocol):
         """The number of operations in this circuit."""
 
 
-# A circuit that behaves like a stim.Circuit, for functions that accept such circuits
+# A type variable for a circuit that behaves like a stim.Circuit (see StimCircuitProtocol).  Used to
+# type functions that are generic over stim.Circuit and stim-wrapping circuits.  Those that return a
+# circuit preserve the concrete circuit type of their input.
 StimCircuitLike = TypeVar("StimCircuitLike", bound=StimCircuitProtocol)
 
 
@@ -70,6 +87,11 @@ def get_pauli_product_measurements(
     qubits: Sequence[int] | None = None,
 ) -> stim.Circuit:
     """Construct a circuit of MPP instructions that measure the given Pauli strings.
+
+    In addition to a list of Pauli strings, this function accepts a symplectic matrix (or a sequence
+    of symplectic rows) in which each row indicates the ``[X|Z]`` support of a Pauli string.  If
+    ``code`` is a QuditCode, for example, then passing ``pauli_strings=code.get_stabilizer_ops()``
+    measures the stabilizers of ``code``.
 
     Args:
         pauli_strings: Pauli strings, or symplectic rows ``[X|Z]``, to measure.
@@ -112,6 +134,9 @@ def _get_pauli_product_text(
 
     Entry ``j`` of the string acts on qubit ``qubits[j]``, or on qubit ``j`` if ``qubits`` is None.
     The string must not be the identity, and its sign must be 1 or -1.
+
+    Callers join the text of many instructions and parse it once with ``stim.Circuit``, which is
+    much faster than calling ``stim.Circuit.append`` for each instruction in stim 1.16.
     """
     support = string.pauli_indices()
     if not support:
@@ -185,6 +210,9 @@ def _get_instructions(
 
     TEMPORARY until iterating over a stim.Circuit is as fast as indexing it: see
     circuits/stim_workarounds.md#sec-circuit-iteration.
+
+    Stim's iterator over a circuit takes tens of microseconds to finish, which adds up when noise
+    models handle many small circuits, so this indexes the circuit instead.
     """
     return (circuit[index] for index in range(len(circuit)))
 
@@ -197,8 +225,10 @@ def _new_instruction(
     TEMPORARY until stim.CircuitInstruction's constructor is as fast as stim.Circuit.append: see
     circuits/stim_workarounds.md#sec-instruction-constructor.
 
-    If the circuit rejects the instruction, as it does a REPEAT instruction, this falls back on the
-    constructor, which builds it or raises its own error.
+    Stim's ``CircuitInstruction`` constructor takes tens of microseconds per target, while appending
+    an instruction to a circuit takes about a microsecond.  If the circuit rejects the instruction,
+    as it does a REPEAT instruction, this falls back on the constructor, which builds it or raises
+    its own error.
     """
     circuit = stim.Circuit()
     try:

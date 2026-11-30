@@ -39,24 +39,35 @@ _DEFAULT_SINTER_DECODER = decoders.SinterDecoder()
 
 
 class AlphaSyndrome(SyndromeMeasurementStrategy):
-    """AlphaSyndrome strategy for constructing a syndrome measurement circuit of a CSS code.
+    """AlphaSyndrome strategy for constructing a syndrome measurement circuit.
 
-    This strategy schedules gates by a Monte Carlo tree search (MCTS) that minimizes logical error
-    rates, which suppresses hook errors.  See arXiv:2601.12509.
+    Uses Monte-Carlo tree search (MCTS) to suppress hook errors.  Currently only supports CSS codes.
+
+    For more information, see the paper at https://arxiv.org/abs/2601.12509.
 
     .. warning::
         This strategy is extremely slow because of unresolved multiprocessing and MCTS performance
         problems.
 
+    This strategy uses a Monte Carlo tree search (MCTS) to construct a syndrome measurement
+    circuit that minimizes logical error rates.
+
+    The MCTS requires building and simulating noisy evaluation circuits, which naturally
+    requires defining a noise model.  Computing a logical error rate, in turn, requires
+    specifying a decoder.  These are provided by the ``noise_model`` and ``decoder`` arguments
+    described below.  The syndrome measurement circuit that this strategy returns is noiseless.
+
     Args:
-        noise_model: The noise model of the circuits that estimate logical error rates.
-        decoder: The decoder that estimates logical error rates: a decoder name that Sinter
-            recognizes, such as "pymatching", a ``sinter.Decoder``, or a qLDPC decoder input, such
-            as ``decoders.bp_osd()``.  Default: ``decoders.SinterDecoder()``.
-        iters_per_step: Cumulative visit budget for each MCTS root as scheduling advances.
-            Existing subtree visits count toward this budget.
-        shots_per_iter: Number of times to sample evaluation circuits.
-        exploration_weight: Exploration parameter of MCTS.
+        noise_model: The noise model of the evaluation circuits that estimate logical error rates.
+        decoder: The decoder that Sinter will use to compute logical error rates.  If this
+            argument is a string, it must be a decoder name recognized by Sinter, such as
+            "pymatching" or "fusion_blossom".  A ``sinter.Decoder`` is used as it is.  A qLDPC
+            decoder input, such as the specification ``decoders.bp_osd()``, is wrapped in
+            ``decoders.SinterDecoder(decoder=decoder)``.  Default: ``decoders.SinterDecoder()``.
+        iters_per_step: Cumulative visit budget for each MCTS root as scheduling advances
+            (default: 1000).  Existing subtree visits count toward this budget.
+        shots_per_iter: Number of times to sample evaluation circuits (default: 10000).
+        exploration_weight: Exploration parameter of MCTS (default: sqrt(2)).
         verbose: If True, print updates when constructing a syndrome extraction circuit.
         seed: Seed for the schedule-search random number generator.  If None, use an
             independently seeded generator.
@@ -382,7 +393,11 @@ class _TreeState:
         return _TreeState(self.gates, gate_to_time, min_time_for_target)
 
     def to_schedule(self) -> _GateSchedule:
-        """Convert this _TreeState into a gate schedule, excluding unscheduled gates."""
+        """Convert this _TreeState into a gate schedule.
+
+        The schedule is provided as a list whose t-th entry is a list of gates to apply at time t.
+        Unscheduled gates are excluded from the returned schedule.
+        """
         # collect gates according to their time index
         time_to_gates: dict[int, list[tuple[int, int]]] = collections.defaultdict(list)
         for gate, time in zip(self.gates, self.gate_to_time):

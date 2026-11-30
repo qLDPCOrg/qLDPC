@@ -205,6 +205,9 @@ ErrorSpec: TypeAlias = float | Mapping[str, float] | AbstractPauliChannel | Nois
 def _validate_after_circuit(after_circuit: stim.Circuit) -> None:
     """Validate that ``after_circuit`` contains only noise instructions.
 
+    Args:
+        after_circuit: The fragment to validate.
+
     Raises:
         ValueError: If ``after_circuit`` contains a non-noise or measurement-producing instruction.
         TypeError: If ``after_circuit`` contains a repeat block.
@@ -234,10 +237,11 @@ def _validate_after_circuit(after_circuit: stim.Circuit) -> None:
 def _as_noise_rule(error: ErrorSpec | None, default_arity: int) -> NoiseRule | None:
     """Normalize an error argument of ``NoiseModel`` to a noise rule, or None for no error.
 
-    A number becomes a depolarizing ``PauliChannel`` on ``default_arity`` qubits.  A Pauli channel,
-    or a Mapping from Pauli strings to probabilities, becomes the ``after`` noise of a rule.  None
-    and an empty Mapping give None.  Other errors that add no noise still give a rule, so that
-    callers can check the number of qubits of its channel before they drop it.
+    A number becomes a depolarizing ``PauliChannel`` on ``default_arity`` qubits, which
+    ``PauliChannel.conditioned_on`` can restrict to qubits that are not immune.  A Pauli channel, or
+    a Mapping from Pauli strings to probabilities, becomes the ``after`` noise of a rule.  None and
+    an empty Mapping give None.  Other errors that add no noise still give a rule, so that callers
+    can check the number of qubits of its channel before they drop it.
     """
     if isinstance(error, NoiseRule):
         return error

@@ -70,7 +70,7 @@ def test_restriction() -> None:
     def get_empty_circuit(code: codes.QuditCode) -> stim.Circuit:
         return stim.Circuit()
 
-    get_empty_circuit(codes.SurfaceCode(2, field=2))
+    get_empty_circuit(codes.SurfaceCode(2, field=2))  # this does not raise an error
 
     with pytest.raises(ValueError, match="only supported for qubit codes"):
         get_empty_circuit(codes.SurfaceCode(2, field=3))

@@ -59,7 +59,10 @@ class QubitIDs:
             raise ValueError("Qubit IDs must be distinct")
 
     def __iter__(self) -> Iterator[tuple[int, ...]]:
-        """Iterate over the data, check, and ancilla qubits, but not the reference qubits."""
+        """Iterate over the data, check, and ancilla qubits, but not the reference qubits.
+
+        This supports the three-value unpacking ``data, check, ancilla = qubit_ids``.
+        """
         yield from (self.data, self.check, self.ancilla)
 
     @property
@@ -152,10 +155,14 @@ class QubitIDs:
 
 
 class Record(Mapping[Hashable, list[int]]):
-    """A record of events in a Stim circuit, such as measurements or detectors.
+    """An organized record of events in a Stim circuit.
 
-    A record maps each key, such as a qubit index, to the ordered list of indices of its events.  A
-    record assumes that its n events are numbered 0, 1, ..., n - 1.
+    A record is essentially a dictionary that maps some key (such as a qubit index) to an ordered
+    list of the events (such as measurements or detectors) associated with that key.  A record
+    assumes that its n events are numbered 0, 1, ..., n - 1.
+
+    Record is subclassed by MeasurementRecord to keep track of measurements in a circuit, and by
+    DetectorRecord to keep track of the detectors in a circuit.
     """
 
     num_events: int
@@ -240,7 +247,7 @@ class Record(Mapping[Hashable, list[int]]):
 
 
 class MeasurementRecord(Record):
-    """A record of measurements in a Stim circuit."""
+    """An organized record of measurements in a Stim circuit."""
 
     def validate_num_measurements(self, num_measurements: int) -> None:
         """Validate synchronization with a circuit's measurement count.
@@ -263,8 +270,9 @@ class MeasurementRecord(Record):
 
         Args:
             qubit: The qubit whose measurement record we want.
-            measurement_index: Which measurement of the qubit to target, such as 0 for the first
-                or -1 for the most recent.
+            measurement_index: An index specifying which measurement of the specified qubit we want.
+                A measurement_index of 0 would be the first measurement of the qubit, while a
+                measurement_index of -1 would be the most recent measurement.  Default value: -1.
 
         Returns:
             stim.target_rec: A Stim measurement record target.
@@ -282,15 +290,16 @@ class MeasurementRecord(Record):
 
 
 class DetectorRecord(Record):
-    """A record of detectors in a Stim circuit."""
+    """An organized record of detectors in a Stim circuit."""
 
     def get_detector(self, key: Hashable, detection_index: int = -1) -> int:
         """Retrieve a Stim detector (by index) associated with the given key.
 
         Args:
-            key: The key of a sequence of detectors in the record.
-            detection_index: Which detector of the sequence to retrieve, such as 0 for the first or
-                -1 for the last.
+            key: The name associated with a sequence of detectors in the record.
+            detection_index: An index specifying which detector in the specified sequence we want.
+                A detection_index of 0 would be the first detector in the sequence, while a
+                detection_index of -1 would be the last detector.  Default value: -1.
 
         Returns:
             int: The index of a detector.

@@ -58,34 +58,80 @@ def get_memory_experiment(
 ) -> stim.Circuit:
     """Construct a circuit for testing the performance of a code as a quantum memory.
 
-    The circuit runs one logical QEC cycle of ``num_rounds`` rounds of syndrome measurement.  Its
-    detectors check that the syndrome of the first round is trivial, and that the syndrome of each
-    later round equals that of the round before.
+    In a nutshell, the circuit constructed by this method performs (generally multiple) rounds of
+    quantum error correction (QEC) for the given code.  Each round of QEC measures all parity checks
+    of the code, and detectors are added to enforce that
 
-    If ``basis`` is ``Pauli.X`` or ``Pauli.Z``, then the circuit tracks errors in the logical
-    operators of that type, and the code must be a CSS code.  The circuit:
+    (a) the syndrome from the first round of QEC is trivial, and
+    (b) every subsequent round of QEC yields the same syndrome as the preceding round.
 
-    1. Initializes the data qubits in a +1 eigenstate of the basis.
-    2. Runs the logical QEC cycle, with detectors for the basis-type stabilizers.
-    3. Measures the data qubits in the basis, with detectors for the basis-type stabilizers that
-       these measurements infer, and observables for the basis-type logical operators.
+    We refer to ``num_rounds`` rounds of syndrome measurement as one logical QEC cycle.
 
-    A noise model, if given, applies to the whole circuit.
+    If ``basis`` is ``Pauli.X`` or ``Pauli.Z``, then the memory experiment only tracks errors in the
+    logical Pauli operators of that type, and the code must be a CSS code.  If ``basis is None``,
+    the circuit entangles the code with noiseless reference qubits to track errors in all logical
+    Pauli operators.
 
-    If ``basis is None``, then the circuit tracks errors in all logical operators, so that the
-    probability of a logical error is essentially the process infidelity of the logical QEC cycle.
-    The circuit:
+    More specifically, if ``basis`` is ``Pauli.X`` or ``Pauli.Z`` then the memory experiment
+    performs the following:
 
-    1. Noiselessly prepares each logical qubit in a Bell state with a noiseless reference qubit.
-    2. Runs the logical QEC cycle, with detectors for all stabilizers.
-    3. Noiselessly measures all stabilizers, with MPP gates.
+    1. Initialize all data qubits to a +1 eigenstate of the specified basis: ``|0>`` for Z, ``|+>``
+       for X.
+    2. Perform an initial round of QEC, adding detectors for the basis-type stabilizers.
+    3. Perform ``num_rounds - 1`` additional QEC rounds, adding detectors to enforce that basis-type
+       stabilizers have not changed between adjacent rounds of QEC.
+    4. Measure all data qubits in the specified basis.
+    5. Add detectors for all stabilizers that can be inferred from the data qubit measurements, and
+       observables for the basis-type logical operators.
 
-    Each observable compares a logical X or Z operator before and after the logical QEC cycle.  A
-    noise model, if given, applies to the logical QEC cycle alone.  The reference qubits are always
-    marked immune to noise.  Without a noise model, initialization and readout are also tagged with
-    "{DEFAULT_IMMUNE_OP_TAG}", so that noise added later leaves them noiseless.
+    If a ``noise_model`` is provided, then noise is added to the assembled fixed-basis circuit so
+    that moments are accounted for across the initialization, QEC, and readout seams.
 
-    Qubits and detectors get coordinates as follows:
+    If ``basis is None``, then the memory experiment noiselessly initializes each logical qubit of
+    the code in a maximally entangled state with an (unphysical) noiseless reference qubit before
+    running a noisy logical QEC cycle.  This initialization makes it possible to meaningfully track
+    errors in both X-type and Z-type logical operators of a code.  The probability of an error in
+    any logical operator is then essentially the process infidelity (or entanglement infidelity) of
+    the logical QEC cycle.
+
+    More specifically, if ``basis is None`` then the memory experiment performs the following:
+
+    1. Prepare each of the first ``k`` data qubits, where ``k`` is the number of logical qubits of
+       the code, in a Bell state ``|00> + |11>`` with a reference qubit.
+    2. Encode the first ``k`` data qubits into the code with get_encoding_circuit, thereby preparing
+       Bell states of the logical qubits of the code with their respective reference qubits.
+    3. Perform a logical QEC cycle as before, but now adding detectors for all stabilizers.
+    4. Measure all stabilizers (with MPP gates).
+
+    Unlike the fixed-basis experiment, the combined-basis experiment only makes sense when starting
+    from the Bell state.  It is also no longer possible to measure out all data qubits to infer all
+    stabilizers.  Initialization and readout (measuring final stabilizers) are therefore noiseless:
+
+    - If a ``noise_model`` is provided, then noise is added to the logical QEC cycle alone.
+    - Otherwise, the initialization and readout sub-circuits are wrapped in a single-repetition
+      stim.CircuitRepeatBlock tagged with "{DEFAULT_IMMUNE_OP_TAG}" to indicate that these
+      sub-circuits should be immune to noise added later.
+    - In either case, tagged coordinate annotations identify the reference qubits as immune to
+      noise.
+
+    Remembering that observables in Stim are formally detectors, or circuit-level parity checks that
+    must evaluate to 0 in the absence of errors, the preparation of Bell pairs allows us to annotate
+    XX and ZZ observables for each Bell pair.  Here one of the "X"s in XX is a logical X for a
+    logical qubit of the code, and the other "X" is a physical X on the associated reference qubit;
+    likewise with ZZ.  Since the reference qubit is noiseless, we can attribute an error in XX or ZZ
+    to a logical qubit error.
+
+    Having said all of that, we do not actually annotate memory simulation circuits with the XX and
+    ZZ observables described above.  Instead, we recognize that Bell-pair XX and ZZ operators are
+    exact stabilizers of the circuit immediately after noiseless initialization, which allows us to
+    freely multiply the XX and ZZ operators at the end of the circuit by XX and ZZ operators before
+    the logical QEC cycle, thereby obtaining two-time XXXX and ZZZZ observables.  The chief (albeit
+    perhaps aesthetic) benefit to this trick is that the support of these observables on the
+    (noiseless) reference qubits cancels out, leaving us with two-time logical XX and ZZ observables
+    supported on the data qubits alone.  Each observable thus compares a logical X or Z operator
+    before and after the logical QEC cycle.
+
+    Qubits and detectors are assigned coordinates as follows:
 
     - The data qubit addressed by column C of the parity check matrix gets coordinate (0, C).
     - The check qubit associated with row R of the parity check matrix gets coordinate (1, R).
@@ -98,16 +144,21 @@ def get_memory_experiment(
             CSS code if basis is not None.  If passed a classical code, treat it as a quantum CSS
             code that protects only basis-type logical operators (or X-type logicals, if basis is
             None).
-        basis: The type of logical operators to track: Pauli.X, Pauli.Z, or None for both.  The
-            strings "X" and "Z" (case-insensitive) are also accepted.
-        num_rounds: The number of syndrome measurement rounds in the logical QEC cycle.  Must be at
-            least 1.
-        noise_model: The noise model to apply to the circuit, or None for a noiseless circuit.
-        qubit_ids: The qubits of the circuit.  Default: ``QubitIDs.from_code(code)``.  If basis is
-            None, its reference qubits are the Bell references, one per logical qubit; if it has
-            none, they are numbered after all other qubits.
-        syndrome_measurement_strategy: How each round of QEC measures the parity checks of the code.
-            Default: ``circuits.EdgeColoring()``.
+        basis: Pauli.X, Pauli.Z, or None to indicate which type of logical operators to track (where
+            "None" means "both X and Z").  The strings "X" and "Z" (case-insensitive) are also
+            accepted.  Default: Pauli.X.
+        num_rounds: The number of syndrome measurement rounds to perform in one logical QEC cycle.
+            Must be at least 1.  Default: 1.
+        noise_model: The noise model to apply to the circuit after construction, or None to return a
+            noiseless circuit.  Default: None.
+        qubit_ids: A QubitIDs object specifying the index of data and check qubits.  Defaults to
+            labeling data and check qubits according to their corresponding column/row of the parity
+            check matrix, with data qubits numbered from 0 and check qubits numbered from len(code).
+            For a combined-basis experiment, ``qubit_ids.reference`` contains noiseless Bell
+            reference qubits, one per logical qubit; if it is empty, reference qubits are numbered
+            after all other qubits.
+        syndrome_measurement_strategy: The syndrome measurement strategy that defines how each round
+            of QEC measures the parity checks of the code.  Default: circuits.EdgeColoring().
 
     Returns:
         stim.Circuit: A circuit ready for simulation via Stim or Sinter.
@@ -123,15 +174,20 @@ def get_memory_experiment(
         from qldpc import circuits, codes
         from qldpc.objects import Pauli
 
-        # a 5-round Z-basis memory experiment for a repetition code, with depolarizing noise
+        # Create a 3-qubit repetition code
+        rep_code = codes.RepetitionCode(3)
+
+        # Generate 5-round Z-basis memory experiment with depolarizing noise
+        noise_model = circuits.DepolarizingNoiseModel(1e-2)
         circuit = circuits.get_memory_experiment(
-            codes.RepetitionCode(3),
+            rep_code,
             basis=Pauli.Z,
             num_rounds=5,
-            noise_model=circuits.DepolarizingNoiseModel(1e-2),
+            noise_model=noise_model,
         )
 
-        # sample detector and observable flips
+        # The circuit is ready for simulation!
+        # We can now sample detector and observable flips.
         sampler = circuit.compile_detector_sampler()
         detectors, observables = sampler.sample(shots=1000, separate_observables=True)
     """
@@ -190,7 +246,7 @@ def get_memory_experiment_parts(
           stabilizers if basis is None, and annotates final detectors and observables.
         - measurement_record: A record of all measurements in the qec_cycle and readout circuits.
         - detector_record: A record of all detectors in the qec_cycle and readout circuits.
-        - qubit_ids: The qubits of the circuits.
+        - qubit_ids: A QubitIDs object specifying the index of data, check, and reference qubits.
     """
     basis = None if basis is None else Pauli.coerce_xz(basis)
     if isinstance(code, codes.ClassicalCode):
@@ -262,12 +318,14 @@ def get_observables(
     Args:
         code: The code whose observables we wish to annotate.
         data_qubits: Indices of the data qubits of the code.  Default: the first len(code) integers.
-        basis: The type of observables to annotate: Pauli.X or Pauli.Z (or a case-insensitive "X"
-            or "Z"), or None for both.
-        on_measurements: Measurement targets of the data qubits in the given basis, on which to
-            define the observables.  True means the last len(code) measurements, and False means
-            Pauli targets on the data qubits.  Observables on measurements need a CSS code and a
-            basis other than None.
+        basis: The type of observable (Pauli.X or Pauli.Z, or equivalently a case-insensitive "X" or
+            "Z" string) we wish to annotate, or None for both.
+        on_measurements: If provided a sequence of measurement targets, assume that they correspond
+            to measurements of the data qubits in a specified basis (which in this case is not
+            allowed to be None, and requires a CSS code), and define observables using these
+            measurements.  If True, define observables identically on the last len(code)
+            measurements.  Otherwise (if False), define observable using Pauli targets.  Default:
+            False.
         observable_indices: Indices to use for the observables.  Default: range(num_observables).
 
     Returns:
@@ -379,7 +437,10 @@ def _get_basis_memory_experiment_parts(
     qubit_ids: QubitIDs | None = None,
     syndrome_measurement_strategy: SyndromeMeasurementStrategy = _DEFAULT_STRATEGY,
 ) -> MemoryExperimentParts:
-    """Components of a memory experiment that tracks logical operators of a fixed type (basis)."""
+    """Components of a memory experiment that tracks logical operators of a fixed type (basis).
+
+    See help(qldpc.circuits.get_memory_experiment) for additional information.
+    """
     if not isinstance(code, codes.CSSCode):
         raise TypeError("Memory experiments in a fixed basis only support CSS codes")
 
@@ -441,7 +502,10 @@ def _get_combined_memory_simulation_parts(
     qubit_ids: QubitIDs | None = None,
     syndrome_measurement_strategy: SyndromeMeasurementStrategy = _DEFAULT_STRATEGY,
 ) -> MemoryExperimentParts:
-    """Components of a memory experiment that tracks all logical operators."""
+    """Components of a memory experiment that tracks all logical operators.
+
+    See help(qldpc.circuits.get_memory_experiment) for additional information.
+    """
     # identify all qubits by index
     qubit_ids = QubitIDs.validated(qubit_ids, code) if qubit_ids else QubitIDs.from_code(code)
     if qubit_ids.reference and len(qubit_ids.reference) != code.dimension:
@@ -529,8 +593,8 @@ def _get_qec_cycle(
         code: The code for which we are building a logical QEC cycle.
         num_rounds: The number of syndrome measurement rounds in one logical QEC cycle.
         qubit_ids: A QubitIDs object specifying the index of data and check qubits.
-        check_ids: The check qubits whose stabilizers get detectors.  Must be a subset of
-            qubit_ids.check, which is not verified.
+        check_ids: The check qubits that measure stabilizers to annotate with detectors.  Must be a
+            subset of qubit_ids.check (though this requirement is not verified).
         syndrome_measurement_strategy: The syndrome measurement strategy that defines how each round
             of QEC measures the parity checks of the code.
 

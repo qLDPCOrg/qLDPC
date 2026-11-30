@@ -66,8 +66,12 @@ def get_encoding_tableau(code: codes.QuditCode, *, only_zero: bool = False) -> s
 def get_encoding_circuit(code: codes.QuditCode, *, only_zero: bool = False) -> stim.Circuit:
     """Circuit to encode physical states at its input into logical states of the given code.
 
-    The circuit implements the tableau of :func:`get_encoding_tableau`, which says how it maps
-    operators.
+    If ``only_zero is True``, this circuit maps an all-0 physical state at its input to an all-0
+    logical state at its output.  Otherwise, for all ``j`` in ``{0, 1, ..., code.dimension - 1}``,
+    this circuit maps weight-one ``X_j`` and ``Z_j`` operators at its input to the logical X and Z
+    operators of the j-th logical qubit of the code.  Weight-one ``Z_j`` operators for
+    ``j >= code.dimension`` get mapped to "Z-type" gauge operators and stabilizers, and their
+    conjugate ``X_j`` get mapped to "X-type" gauge operators and destabilizers.
 
     .. warning::
         The resulting encoding circuit is not fault-tolerant.
@@ -92,14 +96,17 @@ def get_encoder_and_decoder(
 ) -> tuple[stim.Tableau, stim.Tableau]:
     """Encoder for a code, and decoder for either the same code or a deformed code.
 
-    The encoder is the tableau of :func:`get_encoding_tableau`.  Without a deformation, the decoder
-    is its inverse.  With a deformation, the decoder is the inverse of the encoding tableau of
-    ``code.deformed(deformation, preserve_logicals=True)``.
+    The encoder is the tableau of :func:`get_encoding_tableau`, which maps weight-one ``X_j`` and
+    ``Z_j`` operators at its input to the logical operators, gauge operators, stabilizers, and
+    destabilizers of the code.  Without a deformation, the decoder is the inverse of the encoder.
+    With a deformation, the decoder is the inverse of the encoding tableau of the deformed code
+    ``code.deformed(deformation, preserve_logicals=True)``, whose stabilizers are those of the code
+    transformed by the deformation, and whose logical operators are those of the original code.
 
-    For the tableau physical_tableau of a physical circuit, the first ``code.dimension`` qubits of
-    ``encoder.then(physical_tableau).then(decoder)`` carry the logical operation that the circuit
-    implements, as in :func:`get_logical_tableau`.
-    Pass the physical circuit as the deformation if it maps the code to a different code.
+    Use this pair to view a physical circuit in the encoded frame: the first ``code.dimension``
+    qubits of ``encoder.then(physical_tableau).then(decoder)`` carry the logical operation that the
+    physical circuit implements, as in :func:`get_logical_tableau`.  Pass the physical circuit as
+    the deformation if it maps the code to a different code, rather than to itself.
 
     Args:
         code: The qubit code to encode and decode.
@@ -132,11 +139,20 @@ def get_logical_tableau(
 ) -> stim.Tableau:
     """Identify the logical tableau implemented by the physical circuit or tableau.
 
+    If ``deform_code is True``, then the physical circuit is required to have two effects, namely
+
+    (a) transforming a logical state of the code by a corresponding logical Clifford gate, and
+    (b) changing the code that encodes the logical state to::
+
+            code.deformed(physical_circuit, preserve_logicals=True)
+
+    where ``physical_circuit`` is the physical circuit, or the circuit of the physical tableau.
+
     Args:
         code: The qubit code that encodes the logical state.
         physical_circuit_or_tableau: The physical circuit, or its tableau.
         deform_code: If True, the physical circuit may also change the code that encodes the
-            logical state, to ``code.deformed(circuit, preserve_logicals=True)`` for its circuit.
+            logical state, as described above.  Default: False.
 
     Returns:
         stim.Tableau: The logical tableau on ``code.dimension`` qubits.
@@ -184,7 +200,14 @@ def get_state_stabilizers(
     qubits that stabilize the prepared state with the same sign in every run.
 
     The circuit's detectors count as post-selected, and its observables are ignored.  The
-    detectors' combined outcomes should be deterministic in a noiseless run, as Stim assumes.
+    detectors' combined outcomes should be deterministic in a noiseless run, as Stim assumes.  A
+    stabilizer on the specified qubits that holds only because of post-selection on detectors with
+    a random combined outcome has no fixed sign, since these detectors have no noiseless outcome to
+    post-select on, and this function raises an error for it.  Every other stabilizer has the same
+    sign in every noiseless run, and a simulation of one run finds this sign.
+
+    To find these stabilizers, this function simulates one run of the circuit, and analyzes its
+    random outcomes with Stim's detector error model, allowing gauge detectors.
 
     Args:
         state_prep_circuit: The circuit that prepares the state.
@@ -375,12 +398,18 @@ def _do_with_cheap_resets(simulator: stim.TableauSimulator, circuit: stim.Circui
     TEMPORARY until stim.TableauSimulator resets an unentangled qubit in linear time: see
     circuits/stim_workarounds.md#sec-tableau-resets.
 
-    A reset of a qubit in an eigenstate of another single-qubit Pauli, such as a qubit reset or
-    measured in another basis, has a random outcome.  But this qubit is unentangled with the others,
-    so a single-qubit Clifford that maps its state to the state that the reset prepares has the same
-    effect, at a cost linear in the number of qubits.  This function simulates the circuit one
-    top-level instruction at a time, and replaces the reset of each such qubit by such a Clifford.
-    Resets in REPEAT blocks run as they are.
+    A reset whose outcome is random costs Stim's tableau simulator time quadratic in the number of
+    qubits, since it collapses the qubit by transposing the whole tableau.  But if the qubit is in
+    an eigenstate of a single-qubit Pauli other than that of the reset, then it is unentangled with
+    the other qubits, and a single-qubit Clifford that maps this eigenstate to the state that the
+    reset prepares has the same effect as the reset, at a cost linear in the number of qubits.  This
+    is the case for a reset of a fresh qubit in another basis, or of a qubit measured in another
+    basis.
+
+    So this function simulates the circuit one top-level instruction at a time, and replaces the
+    reset of each such qubit by such a Clifford.  This changes neither the state after the reset nor
+    the distribution of later measurement outcomes, so the simulator ends in the state of a run of
+    the circuit, as after simulator.do(circuit).  Resets in REPEAT blocks run as they are.
     """
     peeks = {"X": simulator.peek_x, "Y": simulator.peek_y, "Z": simulator.peek_z}
     for index in range(len(circuit)):
