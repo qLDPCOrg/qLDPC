@@ -32,7 +32,7 @@ Start from a symptom
      - Time the search with ``method="brouwer_zimmermann"`` and with ``method="connected_cluster"``, and pass the faster method.
        With a large ``cutoff``, ``"auto"`` cannot switch to the Brouwer-Zimmermann method before it has searched past the cutoff, and with one near the distance it may never switch, so pass ``method="brouwer_zimmermann"``.
        To make ``"auto"`` stay longer with a connected-cluster search, lower `SearchTuning.connected_cluster_state_evaluations`, and to make it switch to the Brouwer-Zimmermann method sooner, raise that field.
-       Raise `SearchTuning.auto_free_work` to decide later, with better estimates of growth, or lower it to decide sooner (`Choosing a method <../../src/qldpc/codes/distance/problems.md#sec-choosing-a-method>`__ in ``problems.md`` of the distance package).
+       Raise `SearchTuning.auto_free_work` to decide later, with better estimates of growth, or lower it to decide sooner.
        Before it decides, ``"auto"`` runs a short Brouwer-Zimmermann search, its probe.
        Raise `SearchTuning.auto_probe_work` so that the probe finishes more often, which gives the answer.
        A probe that does not finish still caps the connected-cluster search at the probe's upper bound on the distance.
@@ -122,7 +122,7 @@ Routes and the names that control them
    * - Choosing a method, which ``method="auto"`` does for each distance search
      - `SearchTuning.auto_brute_force_max_words`, `SearchTuning.auto_free_work`, `SearchTuning.auto_probe_work`, `SearchTuning.connected_cluster_state_evaluations`
      -
-     - `Choosing a method <../../src/qldpc/codes/distance/problems.md#sec-choosing-a-method>`__ in ``problems.md`` of the distance package
+     -
    * - Estimating the work of searches of information sets, which chooses between their routes
      -
      - `BINOMIAL_CACHE_SIZE`
@@ -210,7 +210,7 @@ Routes and the names that control them
    * - Counts by the MacWilliams method
      - `SearchTuning.macwilliams_shared_walk_rank`, `SearchTuning.macwilliams_chunk_size`
      - `KRAWTCHOUK_CACHE_SIZE`
-     - `The MacWilliams method <../../src/qldpc/codes/distance/problems.md#sec-macwilliams>`__ in ``problems.md`` of the distance package
+     - `The number of logical operators of a given weight <../../src/qldpc/codes/distance/problems.md#sec-macwilliams>`__ in ``problems.md`` of the distance package
    * - Searches of the lightest Pauli errors by CSS weight on a CSS state, by the Brouwer-Zimmermann method
      - `SearchTuning.disjoint_random_column_orders`, and for costly queries `SearchTuning.coset_route_minimum_work`, `SearchTuning.max_information_sets`, `SearchTuning.overlapping_attempts_per_set`, `SearchTuning.coset_completion_block_bits`, and `SearchTuning.coset_completion_max_table_bytes`
      - `CSS_SEARCH_CACHE_SIZE`

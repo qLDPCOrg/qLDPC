@@ -73,9 +73,11 @@ def certify_bounded_fault_propagation(
     leaves only such an error can fail the bound.
 
     Costly parts of the search run on several threads, as many as the ``num_threads`` field of the
-    search tuning says, and the result does not depend on their number.  :doc:`/exact_search_tuning`
-    says how many threads a search uses by default, and how to cap them, as programs that run
-    certifications in several processes or threads at once should.
+    search tuning says, and the result does not depend on their number.  With ``T`` threads, up to
+    ``2 T - 1`` can be busy for a time, since a costly batch of residual-weight searches can start
+    threads of its own while other threads list faults.  :doc:`/exact_search_tuning` says how many
+    threads a search uses by default, and how to cap them, as programs that run certifications in
+    several processes or threads at once should.
 
     Args:
         state_prep_circuit: Noisy Stim Clifford circuit starting in Stim's all-zero state.
@@ -444,7 +446,7 @@ def _is_css_state(stabilizers: npt.NDArray[np.uint8]) -> bool:
     """Test whether a complete rank-n stabilizer space is CSS in the physical basis."""
     n = len(stabilizers)
     # The state is CSS exactly when the ranks of the X and Z parts of the rows sum to n (see
-    # ``fault_propagation.md#sec-checking-one-fault``).
+    # ``fault_propagation.md#sec-css-state``).
     ranks = [
         get_rank_packed(pack_bits(sector)) for sector in (stabilizers[:, :n], stabilizers[:, n:])
     ]
