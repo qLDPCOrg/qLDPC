@@ -645,8 +645,9 @@ class Group:
         disk.
 
         Raises:
-            ValueError: If no source provides the group, the user declines to install GUAVA, or the
-                pasted MAGMA output lists no permutations.
+            ValueError: If no source provides the group, GAP rejects the name, the pasted output
+                cannot be parsed, or GUAVA is declined or fails to install.
+            ModuleNotFoundError: If GUAVA is missing and GAP cannot be called to install it.
             EOFError: If a prompt needs input, but standard input is closed.
         """
         from qldpc.external import _groups  # avoid circular import
@@ -1175,7 +1176,7 @@ class SpecialLinearGroup(_MatrixGroup):
     The ``linear_rep`` argument chooses the points that members permute, which changes the degree of
     the group but not its lift:
 
-    - ``True`` (default): the nonzero vectors of ``F_q^d``.
+    - ``True`` (default): the nonzero vectors of ``F_q^d``, for ``dimension`` d over ``field`` F_q.
     - ``False``: the members of the group.
     """
 
@@ -1246,8 +1247,9 @@ class ProjectiveSpecialLinearGroup(_MatrixGroup):
     - ``False``: use conjugation, except over GF(2), where ``PSL(d, 2) = SL(d, 2)`` and the
       ``d``-dimensional representation is used.
 
-    A member lifts to the transpose of the matrix that represents it, which makes the lift a
-    homomorphism for SymPy's order of products (see ``SpecialLinearGroup``).
+    A member lifts to the transpose of the matrix that represents it, d × d or d² × d² as chosen
+    above, which makes the lift a homomorphism for SymPy's order of products (see
+    ``SpecialLinearGroup``).
     """
 
     def __init__(
@@ -1323,7 +1325,7 @@ class GeneralLinearGroup(_MatrixGroup):
     The ``linear_rep`` argument chooses the points that members permute, which changes the degree of
     the group but not its lift:
 
-    - ``True`` (default): the nonzero vectors of ``F_q^d``.
+    - ``True`` (default): the nonzero vectors of ``F_q^d``, for ``dimension`` d over ``field`` F_q.
     - ``False``: the members of the group.
     """
 
@@ -1388,8 +1390,9 @@ class ProjectiveGeneralLinearGroup(_MatrixGroup):
     - ``False``: use conjugation, except over GF(2), where the center is trivial and the
       ``d``-dimensional representation is used.
 
-    A member lifts to the transpose of the matrix that represents it, which makes the lift a
-    homomorphism for SymPy's order of products (see ``SpecialLinearGroup``).
+    A member lifts to the transpose of the matrix that represents it, d × d or d² × d² as chosen
+    above, which makes the lift a homomorphism for SymPy's order of products (see
+    ``SpecialLinearGroup``).
     """
 
     def __init__(

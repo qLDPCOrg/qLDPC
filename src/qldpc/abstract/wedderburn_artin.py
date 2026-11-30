@@ -59,7 +59,7 @@ class WedderburnArtinTransformer:
     Args:
         ring: A semisimple group algebra.
         seed: A random number generator, or a seed for one, for the random choices of the bases of
-            the components.  If None (the default), the bases differ from run to run.
+            the components.  If None (the default), the bases may differ from run to run.
         skip_validation: If True, skip checking the primitive central idempotents of the ring (see
             WedderburnArtinComponentTransformer).
     """
@@ -981,6 +981,16 @@ def _check_semisimple_group_algebra(ring: Ring) -> GroupRing:
     The Wedderburn-Artin decomposition is implemented only for group algebras, so any other ring
     raises a NotImplementedError, and a group algebra that is not semisimple raises a ValueError.
     """
+    # Supporting any semisimple ring would replace each use of the group of a group algebra in this
+    # module and in GroupRing.get_primitive_central_idempotents.  Primitive central idempotents come
+    # from splitting the subalgebra of central members z with z^q = z, where q is the order of the
+    # field.  This subalgebra, which sums over F_q-conjugacy classes of the group span, could
+    # instead be found as the kernel of z -> z^q - z on the center.  The center comes from adjoint
+    # lifts of group members, and could instead consist of the members that commute with the
+    # generators of the ring.  Coefficients in simple components come from a trace over the group,
+    # which a linear solve in the basis of each component could replace, since a trace form on
+    # M_n(F) vanishes on the identity if the characteristic divides n.  Semisimplicity follows from
+    # Maschke's theorem, and would instead need the Jacobson radical.
     if not isinstance(ring, GroupRing):
         raise NotImplementedError(
             f"The Wedderburn-Artin decomposition is implemented only for group algebras, not {ring}"
