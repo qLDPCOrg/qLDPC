@@ -35,29 +35,24 @@ def evaluate_logical_ops(
     last ``k`` rows are Z-type operators, with X-type operator ``j`` anticommuting with Z-type
     operator ``j`` and commuting with all others.
 
-    For a subsystem code, these conditions apply to logical classes, since the gauge parts of
-    dressed operators can change whether they commute.  To check a basis for
-    :meth:`qldpc.codes.CSSCode.set_logical_ops`, which accepts only bare operators, pass
-    ``logicals="bare"``.  Bare operators pair up physically exactly when their classes do.
-
-    For a basis of one Pauli type, use :meth:`LogicalOpsMetrics.from_ops`.
+    For dressed operators of a subsystem code, these conditions apply to logical classes, since the
+    gauge parts of the operators can change whether they commute.
+    :meth:`qldpc.codes.CSSCode.set_logical_ops` accepts only bare operators, so check a basis for it
+    with ``logicals="bare"``.
 
     Args:
         code: A binary CSS code, which may be a subsystem code.
         logical_ops: The basis to evaluate.  Defaults to the code's own logical operators.
-        logicals: For a subsystem code, ``"dressed"`` (the default) accepts logical operators that
-            commute with the stabilizers, while ``"bare"`` requires them to commute with every gauge
-            operator.  The two are the same for a stabilizer code.
+        logicals: Whether to accept ``"dressed"`` (the default) or only ``"bare"`` logical
+            operators, which differ only for a subsystem code.
 
     Returns:
         The metrics of the X-type and Z-type operators.
 
     Raises:
         TypeError: If ``code`` is not a CSS code.
-        ValueError: If ``code`` is not binary, or ``logicals`` is invalid.  Also if ``logical_ops``
-            has the wrong shape, has entries other than 0 and 1, is, or is a list or tuple that
-            contains, a ``galois`` array over a field other than GF(2), or is not a basis as
-            described above.
+        ValueError: If ``code`` is not binary, if ``logicals`` is invalid, or if ``logical_ops`` is
+            not a binary matrix with shape ``(2k, 2n)`` or not a basis as described above.
     """
     sector_x = get_sector(code, Pauli.X, logicals)
     sector_z = get_sector(code, Pauli.Z, logicals)
@@ -110,9 +105,6 @@ class LogicalBasisMetrics:
 class LogicalOpsMetrics:
     """The weights of logical operators of one Pauli type, and the qubits that they share.
 
-    Operators that share no qubits can, for example, be measured by lattice surgery at the same
-    time, so low loads and few overlapping pairs make for more parallel logical operations.
-
     Attributes:
         loads: The number of operators that act on each qubit.
         overlaps: The number of qubits that each pair of operators share, as a symmetric matrix
@@ -133,28 +125,22 @@ class LogicalOpsMetrics:
     ) -> LogicalOpsMetrics:
         """Check a basis of logical operators of one Pauli type, and measure weights and overlaps.
 
-        For a complete basis, with operators of both Pauli types, use
-        :func:`~qldpc.experimental.logical_bases.evaluate_logical_ops`.
-
         Args:
             code: A binary CSS code, which may be a subsystem code.
             pauli: The Pauli type of the operators.
             logical_ops: The basis to evaluate, with shape ``(k, n)``.  Defaults to the code's own
                 logical operators of this type.
-            logicals: For a subsystem code, ``"dressed"`` (the default) accepts logical operators
-                that commute with the stabilizers, while ``"bare"`` requires them to commute with
-                every gauge operator.  The two are the same for a stabilizer code.
+            logicals: ``"dressed"`` (the default) or ``"bare"``, as in
+                :func:`~qldpc.experimental.logical_bases.evaluate_logical_ops`.
 
         Returns:
             The metrics of the operators.
 
         Raises:
             TypeError: If ``code`` is not a CSS code.
-            ValueError: If ``code`` is not binary, or ``pauli`` or ``logicals`` is invalid.  Also if
-                ``logical_ops`` has the wrong shape, has entries other than 0 and 1, is, or is a
-                list or tuple that contains, a ``galois`` array over a field other than GF(2), does
-                not consist of logical operators of this type, or does not have independent logical
-                classes.
+            ValueError: If ``code`` is not binary, if ``pauli`` or ``logicals`` is invalid, or if
+                ``logical_ops`` is not a binary matrix with shape ``(k, n)``, does not consist of
+                logical operators of this type, or does not have independent logical classes.
         """
         sector = get_sector(code, pauli, logicals)
         ops = code.get_logical_ops(pauli) if logical_ops is None else logical_ops

@@ -28,24 +28,17 @@ def get_lightest_logical_basis(
 ) -> LightestLogicalBasis:
     """A basis of logical operators of one Pauli type whose weights are as small as possible.
 
-    The weights of this basis are the successive minima of the logical operators of this type: the
-    ``i``-th weight is the smallest ``w`` for which ``i`` operators of weight at most ``w`` have
-    independent logical classes.  Logical classes form a matroid, so a greedy search finds these
-    weights exactly, by repeatedly adding a lightest operator whose class is independent of the
-    classes of those already chosen.
-
-    The weights come from exact distance searches (see :mod:`qldpc.codes.distance`), whose cost
-    generally grows exponentially with the weight.  Among operators of the lightest weight, the
-    choice ignores how many qubits each shares with the operators already chosen;
-    :attr:`LightestLogicalBasis.metrics` measures these overlaps.  Results are cached on disk with
-    :mod:`qldpc.cache` under the name ``"lightest_logical_basis_v1"``.
+    The ``i``-th weight of this basis is the smallest ``w`` for which ``i`` operators of weight at
+    most ``w`` have independent logical classes.  Logical classes form a matroid, so a greedy choice
+    of lightest operators with independent classes finds these weights exactly.  The weights come
+    from exact distance searches, whose cost generally grows exponentially with the weight.  Results
+    are cached on disk with :mod:`qldpc.cache` under the name ``"lightest_logical_basis_v1"``.
 
     Args:
         code: A binary CSS code, which may be a subsystem code.
         pauli: The Pauli type of the logical operators.
-        logicals: For a subsystem code, ``"dressed"`` (the default) uses logical operators that
-            commute with the stabilizers, while ``"bare"`` uses those that commute with every gauge
-            operator.  The two are the same for a stabilizer code.
+        logicals: ``"dressed"`` (the default) or ``"bare"``, as in
+            :func:`~qldpc.experimental.logical_bases.evaluate_logical_ops`.
 
     Returns:
         The basis, with its weights.
@@ -65,14 +58,9 @@ class LightestLogicalBasis:
     """A basis of logical operators of one Pauli type whose weights are as small as possible.
 
     Its operators are in nondecreasing order of weight.  Sorted in nondecreasing order, the weights
-    of any basis of the same Pauli type are at least ``weights``, entry by entry, so no such basis
-    has a smaller maximum weight or total weight.  For a subsystem code, the bounds cover bases of
-    the same kind, dressed or bare, as the ``logicals`` passed to
-    :func:`~qldpc.experimental.logical_bases.get_lightest_logical_basis`.
-
-    These bounds hold for each Pauli type separately.  The X-type and Z-type operators of a complete
-    basis must also pair up, as :func:`~qldpc.experimental.logical_bases.evaluate_logical_ops`
-    describes, so a complete basis may not reach the bounds of both types at once.
+    of any basis of the same Pauli type and kind, dressed or bare, are at least ``weights``, entry
+    by entry, so no such basis has a smaller maximum weight or total weight.  A complete basis,
+    whose X-type and Z-type operators must pair up, may not reach the bounds of both types at once.
 
     Attributes:
         logical_ops: The operators, with shape ``(k, n)``.
@@ -108,11 +96,7 @@ class LightestLogicalBasis:
     def load_lower_bound(self) -> int:
         """A lower bound on the ``max_load`` of every basis of the same Pauli type and kind.
 
-        ``max_load`` is the largest number of operators that act on one qubit, as in
-        :class:`~qldpc.experimental.logical_bases.LogicalOpsMetrics`.
-
-        The operators of a basis have total weight at least ``total_weight``, spread over ``n``
-        qubits, so some qubit is acted on by at least ``ceil(total_weight / n)`` of them.
+        Every such basis has total weight at least ``total_weight``, spread over ``n`` qubits.
         """
         num_qubits = self.logical_ops.shape[1]
         return math.ceil(self.total_weight / num_qubits) if num_qubits else 0
@@ -181,8 +165,7 @@ def _get_min_weight_word(
     Delete blocks of qubits, keeping each deletion that leaves a word of weight ``weight`` on the
     remaining qubits, and halve the block size when no block can be deleted.  While more than
     ``weight`` qubits remain, some qubit lies outside such a word and can be deleted, so the loop
-    ends with exactly the support of one such word.  Each probe is a search limited to ``weight`` in
-    a smaller code, which is typically no harder than finding the weight.
+    ends with exactly the support of one such word.
 
     ``weight`` must be the minimum weight; a larger one gives a wrong result.
     """

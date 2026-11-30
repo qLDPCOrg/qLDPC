@@ -15,54 +15,30 @@ preparation of a fixed state.  Specifically, the circuit consists of three conse
 In such a circuit, an error propagates to the measurements through unitary gates alone, and
 post-selection on measurement records is a projection at the end of the circuit.
 
-The following passes rewrite a circuit into this form, using the principle of deferred measurement
-(Nielsen and Chuang, *Quantum Computation and Quantum Information*, Section 4.4).
-``to_deferred_measurement_form`` runs the passes in order:
-
-1. ``split_measure_resets`` replaces each measure-reset by a measurement and a reset.
-2. ``defer_resets`` defers each reset by swapping in a fresh ancilla qubit, prepared in the reset
-   state and never measured, so that the reset qubit keeps its index.
-3. ``defer_measurements`` moves all measurements to the end of the circuit.  A measurement whose
-   qubits are used later is first copied onto a fresh ancilla qubit, which is measured at the end.
-4. ``simplify_measurements`` turns each of the measurements at the end into an ``M`` measurement
-   of one qubit, without readout error or inversion, and puts the gates that it adds before the
-   final block of measurements.
-
-The function ``is_in_deferred_measurement_form`` checks whether a circuit is in this form.
+``to_deferred_measurement_form`` rewrites a circuit into this form by the principle of deferred
+measurement (Nielsen and Chuang, *Quantum Computation and Quantum Information*, Section 4.4).  It
+runs the passes ``split_measure_resets``, ``defer_resets``, ``defer_measurements``, and
+``simplify_measurements`` in order.
 
 Each pass preserves the probability of every string of measurement records, and, conditioned on
 those records, the state of the qubits of its input that the pass does not measure or reset;
 ``simplify_measurements`` changes the states of measured qubits after their measurements.  In
 particular, each pass preserves the detector error model of a Clifford circuit, and detectors and
-observables keep their meaning, since the passes keep the order of measurement records.
+observables keep their meaning, since the passes keep the order of measurement records.  No pass
+depends on which unitary gates a circuit applies, so the passes also apply to non-Clifford
+circuits, such as those of the tsim simulator, which encodes T gates as tagged instructions.
+Instructions keep their tags, and the gates that the passes add are untagged.
 
-All passes except ``split_measure_resets`` drop ``TICK``, ``QUBIT_COORDS``, and ``SHIFT_COORDS``,
-since deferral discards the layout in time and space that these annotations describe.  Detectors
-keep their coordinates, in absolute form.  Fresh ancilla qubits get indices after those of the
-input circuit.
+All passes except ``split_measure_resets``:
 
-Instructions keep their tags, and the gates that the passes add are untagged.  No pass depends on
-which unitary gates a circuit applies, so the passes also apply to the Clifford+T circuits of the
-tsim simulator, which encodes T gates in stim circuits as tagged instructions (``S[T]``,
-``SPP[T]``).
-
-All passes except ``split_measure_resets`` reject circuits with classically controlled gates,
-heralded noise, ``MPAD``, ``ELSE_CORRELATED_ERROR``, or measurements of Pauli products that repeat
-a qubit, such as ``MPP X0*Z0``.
+- drop ``TICK``, ``QUBIT_COORDS``, and ``SHIFT_COORDS``, and write the coordinates of detectors in
+  absolute form;
+- give fresh ancilla qubits indices after those of the input circuit, and raise a ValueError if an
+  index would exceed stim's largest qubit index, ``2**24 - 1``;
+- raise a ValueError for classically controlled gates, heralded noise, ``MPAD``,
+  ``ELSE_CORRELATED_ERROR``, and measurements of Pauli products that repeat a qubit, such as
+  ``MPP X0*Z0``.
 """
-
-# Graduation plan: once the API of this module settles, it moves to
-# qldpc.circuits.transforms.deferred_measurement, as follows.
-#
-# 1. Move this module and its test file to qldpc/circuits/transforms/, and move the seeded rng
-#    fixture that the tests use from qldpc/experimental/circuits/conftest.py into
-#    qldpc/circuits/conftest.py.
-# 2. Re-export all six public functions from qldpc.circuits.transforms, and re-export
-#    to_deferred_measurement_form and is_in_deferred_measurement_form from qldpc.circuits.
-# 3. Remove the module from qldpc.experimental.circuits.transforms, and remove that subpackage if
-#    it is then empty; experimental modules need no deprecation shims.
-# 4. Mention deferred-measurement form in the description of qldpc.circuits in
-#    docs/source/library_map.rst.
 
 from __future__ import annotations
 
@@ -107,9 +83,7 @@ def to_deferred_measurement_form(circuit: stim.Circuit) -> stim.Circuit:
     only annotations address.
 
     Raises:
-        ValueError: If the circuit has an unsupported instruction or a measurement of a Pauli
-            product that repeats a qubit, or would need a fresh ancilla qubit beyond stim's largest
-            qubit index, ``2**24 - 1``.
+        ValueError: If the circuit is unsupported, as the module docstring describes.
     """
     # Run the four passes on lists of instructions.  Each pass numbers its fresh ancilla qubits from
     # the number of qubits of the input circuit or the number of qubits after the previous passes,
@@ -132,10 +106,7 @@ def is_in_deferred_measurement_form(circuit: stim.Circuit) -> bool:
         return False
 
     # Walk through the flattened circuit, tracking which of the three parts of the form the current
-    # instruction belongs to.  Gates, noise, and Pauli-target observables may appear only in the
-    # body.  M measurements form the second part: they must be noiseless, uninverted, and of qubits
-    # that no earlier measurement measured.  Detectors and record-target observables form the third
-    # part.  Any other instruction, such as a reset or another kind of measurement, breaks the form.
+    # instruction belongs to.
     part = 1
     measured: set[int] = set()
     for instruction in circuit.flattened():
@@ -196,9 +167,7 @@ def defer_resets(circuit: stim.Circuit) -> stim.Circuit:
     Measure-resets are split first (see ``split_measure_resets``).
 
     Raises:
-        ValueError: If the circuit has an unsupported instruction or a measurement of a Pauli
-            product that repeats a qubit, or would need a fresh ancilla qubit beyond stim's largest
-            qubit index, ``2**24 - 1``.
+        ValueError: If the circuit is unsupported, as the module docstring describes.
     """
     return _get_circuit(
         _defer_resets(_split_measure_resets(_get_instructions(circuit)), circuit.num_qubits)
@@ -215,9 +184,8 @@ def defer_measurements(circuit: stim.Circuit) -> stim.Circuit:
     the Pauli targets of observables stay in place.
 
     Raises:
-        ValueError: If the circuit has a reset, an unsupported instruction, or a measurement of a
-            Pauli product that repeats a qubit, or would need a fresh ancilla qubit beyond stim's
-            largest qubit index, ``2**24 - 1``.
+        ValueError: If the circuit has a reset, or is unsupported, as the module docstring
+            describes.
     """
     return _get_circuit(_defer_measurements(_get_instructions(circuit), circuit.num_qubits))
 
@@ -226,24 +194,15 @@ def simplify_measurements(circuit: stim.Circuit) -> stim.Circuit:
     """Turn terminal measurements into noiseless ``M`` measurements of single qubits at the end.
 
     Every measurement must be terminal: no later instruction may address its qubits, including Pauli
-    targets of observables.  Each measurement becomes gates in its place and an ``M`` measurement of
-    one qubit at the end of the circuit.  A measurement in the X or Y basis becomes a basis change,
-    and a measurement of a Pauli product, such as ``MPP`` or ``MXX``, is copied onto a fresh ancilla
-    qubit by CX gates, which is measured instead.  An inverted target becomes a Pauli gate that
-    flips the outcome, and a readout error with probability ``p`` becomes an ``X_ERROR(p)`` on the
-    measured qubit.  The added gates affect only the states of measured qubits after their
-    measurements.  Removing an inversion can change stim's reference sign of an observable whose
-    Pauli targets make it deterministic, since that sign ignores Pauli targets, but not the value of
-    the observable.
-
-    The ``M`` measurements at the end keep the order of their records, and are followed by the
-    detectors and record-target observables; the Pauli targets of observables stay in place.  The
-    result is therefore in deferred-measurement form if the circuit has no resets.
+    targets of observables.  Each measurement becomes gates in its place, which may use a fresh
+    ancilla qubit, and an ``M`` measurement of one qubit at the end of the circuit, in the order of
+    the records.  The result is in deferred-measurement form if the circuit has no resets.  Removing
+    an inversion can change stim's reference sign of an observable whose Pauli targets make it
+    deterministic, since that sign ignores Pauli targets, but not the value of the observable.
 
     Raises:
-        ValueError: If a measurement is not terminal, the circuit has an unsupported instruction or
-            a measurement of a Pauli product that repeats a qubit, or a fresh ancilla qubit would be
-            beyond stim's largest qubit index, ``2**24 - 1``.
+        ValueError: If a measurement is not terminal, or the circuit is unsupported, as the module
+            docstring describes.
     """
     return _get_circuit(_simplify_measurements(_get_instructions(circuit), circuit.num_qubits))
 
@@ -296,12 +255,9 @@ def _defer_resets(
             instruction = instruction._replace(groups=groups)
         kept.append(instruction)
 
-    # Replace each reset by the preparation of the +1 eigenstate of its basis, tracking the qubits
-    # that earlier instructions have acted on (all instructions but detectors and observables, which
-    # only read records or the state).  A qubit that nothing has acted on is still in |0>, so the
-    # preparation acts on the reset qubit directly.  For any other qubit, the preparation acts on a
-    # fresh ancilla qubit, which a swap then moves into the reset qubit, so that the old state of
-    # the reset qubit is discarded on the ancilla.  All other instructions stay unchanged.
+    # Replace each reset by the preparation of the +1 eigenstate of its basis: on the reset qubit if
+    # nothing has acted on it, and otherwise on a fresh ancilla qubit that a swap moves into it.
+    # Detectors and observables only read records or the state, so they do not act on qubits.
     result = []
     touched: set[int] = set()
     for instruction in kept:
@@ -372,11 +328,7 @@ def _simplify_measurements(
             )
 
     # Replace each measurement, in place, by gates and a noiseless M measurement of one qubit that
-    # holds the measured value.  A measurement of one qubit rotates that qubit into the Z basis,
-    # after a Pauli gate that flips the outcome if the measurement is inverted.  A measurement of a
-    # Pauli product copies its value onto a fresh ancilla qubit, followed by an X gate if the
-    # measurement is inverted.  A readout error becomes an X error before the M measurement, which
-    # keeps the tag.  All other instructions stay unchanged.
+    # holds the measured value, with an X error for a readout error.
     result = []
     for instruction in instructions:
         name = instruction.name
@@ -686,9 +638,8 @@ def _get_instructions(circuit: stim.Circuit) -> list[_CircuitInstruction]:
     splitting each measurement or reset into one instruction per group of targets lets each
     instruction measure or reset each qubit at most once.
     """
-    # Convert each stim instruction into Python objects, keeping stim's groups of targets, and split
-    # measurements and resets into one instruction per group of targets, so that each measurement
-    # has one record.
+    # Convert each stim instruction into Python objects, splitting measurements and resets into one
+    # instruction per group of targets.
     instructions = []
     for instruction in circuit.flattened():
         name = instruction.name

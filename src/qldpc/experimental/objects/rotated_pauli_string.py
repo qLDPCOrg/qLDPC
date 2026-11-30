@@ -1,47 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Pauli strings followed by layers of π/2 and π/4 Pauli rotations.
-
-``RotatedPauliString`` represents a Clifford+T operator, up to a global phase, as a Pauli string
-followed by a layer of π/2 Pauli rotations and a layer of π/4 Pauli rotations.  Pauli strings
-conjugated by Clifford+T unitaries are the main example.  Products and adjoints keep this form,
-since a Clifford operator ``C`` moves past a π/4 rotation by conjugating its axis:
-``C R_{π/4}(t) = R_{π/4}(C t C†) C``.  The Pauli string and axes are stored bit-packed, so
-operations cost time polynomial in the numbers of qubits and rotations, rather than in the size of
-a matrix.
-
-The rotation by an angle ``θ`` about a Hermitian Pauli string ``a`` is ``R_θ(a) = exp(-iθ a/2)``.
-Up to global phases:
-
-- ``R_{π/2}(Z) = exp(-iπ Z/4)`` is the S gate, and ``R_{π/2}(a)`` is stim's generalized S gate
-  ``SPP a``;
-- ``R_{π/4}(Z) = exp(-iπ Z/8)`` is the T gate.
-
-The rotations satisfy:
-
-- ``R_{π/4}(a)² = R_{π/2}(a)`` and ``R_{π/4}(a) R_{π/4}(-a) = I``;
-- ``R_{π/2}(a) b R_{π/2}(a)† = -i a b`` for a Pauli string ``b`` that anticommutes with ``a``.
-
-Conjugating a Pauli string ``P`` by a Clifford gate gives another Pauli string, but conjugating it
-by a π/4 rotation ``R_{π/4}(a)`` gives the Clifford operator ``R_{π/2}(a) P`` if ``P`` anticommutes
-with ``a``.  π/4 rotations do not map Clifford operators to Clifford operators, however, so an
-error that passes several π/4 rotations can become non-Clifford.  For example, an ``X`` error
-followed by ``T``, ``H``, and ``T`` gates becomes ``(X - Y)/2 + Z/√2``.
-``RotatedPauliString.after`` and ``RotatedPauliString.before`` propagate operators through
-Clifford+T circuits.  Each π/4 rotation that an operator passes adds at most two π/4 rotations to
-it, and none if the axis of the rotation commutes with the core and every axis of the operator.
-"""
-
-# Graduation plan: once the API of this module settles, it moves to qldpc.objects, as follows.
-#
-# 1. Move this module, _packed_circuits.py, _packed_paulis.py, _symplectic.py, their test files,
-#    and the fixtures and helpers of qldpc/experimental/objects/conftest.py into qldpc/objects/.
-#    Their tests also use the circuit helpers of qldpc/experimental/conftest.py, which move into
-#    qldpc/objects/conftest.py.
-# 2. Re-export RotatedPauliString from qldpc.objects, and remove qldpc.experimental.objects;
-#    experimental modules need no deprecation shims.
-# 3. Mention RotatedPauliString in the description of qldpc.objects in docs/source/library_map.rst,
-#    and update the Clifford+T bullet in docs/source/contributing/standards/implementation.rst.
+"""Pauli strings followed by layers of π/2 and π/4 Pauli rotations."""
 
 from __future__ import annotations
 
@@ -84,30 +43,23 @@ class RotatedPauliString:
     operators, and those without π/4 rotations (``k = 0``) are the Clifford operators.  Unlike a
     ``stim.PauliString``, a ``RotatedPauliString`` has no sign.
 
-    Objects are stored in a simplified form, which:
-
-    - drops π/4 rotations about the identity;
-    - merges π/4 rotations that can be brought next to each other: two about the same axis ``a``
-      become a π/2 rotation about ``a``, and two about ``a`` and ``-a`` cancel;
-    - puts the Clifford part ``R_{π/2}(s_j) ··· R_{π/2}(s_1) · P`` in a canonical form.
-
-    Equal objects represent operators that are equal up to a global phase.  The converse holds for
-    operators without π/4 rotations, whose simplified forms are canonical.  With π/4 rotations,
-    equal operators can be unequal objects: for example, the π/4 rotations about the 15 products of
-    ``Z`` operators on nonempty subsets of 4 qubits multiply to a global phase, but their simplified
-    form keeps all 15 rotations.
+    Objects are stored in a simplified form, which drops π/4 rotations about the identity, merges
+    π/4 rotations about ``±a`` that can be brought next to each other, and puts the Clifford part
+    ``R_{π/2}(s_j) ··· R_{π/2}(s_1) · P`` in a canonical form.  Equal objects represent operators
+    that are equal up to a global phase.  The converse holds for operators without π/4 rotations,
+    but with π/4 rotations, equal operators can be unequal objects.
 
     Stim does not support T gates, so the circuits that ``after``, ``before``, and ``to_circuit``
-    read and write are ``stim.Circuit`` objects in which, following tsim, T gates and other π/4
-    rotations are instructions with the tag ``T`` or a labeled tag ``T:<label>``.  Up to global
-    phases, ``S[T]`` and ``S_DAG[T]`` stand for the T gate ``R_{π/4}(Z)`` and its inverse on each
-    target qubit, and ``SPP[T]`` and ``SPP_DAG[T]`` stand for the rotation ``R_{π/4}(a)`` and its
-    inverse about each target Pauli product ``a``.  Stim itself ignores tags, so it simulates these
-    instructions as the Clifford gates ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``.  Circuits may
-    contain only unitary gates and annotations such as ``TICK``.  Classically controlled gates,
-    and other tags on ``I``, ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``, which tsim uses for other
-    rotations, are rejected, as is a T tag on any other gate; other tags on other gates are
-    ignored.  Users of tsim can pass the ``stim_circuit`` of a tsim circuit.
+    read and write are ``stim.Circuit`` objects in which, following tsim, π/4 rotations are
+    instructions with the tag ``T`` or ``T:<label>``.  Up to global phases, ``S[T]`` is the T gate
+    ``R_{π/4}(Z)`` on each target qubit, ``SPP[T]`` is the rotation ``R_{π/4}(a)`` about each target
+    Pauli product ``a``, and ``S_DAG[T]`` and ``SPP_DAG[T]`` are their inverses.  Stim ignores tags,
+    so it simulates these instructions as Clifford gates.  Circuits may contain
+    only unitary gates and annotations such as ``TICK``.  Classically controlled gates, Pauli
+    products that repeat a qubit, a T tag on any other gate, and other tags on ``I``, ``S``,
+    ``S_DAG``, ``SPP``, and ``SPP_DAG``, which tsim uses for other rotations, are rejected; other
+    tags on other gates are ignored.  Users of tsim
+    can pass the ``stim_circuit`` of a tsim circuit.
 
     Args:
         pauli: A Pauli string, whose sign does not matter.  Default: the identity on no qubits.
