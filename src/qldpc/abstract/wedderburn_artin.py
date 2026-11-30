@@ -60,6 +60,7 @@ class WedderburnArtinTransformer:
         ring: A semisimple group algebra.
         seed: A random number generator, or a seed for one, for the random choices of the bases of
             the components.  If None (the default), the bases may differ from run to run.
+            ``GroupRing.get_transformer`` instead uses the seed 0 by default.
         skip_validation: If True, skip checking the primitive central idempotents of the ring (see
             WedderburnArtinComponentTransformer).
     """
@@ -718,8 +719,8 @@ class WedderburnArtinComponentTransformer:
             4. Return the combined set of all idempotents found from decomposition at step 3.
 
         Returns:
-            - A matrix over ``GF(q)`` whose rows are the primitive idempotents that sum to e_start,
-              n of them for the PCI of S.
+            - A matrix over ``GF(q)`` whose rows are the coefficient vectors, of length ``|G|``, of
+              the primitive idempotents that sum to e_start, n of them for the PCI of S.
         """
         assert not self.ring.is_commutative  # this method should not have been called
         if idempotent_vec is None:
