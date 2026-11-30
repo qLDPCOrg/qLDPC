@@ -4,7 +4,7 @@
 It provides shared implementations and scientific conventions that researchers and their AI assistants can inspect, combine, and extend.
 
 Most code-level tools work over arbitrary finite fields.
-Circuit tools currently only support qubit codes.
+Circuit tools currently only support binary codes.
 
 <a name="sec-goals"></a>
 ## 🎯 Goals
@@ -21,7 +21,7 @@ Circuit tools currently only support qubit codes.
 ## ✨ A few things to try
 
 - **Code families.**
-  Construct surface, bivariate-bicycle, lifted-product, quantum Tanner, and many other code families.
+  Construct surface, toric, hypergraph-product, lifted-product, bivariate-bicycle, quantum Tanner, and many other code families, as well as classical codes such as Hamming and Reed-Muller codes.
 - **Distance calculations.**
   Compute exact distances of binary codes with an [optimized Brouwer-Zimmermann search](src/qldpc/codes/distance/brouwer_zimmermann.md) or a [connected-cluster search](src/qldpc/codes/distance/connected_cluster.md), which can be much faster on quantum codes with sparse checks.
   Bound code distance using [QDistRnd](https://arxiv.org/abs/2308.15140) or [`sqetch`](https://github.com/a7b/yarn/tree/main/sqetch).
@@ -32,6 +32,8 @@ Circuit tools currently only support qubit codes.
 - **Algebraic tools.**
   Work with finite groups, rings, and chain complexes, with optional GAP integration.
 
+The [example notebooks](https://qldpc.readthedocs.io/examples/index.html) cover (among other things) code construction, custom noise models, circuit-level logical error rates, and fault-tolerance certificates.
+
 ## 🚀 Quickstart
 
 ```python
@@ -39,7 +41,7 @@ from sympy.abc import x, y
 
 from qldpc import codes
 
-# The [[144, 12, 12]] bivariate bicycle "gross code".
+# The [[144, 12, 12]] bivariate bicycle "gross code", also codes.GrossCode().
 code = codes.BBCode({x: 12, y: 6}, x**3 + y + y**2, y**3 + x + x**2)
 
 print(code)
@@ -81,8 +83,9 @@ qLDPC requires Python 3.11 or later:
 python -m pip install qldpc
 ```
 
-See the [installation guide](docs/source/installation.rst) for optional tools and troubleshooting.
-For a development checkout, follow the [development installation instructions](docs/source/contributing/index.rst#development-installation).
+The standard installation includes the `ldpc` and `pymatching` decoders.
+See the [installation guide](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/installation.rst) for optional decoders, GAP integration, matrix automorphisms, and GPU distance estimation with `sqetch`.
+For a development checkout, follow the [development installation instructions](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/contributing/index.rst#development-installation).
 
 ## 🧭 Find your way around
 
@@ -93,7 +96,8 @@ For a development checkout, follow the [development installation instructions](d
 | Browse code families, functions, and exact signatures | [API reference](https://qldpc.readthedocs.io/autoapi/index.html) |
 | Construct and analyze a code | [qLDPC basics](https://qldpc.readthedocs.io/examples/basics.html) |
 | Estimate logical error rates | [Logical-error-rate examples](https://qldpc.readthedocs.io/examples/index.html#examples-logical-error-rates) |
-| Change or extend qLDPC safely | [Contributing guide](docs/source/contributing/index.rst) |
+| Build memory circuits or noise models | [Circuit examples](https://qldpc.readthedocs.io/examples/index.html) |
+| Change or extend qLDPC safely | [Contributing guide](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/contributing/index.rst) |
 
 ## ⚠️ Limitations and caveats
 
@@ -102,9 +106,10 @@ qLDPC is research software.
 - Circuits returned by `get_encoding_circuit` are not fault-tolerant.
   Fault-tolerant encoding is tracked in [issue #327](https://github.com/qLDPCOrg/qLDPC/issues/327).
 - Exact distance calculations, fault-tolerance certificates, and transversal-gate searches can take exponential time.
-- Features that use GAP may access the network or ask for input on the command line.
+  [Exact-search performance and tuning](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/exact_search_tuning.rst) suggests what to try when they are slow.
+- Features that use GAP may run GAP as a separate process, access the network, copy text to the clipboard, or ask on standard input, such as before installing a GAP package.
 - Code lookups such as `QuditCode.from_qecdb_id` access online resources and cache results on disk; pass `refresh=True` to fetch the latest data.
-- Everything under `qldpc.experimental` has an unstable public API and may change without deprecation.
+- Everything under `qldpc.experimental` has an unstable public API and may change without deprecation, so pin the qLDPC version if you depend on it.
   Lattice-surgery support in `qldpc.experimental.surgery` still awaits expert review, so validate its results independently.
 
 ## 📚 Documentation and support
@@ -112,7 +117,7 @@ qLDPC is research software.
 - [Documentation](https://qldpc.readthedocs.io/)
 - [Examples](https://github.com/qLDPCOrg/qLDPC/tree/main/examples)
 - [API reference](https://qldpc.readthedocs.io/autoapi/index.html)
-- [Contributing guide](docs/source/contributing/index.rst)
+- [Contributing guide](https://github.com/qLDPCOrg/qLDPC/blob/main/docs/source/contributing/index.rst)
 - [Issue tracker](https://github.com/qLDPCOrg/qLDPC/issues)
 
 Questions, feedback, and ideas are welcome through [GitHub issues](https://github.com/qLDPCOrg/qLDPC/issues/new) or by email at [mika.perlin@gmail.com](mailto:mika.perlin@gmail.com).

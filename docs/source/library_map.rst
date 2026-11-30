@@ -18,7 +18,7 @@ This page shows what each package of qLDPC does, how the packages connect, and w
    * - `qldpc.abstract <../../src/qldpc/abstract>`__
      - Groups and finite rings, with arrays and linear algebra over rings.
    * - `qldpc.objects <../../src/qldpc/objects>`__
-     - Pauli operators, Tanner graphs, and Cayley and chain complexes.
+     - Single-qudit Pauli operators, Tanner graphs, and Cayley and chain complexes.
    * - `qldpc.math <../../src/qldpc/math.py>`__
      - Pauli strings as vectors of their X and Z parts, and linear algebra over finite fields.
    * - `qldpc.external <../../src/qldpc/external>`__
@@ -30,6 +30,16 @@ This page shows what each package of qLDPC does, how the packages connect, and w
 
 Some code constructors take groups and rings from `qldpc.abstract <../../src/qldpc/abstract>`__, and some build complexes from `qldpc.objects <../../src/qldpc/objects>`__.
 Code-capacity estimates and some distance bounds use decoders from `qldpc.decoders <../../src/qldpc/decoders>`__.
-Circuit builders in `qldpc.circuits <../../src/qldpc/circuits>`__ make Stim circuits from qubit codes.
+Circuit builders in `qldpc.circuits <../../src/qldpc/circuits>`__ make Stim circuits from binary codes.
 `qldpc.decoders <../../src/qldpc/decoders>`__ decodes the detector error models of these circuits, directly or through Sinter.
-The `decoder guide <decoders/index.rst>`__ explains how to choose and use decoders, and the `logical-error-rate examples <examples/index.rst#examples-logical-error-rates>`__ show code-capacity and circuit-level workflows.
+Constructors that look up named or published data, such as `qldpc.codes.ClassicalCode.from_name`, `qldpc.codes.QuditCode.from_qecdb_id`, and `qldpc.abstract.Group.from_name`, get it through `qldpc.external <../../src/qldpc/external>`__, which may run GAP or download the data.
+Permutation automorphism groups of classical codes, which transversal-gate searches use, also come through it, and some distance bounds run GAP or ``sqetch`` through it.
+`qldpc.cache <../../src/qldpc/cache.py>`__ keeps the results of these lookups, and of some other slow computations, on disk.
+
+To read more:
+
+* `qLDPC basics <examples/basics.ipynb>`__ builds classical, CSS, and subsystem codes from matrices.
+* The `decoder guide <decoders/index.rst>`__ explains how to choose and use decoders.
+* The `logical-error-rate examples <examples/index.rst#examples-logical-error-rates>`__ show code-capacity and circuit-level workflows.
+* The other `examples <examples/index.rst>`__ cover noise models, transversal gates, lattice surgery, and more.
+* The `qldpc` API reference documents each class and function, with its conventions, limitations, and literature.

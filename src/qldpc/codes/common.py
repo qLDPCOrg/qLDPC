@@ -121,9 +121,13 @@ class AbstractCode(abc.ABC):
     with their field read from the first row.  Unlike finite-field arrays, such rows need an
     explicit field unless they are over ``F_2``.  The code keeps a copy of an array that it is
     given, so later changes to the array do not change the code.  Over a field whose order is not
-    prime, such as GF(4), matrix entries are field elements, not integers modulo the field order.
+    prime, such as GF(4), an integer entry names a field element by its ``galois`` integer
+    representation, and arithmetic is that of the field, not of integers modulo the field order: in
+    GF(4), 2 * 2 = 3.  So keep the field type of a matrix when transforming it.
 
-    A code-distance calculation returns a recorded distance without verifying it.  Call
+    Some built-in families and online lookups, such as :meth:`QuditCode.from_qecdb_id
+    <qldpc.codes.common.QuditCode.from_qecdb_id>`, record a distance known from their construction
+    or source.  A code-distance calculation returns a recorded distance without verifying it.  Call
     ``forget_distance`` first to discard recorded distances and bounds.
     """
 
