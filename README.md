@@ -41,7 +41,7 @@ from sympy.abc import x, y
 
 from qldpc import codes
 
-# the [[144, 12, 12]] bivariate bicycle "gross code", which codes.GrossCode() also builds
+# the [[144, 12, 12]] bivariate bicycle "gross code", also built by codes.GrossCode()
 code = codes.BBCode({x: 12, y: 6}, x**3 + y + y**2, y**3 + x + x**2)
 
 print(code)
