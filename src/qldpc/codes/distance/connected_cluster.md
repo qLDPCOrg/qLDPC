@@ -6,7 +6,7 @@
 The connected-cluster search computes the exact distance of a binary code from the Tanner graph of its parity checks.
 The code can be classical, CSS, or a qubit code that is not CSS, and a quantum code can be a subsystem code.
 The search is `method="connected_cluster"` of `get_distance_exact` on the code classes.
-The default, `method="auto"`, runs it for most distance searches of quantum codes and circuits, and may switch to Brouwer-Zimmermann (BZ, see [brouwer_zimmermann.md](brouwer_zimmermann.md)); the section "Choosing a method" of [problems.md](problems.md#sec-choosing-a-method) says when.
+The default, `method="auto"`, runs it for most distance searches of quantum codes and circuits, and may switch to Brouwer-Zimmermann (BZ, see [brouwer_zimmermann.md](brouwer_zimmermann.md)); the module docstring of `_auto.py` says when.
 The connected-cluster search also finds light vectors with a given syndrome for `CosetLeaderSearch`, which `certify_bounded_fault_propagation` uses.
 
 The search is the connected-cluster algorithm of Dumer, Kovalev, and Pryadko, and later works cite their 2017 paper for it (see the [references](#sec-references)).

@@ -3,14 +3,56 @@
 """The parts of ``method="auto"`` that compare the costs of exact distance searches.
 
 ``DistanceMethod`` in ``distances.py`` states the rule by which ``"auto"`` chooses the method of
-each search.  ``problems.md#sec-choosing-a-method`` explains the rule, why it keeps results exact,
-and its estimates.  This module holds the test of whether brute force is cheap,
-``is_cheap_to_enumerate``, and the search by cost, ``search_by_cost``: a connected-cluster search
-that switches to a Brouwer-Zimmermann (BZ) search once that is predicted to cost less.  The rule
-decides only from results that are the same on any number of threads, since both searches can run
-on several threads (``brouwer_zimmermann_code.md#sec-requirements`` and
-``connected_cluster.md#sec-requirements``).  The module also holds ``search_by_brouwer_zimmermann``,
-a BZ search of a ``BrouwerZimmermannProblem`` in the weights of its searched words.
+each search, and ``problems.md#sec-choosing-a-method`` explains why the choice keeps results exact.
+This module holds ``is_cheap_to_enumerate``, the test of whether brute force is cheap, and
+``search_by_cost``, a connected-cluster search that may switch to a Brouwer-Zimmermann (BZ) search.
+The rule aims to avoid a very slow method, not to find the fastest, and uses no fitted thresholds.
+
+``search_by_cost`` counts work in BZ candidate/set evaluations
+(``brouwer_zimmermann.md#sec-stopping-certificate``), a connected-cluster state counting as
+``connected_cluster_state_evaluations`` of them.  The expected work of a weight limit is the work
+spent so far plus the predicted work of that limit.
+
+- While the expected work of the next limit stays within ``auto_free_work``, the connected-cluster
+  search runs on, since below that the fixed costs that the estimates leave out dominate.  A first
+  limit that ``cutoff`` raises has no prediction, so it ends this free phase at once.
+- A probe then runs a BZ search by whole layers within ``auto_probe_work``.  If it finishes, its
+  result is the answer; otherwise its upper bound ``U`` caps the connected-cluster search.
+- Before each limit whose expected work exceeds ``auto_free_work``, starting with the one that
+  ended the free phase, the search switches to a BZ search with the full tuning and the upper bound
+  ``U`` if its spent and projected work to certify the level of that limit, one weight divisor
+  above it, exceeds the estimated work of BZ.  Otherwise it switches if its projected work to reach
+  ``U`` exceeds that of BZ, but only while its states grow faster per unit of weight than BZ's
+  would, since that projection extrapolates the growth.  It can switch only once it has measured
+  that growth, which takes two limits without a witness.
+
+The estimates are crude, and their errors push the choice both ways.  The cost model of
+``_BrouwerZimmermannCosts`` can count too few layers and supports, but it leaves out completion
+tables, so it can overestimate a hard BZ search.  The projection to ``U`` counts half of the states
+of the limit at ``U``, which a search capped by ``U`` never reaches, so it overestimates the
+connected-cluster work.  A refinement that removes one of these overestimates should remove the
+other.  The known ways for the rule to lose are these:
+
+- A classical code whose checks are sparse enough for a connected-cluster search to be much faster
+  takes BZ, and so does one of high relative distance whose space exceeds
+  ``auto_brute_force_max_words``, on which enumerating can be faster.
+- A quantum code on which BZ is much faster pays for the connected-cluster search up to the switch,
+  the probe, and a BZ search that starts again.
+- A quantum code on which the connected-cluster search would win switches if the estimates make BZ
+  look cheaper than it is, as when a basis has columns that its information sets cannot cover
+  evenly.
+- A search whose cutoff is within about two weight divisors of the distance may never switch, and
+  then pays for the whole connected-cluster search unless its probe finishes.
+
+The rule decides only from results that are the same on any number of threads, since both searches
+can run on several threads (``brouwer_zimmermann_code.md#sec-requirements`` and
+``connected_cluster.md#sec-requirements``), and a refinement must too.  To check a refinement,
+record its choice and predicted cost for each code before timing it, time it on codes other than
+those it was designed on, against each method alone, and make sure that no choice is much slower
+than the one it replaces.
+
+The module also holds ``search_by_brouwer_zimmermann``, a BZ search of a
+``BrouwerZimmermannProblem`` in the weights of its searched words.
 """
 
 from __future__ import annotations
@@ -85,7 +127,7 @@ def search_by_cost(
     """The minimum distance across sectors, by a connected-cluster search that may switch to BZ.
 
     The function runs a connected-cluster search, probes with a BZ search, and may switch to one, as
-    ``problems.md#sec-choosing-a-method`` describes.  The sectors and other arguments, and the
+    the module docstring describes.  The sectors and other arguments, and the
     result, are those of ``get_distance_connected_cluster``.  ``brouwer_zimmermann_problem`` holds
     the same sectors, in the same order, for a BZ search.
 
@@ -164,8 +206,8 @@ class _BrouwerZimmermannCosts:
     divisor (``brouwer_zimmermann.md#sec-automorphism-certificate`` and
     ``brouwer_zimmermann.md#sec-weight-multiples``), and each of its search bases scans ``C(r, t)``
     supports in layer ``t``.  The estimates count the supports of one search basis per layer, as for
-    an automorphism family, and leave out completion tables.  ``problems.md#sec-choosing-a-method``
-    discusses the errors of these estimates.
+    an automorphism family, and leave out completion tables.  The module docstring discusses the
+    errors of these estimates.
     """
 
     def __init__(self, problem: BrouwerZimmermannProblem) -> None:
@@ -252,10 +294,10 @@ def _should_switch(
 ) -> bool:
     """Whether the connected-cluster search is predicted to cost more than a BZ search.
 
-    ``problems.md#sec-choosing-a-method`` explains the rule.  ``probe_bound`` must exceed the weight
-    limit of the next advance (``clusters.next_limit``).  ``search_by_cost`` ensures this: it lowers
-    the best weight of ``clusters`` to at most ``probe_bound``, and ``clusters`` finishes before its
-    next limit reaches its best weight.
+    The module docstring states the rule.  ``probe_bound`` must exceed the weight limit of the next
+    advance (``clusters.next_limit``).  ``search_by_cost`` ensures this: it lowers the best weight
+    of ``clusters`` to at most ``probe_bound``, and ``clusters`` finishes before its next limit
+    reaches its best weight.
     """
     index, max_weight = clusters.next_limit
     assert probe_bound > max_weight
