@@ -4,6 +4,7 @@
 
 import random
 
+import networkx as nx
 import numpy as np
 import pytest
 import stim
@@ -106,6 +107,19 @@ def test_syndrome_measurement_scheduling(code: codes.CSSCode) -> None:
         code.graph.edge_subgraph([edge]), circuits.QubitIDs.from_code(code), "smallest_last"
     )
     assert single_layer.num_ticks == 1
+
+
+def test_edge_coloring_subgraph_kwargs() -> None:
+    """EdgeColoring passes subgraph_kwargs, but not its own strategy, to get_syndrome_subgraphs."""
+    received = []
+
+    class Code(codes.SurfaceCode):
+        def get_syndrome_subgraphs(self, **kwargs: object) -> tuple[nx.DiGraph, ...]:
+            received.append(kwargs)
+            return super().get_syndrome_subgraphs()
+
+    circuits.EdgeColoring("largest_first", depth=2).get_circuit(Code(2))
+    assert received == [{"depth": 2}]
 
 
 def test_edge_coloring_xz_distance_tradeoff() -> None:

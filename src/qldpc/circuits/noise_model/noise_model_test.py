@@ -603,6 +603,12 @@ def test_immunity() -> None:
     dem = noise_model.noisy_circuit(circuit).detector_error_model()
     assert dem == stim.DetectorErrorModel("error(0.1) D0")
 
+    # in a noiseless REPEAT block, the qubits of its gates get no idle noise, even after their last
+    # gate
+    circuit = circuits.as_noiseless_circuit(stim.Circuit("H 0\nTICK\nH 1\nTICK\nH 1"))
+    noise_model = circuits.NoiseModel(idle_error=0.1, scheduler=circuits.TickScheduler())
+    assert noise_model.noisy_circuit(circuit) == circuit
+
     # circuits can be made immune to errors
     circuit = stim.Circuit("H 0\nCX 0 1\nS 2\nCZ 2 3\nSQRT_X 4")
     noiseless_circuit = circuits.as_noiseless_circuit(circuit)
