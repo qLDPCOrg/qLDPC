@@ -3,11 +3,18 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-This guide gives the arguments that the `distance` package answers its public problems exactly, wherever an answer rests on more than the correctness of a single search.
-It is for contributors who change how a problem is set up, reduced to searches, or assigned a method.
-It does not explain the searches themselves, or how the `distance` package estimates which method is faster.
+The `distance` package answers four problems exactly:
 
-## Distances
+- the distance of a code;
+- the distance of a vector from a classical code;
+- the lightest errors with a given syndrome;
+- the number of logical operators of a given weight.
+
+It reduces each to searches for light words, which [brouwer_zimmermann.md](brouwer_zimmermann.md) and [connected_cluster.md](connected_cluster.md) prove exact.
+This guide argues that each reduction, and the automatic choice of a method, keeps the answer exact.
+It is for contributors who change how a problem is reduced to searches or which method solves it.
+
+## The distance of a code
 
 <a name="sec-choosing-a-method"></a>
 ### Choosing a method
@@ -28,13 +35,13 @@ If a qubit permutation swaps the row spaces of the X-type and Z-type gauge gener
 Brute force never looks, so that it checks the other methods independently.
 
 <a name="sec-vector-distance"></a>
-### The distance of a vector from a code
+## The distance of a vector from a classical code
 
 For a vector `v` not in a binary classical code `C`, the distance of `v` from `C` is the least weight in the coset `v + C`.
 A distance search whose only generator is `v`, and whose excluded words are those of `C`, searches the words spanned by `v` and `C` outside `C`, which over GF(2) are exactly the words of `v + C`.
 
 <a name="sec-coset-leader-search"></a>
-## The coset-leader search
+## The lightest errors with a given syndrome
 
 `CosetLeaderSearch` weighs an error by its physical weight or by its CSS weight `max(|x|, |z|)`, for an error with X part `x` and Z part `z`.
 On a CSS state, whose pure-X and pure-Z stabilizers generate its stabilizer group (exactly when their dimensions add up to `n`, since they meet only in the identity), two classical searches on `n` columns answer a query by CSS weight:
@@ -44,7 +51,7 @@ On a CSS state, whose pure-X and pure-Z stabilizers generate its stabilizer grou
 - `get_min_weights` searches the Z part of an error only if its X part is within `max_weight`, with the weight of the X part as the floor of that search, at or below which any word ends it, since a Z part no heavier than the X part leaves the CSS weight that of the X part, and an X part above `max_weight` already puts the error above it.
 
 <a name="sec-macwilliams"></a>
-## The MacWilliams method
+## The number of logical operators of a given weight
 
 For a CSS code on `n` qubits with checks `H_X` and `H_Z`, let `r = rank(H_Z)`.
 `method="macwilliams"` of [_counting/macwilliams.py](_counting/macwilliams.py) counts from the weight distributions `A_X` of `row(H_X)` and `A_Z` of `row(H_Z)`.
@@ -62,4 +69,4 @@ Since `|K_w(j)| ≤ binom(n, w)` and `A_Z` sums to `2^r`, no term, partial sum, 
 <a name="sec-references"></a>
 ## References
 
-- J. MacWilliams, "A theorem on the distribution of weights in a systematic code," *Bell System Technical Journal* 42(1), 79-94, 1963 ([doi:10.1002/j.1538-7305.1963.tb04003.x](https://doi.org/10.1002/j.1538-7305.1963.tb04003.x)): the MacWilliams identity of [The MacWilliams method](#sec-macwilliams).
+- J. MacWilliams, "A theorem on the distribution of weights in a systematic code," *Bell System Technical Journal* 42(1), 79-94, 1963 ([doi:10.1002/j.1538-7305.1963.tb04003.x](https://doi.org/10.1002/j.1538-7305.1963.tb04003.x)): the MacWilliams identity of [The number of logical operators of a given weight](#sec-macwilliams).

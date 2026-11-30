@@ -210,7 +210,7 @@ Routes and the names that control them
    * - Counts by the MacWilliams method
      - `SearchTuning.macwilliams_shared_walk_rank`, `SearchTuning.macwilliams_chunk_size`
      - `KRAWTCHOUK_CACHE_SIZE`
-     - `The MacWilliams method <../../src/qldpc/codes/distance/problems.md#sec-macwilliams>`__ in ``problems.md`` of the distance package
+     - `The number of logical operators of a given weight <../../src/qldpc/codes/distance/problems.md#sec-macwilliams>`__ in ``problems.md`` of the distance package
    * - Searches of the lightest Pauli errors by CSS weight on a CSS state, by the Brouwer-Zimmermann method
      - `SearchTuning.disjoint_random_column_orders`, and for costly queries `SearchTuning.coset_route_minimum_work`, `SearchTuning.max_information_sets`, `SearchTuning.overlapping_attempts_per_set`, `SearchTuning.coset_completion_block_bits`, and `SearchTuning.coset_completion_max_table_bytes`
      - `CSS_SEARCH_CACHE_SIZE`
