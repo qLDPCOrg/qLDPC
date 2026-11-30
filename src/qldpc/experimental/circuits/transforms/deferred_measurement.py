@@ -30,25 +30,29 @@ The following passes rewrite a circuit into this form, using the principle of de
 
 The function ``is_in_deferred_measurement_form`` checks whether a circuit is in this form.
 
-Each pass preserves the probability of every string of measurement records, and, conditioned on
-those records, the state of the qubits of its input that the pass does not measure or reset;
+Each pass preserves the probability of every string of measurement records.  Given those records, it
+also preserves the joint state of the qubits of its input that it does not measure or reset.  Only
 ``simplify_measurements`` changes the states of measured qubits after their measurements.  In
 particular, each pass preserves the detector error model of a Clifford circuit, and detectors and
 observables keep their meaning, since the passes keep the order of measurement records.
 
-All passes except ``split_measure_resets`` drop ``TICK``, ``QUBIT_COORDS``, and ``SHIFT_COORDS``,
-since deferral discards the layout in time and space that these annotations describe.  Detectors
-keep their coordinates, in absolute form.  Fresh ancilla qubits get indices after those of the
-input circuit.
+Every pass flattens the circuit, which unrolls ``REPEAT`` blocks, removes ``SHIFT_COORDS``, and
+writes the coordinates of detectors and of ``QUBIT_COORDS`` in absolute form.  All passes except
+``split_measure_resets`` also:
 
-Instructions keep their tags, and the gates that the passes add are untagged.  No pass depends on
-which unitary gates a circuit applies, so the passes also apply to the Clifford+T circuits of the
-tsim simulator, which encodes T gates in stim circuits as tagged instructions (``S[T]``,
-``SPP[T]``).
+- drop ``TICK`` and ``QUBIT_COORDS``, since deferral discards the layout in time and space that
+  these annotations describe;
+- give fresh ancilla qubits indices after those of the input circuit;
+- reject circuits with classically controlled gates, heralded noise, ``MPAD``,
+  ``ELSE_CORRELATED_ERROR``, or measurements of Pauli products that repeat a qubit, such as
+  ``MPP X0*Z0``.
 
-All passes except ``split_measure_resets`` reject circuits with classically controlled gates,
-heralded noise, ``MPAD``, ``ELSE_CORRELATED_ERROR``, or measurements of Pauli products that repeat
-a qubit, such as ``MPP X0*Z0``.
+Gates, noise, measurements, detectors, and observables keep their tags, as do the resets and
+annotations that a pass keeps.  The resets that ``split_measure_resets`` splits off from
+measure-resets, the gates that the passes add, and the X errors that replace readout errors are
+untagged.  No pass depends on which unitary gates a circuit applies, so the passes also apply to
+the Clifford+T circuits of the tsim simulator, which encodes T gates in stim circuits as tagged
+instructions (``S[T]``, ``SPP[T]``).
 """
 
 # Graduation plan: once the API of this module settles, it moves to
@@ -190,10 +194,10 @@ def defer_resets(circuit: stim.Circuit) -> stim.Circuit:
     """Defer each reset by swapping in a fresh ancilla qubit.
 
     A reset of a qubit that nothing has acted on yet becomes the gates that prepare the reset state.
-    A reset of any other qubit prepares that state on a fresh ancilla qubit and swaps it into the
-    reset qubit, whose previous state, with any error on it, moves to the ancilla, which nothing
-    acts on afterward.  Noise whose qubits are all reset next is removed, since the resets erase it.
-    Measure-resets are split first (see ``split_measure_resets``).
+    A reset of any other qubit prepares that state on a fresh ancilla qubit and swaps the two
+    qubits.  The previous state of the reset qubit, with any error on it, moves to the ancilla,
+    which nothing acts on afterward.  Noise whose qubits are all reset next is removed, since the
+    resets erase it.  Measure-resets are split first (see ``split_measure_resets``).
 
     Raises:
         ValueError: If the circuit has an unsupported instruction or a measurement of a Pauli

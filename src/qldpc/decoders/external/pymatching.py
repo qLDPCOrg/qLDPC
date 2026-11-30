@@ -142,11 +142,13 @@ def _get_matching_type() -> type[Matching]:
             def decode_errors_detailed(
                 matching: Any, syndrome: npt.NDArray[np.int_]
             ) -> ErrorDecodeResult:
+                """Decode one syndrome and report PyMatching's objective weight."""
                 return decode_errors_detailed_batch(matching, np.asarray(syndrome)[None, :])[0]
 
             def decode_errors_detailed_batch(
                 matching: Any, syndromes: npt.NDArray[np.int_]
             ) -> tuple[ErrorDecodeResult, ...]:
+                """Decode a batch and report PyMatching's objective weight for each syndrome."""
                 syndromes = np.asarray(syndromes)
                 if len(syndromes) == 0:
                     return ()

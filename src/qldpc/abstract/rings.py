@@ -1,11 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Module for abstract algebra: rings, group algebras, and their members.
-
-.. warning::
-    This module does not promise to be performant.  If you need to do heavy numerical abstract
-    algebra, you're probably better served by GAP or MAGMA (or maybe SageMath).
-"""
+"""Module for abstract algebra: rings, group algebras, and their members."""
 
 from __future__ import annotations
 
