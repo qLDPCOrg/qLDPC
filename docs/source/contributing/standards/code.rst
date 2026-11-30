@@ -22,6 +22,8 @@ Public API and private code
 * Public objects are defined in public modules; never re-export a private module's object as public API.
 * Everything under ``src/qldpc/experimental/`` is unstable, can change without a deprecation period, and is exempt from these private-name rules, as are the research scripts in ``experiments/``.
 
+.. _code-organization:
+
 Code style and organization
 ---------------------------
 
@@ -48,6 +50,13 @@ Code style and organization
   Code elsewhere that offers the feature, such as a method of a code class, calls into its home rather than reimplementing it.
 * In each package that has a ``_layering_test.py``, such as ``qldpc.circuits``, ``qldpc.codes.distance``, and ``qldpc.decoders``, the top-level modules and subpackages import each other in layers, as ``check_import_layering`` in ``src/qldpc/conftest.py`` describes and enforces.
   Add each new top-level module or subpackage to a layer in the package's ``_LAYERS``, and layer another package by adding a ``_layering_test.py`` that calls ``check_import_layering``.
+* In ``qldpc.codes.distance``, a value whose best choice depends materially on the user, the code, or the machine, and that changes no result that the API guarantees, is a field of ``SearchTuning`` in ``_tuning.py``, not an argument of a public function.
+  If qLDPC fixes such a value at import, as it does the size of a cache, it is a constant of ``_tuning.py``.
+  Each field and constant of ``_tuning.py`` has a comment saying what it controls.
+  A search reads the active tuning once and passes down the values that it needs, and a cache that outlives a search is keyed by the fields on which its entries depend.
+  Change a default only when its heuristic changes, or when a check shows that its assumption, such as the cost of a step, is off by more than a factor of about 3, never to gain a factor of two on particular codes.
+* Code that the workers of ``qldpc.codes.distance._threads`` run takes tuning values from its search, never from ``_tuning.get_tuning``, and calls no numba code compiled with ``parallel=True``, such as some functions of galois.
+  A change to that code, to the data that it reads, or to a decision made from its results keeps the requirements on threads that its guide states, as ``src/qldpc/codes/distance/brouwer_zimmermann_code.md#sec-requirements`` does for the Brouwer-Zimmermann method.
 * Do not weaken a failure with ``noqa``, ``type: ignore``, or coverage exclusions unless the exceptional condition is real and documented.
 
 .. _simplicity-and-clarity:
