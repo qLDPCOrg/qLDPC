@@ -222,6 +222,8 @@ def test_state_stabilizer_failure_regressions() -> None:
     prep = circuits.with_remapped_qubits(circuits.get_encoding_circuit(code, only_zero=True), data)
     qids = circuits.QubitIDs(data, tuple(range(20, 20 + code.num_checks)))
     assert len(circuits.get_logical_state_stabilizers(code, prep, qids)) == code.dimension
+    with pytest.raises(ValueError, match="one check qubit for each"):
+        circuits.get_logical_state_stabilizers(code, prep, circuits.QubitIDs(range(len(code)), ()))
 
 
 def test_state_stabilizer_signs_must_be_determined() -> None:

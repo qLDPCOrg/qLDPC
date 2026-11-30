@@ -41,6 +41,16 @@ def test_qubit_ids() -> None:
     assert qubit_ids.data == original_data
     with pytest.raises(ValueError, match="0 data qubits and 0 check qubits, but the code has"):
         circuits.QubitIDs.validated(circuits.QubitIDs((), (), ()), code)
+
+    # from_code numbers data, check, ancilla, and reference qubits in turn, all shifted, and splits
+    # the check qubits of a CSS code into X and Z checks
+    qubit_ids = circuits.QubitIDs.from_code(code, num_ancillas=1, num_references=1, shift=5)
+    assert qubit_ids.all_qubits == tuple(range(5, 5 + len(code) + code.num_checks + 2))
+    assert qubit_ids.checks_x[0] == 5 + len(code)
+    assert len(qubit_ids.checks_x) == code.num_checks_x
+    assert qubit_ids.checks_x + qubit_ids.checks_z == qubit_ids.check
+    qubit_ids = circuits.QubitIDs.from_code(codes.FiveQubitCode())
+    assert qubit_ids.checks_x == qubit_ids.checks_z == ()
     with pytest.raises(ValueError, match="the code has 4 qudits"):
         circuits.QubitIDs.validated(circuits.QubitIDs((), (), ()), codes.SurfaceCode(2, field=3))
     with pytest.raises(ValueError, match="distinct"):

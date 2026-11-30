@@ -37,12 +37,15 @@ def test_memory_experiment() -> None:
     assert detectors.shape[0] == observables.shape[0] == shots
     assert detectors.shape[1] == circuit.num_detectors == code.num_checks * (num_rounds + 1)
     assert observables.shape[1] == code.dimension * 2
+    assert circuits.DEFAULT_IMMUNE_QUBIT_TAG in str(circuit)
 
     # we can also ask for a noiseless circuit, and inject noise afterwards
     noiseless_circuit = circuits.get_memory_experiment(code, basis=None, num_rounds=num_rounds)
     dem_1 = circuit.detector_error_model()
     dem_2 = noise_model.noisy_circuit(noiseless_circuit).detector_error_model()
     assert dem_1 == dem_2
+    readout = circuits.get_memory_experiment_parts(code, basis=None).readout
+    assert circuits.DEFAULT_IMMUNE_OP_TAG not in str(readout)
     parts = circuits.get_memory_experiment_parts(rep_code, basis=Pauli.X, num_rounds=1)
     assembled = parts.initialization + parts.qec_cycle + parts.readout
     assert circuits.get_memory_experiment(

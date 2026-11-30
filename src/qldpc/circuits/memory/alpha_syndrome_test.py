@@ -226,6 +226,7 @@ def alpha_syndrome_is_valid(
 
     # measure syndromes
     syndrome_extraction_circuit, measurement_record = strategy.get_circuit(code)
+    assert syndrome_extraction_circuit == syndrome_extraction_circuit.without_noise()
     for check in range(len(code), len(code) + code.num_checks):
         syndrome_extraction_circuit.append("DETECTOR", measurement_record.get_target_rec(check))
 
