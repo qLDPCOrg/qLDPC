@@ -1,7 +1,6 @@
 # How the package turns problems into searches
 
-This guide, for contributors, explains how the package turns problems of [the grid](README.md#sec-grid) into searches or other computations: which sectors a distance search of a CSS code searches, how `method="auto"` chooses the method of each distance search, how the coset-leader search answers its queries with coset searches, and how the MacWilliams method counts logical operators from the weight distributions of the checks.
-[brouwer_zimmermann.md](brouwer_zimmermann.md) and [connected_cluster.md](connected_cluster.md) explain the searches themselves.
+This guide, for contributors, explains how the package turns problems of [the grid](README.md#sec-grid) into searches or other computations; [brouwer_zimmermann.md](brouwer_zimmermann.md) and [connected_cluster.md](connected_cluster.md) explain the searches themselves.
 
 <a name="sec-one-sector"></a>
 ## Searching one sector of a CSS code
@@ -25,11 +24,11 @@ The first is the identity, which swaps the row spaces if they are equal.
 For the second, color the X-type and Z-type gauge generators of the Tanner graph differently.
 With the optional pybliss package, bliss compares the canonical forms of this graph and of the graph with the colors swapped, and an isomorphism between them gives the second kind.
 Such an isomorphism maps the nonzero X-type gauge generators, as listed and counting repeats, one to one onto the nonzero Z-type ones, and the Z-type ones onto the X-type ones, so its permutation of the qubits swaps the row spaces.
-So bliss misses a permutation that swaps the row spaces but does not map the two multisets onto each other, as when only one type has a redundant generator, or when the generators of one type are not images of those of the other.
+So bliss misses a permutation that swaps the row spaces but does not map the two multisets onto each other.
 Without pybliss, the lookup finds only the identity.
 A search that misses a permutation searches both sectors, and its result stays the same.
 The lookup checks every candidate from bliss by rank tests over GF(2) before a search uses it.
-Brute force never looks, so that it searches each sector as given: it is meant for small codes and for independent checks of the other methods, and `auto` takes it only when enumerating the sectors is cheap.
+Brute force never looks, so that it searches each sector as given, as an independent check of the other methods.
 
 Other exact distance programs also search one sector under such a map ([References](#sec-references)).
 
@@ -39,12 +38,11 @@ Other exact distance programs also search one sector under such a map ([Referenc
 Each problem's method type has its own `"auto"`, which chooses among that problem's methods.
 For the coset searches of `CosetLeaderSearch` and for counts, `"auto"` takes the Brouwer-Zimmermann (BZ) method (`coset_leaders.py` and `logical_counts.py`).
 For distances, `distances.py` chooses a method for each search that a distance function runs.
-The rule aims to avoid a method that is very slow on a search, not to find the fastest one, and it decides from the shapes of the sectors and from the progress of the searches, without fitted thresholds.
+The rule aims to avoid a very slow method, not to find the fastest, and uses no fitted thresholds.
 
 1. Brute force runs if it examines at most `auto_brute_force_max_words` packed 64-bit integers.
-   Brute force runs on one thread, whatever `num_threads` is, at under a nanosecond per integer, so unlike that of the other methods its cost is known before it runs.
+   Unlike that of the other methods, its cost is known before it runs.
 2. Otherwise, a search of binary words that excludes no nonzero word, as for a classical code, takes the BZ method, and so does every search of a function that takes generators, since it has no checks.
-   A connected-cluster search can be much slower than BZ on classical codes whose checks are only moderately sparse.
 3. Every other search, as of a quantum code or of the faults of a circuit, runs the search by cost of `_auto.py`.
    It advances a connected-cluster search for a witness, a nontrivial word, one weight limit at a time, as [From a search to the distance](connected_cluster.md#sec-search-to-distance) describes.
    It counts work in BZ candidate/set evaluations ([The stopping certificate](brouwer_zimmermann.md#sec-stopping-certificate) in `brouwer_zimmermann.md`), a state being `connected_cluster_state_evaluations` of them.
@@ -53,26 +51,19 @@ The rule aims to avoid a method that is very slow on a search, not to find the f
      Below that, fixed costs that the estimates leave out, such as setup, dominate the costs that a switch would compare.
      A first limit that `cutoff` raises has no prediction, which counts as `2**62 - 1` states ([Symmetries](connected_cluster.md#sec-symmetries) and [Threads](connected_cluster.md#sec-threads) in `connected_cluster.md`), so such a limit ends the free phase at once.
    - A probe then runs a BZ search by whole layers within `auto_probe_work`.
-     It skips the costliest stages of setup, which build overlapping and partitioned families.
      If the probe finishes, its result is the answer.
      Otherwise, its shared upper bound `U`, the weight of a nontrivial word that it has found or the caller's upper bound if that is less, caps the connected-cluster search, which then stops once its lower bounds reach `U`.
-     The search of a sector can hold a lighter witness from its setup, which joins `U` only after the probe advances that search.
    - Before each limit whose expected work exceeds `auto_free_work`, starting with the limit that ended the free phase, the search by cost may switch to a BZ search with the full tuning and the upper bound `U`.
      The level of a limit is the weight that it certifies, one weight divisor above the limit ("Weight divisor" in [From a search to the distance](connected_cluster.md#sec-search-to-distance)).
      The search switches if its spent and projected work to certify the level of its next limit exceeds the estimated work of BZ.
      Otherwise, it switches if its spent and projected work to reach `U` exceeds that of BZ, but only while the search of its next limit grows faster per unit of weight than BZ's would at the level of that limit.
      The projection to `U` extrapolates that growth over every limit below `U`, so it calls for a switch only while the growth test agrees.
      The comparison at the level projects only up to the level of the next limit, and needs no growth test.
-     The search can switch only once the search of its next limit has a growth, which takes at least two limits without a witness.
-     Before that, a first limit that `cutoff` raises has no prediction, and the stand-in of `2**62 - 1` states says nothing about its cost.
-     After one limit, the prediction assumes no growth.
-     So a search with a cutoff, whose first limit is the cutoff, runs through it and one more limit before it can switch.
-     With a cutoff within about two weight divisors of the distance, it may never switch.
+     The search can switch only once the search of its next limit has a growth, which takes two limits without a witness, so a search with a cutoff runs through the cutoff and one more limit first, and with a cutoff within about two weight divisors of the distance it may never switch.
 
 The choice keeps every result exact, and `cutoff` and `upper_bound` mean what they mean for each method.
 Since `U` is the weight of a nontrivial word or the caller's upper bound, a search with `U` as its upper bound returns the smaller of the distance and the caller's upper bound, as a search without it does.
 When the connected-cluster search switches, a BZ search of the same sectors, in the same order, replaces it, with `U` as its upper bound, and takes nothing from it.
-For Pauli strings, that BZ search searches their images under the map `T` of [Pauli weight as Hamming weight](brouwer_zimmermann.md#sec-pauli-weight) in `brouwer_zimmermann.md`, and halves the weight that it finds.
 The tuning of the probe changes only its family of information sets and their certificate, which no result depends on.
 
 The estimates are crude.
@@ -95,7 +86,7 @@ These two overestimates push the choice in opposite directions, so a refinement 
 The known ways for the rule to lose are these:
 
 - A classical code whose checks are sparse enough for a connected-cluster search to be much faster takes BZ.
-- A classical code of high relative distance whose space exceeds `auto_brute_force_max_words` takes BZ, which can be slower than enumerating it, as on a BCH code of length 127 and dimension 29.
+- A classical code of high relative distance whose space exceeds `auto_brute_force_max_words` takes BZ, which can be slower than enumerating it.
 - A quantum code on which BZ is much faster pays for the connected-cluster search up to the switch, the probe, and the setup of a BZ search that starts again, since the switch discards the probe.
 - A quantum code on which the connected-cluster search would win switches to BZ if the estimates make BZ look cheaper than it is, as when a basis has columns that its information sets cannot cover evenly.
   The comparison at the level of the next limit does not ask for faster growth, so such an estimate alone can make it switch.
@@ -103,15 +94,13 @@ The known ways for the rule to lose are these:
   It then pays for the whole connected-cluster search unless its probe finishes.
 
 A refinement must read from a search only what is the same on any number of threads, as [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements) in `brouwer_zimmermann_code.md` and [Correctness requirements](connected_cluster.md#sec-requirements) in `connected_cluster.md` require ("Decide only from what a layer leaves the same on any number of threads" in the first).
-For example, the counts of supports that a BZ layer on threads weighs and skips depend on the timing of its threads, but the predictions of its completion tables do not.
 To check a refinement, record its choice and its predicted cost for each code before you time it, and then time it on codes other than those it was designed on, against each method alone.
 A refinement should never make a choice that is much slower, in absolute time, than the one it replaces.
 
 <a name="sec-coset-leader-search"></a>
 ## The coset-leader search
 
-`CosetLeaderSearch` weighs an error by its physical weight, the number of qubits that it acts on, or by its CSS weight `max(|x|, |z|)`, where `x` and `z` are its X and Z parts.
-It answers each query with one or two coset searches, each over the cosets of a binary code.
+`CosetLeaderSearch` answers each query, by physical weight or by CSS weight `max(|x|, |z|)` for an error with X part `x` and Z part `z`, with one or two coset searches, each over the cosets of a binary code.
 
 - In general, one search of the Pauli errors, modulo the stabilizers, answers a query.
 - On a CSS state, where pure-X and pure-Z stabilizers generate its stabilizer group, two classical searches answer a query by CSS weight, on `n` columns each rather than `2n`.
@@ -124,7 +113,6 @@ It answers each query with one or two coset searches, each over the cosets of a 
 
 By default, each coset search is a BZ coset search of `_brouwer_zimmermann/coset.py` ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches) in `brouwer_zimmermann_code.md`).
 For a single query, a BZ search by CSS weight on a stabilizer state that is not CSS also looks for the errors `X_i Z_j`, which have CSS weight one.
-The BZ search of Pauli errors is cached by stabilizer matrix, since its syndromes are for the given stabilizers, and those of X and Z parts by stabilizer group.
 
 With `method="connected_cluster"`, each `CosetLeaderSearch` builds its own coset searches, the connected-cluster coset searches of `_connected_cluster/coset.py` ([Vectors with a given syndrome](connected_cluster.md#sec-syndromes) in `connected_cluster.md`); their checks are the stabilizers for Pauli errors, the pure-Z stabilizers for X parts, and the pure-X stabilizers for Z parts.
 `CosetLeaderSearch` runs the batch queries of these searches as it runs those of BZ searches, with the same maps of syndromes to X and Z parts and the same floors.
