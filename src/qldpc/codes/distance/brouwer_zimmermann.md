@@ -244,7 +244,7 @@ Every row operation `G' = EG` that builds a search basis must also give `M' = EM
 ### Packed enumeration with pivot-column deletion
 
 A search basis is stored with `N_stored` columns, which, unlike the `N` coordinates of [The idea: upper bounds and lower certificates](#sec-bounds-and-certificates), include all-zero ones.
-A search packs its rows into 64-bit machine words.
+A search packs the rows of the basis into 64-bit machine words.
 It enumerates the **supports** of a layer, its sets of selected row indices, in lexicographic order.
 
 In `G_i`, each pivot row has a one in its own pivot column of `B_i`, and the other rows are zero on `B_i`, so the word of a support of `w` rows has a **pivot one** for each selected row below `r_i` (counting from 0): `w` for an information set.
