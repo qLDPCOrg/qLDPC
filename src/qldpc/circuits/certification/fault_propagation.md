@@ -5,10 +5,7 @@
 
 A noisy Clifford circuit that prepares a stabilizer state has bounded fault propagation if every fault has [residual weight](#sec-syndromes) at most its fault weight.
 Bounded fault propagation is a sufficient criterion for fault-tolerant state preparation (Definition 3 in Section 4.2 of [arXiv:0904.2557](https://arxiv.org/abs/0904.2557)): a few faults can leave only correspondingly few errors on the prepared state.
-The residual weight of a fault is the smallest Pauli weight of the Pauli error that the fault leaves on the output qubits, after multiplying that error by any stabilizer of the prepared state.
-With post-selection, only the faults that fire none of the post-selection detectors count.
-This guide explains why the certifier can decide this exactly, and how it searches for a violation.
-It is for contributors who need to understand or modify the certifier in this directory.
+This guide, for contributors, explains why the certifier can decide this exactly, and how it searches for a violation.
 
 <a name="sec-definitions"></a>
 ## Definitions
@@ -164,20 +161,12 @@ This lists each irreducible accepted fault that contains a heavy primitive fault
 
 The search lists the class codewords that start with a start class by the [walk by shared flags](#sec-shared-flags).
 
-Many primitive faults can share their flags, so there can be far fewer classes than primitive faults.
-That is why the search works with classes, and handles individual primitive faults only when it expands each class codeword into faults.
-
 <a name="sec-shared-flags"></a>
 ### Listing class codewords by shared flags
 
 Order the classes as the search does, with the start classes first, and write a class codeword as `c_1 < ... < c_m` in this order.
 Its classes `c_1, ..., c_{m-1}` are independent, and the flags of `c_m` are their sum.
-So one could list the class codewords by choosing every independent set of `m - 1` classes that starts with a start class, and looking for a later class with the sum of their flags.
-For `q` classes, there are about `q^{m-2} / (m-2)!` such sets for each start class.
-When each flag bit is set by few classes, nearly none of them has such a later class, and choosing them all is out of reach for fault weights of four or five on circuits with tens of thousands of classes.
-The **walk by shared flags** visits far fewer sets of classes.
-It adds to the classes chosen so far only a class that shares a flag bit with the sum of their flags, as the depth-first search of [connected_cluster.md](../../codes/distance/connected_cluster.md#sec-depth-first-search) does for the codewords of a sparse code.
-In its terms, the classes are the variables, and the flag bits are the checks.
+The **walk by shared flags** adds to the classes chosen so far only a class that shares a flag bit with the sum of their flags, as the depth-first search of [connected_cluster.md](../../codes/distance/connected_cluster.md#sec-depth-first-search) does for the codewords of a sparse code, with the classes as variables and the flag bits as checks.
 
 For a set `A` of classes, let `σ(A)` be the sum of their flags, and `f(c)` the flags of a class `c`.
 Each class holds all the kept primitive faults with its nonzero flags, so the flags of the classes are nonzero and pairwise distinct.
@@ -197,8 +186,7 @@ The **candidates** of the state are the available classes whose flags have bit `
   The classes have distinct flags, so at most one class can.
 
 The bit `b` can be any bit of `σ(A)`, and the arguments below hold for any choice.
-The walk chooses the bit set by the fewest classes after `r`, and the lowest of these, since that gives the fewest candidates as long as few classes are forbidden.
-An index from each bit to the classes that have it, in their order, gives the classes after `r` by a binary search.
+The walk chooses the bit set by the fewest classes after `r`, and the lowest of these.
 
 **The walk finds only class codewords with root `r`.**
 When it finds `A ∪ {x, z}`, the `m - 1` classes of `A ∪ {x}` are independent and `z` has the sum of their flags.
@@ -228,10 +216,6 @@ The sets at or below `A ∪ {u}` all contain `u`, while those at or below `A ∪
 So the walk visits each state once, and `Φ(A)` depends only on `A`.
 That alone does not keep a class codeword from being found twice, since the walk could find it at different states, from different sets of `m - 1` of its classes.
 The requirement that `z` be available, and so not forbidden, prevents this.
-For example, take the classes 0, 1, 2, and 3 with flags `100`, `101`, `110`, and `111`, fault weight four, and the root 0.
-The walk branches on bit 2, with the candidates 1, 2, and 3.
-At the state `{0, 1}`, with sum `001`, the candidate 3 has bit 0, and class 2 closes `{0, 1, 3}`, so the walk finds `{0, 1, 2, 3}`.
-At the state `{0, 2}`, with sum `010`, the candidate 3 has bit 1, and class 1 would close `{0, 2, 3}`, but class 1 is forbidden there, since it was tried before class 2.
 
 In general, suppose that the walk finds `C` at two states `A` and `A'`, with candidates `x` and `x'` and classes `z` and `z'` that close `A ∪ {x}` and `A' ∪ {x'}`.
 If `A = A'`, then `C \ A = {x, z} = {x', z'}`, and since `σ(A) = f(x) + f(z)` has bit `b`, exactly one of `x` and `z` has bit `b`.
@@ -276,8 +260,6 @@ Otherwise these are all the class codewords of the root after the floor, and the
 So, by induction over the passes, the class codewords of a root released so far are exactly those up to its floor, and each pass releases the next of them.
 A root with `k` class codewords takes at most `1 + k/⌊D/2⌋` passes.
 Each pass ends, since it visits each of finitely many states once, and each halving is followed by the examination of a class.
-Sorting a full array takes about as much memory again, which is also outside the memory limit.
-`_fault_search.py` sets `D` and says how much memory the array takes.
 
 **The probes.**
 To find the class `z` with flags `σ(A) + f(x)`, the walk probes the **map of classes by hash**, a hash map from a 64-bit linear hash of the flags of each class to the classes with that hash, where linear means that the hash of a sum of flags is the sum of their hashes.
@@ -340,7 +322,7 @@ The walk counts one unit for each bit of `σ(A)` that it examines to choose a bi
 The walk tests whether a class is independent of the classes chosen before it by reducing its flags against theirs.
 It counts `64` units for each such reduction: that of the root at the start of each pass, and that of each candidate, whether the candidate gives a child, is found dependent, or completes a class codeword.
 This count estimates the time of the walk; it decides only when a listing moves to threads and when a thread pauses, never what the walk lists.
-A listing is **costly** if, once the calling thread, listing alone, has done `2^18` probes of work for each thread, at least as much work for each thread is estimated to be left, as described below.
+A listing is **costly** if, once the calling thread, listing alone, has done a fixed amount of work for each thread, at least as much work for each thread is estimated to be left, as described below.
 A costly listing runs on `SearchTuning.num_threads` threads.
 Only listing class codewords moves to threads, since it takes most of the lister's time.
 The calling thread expands the class codewords into faults in the order in which a listing on a single thread lists them, which we call the **serial order**, while the threads list later ones.
@@ -351,10 +333,9 @@ Each pass over a root starts with only the root chosen and no class forbidden, a
 So the listings of consecutive ranges of roots list the class codewords in the serial order, and the work of all the ranges adds up to that of a single thread.
 The search **weighs** each root `r` by `C(q - 1 - r, m - 2)`, for `q` classes and fault weight `m`: the number of choices of the classes of a class codeword with root `r` other than the root and the one that the walk finds by a probe.
 The candidates of every state of the walk come after `r`, so the work of a root falls with `r` about as fast as its weight does if the classes that share each flag bit are spread over the order of the classes.
-A root is never split between threads, so a listing with fewer start classes than threads, or with one root much costlier than the others, runs on fewer threads for part of its time.
 
-The calling thread first lists the first roots alone, however costly the first one is, in ranges of 1, 2, 4, and more roots, until it has done `2^18` probes of work for each thread.
-If the work left, estimated as its work times the ratio of the weights of the other roots to those of its own, is less than `2^18` probes for each thread, it lists the other roots alone too.
+The calling thread first lists the first roots alone, however costly the first one is, in ranges of 1, 2, 4, and more roots, until it has done that fixed work for each thread.
+If the work left, estimated as its work times the ratio of the weights of the other roots to those of its own, is less than that for each thread, it lists the other roots alone too.
 Otherwise the listing is costly, and the other roots move to threads.
 The **thread runner** of `qldpc/codes/distance/_threads.py` lists the roots that move to threads in consecutive ranges, which the threads claim in order, and hands the class codewords of each range to the calling thread in turn.
 Each call of the walk on a thread returns after a bounded amount of work, also within a pass over a root, whose state the walk keeps for its next call, so that the thread can check whether the thread runner asks it to stop.
@@ -375,7 +356,6 @@ The tests that cite this section check them on small instances, and review check
   The table of syndromes, the choices of members that the expansion remembers, and the batches of faults depend on the order of the faults, and [skipping faults](#sec-skipping-listed-syndromes) relies on the table holding the syndrome of each earlier fault.
   On any number of threads, the search must check the same faults, in the same order, as on one thread, unless an exception on a thread ends the listing.
   This includes listings in which threads pause within passes over roots, a root takes several passes, the table of syndromes fills up, a violation stops the listing while threads list, the calling thread lists roots alone first, or a later range of roots is listed before the first.
-  Expanding class codewords on threads would need a table of syndromes for each thread, and its own argument that the search still checks the same faults.
 - **Split the listing only between roots, and start each pass over a root with only the root chosen and no class forbidden.**
   The passes over a root must stay a function of the root, also when a thread pauses within a root.
   So the ranges of roots list the class codewords in the serial order, and their work adds up to that of one thread, as [Listing class codewords on threads](#sec-listing-on-threads) shows.
