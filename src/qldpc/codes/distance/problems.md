@@ -5,24 +5,11 @@ This guide, for contributors, explains how the package turns problems of [the gr
 <a name="sec-one-sector"></a>
 ## Searching one sector of a CSS code
 
-The distance of a CSS code is the smaller of the distances of its two sectors, so a search of the distance normally searches both.
-Let `G_X` and `G_Z` be the X-type and Z-type gauge generators of the code, which are its checks if it is a stabilizer code, and let `S_X` and `S_Z` be the spaces of its X-type and Z-type stabilizers.
-The X sector is `S_Z^⊥`, and its trivial words are those in `rowspan(G_X)`.
-The Z sector is `S_X^⊥`, and its trivial words are those in `rowspan(G_Z)` ([The problem](connected_cluster.md#sec-problem) in `connected_cluster.md`).
-A distance search of both sectors, by `get_distance_css`, or by `get_distance_pauli` on checks that generate a CSS group, searches only the X sector if it finds a qubit permutation `π` that maps `rowspan(G_X)` onto `rowspan(G_Z)` and `rowspan(G_Z)` onto `rowspan(G_X)`.
-The two sectors then have the same distance, so the result is the same, and so are the meanings of `cutoff` and `upper_bound`, since one sector has a nontrivial word of a given weight exactly when the other does.
-
-The proof: `π` preserves weights and dot products, so it maps the orthogonal complement of a space onto that of its image.
-The stabilizers are the gauge operators that commute with every gauge operator of the other type, `S_Z = rowspan(G_Z) ∩ rowspan(G_X)^⊥` and `S_X = rowspan(G_X) ∩ rowspan(G_Z)^⊥`.
-So `π(S_Z) = rowspan(G_X) ∩ rowspan(G_Z)^⊥ = S_X`.
-A nontrivial word of the X sector lies in `S_Z^⊥` but not in `rowspan(G_X)`, so `π` maps it to a word of the same weight in `S_X^⊥` but not in `rowspan(G_Z)`: a nontrivial word of the Z sector.
-The inverse of `π` swaps the row spaces too, and so maps the nontrivial words of the Z sector into those of the X sector, which makes the map onto.
-
-Only these searches of both sectors look for such a permutation, with `_sector_maps.py`, which can miss one.
-A search that misses a permutation searches both sectors, and its result stays the same.
-Brute force never looks, so that it searches each sector as given, as an independent check of the other methods.
-
-Other exact distance programs also search one sector under such a map ([References](#sec-references)).
+The distance of a CSS code is the smaller of the distances of its X and Z sectors.
+If a qubit permutation swaps the row spaces of the X-type and Z-type gauge generators, it maps the nontrivial words of each sector onto those of the other without changing their weights, so the two sectors have the same distance.
+`get_distance_css`, and `get_distance_pauli` on checks that generate a CSS group, then search only the X sector, with the same meaning of `cutoff` and `upper_bound`.
+`_sector_maps.py` looks for such a permutation and can miss one, in which case the search covers both sectors.
+Brute force never looks, so that it checks the other methods independently.
 
 <a name="sec-choosing-a-method"></a>
 ## Choosing a method
