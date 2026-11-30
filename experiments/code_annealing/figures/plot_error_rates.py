@@ -10,10 +10,7 @@ of the physical error rate ``p``.
 Each qubit has a depolarizing error with probability ``p``.  For a code of distance ``d``, each CSS
 sector is decoded by a lookup table of the errors of weight up to ``(d - 1) // 2``, which discards
 all other syndromes.  The logical error rate is the failure rate among the shots that the decoder
-keeps.
-
-The simulations take most of the time, and are cached in ``cache/`` of the results directory (see
-``common.py``).  The figure goes to ``figures/`` of the same directory.
+keeps.  The figure goes to ``figures/`` of the results directory.
 """
 
 from __future__ import annotations

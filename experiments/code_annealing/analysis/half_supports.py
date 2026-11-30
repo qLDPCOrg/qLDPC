@@ -4,10 +4,8 @@
 
 For a code of distance ``d``, the half supports are the distinct sets of ``(d + 1) // 2`` qubits
 that lie in the support of a minimum-weight X-only or Z-only logical operator, and the majority
-supports are those of ``d // 2 + 1`` qubits.  They coincide for odd ``d``.  For even ``d``, the
-lookup decoder of the simulations discards an error on a whole half support.
-``figures/plot_error_estimates.py`` estimates logical error rates from the numbers of operators and
-of majority supports, and explains why.
+supports are those of ``d // 2 + 1`` qubits.  They coincide for odd ``d``.
+``figures/plot_error_estimates.py`` estimates logical error rates from their numbers.
 
 Run with ``python -m experiments.code_annealing.analysis.half_supports [--max-qubits N]``.  The
 script recounts each selected code exactly, and fails if its distance or count differs from what its
@@ -20,7 +18,7 @@ to ``data/half_supports.txt`` of the results directory unless ``--max-qubits`` i
 
 Each line gives ``[n, k, d]``, the numbers ``mx/mz`` of minimum-weight X-only and Z-only logical
 operators, the numbers ``hx/hz`` of half supports, and, for even ``d``, the numbers ``(gx/gz)`` of
-majority supports.  ``read_half_supports`` reads the file back.
+majority supports.
 """
 
 from __future__ import annotations

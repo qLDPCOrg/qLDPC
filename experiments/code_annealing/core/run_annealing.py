@@ -6,38 +6,25 @@ Run ``python -m experiments.code_annealing.core.run_annealing N K [options]`` to
 physical and K logical qubits.  Exact scoring is exponential in the code size, so try small
 ``--epochs`` and ``--steps-per-epoch`` first, with ``--dry-run`` to write nothing.
 
-Starting code.  A new search starts from a random code, or from the lowest-energy code of
-``--init-samples`` random codes, which makes its first epochs less erratic.  ``--refine PATH``
-starts from a saved code instead (see Resuming).  A pilot then scores one epoch's worth of
-proposals to fit the first temperature.
+Files.  A search writes to the ``logs/`` of the results directory, under a name such as
+``css_n20_k04_s003`` (code type, n, k, seed, and any ``--tag``), or beside the checkpoint that
+``--output`` names:
 
-Files.  A run writes to ``results/logs/``, or to the ``logs/`` of ``--results-dir``:
-
-- its chain checkpoint, such as ``css_n20_k04_s003.json`` (code type, n, k, seed), after the pilot
-  and after every epoch;
+- its chain checkpoint, such as ``css_n20_k04_s003.json``, once it has chosen its starting code and
+  fitted its first temperature, and after every epoch;
 - records of its lowest-energy and greatest-distance codes (``.lowest-energy.json`` and
   ``.greatest-distance.json``) as soon as either improves, so that an interruption loses none;
 - a ``.lock`` file, which it holds while it runs.
 
-``--tag`` adds a suffix to these names, and ``--output`` sets the path of the checkpoint, beside
-which the other files go.  A new search never overwrites existing files.  Standard output gets one
-JSON line of scores per epoch, which a run with the same options repeats exactly.  Standard error
-gets timestamps, and the method of each epoch with ``--method auto``.
+A new search never overwrites existing files.  Standard output gets one JSON line of scores per
+epoch.
 
 Resuming.  ``--resume CHECKPOINT`` continues a chain from its last completed epoch, and reproduces
-the uninterrupted run.  It checks the checkpoint's schema version, and that the Python, NumPy,
-SciPy, and Numba versions, the operating system, and the architecture match those that wrote it.  It
-does not detect changes to qLDPC or to the experiment's code, which can also break the reproduction.
-It takes no code, policy, ``--tag``, or ``--output`` options.  A run interrupted before its first
+the uninterrupted run.  It checks that the Python, NumPy, SciPy, and Numba versions, the operating
+system, and the architecture match those that wrote the checkpoint, but not the versions of qLDPC
+and of the experiment, which can also break the reproduction.  A run interrupted before its first
 checkpoint must start over.  ``--refine PATH`` starts a new chain, with new options, from the
-lowest-energy code of a checkpoint or from the code of a record, written by any runtime.
-
-Scoring.  ``--method`` is ``auto`` or an exact method of ``CSSLogicalCounter.count_logical_ops``.
-All give the same scores.  The default, this search's own ``auto``, unlike the library's, chooses
-between Brouwer--Zimmermann and MacWilliams at every epoch (see ``_select_method`` in
-``annealing.py``).  Every run but a dry run compiles the set-up of its counts.  The first run after
-a change to qLDPC's source files takes long to compile it, and later runs load it from disk.
-``--skip-compile`` skips the compilation.
+lowest-energy code of a checkpoint or from the code of a record.
 """
 
 from __future__ import annotations
@@ -158,7 +145,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("num_logicals", type=int, nargs="?", help="number of logical qubits")
 
     # Search policy, saved in the checkpoint.  Names match SearchConfig fields, which document them.
-    policy = parser.add_argument_group("search policy (see SearchConfig)")
+    policy = parser.add_argument_group("search policy (saved in the checkpoint)")
     policy.add_argument("--code-type", choices=CODE_TYPES, help=f"(default: {defaults.code_type})")
     policy.add_argument(
         "--gate-size",

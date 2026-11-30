@@ -365,8 +365,8 @@ def _expected_rate_and_error(
 
     Everything here comes from scipy rather than from the module under test: the weight distribution
     from a binomial mass function, and each per-weight posterior from a beta or Dirichlet
-    distribution.  Only the final propagation is spelled the same way, and spelling it separately is
-    what pins it.
+    distribution.  Only the final propagation of uncertainty follows the module's formula, and
+    writing it out separately here is what pins it.
     """
     weights = np.arange(func.num_samples.size)
     weight_probs = scipy.stats.binom.pmf(weights, func.num_error_locations, error_rate)

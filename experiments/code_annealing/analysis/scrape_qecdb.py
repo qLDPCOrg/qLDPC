@@ -2,7 +2,8 @@
 
 """Find the best known codes of the qecdb.org database next to each annealed code.
 
-Run with ``python -m experiments.code_annealing.analysis.scrape_qecdb``, which needs network access.
+Run with ``python -m experiments.code_annealing.analysis.scrape_qecdb``, which needs network access
+and makes three requests to the database for each annealed code.
 
 For each annealed code ``[[n, k, d]]`` of the two code files, this finds three best known neighbors
 in the database:
@@ -19,15 +20,8 @@ parameters that the database lists.  The script prints, and saves to
 with ``None`` for a missing neighbor.  Each ID is that of the first code at qecdb.org with the
 neighbor's value, as in ``https://qecdb.org/codes/ID``.
 
-The database grows, and may come to list the annealed codes themselves, so a data file records the
-database on the date of its scrape (in UTC), which its name carries.  ``latex_tables.py`` reads the
-newest data file, or the one that its ``--data-file`` names, and earlier ones are kept, so that a
-table can be rebuilt from the snapshot behind it.  The snapshot behind the paper's table is in
-``paper_data/``.
-
-Scraping uses only the standard library, makes three paced requests to the database for each
-annealed code, tries a request again if it fails in transit or the server is busy or failing, and
-writes the data file only after every request has succeeded.
+The database changes, so the name of a data file carries the date of its scrape (in UTC), and
+``latex_tables.py`` reads the newest one, or the one that its ``--data-file`` names.
 """
 
 from __future__ import annotations
