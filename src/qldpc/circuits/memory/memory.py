@@ -322,8 +322,9 @@ def get_observables(
     Args:
         code: The code whose observables we wish to annotate.
         data_qubits: Indices of the data qubits of the code.  Default: the first len(code) integers.
-        basis: The type of logical operators (Pauli.X or Pauli.Z, or equivalently a case-insensitive
-            "X" or "Z" string) whose observables we wish to annotate, or None for both.
+        basis: The type of logical operators whose observables we wish to annotate: Pauli.X,
+            Pauli.Z, or None for both.  The strings "X" and "Z" (case-insensitive) are also
+            accepted.  Default: None.
         on_measurements: How to define the observables.  Default: False.
 
             - A sequence of measurement targets: on these measurements, the j-th of which must
@@ -339,9 +340,10 @@ def get_observables(
         A Stim circuit of OBSERVABLE_INCLUDE instructions.
 
     Raises:
-        ValueError: If basis is not X, Z, or None, if the code is not a qubit code, if data_qubits,
-            on_measurements, or observable_indices has the wrong length, or if on_measurements is
-            given for a non-CSS code or with basis None.
+        ValueError: If basis is not X, Z, or None.
+        ValueError: If the code is not a qubit code.
+        ValueError: If data_qubits, on_measurements, or observable_indices has the wrong length.
+        ValueError: If on_measurements is given for a non-CSS code or with basis None.
     """
     basis = None if basis is None else Pauli.coerce_xz(basis)
     data_qubits = range(len(code)) if data_qubits is None else data_qubits

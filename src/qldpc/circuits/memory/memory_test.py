@@ -179,8 +179,6 @@ def test_errors() -> None:
         circuits.get_observables(codes.SteaneCode(), basis=None, on_measurements=True)
     with pytest.raises(ValueError, match=r"Pauli\.X or Pauli\.Z"):
         circuits.get_observables(codes.SteaneCode(), basis="y")  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match=r"Pauli\.X or Pauli\.Z"):
-        circuits.get_observables(codes.SteaneCode(), basis="Y")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="only supported for qubit codes"):
         circuits.get_observables(codes.SurfaceCode(2, field=3), basis=Pauli.X)
     with pytest.raises(ValueError, match="num_rounds"):
