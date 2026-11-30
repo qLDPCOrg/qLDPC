@@ -81,7 +81,8 @@ class QubitIDs:
         """Initialize from an error-correcting code with specific parity checks.
 
         Data qubits are numbered from 0, followed by check, ancilla, and reference qubits, all
-        offset by shift.
+        offset by shift.  For a CSS code, the first code.num_checks_x check qubits are checks_x, and
+        the rest checks_z.
         """
         data = tuple(range(len(code)))
         check = tuple(range(len(code), len(code) + code.num_checks))
@@ -214,8 +215,13 @@ class Record(Mapping[Hashable, list[int]]):
     def append(self, record: Mapping[Hashable, Iterable[int] | int], repeat: int = 1) -> None:
         """Append the given record to this one, ``repeat`` times.
 
-        The appended events are renumbered to follow those of this record: if this record holds n
-        events, then events ``0, 1, ...`` of the appended record become ``n, n + 1, ...``.
+        All event numbers in the appended record are increased by the number of events in the
+        current record.  That is, if the current record holds n events numbered from 0 to ``n - 1``,
+        then events (0, 1, ...) in the appended record are added to the current record as
+        ``(n, n+1, ...)``.
+
+        Raises:
+            ValueError: If repeat is negative.
         """
         if repeat < 0:
             raise ValueError("repeat must be non-negative")
@@ -235,7 +241,10 @@ class Record(Mapping[Hashable, list[int]]):
         self.num_events += num_events_in_record * repeat
 
     def __iadd__(self, other: Mapping[Hashable, Iterable[int] | int]) -> Self:
-        """Append the given record to this one, as ``append`` does."""
+        """Append the given record to this one.
+
+        See help(qldpc.circuits.Record.append).
+        """
         self.append(other)
         return self
 

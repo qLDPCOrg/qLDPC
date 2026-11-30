@@ -23,9 +23,10 @@ from qldpc import _deprecations, codes, math
 _ReturnType = TypeVar("_ReturnType")
 _Params = ParamSpec("_Params")
 
-# The default tags by which noise models leave an operation or REPEAT block noiseless, and treat the
-# qubits of a tagged QUBIT_COORDS annotation as immune to noise.  They are defined here so that
-# circuit transformations can respect them.
+# Tags that, by default, make an operation or REPEAT block noiseless (DEFAULT_IMMUNE_OP_TAG), and
+# the qubits of a tagged QUBIT_COORDS annotation immune to noise (DEFAULT_IMMUNE_QUBIT_TAG).  The
+# noise models of qldpc.circuits use them, and they are defined here so that circuit transformations
+# can respect them.
 DEFAULT_IMMUNE_OP_TAG = "__IMMUNE_TO_NOISE__"
 DEFAULT_IMMUNE_QUBIT_TAG = "__IMMUNE_QUBIT_TO_NOISE__"
 
@@ -39,13 +40,13 @@ class StimCircuitProtocol(Protocol):
 
     qLDPC's circuit-polymorphic functions, such as ``NoiseModel.noisy_circuit`` and
     ``with_remapped_qubits``, are generic over the ``StimCircuitLike`` type variable, which is bound
-    to this protocol.  Such a function:
+    to this protocol.  Such a function may:
 
-    - reads a circuit as a sequence of ``stim`` operations, with ``range(len(circuit))`` and
+    - read a circuit as a sequence of ``stim`` operations, with ``range(len(circuit))`` and
       indexing;
-    - if it returns a circuit, returns one of its input's type, which it may build by constructing
-      an empty instance with ``type(circuit)()`` and populating it with ``append`` or in-place
-      concatenation.
+    - append to a circuit with ``append`` or in-place concatenation;
+    - return a circuit of its input's type, which it may build by constructing an empty instance
+      with ``type(circuit)()`` and appending to it.
 
     A conforming circuit must therefore be constructible with no arguments, in addition to
     supporting the methods declared here.

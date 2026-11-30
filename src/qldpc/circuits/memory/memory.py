@@ -111,8 +111,8 @@ def get_memory_experiment(
     - Otherwise, the initialization and readout sub-circuits are wrapped in a single-repetition
       stim.CircuitRepeatBlock tagged with "{DEFAULT_IMMUNE_OP_TAG}" to indicate that these
       sub-circuits should be immune to noise added later.
-    - In either case, tagged coordinate annotations identify the reference qubits as immune to
-      noise.
+
+    In either case, tagged coordinate annotations identify the reference qubits as immune to noise.
 
     Remembering that observables in Stim are formally detectors, or circuit-level parity checks that
     must evaluate to 0 in the absence of errors, the preparation of Bell pairs allows us to annotate
@@ -233,7 +233,7 @@ def get_memory_experiment_parts(
 
     Concatenating the initialization, qec_cycle, and readout circuits gives a noiseless memory
     experiment, which :func:`get_memory_experiment` describes along with the arguments.  Unlike that
-    function's circuit, the readout for basis None is not marked immune to noise added later.
+    function's circuit, the readout for ``basis=None`` is not marked immune to noise added later.
 
     Returns:
         A MemoryExperimentParts named tuple with the following fields:
@@ -321,11 +321,10 @@ def get_observables(
         basis: The type of observable (Pauli.X or Pauli.Z, or equivalently a case-insensitive "X" or
             "Z" string) we wish to annotate, or None for both.
         on_measurements: If provided a sequence of measurement targets, assume that they correspond
-            to measurements of the data qubits in a specified basis (which in this case is not
-            allowed to be None, and requires a CSS code), and define observables using these
-            measurements.  If True, define observables identically on the last len(code)
-            measurements.  Otherwise (if False), define observable using Pauli targets.  Default:
-            False.
+            to measurements of the data qubits in a specified basis, and define observables using
+            these measurements.  The basis must then be Pauli.X or Pauli.Z, and the code a CSS code.
+            If True, define observables identically on the last len(code) measurements.  Otherwise
+            (if False), define observable using Pauli targets.  Default: False.
         observable_indices: Indices to use for the observables.  Default: range(num_observables).
 
     Returns:
@@ -528,7 +527,7 @@ def _get_combined_memory_simulation_parts(
             tag=DEFAULT_IMMUNE_QUBIT_TAG,
         )
 
-    # noiselessly prepare all logical qubits in Bell states with ancillas
+    # noiselessly prepare all logical qubits in Bell states with reference qubits
     state_prep = get_logical_bell_prep(code, data_ids, reference_ids)
 
     # build a logical QEC cycle

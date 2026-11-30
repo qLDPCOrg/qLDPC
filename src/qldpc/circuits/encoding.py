@@ -146,7 +146,8 @@ def get_logical_tableau(
 
             code.deformed(physical_circuit, preserve_logicals=True)
 
-    where ``physical_circuit`` is the physical circuit, or the circuit of the physical tableau.
+    where ``physical_circuit`` is ``physical_circuit_or_tableau``, converted to a circuit if it is a
+    tableau.
 
     Args:
         code: The qubit code that encodes the logical state.
@@ -211,7 +212,8 @@ def get_state_stabilizers(
 
     Args:
         state_prep_circuit: The circuit that prepares the state.
-        qubits: The qubits on which to find stabilizers, or an integer n for ``range(n)``.
+        qubits: The qubits on which we are looking for stabilizers.  If provided an integer, target
+            the qubits indexed by range(qubits).
 
     Returns:
         A list of Pauli strings supported on the specified qubits.  The strings are compacted into
@@ -318,6 +320,8 @@ def get_logical_state_stabilizers(
         qubit_ids.data[j] of the provided code.
 
     Raises:
+        ValueError: If qubit_ids does not have one data qubit for each qubit of the code and one
+            check qubit for each of its checks.
         ValueError: If the sign of a logical stabilizer depends on detectors whose combined outcome
             is random, as ``get_state_stabilizers`` describes.
     """
