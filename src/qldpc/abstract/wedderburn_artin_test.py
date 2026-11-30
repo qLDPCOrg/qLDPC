@@ -198,16 +198,16 @@ def test_components_follow_primitive_central_idempotents(
     """Components come in the order of the primitive central idempotents, not of their sizes."""
     transformer = ring_alternating4_gf5.get_transformer()
     sizes = [component.size for component in transformer.transformers]
-    assert sizes != sorted(sizes)
+    assert sizes not in (sorted(sizes), sorted(sizes, reverse=True))
     assert [component.pci for component in transformer.transformers] == list(
         ring_alternating4_gf5.get_primitive_central_idempotents()
     )
 
 
 def test_transformer_passes_skip_validation_to_components() -> None:
-    """skip_validation skips each component's check of its primitive central idempotent.
+    """skip_validation skips each component's checks of its primitive central idempotent.
 
-    A later check then fails instead.
+    Construction then fails later instead, since the component's center is not a field.
     """
     ring = abstract.GroupRing(abstract.DihedralGroup(3), field=5)
     ring._idempotents = (ring.one,)  # central and idempotent, but not primitive

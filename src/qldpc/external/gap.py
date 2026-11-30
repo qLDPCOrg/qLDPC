@@ -222,9 +222,9 @@ def require_package(name: str, repo: str | None = None) -> bool:
             package name for PackageManager or f"https://github.com/gap-packages/{name}" for Git.
 
     Raises:
-        EOFError: If a missing package needs confirmation to install, but standard input is closed.
+        EOFError: If a prompt needs input, but standard input is closed.
         ModuleNotFoundError: If the package is missing and GAP cannot be called to install it.
-        FileNotFoundError: If the package must be cloned with Git, but Git is not installed.
+        FileNotFoundError: If a program that it needs, such as GAP or Git, cannot be found.
         ValueError: If the user declines to install a missing package, or the installation fails.
 
     Returns:
