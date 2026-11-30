@@ -48,15 +48,19 @@ class PackedCircuit:
     Each operation has one of the following types, which ``operation_types`` lists.
 
     - ``LOCAL_GATE``: a local gate (see ``_packed_paulis.ConjugationTables``), including untagged
-      ``S`` and ``S_DAG`` gates, applied through the shared conjugation tables of
-      ``_packed_paulis.get_conjugation_tables``.
+      ``S`` and ``S_DAG`` gates, applied through its conjugation table.
     - ``S_ROTATION``: a π/2 rotation about a Pauli product, from an untagged ``SPP`` or ``SPP_DAG``
-      instruction, applied through its axis, since a conjugation table for a product on ``m`` qubits
-      would have ``4^m`` entries.
+      instruction.  Such a rotation is Clifford, but a conjugation table, as for a local gate, would
+      have ``4^m`` entries for a product on ``m`` qubits, so conjugation by it goes through its
+      axis ``a`` instead: it maps a Pauli string ``b`` to ``-i a b`` if ``b`` anticommutes with
+      ``a``, and leaves ``b`` unchanged otherwise.
     - ``T_ROTATION``: a π/4 rotation about a Pauli product, from a T-tagged instruction.
 
-    Rotations are indexed in the order in which they act.  All arrays are read-only, since packed
-    circuits are cached and shared.
+    Operations are indexed in the order in which they act, and so are rotations.  The conjugation
+    tables of local gates depend only on their stim gates, so packed circuits share those of
+    ``_packed_paulis.get_conjugation_tables``.  The number of qubits of a local gate, and so of its
+    conjugation table, follows from its row of ``operation_qubits``.  All arrays are read-only,
+    since packed circuits are cached and shared.
 
     Attributes:
         operation_types: Indexed by operation, the type of each operation, ``LOCAL_GATE``,
@@ -121,8 +125,10 @@ def get_packed_circuit(
         The packed circuit.
 
     Raises:
-        ValueError: If the circuit is not a Clifford+T circuit as the docstring of
-            ``RotatedPauliString`` describes, or has more qubits than ``num_qubits``.
+        ValueError: If the circuit has a non-unitary instruction, a classically controlled gate, a T
+            tag on an instruction that is not a Pauli rotation, another tag on ``I``, ``S``,
+            ``S_DAG``, ``SPP``, or ``SPP_DAG``, a Pauli product that repeats a qubit, or more qubits
+            than ``num_qubits``.
     """
     if circuit.num_qubits > num_qubits:
         raise ValueError(f"The circuit acts on {circuit.num_qubits} > {num_qubits} qubits")
@@ -196,9 +202,12 @@ def _get_packed_circuit(circuit_text: str, num_qubits: int, inverse: bool) -> Pa
 
 
 def _check_instruction(instruction: stim.CircuitInstruction) -> None:
-    """Raise a ValueError if packed circuits cannot represent an instruction.
+    """Check that packed circuits can represent an instruction that is not an annotation.
 
-    The instruction must not be an annotation.
+    Raises:
+        ValueError: If the instruction is not unitary, is a classically controlled gate, has a T tag
+            but is not a Pauli rotation, or has another tag on ``I``, ``S``, ``S_DAG``, ``SPP``, or
+            ``SPP_DAG``.
     """
     if not stim.gate_data(instruction.name).is_unitary:
         raise ValueError(f"Instruction is not unitary: {instruction}")

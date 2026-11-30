@@ -32,8 +32,12 @@ from .evaluation import (
 )
 from .lightest_basis import _get_min_weight, _get_min_weight_word
 
-# The candidates of a class are found among sums of at most _MAX_ROWS_PER_SAMPLE rows of a basis of
-# the class's span, reduced on each of up to _MAX_SAMPLES sampled information sets.
+# The candidates of a class are its operators within the weight limit of optimize_logical_rounds.
+# They are listed from a basis of the class's representative and the trivial operators, reduced on
+# sampled information sets: first the one that reduction in column order finds, then random ones
+# from a fixed seed.  Each set contributes the sums of at most _MAX_ROWS_PER_SAMPLE reduced rows
+# that lie in the class and within the weight limit.  Sampling stops when the list matches the exact
+# count of candidates, or after _MAX_SAMPLES sets.
 _MAX_ROWS_PER_SAMPLE = 3
 _MAX_SAMPLES = 2000
 
@@ -51,31 +55,50 @@ def optimize_logical_rounds(
 ) -> OptimizedLogicalRounds:
     """Choose an operator in each class of a basis of logical operators, for few parallel rounds.
 
-    For each Pauli type, this function keeps the logical class of every operator of ``logical_ops``,
-    and chooses an operator in each class from its candidates: the operators of the class with
-    weight at most the minimum weight of the class plus ``weight_slack``.  Operators in one round
-    share no qubit.  It minimizes the number of rounds needed to act on all of the chosen operators,
-    then the largest number of chosen operators on one qubit, and then their total weight.  Keeping
-    the classes keeps the X-type and Z-type operators paired, so the result is a complete basis.
+    Operators that share no qubit can be acted on at the same time, for example by parallel lattice
+    surgery.  For each Pauli type, this function keeps the logical class of every operator of
+    ``logical_ops``, and chooses an operator in each class from its candidates: the operators of the
+    class with weight at most the minimum weight of the class plus ``weight_slack``.  It minimizes,
+    in order of priority:
 
-    The candidates are listed by sampling, which can miss some, and the choice is found by integer
-    programs, which can run out of time; the result's ``optimal`` says whether neither happened.
-    Optimality then relies on the solver of ``scipy.optimize.milp``, whose choices are checked but
-    whose proofs are trusted.  Listing candidates and solving each generally take time exponential
-    in the size of the code.  The result is reproducible unless the time limit runs out.
+    1. the number of rounds of disjoint operators needed to act on all of the chosen operators;
+    2. the largest load, where the load of a qubit is the number of chosen operators on it;
+    3. the total weight.
+
+    Keeping the classes keeps the X-type and Z-type operators paired, so the result is a complete
+    basis.  For each Pauli type, the choice takes two steps.
+
+    1. The candidates of each class are listed by sampling information sets, and a list is proven
+       complete when its length equals an exact count from
+       :func:`qldpc.codes.distance.count_logical_ops_css`.
+    2. An integer program for each number of rounds, from a lower bound upward, is solved with
+       ``scipy.optimize.milp`` until one has a solution.
+
+    The choices that the solver returns are checked against the constraints, but it is trusted to
+    prove that fewer rounds are impossible, and that no choice with as few rounds is better.  The
+    result is optimal unless a list is incomplete or the time limit runs out.  Counting, listing,
+    and solving each generally take time exponential in the size of the code.  The sampling uses a
+    fixed seed, so a result is reproducible unless the time limit runs out, which can happen at
+    different points on different machines.
+
+    In some codes, such as bivariate bicycle codes, all operators of a class have weights of the
+    same parity, so a slack of 1 allows no new operators, and 2 is the next useful value.
 
     Args:
         code: A binary CSS code, which may be a subsystem code.
         logical_ops: A complete basis with shape ``(2k, 2n)``, laid out as by
-            :meth:`qldpc.codes.CSSCode.get_logical_ops`, whose classes are kept, such as one from
-            :func:`~qldpc.experimental.logical_bases.optimize_logical_basis`.  Defaults to the
-            code's own logical operators.
+            :meth:`qldpc.codes.CSSCode.get_logical_ops`, whose classes are kept.  Defaults to the
+            code's own logical operators; the ``logical_ops`` of the result of
+            :func:`~qldpc.experimental.logical_bases.optimize_logical_basis` are a good choice.
         weight_slack: How much heavier than the minimum weight of its class an operator may be.
-        logicals: ``"dressed"`` (the default) or ``"bare"``, as in
-            :func:`~qldpc.experimental.logical_bases.evaluate_logical_ops`.
+        logicals: For a subsystem code, ``"dressed"`` (the default) uses logical operators that
+            commute with the stabilizers, while ``"bare"`` uses those that commute with every gauge
+            operator.  The two are the same for a stabilizer code.  Only a basis of bare operators
+            can be passed to :meth:`qldpc.codes.CSSCode.set_logical_ops`.
         time_limit: If given, a limit in seconds on the time spent solving integer programs, for
             both Pauli types together.  The X-type operators are chosen first, so they can use up
-            the limit.  Finding minimum weights and listing candidates are not limited.
+            the limit.  Finding minimum weights, and counting and listing candidates, are not
+            limited.
 
     Returns:
         The chosen basis, with the round of each operator, a lower bound on the rounds, and why the
@@ -135,9 +158,8 @@ class OptimizedLogicalRounds:
     def optimal(self) -> bool:
         """Whether the choice of operators of both Pauli types is proven optimal.
 
-        Optimality is among the choices of candidates in the classes of ``logical_ops``, with
-        candidates as :func:`~qldpc.experimental.logical_bases.optimize_logical_rounds` defines
-        them.
+        The proof covers every choice of candidates in the classes of ``logical_ops``, as
+        :func:`~qldpc.experimental.logical_bases.optimize_logical_rounds` describes.
         """
         return self.x.optimal and self.z.optimal
 
@@ -162,13 +184,19 @@ class LogicalOpsRounds:
         lower_bound: A lower bound on the number of rounds of every choice of candidates in the
             classes of these operators, with candidates as
             :func:`~qldpc.experimental.logical_bases.optimize_logical_rounds` defines them.
-        stop_reason: Why the search stopped.  ``"optimal"``: the choice is proven optimal among
-            all choices of candidates in the classes of these operators.
-            ``"incomplete_candidates"``: the sampling did not find every candidate, so a better
-            choice may exist.  ``"time_limit"``: the candidates are complete, but the time limit ran
-            out before the choice was proven optimal.  Whatever the reason, if the time limit ran
-            out before any choice was found, the lightest candidates are used, in rounds found by
-            greedy coloring, which may be many more rounds than needed.
+        stop_reason: Why the search stopped:
+
+            - ``"optimal"``: the choice is proven optimal among all choices of candidates in the
+              classes of these operators.  It has the fewest rounds, then the smallest largest load,
+              then the smallest total weight.
+            - ``"incomplete_candidates"``: the sampling did not find every candidate, so a better
+              choice may exist.
+            - ``"time_limit"``: the candidates are complete, but the time limit ran out before the
+              choice was proven optimal.
+
+            Whatever the reason, if the time limit ran out before any choice was found, the lightest
+            listed candidates are used, in rounds found by greedy coloring, which may be many more
+            rounds than needed.
     """
 
     rounds: npt.NDArray[np.int_]
@@ -182,7 +210,10 @@ class LogicalOpsRounds:
 
     @property
     def optimal(self) -> bool:
-        """Whether the choice of operators is proven optimal, as ``stop_reason`` describes."""
+        """Whether the choice of operators is proven optimal.
+
+        The proof covers every choice of candidates in the classes of these operators.
+        """
         return self.stop_reason == "optimal"
 
 

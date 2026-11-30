@@ -29,7 +29,9 @@ the ``2n × 2n`` matrix ``M``, ``canonicalize`` proceeds in four steps.
    string.  The signs fix ``P'``, since the product ``P'P`` lies in the span of the axes.
 
 The canonical product ``S'`` has at most ``rank(M - I) + 1`` rotations, and no product of fewer
-than ``rank(M - I)`` π/2 rotations acts as ``M``.
+than ``rank(M - I)`` π/2 rotations acts as ``M``.  For ``j`` rotations on ``n`` qubits, with
+``r = rank(M - I) ≤ j``, the cost is ``O(j² n/64 + r³)`` in the common case, and ``O(r⁵)`` at worst
+for the lookahead.
 """
 
 from __future__ import annotations
