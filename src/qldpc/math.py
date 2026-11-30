@@ -218,7 +218,8 @@ def get_orthonormal_basis(
 
     Return a matrix L whose rows are a basis of the row space V of the matrix, with
     ``L @ L.T = identity``, or None if V has no such basis.  The rows of the matrix may be linearly
-    dependent; pass ``promise_full_rank=True`` to skip reducing them to a basis when they are not.
+    dependent.  If they are independent, pass ``promise_full_rank=True`` to skip reducing them to a
+    basis; passing it for dependent rows returns None.
 
     Over a field of characteristic 2, the construction follows Algorithm 1 and Lemma 2 of
     https://arxiv.org/abs/2503.19790.
@@ -252,9 +253,9 @@ def symplectic_gram_schmidt(
       ``hyperbolic @ symplectic_conjugate(hyperbolic).T`` is the block matrix ``[[0, I], [-I, 0]]``.
     - ``radical`` spans the vectors of V that are orthogonal to all of V.
 
-    The rows of ``vectors`` may be linearly dependent; pass ``promise_full_rank=True`` to skip
-    reducing them to a basis when they are not.  Passing it for dependent rows leaves spurious,
-    possibly zero, rows in ``radical``, but ``hyperbolic`` stays correct.
+    The rows of ``vectors`` may be linearly dependent.  If they are independent, pass
+    ``promise_full_rank=True`` to skip reducing them to a basis.  Passing it for dependent rows
+    leaves spurious, possibly zero, rows in ``radical``, but ``hyperbolic`` stays correct.
     """
     field = type(vectors)
     dimension = vectors.shape[1]
@@ -414,12 +415,10 @@ def _orthonormalize_odd(
 ) -> list[galois.FieldArray] | None:
     """Try to orthonormalize linearly independent vectors over a field of odd characteristic.
 
-    First build an orthogonal basis of vectors with nonzero self-overlap by Gram-Schmidt
-    orthogonalization.  If every remaining vector has zero self-overlap, a pair (u, v) of them with
-    ``u @ v != 0`` has a sum with self-overlap ``2 * u @ v != 0``; if no pair has, no orthonormal
-    basis exists.  Then rescale each vector whose self-overlap is a square to a unit vector, and
-    combine the others in pairs into two unit vectors each.  If their number is odd, no orthonormal
-    basis exists.
+    Return None if their span has no orthonormal basis.  Diagonalize the dot product, then combine
+    pairs of vectors whose self-overlaps are non-squares into unit vectors.  An orthonormal basis
+    exists only if the form is nondegenerate and the number of non-square self-overlaps is even, a
+    parity that every orthogonal basis shares.
     """
     # diagonalize: build an orthogonal basis of vectors with nonzero self-overlap
     diagonal: list[tuple[galois.FieldArray, galois.FieldArray]] = []

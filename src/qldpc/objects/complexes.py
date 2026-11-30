@@ -37,12 +37,12 @@ class CayleyComplex:
     The complex keeps only the component connected to the identity.
 
     Quantum Tanner codes need faces with four distinct vertices, and two classes of vertices such
-    that every edge joins the two.  The vertices are therefore members of a cover of G.  By default
-    (bipartite=False), the complex is the "quadripartite" complex of
-    https://arxiv.org/abs/2206.07571, on the cover ``G × Z_2 × Z_2``, on which a acts as (a,1,0) and
-    b as (b,0,1).  It meets both needs for any A and B: the corners of each face lie in four
-    different classes (s,t) of vertices (g,s,t), and every edge joins a vertex with s = t to one
-    with s != t.
+    that every edge joins the two.  On G itself, faces can repeat vertices and edges need not join
+    two classes, so the vertices are members of a cover of G.  By default (bipartite=False), the
+    complex is the "quadripartite" complex of https://arxiv.org/abs/2206.07571, on the cover
+    ``G × Z_2 × Z_2``, on which a acts as (a,1,0) and b as (b,0,1).  It meets both needs for any A
+    and B: the corners of each face lie in four different classes (s,t) of vertices (g,s,t), and
+    every edge joins a vertex with s = t to one with s != t.
 
     If bipartite=True, the complex is the "bipartite" complex of https://arxiv.org/abs/2202.13641,
     on the cover ``G × Z_2``, on which a acts as (a,1) and b as (b,1).  Every edge joins a vertex
@@ -428,9 +428,9 @@ class ChainComplex:
         bases of its modules ``(A_0, A_1, ..., A_n)``, such that every boundary operator satisfies
         ``d_k[p_{k-1}][:, p_k] == d_k``.  Here each permutation ``p_k`` is a sequence that lists the
         image ``p_k[j]`` of every basis element ``j``, or a SymPy permutation, which fixes the basis
-        elements beyond its size.  A symmetry can also be a
-        single :class:`qldpc.abstract.GroupMember`, or other SymPy permutation, of the bases of all
-        modules in order of degree, which maps the basis of each module to itself.  For example,
+        elements beyond its size.  A symmetry can also be a single
+        :class:`qldpc.abstract.GroupMember`, or other SymPy permutation, of the bases of all modules
+        in order of degree, which maps the basis of each module to itself.  For example,
         ``GroupMember(p_0) @ GroupMember(p_1)`` is a symmetry of a chain complex with one link if
         ``(p_0, p_1)`` is.
 
@@ -445,9 +445,10 @@ class ChainComplex:
         A boundary operator of the balanced product maps the orbit of ``a ⨂ b`` to the boundary of
         ``a ⨂ b`` in the tensor product (see :meth:`tensor_product`), with each term replaced by its
         orbit.  Coefficients of terms in the same orbit add up, and can cancel.  The result does not
-        depend on the choice of ``a ⨂ b`` within its orbit, because symmetries commute with boundary
-        operators.  Unlike tensor products, balanced products require chain complexes whose boundary
-        operators are matrices over a finite field, not ``RingArray`` instances.
+        depend on the choice of ``a ⨂ b`` within its orbit, because each symmetry maps every
+        boundary operator to itself (as above).  Unlike tensor products, balanced products require
+        chain complexes whose boundary operators are matrices over a finite field, not ``RingArray``
+        instances.
 
         Section IV of https://arxiv.org/abs/2012.09271 instead identifies ``a h ⨂ b`` with
         ``a ⨂ h b``, for a group that acts on the first chain complex from the right and on the

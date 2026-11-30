@@ -30,15 +30,22 @@ class WedderburnArtinTransformer:
         ``R ≅ ⊕_i D_i^{n_i × n_i}``,
 
     with all ``n_i = 1`` if R is commutative.  This class decomposes an element ``r ∈ R`` into its
-    simple components, taking ``r -> (r_1, r_2, ...)``, and embeds such components back into R.
+    simple components, taking ``r -> (r_1, r_2, ...)`` with ``r_i ∈ D_i^{n_i × n_i}``, and embeds
+    such components back into R.  The components, in ``transformers``, come in the order of
+    ``GroupRing.get_primitive_central_idempotents``.
 
     For background, see the `Wedderburn-Artin theorem
     <https://en.wikipedia.org/wiki/Wedderburn%E2%80%93Artin_theorem>`_ and `Wedderburn's little
     theorem <https://en.wikipedia.org/wiki/Wedderburn%27s_little_theorem>`_.
 
-    The decomposition is implemented only for group algebras, so construction raises a
-    NotImplementedError for any other ring.  Construction raises a ValueError for a group algebra
-    that is not semisimple.
+    Args:
+        ring: A semisimple group algebra.  The decomposition is implemented only for group
+            algebras, so any other ring raises a NotImplementedError, and a group algebra that is
+            not semisimple raises a ValueError.
+        seed: A random number generator, or a seed for one, for the random choices of the bases of
+            the components.  If None (the default), the bases differ from run to run.
+        skip_validation: If True, skip checking the primitive central idempotents of the ring (see
+            WedderburnArtinComponentTransformer).
     """
 
     ring: GroupRing
@@ -632,11 +639,13 @@ class WedderburnArtinComponentTransformer:
 
         The PCI e of S, which is the identity matrix, is a sum ``e = sum_{i=1}^n e_i`` of primitive
         (non-central) idempotents ``e_i``, which play the role of the matrix elements ``|i><i|``.
-        This method splits an idempotent e_start into two or more orthogonal idempotents that sum
-        to it, and splits each of them that is not primitive in turn.
+        This method splits the idempotent e_start given by ``idempotent_vec``, by default e, into
+        two or more orthogonal idempotents that sum to it, and splits each of those in turn until
+        all are primitive.  A primitive e_start is returned as it is.
 
         Returns:
-            - A matrix in ``GF(q)^{n × |G|}`` whose i-th row is the primitive idempotent ``e_i``.
+            - A matrix over ``GF(q)`` whose rows are the primitive idempotents that sum to e_start,
+              n of them for e.
         """
         assert not self.ring.is_commutative  # this method should not have been called
         if idempotent_vec is None:
@@ -694,9 +703,9 @@ class WedderburnArtinComponentTransformer:
         # e_start.
         assert not np.any(functools.reduce(operator.add, new_idempotents) - idempotent_vec)
 
-        # A component of size 2 always splits in one step, since its minimal polynomials have at
-        # most 2 factors.  Only larger components may recurse, on some random draws, so tests do not
-        # reliably reach the recursion.
+        # A component of size 2 always splits in one step: the loop above requires two or more
+        # distinct factors, and a minimal polynomial there has at most two.  Only larger components
+        # may recurse, on some random draws, so tests do not reliably reach the recursion.
         if len(new_idempotents) == self.size:
             # the number of mutually orthogonal idempotents guarantees that they are primitive
             return self.field(new_idempotents)
@@ -710,8 +719,8 @@ class WedderburnArtinComponentTransformer:
     ) -> tuple[galois.Poly, galois.FieldArray]:
         """Find the minimal polynomial of an element in the sub-algebra stabilized by an idempotent.
 
-        The minimal polynomial of α is the lowest-degree monic polynomial m(x) with ``m(α) = 0``,
-        where ``x^0`` is the idempotent.
+        The minimal polynomial of α is the lowest-degree monic polynomial m(x) over ``GF(q)`` with
+        ``m(α) = 0``, where ``x^0`` is the idempotent.
 
         This method assumes--and does not verify---that:
 
@@ -755,10 +764,10 @@ class WedderburnArtinComponentTransformer:
     ) -> tuple[galois.FieldArray, galois.FieldArray]:
         """Construct matrix elements ``|i><j|`` and ``|j><i|`` of ``S ≅ GF(q^d)^{n × n}``.
 
-        Random elements ``x_ij ∈ e_i R e_j`` and ``x_ji ∈ e_j R e_i`` have a product
-        ``x_ij x_ji = α e_i`` for some ``α ∈ GF(q^d)``, which the trace
-        ``n/|G| Tr_G[x_ij x_ji] = α e``, with ``Tr_G[y] = sum_{g in G} g y g^{-1}``, identifies.
-        Then ``e_ij = x_ij`` and ``e_ji = x_ji / α`` satisfy ``e_ij e_ji = e_i`` and
+        Random nonzero elements ``x_ij ∈ e_i R e_j`` and ``x_ji ∈ e_j R e_i`` have a product
+        ``x_ij x_ji = α e_i`` for some nonzero ``α ∈ GF(q^d)``.  This method finds α from
+        ``n/|G| Tr_G[x_ij x_ji] = α e``, where ``Tr_G[y] = sum_{g in G} g y g^{-1}``, and returns
+        ``e_ij = x_ij`` and ``e_ji = x_ji / α``.  These satisfy ``e_ij e_ji = e_i`` and
         ``e_ji e_ij = e_j``, but ``e_ji`` need not be ``e_ij.T`` in the sense of RingMember.T, which
         inverts group members.
 

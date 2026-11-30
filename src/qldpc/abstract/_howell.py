@@ -129,7 +129,8 @@ def get_howell_normal_form_poly(ring_matrix: RingArray) -> RingArray:
     # convert into 3-D, where the third dimension stores coefficients for group members
     field_array = ring_matrix.to_field_array()
 
-    # the modulus x^n - 1 of the polynomial ring of this RingArray
+    # the modulus x^n - 1 of the polynomial ring of this RingArray, for the order n of its cyclic
+    # group
     modulus_poly = galois.Poly([1] + [0] * (ring_matrix.group.order - 1) + [-1], ring_matrix.field)
 
     def _multiply(poly: galois.Poly, vecs: galois.FieldArray) -> galois.FieldArray:

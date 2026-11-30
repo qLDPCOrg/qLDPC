@@ -71,9 +71,9 @@ def kron(
     if not ring.is_commutative:
         if not isinstance(ring, GroupRing):
             # Lifting an entry a ⨂ b, which acts on t ∈ R as a·t·b, needs commuting left and right
-            # actions of R, which the involution transposes.  The regular representations of a
-            # group algebra with its default lift have these properties, but those of other rings
-            # need not.
+            # actions of R, and the checks of a lifted product commute only if the involution of R
+            # transposes these actions.  The regular representations of a group algebra with its
+            # default lift do both, but those of other rings need not.
             raise NotImplementedError(
                 "The Kronecker product over a noncommutative ring is implemented only for group"
                 f" algebras, not {ring}"

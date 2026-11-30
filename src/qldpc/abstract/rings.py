@@ -42,8 +42,8 @@ class Ring(abc.ABC):
     """A finite ring that is an associative algebra with a unit over a finite field ``F_q``.
 
     Every ``RingMember`` is a linear combination of the basis elements of its ring (see
-    ``Ring.basis``), which are indexed by hashable labels.  ``Ring`` is not meant to be subclassed
-    outside of qLDPC.
+    ``Ring.basis``), which are indexed by hashable labels.  ``Ring`` has the implementations
+    ``GroupRing`` and ``MatrixRing``, and is not meant to be subclassed outside of qLDPC.
 
     Ring members lift to matrices over ``F_q`` of size ``lift_dim``.  For ring members ``a`` and
     ``b``,
