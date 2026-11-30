@@ -183,11 +183,11 @@ def test_build_gadget_basis_is_required() -> None:
 
 
 def test_build_gadget_z_basis_dual_matches_x_basis_on_dual_code() -> None:
-    """basis-symmetric invariant: build_gadget on the Z basis matches its dual on the X basis.
+    """build_gadget on the Z basis matches build_gadget on the X basis of the dual code.
 
-    build_gadget(code, z, basis=Z) gives the same merged matrices as build_gadget(dual_code, z,
-    basis=X), where dual_code has HX/HZ swapped.  The swap labels swap too, so we compare HX_z vs
-    HZ_dx_x and HZ_z vs HX_dx_x.
+    The dual code swaps HX and HZ, and so do the merged matrices: HX_merged on the Z basis matches
+    HZ_merged of the dual on the X basis, and HZ_merged on the Z basis matches HX_merged of the
+    dual.
     """
     from qldpc.codes.common import CSSCode
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -195,15 +195,12 @@ def test_build_gadget_z_basis_dual_matches_x_basis_on_dual_code() -> None:
     code = codes.SteaneCode()
     z = np.asarray(code.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     g_z = build_gadget(code, z, basis=Pauli.Z)
-    # Dual code: swap matrix_x and matrix_z
     dual = CSSCode(
         np.asarray(code.matrix_z).astype(np.int_),
         np.asarray(code.matrix_x).astype(np.int_),
         is_subsystem_code=False,
     )
     g_dual = build_gadget(dual, z, basis=Pauli.X)
-    # In the dual construction, the basis-X chi rows end up in dual.HX_merged which corresponds to
-    # original.HZ_merged in the basis-Z construction.
     assert np.array_equal(g_z.HZ_merged, g_dual.HX_merged), (
         "basis-Z chi (in HZ_merged) should equal basis-X chi (in HX_merged) on dual"
     )
@@ -229,7 +226,7 @@ def test_with_added_ancillas_extends_incidence_and_recomputes_gauge() -> None:
     assert not g.is_augmented
     g_aug = g.with_added_ancillas(extra_incidence)
 
-    # incidence_aug = [incidence | extra_incidence] vertically stacked
+    # the augmented incidence stacks extra_incidence below incidence
     assert g_aug.is_augmented
     assert np.array_equal(g_aug.added_ancilla_incidence, extra_incidence)
     assert g_aug.incidence.shape == (g.incidence.shape[0] + 1, g.incidence.shape[1])
@@ -262,7 +259,7 @@ def test_build_gadget_rejects_non_logical_input() -> None:
 
     code = codes.SteaneCode()
     bad = np.zeros(code.num_qudits, dtype=np.uint8)
-    bad[0] = 1  # Single qubit support — not a logical operator on Steane.
+    bad[0] = 1
     HZ = np.asarray(code.matrix_z).astype(np.uint8)
     HX = np.asarray(code.matrix_x).astype(np.uint8)
     assert ((HZ @ bad) % 2).any(), "fixture broken: single-qubit support should not be X-logical"
