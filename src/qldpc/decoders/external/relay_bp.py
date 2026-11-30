@@ -248,8 +248,9 @@ class RelayBPDecoder(BatchErrorDecoder):
     ) -> tuple[ErrorDecodeResult, ...]:
         """Decode a batch of error syndromes and retain Relay-BP's per-shot diagnostics.
 
-        The erasure flag of each result is set when the inferred error does not reproduce the
-        syndrome.
+        The diagnostics report convergence, iterations, decoded detectors, and per-variable
+        posterior ratios.  The erasure flag of each result is set when the inferred error does not
+        reproduce the syndrome.
         """
         detectors = np.asarray(detectors, dtype=np.uint8)
         if len(detectors) == 0:

@@ -68,7 +68,12 @@ class FrontierObservableDecoder(ObservableDecoder):
         return np.array(flips + [erased] * self.has_erasure_bit, dtype=int)
 
     def decode_observables_detailed(self, syndrome: npt.NDArray[np.int_]) -> ObservableDecodeResult:
-        """Decode one syndrome and retain Frontier's logical-class result and search details."""
+        """Decode one syndrome and retain Frontier's logical-class result and search details.
+
+        The diagnostics report Frontier's status and, when the backend provides them, its log
+        evidence, terminal logical-class log masses and top-mass gap, search direction and engine,
+        committee members, and search statistics.
+        """
         flips, erased, result = self._decode(syndrome)
         diagnostics: dict[str, object] = {"frontier.status": result.status}
         for name in (
@@ -186,7 +191,8 @@ while scanning a binary detector error model.  It is not a qLDPC dependency, and
 when the decoder is built; if it is missing, building the decoder raises an error that shows how to
 install the version that qLDPC is tested against.
 
-See `arXiv:2606.20513 <https://arxiv.org/abs/2606.20513>`_ for a discussion of decoder options.
+Larger ``K`` and ``Delta`` prune less, so decoding is slower and more accurate.  See
+`arXiv:2606.20513 <https://arxiv.org/abs/2606.20513>`_ for a discussion of decoder options.
 
 Args:
     K: Maximum number of groups of partial solutions retained after each scan step.

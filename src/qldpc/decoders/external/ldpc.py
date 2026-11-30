@@ -346,6 +346,11 @@ class _DetailedLdpcDecoderMixin(ErrorDecoder):
     """Snapshot stable BP diagnostics immediately after an ldpc decode."""
 
     def decode_errors_detailed(self, syndrome: npt.NDArray[np.int_]) -> ErrorDecodeResult:
+        """Decode one syndrome and report the decoder's BP state.
+
+        The diagnostics report convergence, iterations, and log-probability ratios, when the ldpc
+        decoder provides them.
+        """
         error = np.asarray(self.decode_errors(syndrome))
         diagnostics: dict[str, object] = {}
         for name in ("converge", "iterations", "log_prob_ratios"):

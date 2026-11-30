@@ -189,6 +189,9 @@ ilp = decoder_spec(
     signature_source=ILPDecoder,
     doc="""Configure integer-linear-program (ILP) decoding.
 
+The optional ``cvxpy`` package is needed when building the decoder; install it with
+``pip install 'qldpc[ilp]'``.
+
 Args:
     add_erasure_bit: Append a flag when the solver cannot find an error reproducing the syndrome.
         Without it, an unexplained syndrome raises an error.
