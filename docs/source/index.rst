@@ -5,7 +5,7 @@ qLDPC documentation
 It provides shared implementations and scientific conventions that researchers and their AI assistants can inspect, combine, and extend.
 The `project goals <../../README.md#sec-goals>`__ guide its support for exploration, scientific clarity, checking and reproduction, and learning.
 
-Use the `library map <library_map.rst>`__ to understand qLDPC's data model and package structure, the `examples <examples/index.rst>`__ to learn concepts and adapt complete workflows, and the `qldpc` API reference for exact signatures and construction-specific literature.
+Use the `library map <library_map.rst>`__ to see how qLDPC's packages fit together, the `examples <examples/index.rst>`__ to learn concepts and adapt complete workflows, and the `qldpc` API reference for exact signatures and construction-specific literature.
 
 Installation
 ------------
@@ -40,7 +40,7 @@ Where to go next
 ----------------
 
 * `Installation <installation.rst>`__ explains the standard setup and optional tools for specific tasks.
-* `Library map <library_map.rst>`__ explains how qLDPC represents codes, what each package does, common tasks, and current limitations.
+* `Library map <library_map.rst>`__ shows what each package does, how the packages connect, and where to read about each topic.
 * `Exact-search performance and tuning <exact_search_tuning.rst>`__ suggests what to try when exact distance searches or logical-operator counts are slow or memory-hungry.
 * `Decoders <decoders/index.rst>`__ explains how to choose a decoder, use it in decoding workflows, or use a decoder of your own.
 * `Examples <examples/index.rst>`__ walk from code construction through code-capacity and circuit-level simulations to exact fault-tolerance certificates.

@@ -81,7 +81,7 @@ print("logical qubits:", code.dimension)        # 5
 print("gauge qubits:", code.gauge_dimension)    # 45
 ```
 
-The [library map](https://qldpc.readthedocs.io/library_map.html) explains the data model and package structure.
+The [library map](https://qldpc.readthedocs.io/library_map.html) explains how the packages fit together.
 
 ## 📦 Installation
 
@@ -99,7 +99,7 @@ For a development checkout, follow the [development installation instructions](h
 
 | Goal | Start here |
 | --- | --- |
-| Understand code representations and how packages fit together | [Library map](https://qldpc.readthedocs.io/library_map.html) |
+| See what each package does and how the packages fit together | [Library map](https://qldpc.readthedocs.io/library_map.html) |
 | Learn the concepts through runnable examples | [Examples](https://qldpc.readthedocs.io/examples/index.html) |
 | Browse code families, functions, and exact signatures | [API reference](https://qldpc.readthedocs.io/autoapi/index.html) |
 | Construct and analyze a code | [qLDPC basics](https://qldpc.readthedocs.io/examples/basics.html) |

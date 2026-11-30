@@ -46,8 +46,10 @@ its problem, and its ``"auto"`` chooses one of them.  A distance search without 
 returns :data:`~qldpc.codes.distance.NO_DISTANCE`.
 
 Numba compiles the inner loops of the searches on first use, and caches them on disk in a
-directory named by a hash of qLDPC's source files, inside that of the ``NUMBA_CACHE_DIR``
-environment variable if that is set (see "Disk caches" in the :doc:`library map </library_map>`).
+directory ``qldpc-<hash>``, named by a hash of qLDPC's source files.  This directory is inside the
+directory of the ``NUMBA_CACHE_DIR`` environment variable if that is set, and otherwise inside the
+``numba`` directory of qLDPC's user cache directory (see :mod:`qldpc.cache`).  Importing qLDPC
+deletes outdated directories of compiled code (see :mod:`qldpc`).
 If the cache cannot be used, qLDPC warns, and compiles again in every process; set
 ``NUMBA_CACHE_DIR`` to a writable directory, such as one that many jobs share, to avoid this.
 :func:`~qldpc.codes.distance.compile_search_setup` also compiles the code that sets those loops up,
