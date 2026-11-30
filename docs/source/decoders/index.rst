@@ -2,25 +2,19 @@ Decoders
 ========
 
 A decoder interprets syndromes or detection events to infer errors or predict their effect on logical observables.
-qLDPC uses decoders to estimate logical error rates and to bound code distances.
 A decoder specification, a `qldpc.decoders.DecoderSpec`, defines a decoding algorithm and its options.
 Create one, such as ``spec = qldpc.decoders.bp_osd(...)``, to choose a decoder.
-Any method with a ``decoder=`` argument, such as `qldpc.codes.CSSCode.get_logical_error_rate_func` (see, for example, the `code-capacity notebook <../examples/logical_error_rates/1_code_capacity.ipynb>`__), accepts and uses a decoder specification to internally compile a decoder for a fixed parity check matrix or detector error model.
-You can also pass your own decoder class or factory as ``decoder=``.
-The `decoders example notebook <../examples/decoders.ipynb>`__ walks through these workflows, and `Workflows <decoder-workflows_>`__ below covers code-capacity estimates and Sinter, including sliding-window decoding.
+Any ``decoder=`` argument, such as that of `qldpc.codes.CSSCode.get_logical_error_rate_func`, accepts a decoder specification, or your own decoder class or factory.
+The `decoders example notebook <../examples/decoders.ipynb>`__ walks through decoding, and `Workflows <decoder-workflows_>`__ below shows how to pass decoders to code-capacity estimates and to Sinter.
 
 * `Using your own decoder <custom.rst>`__ covers the contract that a decoder of your own implements in each workflow.
-* `Decoder reference <reference.rst>`__ documents every specification helper, backend notes, detailed decoding results, and lookup-table outputs.
+* `Decoder reference <reference.rst>`__ documents every specification helper and detailed decoding results.
 
 Built-in decoders
 -----------------
 
-qLDPC provides specification helpers, such as ``qldpc.decoders.bp_osd``, for its built-in decoders, and the `decoder reference <reference.rst#specification-helpers>`__ documents each of them.
-See, for example, ``help(qldpc.decoders.bp_osd)`` for configuration options.
-Specification helpers accept the options that they list, and the helpers for ldpc, PyMatching, and Relay-BP decoders accept other backend options in a ``backend_options`` mapping.
+qLDPC provides specification helpers, such as `qldpc.decoders.bp_osd`, for its built-in decoders, and the `decoder reference <reference.rst#specification-helpers>`__ documents each of them.
 Some decoders need optional packages; `Additional decoders <../installation.rst#installation-decoders>`__ explains how to install them.
-
-The default decoder in qLDPC (with an argument of ``decoder=None``, where applicable) is BP+OSD for binary codes, and generalized union-find for codes over nonbinary finite fields.
 
 Inferring errors
 ~~~~~~~~~~~~~~~~
@@ -59,26 +53,17 @@ Use ``.build_observable_decoder(dem)`` to compile an observable decoder for a de
    events = np.array([1, 0])
    predicted_flips = observable_decoder.decode_observables(events)
 
-Specifications such as ``decoders.lookup(...)``, ``decoders.mwpm()``, ``decoders.relay_bp()``, and ``decoders.tesseract()`` can predict observable flips directly.
-Other specifications infer errors under the hood, and return the induced observable flips.
-Some decoders (such as Frontier) support observable predictions but not error inference.
-``DecoderSpec.predicts_observables_natively`` identifies native observable prediction support; ``DecoderSpec.infers_errors`` identifies specifications that can build error decoders.
-
-A detector error model supplies its own error probabilities, so passing ``error_channel`` together with a detector error model raises a ``ValueError``.
-To override these probabilities, decode the detector-flip matrix of the model instead, as in ``decoders.bp_osd(error_channel=p).build(decoders.DetectorErrorModelArrays(dem).detector_flip_matrix)``.
+``DecoderSpec.infers_errors`` reports whether a specification can build an error decoder, and ``DecoderSpec.predicts_observables_natively`` whether it predicts observable flips without inferring errors.
 
 .. _decoder-workflows:
 
 Workflows
 ---------
 
-qLDPC uses decoders in code-capacity estimates and in Sinter circuit sampling, which supports sliding-window decoding.
-
 Code-capacity logical error rate estimates
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A code-capacity estimate samples bit/qubit/qudit errors and counts a failure when a decoder mispredicts their logical effect.
-To use a built-in decoder family, you can pass a specification such as ``decoders.mwpm()``:
+Pass a decoder specification as ``decoder=``, and see the `code-capacity notebook <../examples/logical_error_rates/1_code_capacity.ipynb>`__ for a complete example:
 
 .. code-block:: python
 
@@ -94,13 +79,10 @@ To use a built-in decoder family, you can pass a specification such as ``decoder
    )
    logical_error_rate, stderr = estimator(np.logspace(-4, -2, 5))
 
-An integer ``seed`` starts a repeatable local sampling stream; a supplied NumPy ``Generator`` is advanced.
-With ``seed=None``, sampling uses NumPy's global RNG; decoder randomness is configured separately.
-
 Using decoders with Sinter
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Pass a built-in specification to a `qldpc.decoders.SinterDecoder` or a subclass such as the `qldpc.decoders.SlidingWindowDecoder`:
+Pass a decoder specification to a `qldpc.decoders.SinterDecoder`, or to a subclass such as the `qldpc.decoders.SlidingWindowDecoder`:
 
 .. code-block:: python
 
@@ -114,7 +96,6 @@ Pass a built-in specification to a `qldpc.decoders.SinterDecoder` or a subclass 
        stride=2,
        decoder=decoders.bp_lsd(max_iter=30),
    )
-   assert isinstance(sliding_decoder, decoders.SinterDecoder)
 
 Pass the configured decoder to Sinter under the same name used by the task:
 
@@ -134,11 +115,8 @@ Pass the configured decoder to Sinter under the same name used by the task:
        print_progress=False,
    )
 
-A ``SinterDecoder`` uses native observable prediction when its specification supports it, so the ``decoder`` attribute of the compiled decoder predicts observable flips for specifications such as ``decoders.mwpm()`` and ``decoders.lookup(...)``.
 See the `quantum-memory notebook <../examples/logical_error_rates/2_quantum_memory_x_or_z.ipynb>`__ for a circuit-level sampling example.
-
-Note that the ``SlidingWindowDecoder`` must infer and commit physical corrections in each window, so an observable-only decoder such as Frontier will not work.
-Use a built-in error-decoding specification or a custom error-decoder factory that accepts each window's DEM.
+A ``SlidingWindowDecoder`` needs a specification that infers errors, or a custom error-decoder factory that accepts each window's DEM.
 
 .. github display off
 
