@@ -66,7 +66,8 @@ For the recommended in-process integration, install qLDPC with its maintained li
 
    python -m pip install 'qldpc[gap]'
 
-This extra installs ``passagemath-gap``, whose in-process binding requires Python 3.13 on a non-Windows platform.
+On Python 3.13 outside Windows, this extra installs ``passagemath-gap`` for in-process GAP integration.
+Elsewhere, the extra adds nothing to the standard installation.
 Without ``passagemath-gap``, qLDPC runs GAP as a separate program, which it starts with the command ``gap``.
 On Linux and macOS, ``conda install -c conda-forge gap`` installs a GAP program that this command starts.
 To use another GAP program, such as one that is not on ``PATH``, set the environment variable ``QLDPC_GAP_COMMAND`` to a launch command that starts it, such as its full path.
@@ -96,7 +97,7 @@ Finding the automorphisms (symmetries) of a parity check matrix, as needed to co
 
    python -m pip install 'qldpc[bliss]'
 
-With ``pybliss`` installed, the exact distance searches also find and use symmetries of binary classical and quantum codes, which can make them much faster, as the guides to the `Brouwer-Zimmermann <../../src/qldpc/codes/distance/brouwer_zimmermann.md#sec-automorphism-sources>`__ and `connected-cluster <../../src/qldpc/codes/distance/connected_cluster.md#sec-symmetries>`__ searches explain.
+With ``pybliss`` installed, the `Brouwer-Zimmermann <../../src/qldpc/codes/distance/brouwer_zimmermann.md#sec-automorphism-sources>`__ and `connected-cluster <../../src/qldpc/codes/distance/connected_cluster.md#sec-symmetries>`__ exact distance searches also find and use symmetries of binary classical and quantum codes, which can make them much faster.
 ``pybliss`` publishes wheels for macOS arm64 and Linux x86-64; on other platforms, ``pip`` attempts to build it from source.
 Unlike qLDPC, ``pybliss`` is distributed under the GPL/LGPL v3 licenses.
 
