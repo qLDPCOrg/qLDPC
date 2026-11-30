@@ -90,7 +90,7 @@ The documentation cites the other names at `qldpc.codes.distance`.
 - **Connected-cluster search:** the depth-first search of `_connected_cluster/search.py`, which `method="connected_cluster"` selects.
   It grows supports through the unsatisfied rows of a check matrix `H`.
   It finds light binary or symplectic words outside the row space of an excluded matrix `G`, or light vectors with a given syndrome.
-  Unless enumerating is cheap, `"auto"` runs it for most distance searches of quantum codes and circuits ([Choosing a method](problems.md#sec-choosing-a-method) in `problems.md`).
+  Unless enumerating is cheap, `"auto"` runs it for most distance searches of quantum codes and circuits (`DistanceMethod` in [`distances.py`](distances.py)).
 - **Automorphism:** in this package, a permutation of the coordinates of a search that maps the words it searches, and those it excludes, onto themselves.
   The public functions take only permutation automorphisms of a code, which permute qudits and apply no single-qudit gates, and lift them to the coordinates of a Pauli problem ([Pauli weight as Hamming weight](brouwer_zimmermann.md#sec-pauli-weight) in `brouwer_zimmermann.md`).
   An automorphism of a quantum code can also apply single-qudit Clifford gates (see `get_transversal_automorphism_group` in `qldpc.circuits`).
@@ -134,7 +134,7 @@ It is not a list of every module: the docstring of each module says what it hold
 | To change… | Start in (this directory) |
 | --- | --- |
 | The methods that a problem takes, or how their names are validated | `distances.py`, `coset_leaders.py`, and `logical_counts.py`, which define the method type of each problem, and `_method_names.py`, which checks the names.  Code elsewhere in qLDPC branches on or validates the method names too; before you add a method or change how names are validated, grep `src/qldpc` for the method types and for the method's name |
-| The automatic choice of a method (`method="auto"`) | `distances.py` and `_auto.py`, and `coset_leaders.py` and `logical_counts.py` for coset searches and counts, after [Choosing a method](problems.md#sec-choosing-a-method) in `problems.md` |
+| The automatic choice of a method (`method="auto"`) | `distances.py` and `_auto.py`, and `coset_leaders.py` and `logical_counts.py` for coset searches and counts; [Choosing a method](problems.md#sec-choosing-a-method) in `problems.md` says why the choice keeps distances exact |
 | Which sectors a distance search of a CSS code searches | `distances.py`, after [Searching one sector of a CSS code](problems.md#sec-one-sector) in `problems.md` |
 | The counts, the deformed counters, or `compile_search_setup` | `logical_counts.py`, and `_counting/` |
 | The coset-leader search, and how its queries split into coset searches | `coset_leaders.py`, after [The coset-leader search](problems.md#sec-coset-leader-search) in `problems.md` |

@@ -545,7 +545,7 @@ They would visit many fewer states only on searches that are already short, such
 
 A costly weight limit of a distance search runs on `num_threads` threads of `SearchTuning`, which share the read-only tables of the search; the section "Threads" of [README.md](README.md#sec-threads) says how to set their number.
 The overlap cuts ([Pruning](#sec-pruning)) are among these tables: a distance search tabulates them at the start of its first weight limit, and again at the start of the limit at which symmetries change the ranks ([Symmetries](#sec-symmetries)), each time before the threads of that limit start.
-The threads give the same witness and count of states as a search on one thread, so that the decisions that depend on them, such as when to ask for symmetries ([Symmetries](#sec-symmetries)), the growth of the states, and the switch of `method="auto"` (the module docstring of `_auto.py`), do not depend on the number of threads.
+The threads give the same witness and count of states as a search on one thread, so that the decisions that depend on them, such as when to ask for symmetries ([Symmetries](#sec-symmetries)), the growth of the states, and the switch of `method="auto"` (the module docstring of [`_auto.py`](_auto.py)), do not depend on the number of threads.
 
 **Work items.**
 The **frontier** at depth `D` is the set of the states with `D` symbols that the search enters, and the frontier at depth 0 is the set of roots.

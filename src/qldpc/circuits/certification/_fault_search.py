@@ -510,9 +510,9 @@ class FaultLister:
             return
 
         # On several threads, the work items are the roots.  List the first roots alone, in ranges
-        # of 1, 2, 4, and more roots, until the work shows that the listing is costly (see
-        # ``fault_propagation.md#sec-threads``).  If the work left, estimated in proportion to the
-        # weights of the roots (see ``_get_root_weights``), is less than
+        # of 1, 2, 4, and more roots, until their work reaches ``_SPLIT_PROBES_PER_THREAD`` for each
+        # thread (see ``fault_propagation.md#sec-threads``).  If the work left, estimated in
+        # proportion to the weights of the roots (see ``_get_root_weights``), is less than
         # ``_SPLIT_PROBES_PER_THREAD`` for each thread, list the rest alone too.
         cumulative_weights = np.cumsum(
             _get_root_weights(len(self._class_rows), num_roots, fault_weight)

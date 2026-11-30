@@ -30,7 +30,7 @@ Let `μ(s)` be the smallest Pauli weight of an error with syndrome `s`, so that 
 `F` **violates** the bound if `μ(S F) > |F|`, and fault propagation is **bounded** up to fault weight `K`, a positive integer or ∞, if no nonzero accepted fault of fault weight at most `K` violates it (Definition 3 in Section 4.2 of [arXiv:0904.2557](https://arxiv.org/abs/0904.2557)).
 
 <a name="sec-facts"></a>
-## Facts that the search relies on
+## Facts that the certifier relies on
 
 <a name="sec-subadditive-weight"></a>
 ### Pauli weight is subadditive
@@ -168,8 +168,8 @@ Take two choices `U` and `U'` of members of the first `ℓ < m` classes of a cla
 The rule that skips the rest of a class depends only on the member, the later classes, and whether a heavy member came before, so the search completes both by the same choices `R`.
 If `S U = S U'`, each fault `U' + R` has the syndrome of the earlier fault `U + R`, so the search skips them when it has remembered the syndrome of `U`, as it does for a limited number of choices of each class codeword.
 
-While the table has had room for every syndrome, it holds, by induction on the listing order, the syndrome of every earlier fault, whether looked up or skipped, so skipping changes neither the faults that the search checks nor the table.
-The search skips only then, so that skipping never changes which faults it checks.
+The search skips only while the table has had room for every syndrome.
+The table then holds, by induction on the listing order, the syndrome of every earlier fault, whether looked up or skipped, so skipping changes neither the faults that the search checks nor the table.
 Exactness needs less: the first fault with a given syndrome is never skipped, and the first violation is such a fault.
 
 <a name="sec-first-violation"></a>
@@ -213,7 +213,7 @@ The tests that cite this section check them only on small instances.
   So the ranges of roots list the class codewords in the serial order, as [Listing class codewords on threads](#sec-listing-on-threads) shows.
 - **Keep each thread's walk by shared flags writing only to its own arrays, and the expansion into faults only to the arrays of the calling thread,** since both run in compiled code without the global interpreter lock while threads list.
   The threads read the rows of the classes, the index of their flag bits, and the map of classes by hash, which the lister builds once and never changes.
-  The docstring of each function of this package compiled with `nogil=True` says which arrays it writes and cites this section, which a test checks.
+  The docstring of each function of this package compiled with `nogil=True` says which arrays it writes and cites this section; a test checks the citation.
 - **Stop the threads and wait for them whenever a listing ends, also by an exception, and keep the buffered class codewords bounded.**
   The search closes the listing of class codewords of a fault weight whenever it stops taking class codewords from it: at a violation, at the end of the listing, or at an exception.
   A thread hands on its class codewords in batches of a bounded number, so that the batches that the thread runner holds take bounded memory, and hands on no empty batch, which would count toward the runner's cap on held batches and stall the threads that list ahead.

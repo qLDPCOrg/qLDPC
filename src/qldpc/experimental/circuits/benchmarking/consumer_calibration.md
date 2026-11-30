@@ -196,7 +196,7 @@ For the built-in consumer, [What a calibration measures](#sec-calibration-measur
 3. **The calibration ensemble.**
    Each excess `c_s(m) - c(0)` averages over the [calibration's errors](#sec-sampling) of residual weight `m`, not over those of the preparation circuit.
 4. **Truncation.**
-   The truncation at `G` drops the excesses of fault weights above `G`, so it can move the term of each Pauli type in `Φ` either way, by at most `truncated_probability`; a large `truncated_probability` indicates that `G` is too small.
+   The truncation at `G` drops the excesses of fault weights above `G`, so it can move the term of each Pauli type in `Φ` either way, by at most `truncated_probability`, which is `Pr[g > G]`; a large `truncated_probability` indicates that `G` is too small.
    With `max_fault_weight=0`, a calibration keeps only `Pr[g = 0] Δ_s(m, 0)`, which noisy steps beyond [the window](#sec-window) change at first order through `Pr[g = 0]`.
    Preparation faults heavier than the histogram's largest fault weight, which the histogram counts as overflow, also count as certain failure, like residual weights above the largest residual weight tabulated for their Pauli type and unsampled cells.
    Apart from the statistical error of the baseline, these certain failures can only overstate `Φ`.

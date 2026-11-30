@@ -289,9 +289,9 @@ class Consumer:
         one independently noisy shot of the consumer, which is decoded with and without the error.
         The estimate is the mean paired change in failure per accepted shot.
 
-        This checks a calibration, at the cost of a simulation for every circuit, whose cost grows
-        as failures become rarer.  It samples the noise channels of both circuits with Stim, and
-        keeps each error that the circuit leaves whole.  It therefore avoids three approximations of
+        This checks a calibration, but needs a simulation for every circuit, whose cost grows as
+        failures become rarer.  It samples the noise channels of both circuits with Stim, and keeps
+        each error that the circuit leaves whole.  It therefore avoids three approximations of
         a calibration together: independent error mechanisms, separate Pauli types, and the
         calibration ensemble (see :guide:`Approximations and uncertainty
         <experimental/circuits/benchmarking/consumer_calibration.md#sec-approximations>`).  A

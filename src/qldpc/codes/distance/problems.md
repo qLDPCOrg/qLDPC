@@ -41,7 +41,7 @@ On a CSS state, whose pure-X and pure-Z stabilizers generate its stabilizer grou
 
 - Errors with the same syndrome differ by a stabilizer, which adds independent words of `C_X`, the X parts of the pure-X stabilizers, and `C_Z`, the Z parts of the pure-Z stabilizers, to `x` and `z`, so the smallest CSS weight with a given syndrome is the larger of the smallest weights in `x + C_X` and `z + C_Z`.
 - A pure-Z stabilizer is a product of some of the given stabilizers, and the syndrome bit of `x` for it is the sum of the bits of the given syndrome for those stabilizers; likewise for `z`.
-- `get_min_weights` searches the Z part of an error only if its X part is within `max_weight`, with the weight of the X part as the floor of that search, since a Z part no heavier than the X part leaves the CSS weight that of the X part, and an X part above `max_weight` already puts the error above it.
+- `get_min_weights` searches the Z part of an error only if its X part is within `max_weight`, with the weight of the X part as the floor of that search, at or below which any word ends it, since a Z part no heavier than the X part leaves the CSS weight that of the X part, and an X part above `max_weight` already puts the error above it.
 
 <a name="sec-macwilliams"></a>
 ## The MacWilliams method

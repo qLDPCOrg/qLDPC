@@ -122,7 +122,7 @@ Routes and the names that control them
    * - Choosing a method, which ``method="auto"`` does for each distance search
      - `SearchTuning.auto_brute_force_max_words`, `SearchTuning.auto_free_work`, `SearchTuning.auto_probe_work`, `SearchTuning.connected_cluster_state_evaluations`
      -
-     - `Choosing a method <../../src/qldpc/codes/distance/problems.md#sec-choosing-a-method>`__ in ``problems.md`` of the distance package
+     -
    * - Estimating the work of searches of information sets, which chooses between their routes
      -
      - `BINOMIAL_CACHE_SIZE`

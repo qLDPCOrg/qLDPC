@@ -7,14 +7,14 @@
 ``search_by_cost`` aims to avoid a very slow method, not to find the fastest, and uses no fitted
 thresholds.
 
-``search_by_cost`` counts work in BZ candidate/set evaluations
+``search_by_cost`` counts work in Brouwer-Zimmermann (BZ) candidate/set evaluations
 (``brouwer_zimmermann.md#sec-stopping-certificate``), a connected-cluster state counting as
 ``connected_cluster_state_evaluations`` of them.  The expected work of a weight limit is the work
 spent so far plus the predicted work of that limit.
 
 - The connected-cluster search runs on while the expected work of its next limit stays within
   ``auto_free_work``, since below that the fixed costs that the estimates leave out dominate.
-- A Brouwer-Zimmermann (BZ) probe then runs.  If it finishes, its result is the answer; otherwise
+- A BZ probe then runs.  If it finishes, its result is the answer; otherwise
   its upper bound ``U`` caps the connected-cluster search.
 - Before each limit whose expected work exceeds ``auto_free_work``, the search switches to a BZ
   search with the full tuning and the upper bound ``U`` if its spent and projected work to certify
