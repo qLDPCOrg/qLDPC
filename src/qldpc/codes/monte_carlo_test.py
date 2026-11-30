@@ -385,9 +385,8 @@ def test_reported_uncertainty_is_the_propagated_posterior() -> None:
     """A reported rate and uncertainty match an independent computation of both.
 
     The counts make the error and discard rates, and their uncertainties, differ, so that exchanging
-    the two would fail.  They include a
-    weight that always fails, a weight whose samples are all discarded, and weights above the
-    covered range.
+    the two would fail.  They include a weight that always fails, a weight whose samples are all
+    discarded, and weights above the covered range.
     """
     cases = [
         monte_carlo.ErrorRateFunc(

@@ -361,9 +361,9 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 
     Unlike ``compile_search_setup``, this does not compile the code up front: each function is
     compiled when a test first calls it, and kept for the rest of the process, so that each test
-    process compiles only what its tests call.  Fixtures such as
-    ``plain_search_setup`` of the distance tests may switch the code back to plain Python for one
-    test, so this hook switches it to compiled code before every test, ahead of the test's fixtures.
+    process compiles only what its tests call.  Fixtures such as ``plain_search_setup`` of the
+    distance tests may switch the code back to plain Python for one test, so this hook switches it
+    to compiled code before every test, ahead of the test's fixtures.
     """
     if item.config.getoption("--compile-search-setup"):
         _compilation.set_on_request_functions_compiled(True)

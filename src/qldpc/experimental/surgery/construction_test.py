@@ -221,7 +221,7 @@ def test_validate_logical_loss(
     expected: int,
     message: str | None,
 ) -> None:
-    """The merged code must lose the expected number of logical qubits, which is at least one."""
+    """The merged code must lose the expected number of logicals, which must be at least one."""
     from qldpc.experimental.surgery.construction import _validate_logical_loss
 
     merged = codes.TrivialCode(merged_dimension)
