@@ -32,7 +32,7 @@ Start from a symptom
      - Time the search with ``method="brouwer_zimmermann"`` and with ``method="connected_cluster"``, and pass the faster method.
        With a large ``cutoff``, ``"auto"`` cannot switch to the Brouwer-Zimmermann method before it has searched past the cutoff, and with one near the distance it may never switch, so pass ``method="brouwer_zimmermann"``.
        To make ``"auto"`` stay longer with a connected-cluster search, lower `SearchTuning.connected_cluster_state_evaluations`, and to make it switch to the Brouwer-Zimmermann method sooner, raise that field.
-       Raise `SearchTuning.auto_free_work` to decide later, with better estimates of growth, or lower it to decide sooner (`Choosing a method <../../src/qldpc/codes/distance/problems.md#sec-choosing-a-method>`__ in ``problems.md`` of the distance package).
+       Raise `SearchTuning.auto_free_work` to decide later, with better estimates of growth, or lower it to decide sooner.
        Before it decides, ``"auto"`` runs a short Brouwer-Zimmermann search, its probe.
        Raise `SearchTuning.auto_probe_work` so that the probe finishes more often, which gives the answer.
        A probe that does not finish still caps the connected-cluster search at the probe's upper bound on the distance.

@@ -301,7 +301,7 @@ class SearchTuning:
     #: the search, such as the two sectors of a CSS code.  Zero never enumerates.  Defaults to
     #: ``2**20``, chosen by hand: an enumeration of about a millisecond, the fixed cost of a
     #: Brouwer-Zimmermann search of a small code.  On larger spaces, a Brouwer-Zimmermann search is
-    #: usually faster (the module docstring of ``_auto.py`` names exceptions).
+    #: usually faster (``"brute_force"`` in ``DistanceMethod`` names exceptions).
     auto_brute_force_max_words: int = 2**20
 
     #: The work, in candidate/set evaluations, that ``method="auto"`` lets its connected-cluster
@@ -319,7 +319,7 @@ class SearchTuning:
     #: partitioned information sets, whatever ``overlapping_minimum_work`` and
     #: ``partition_work_ratio`` say.  It stops before a layer that would take it over this work, so
     #: zero stops it after its setup.  Defaults to ``10**8``, a budget of setup effort, which the
-    #: choice of a method spends: a fraction of a second (see the module docstring of ``_auto.py``).
+    #: choice of a method spends: a fraction of a second.
     auto_probe_work: int = 100_000_000
 
     #: The cost of a state of a connected-cluster search in candidate/set evaluations, which lets

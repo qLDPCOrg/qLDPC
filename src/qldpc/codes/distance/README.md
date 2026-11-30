@@ -90,7 +90,7 @@ The documentation cites the other names at `qldpc.codes.distance`.
 - **Connected-cluster search:** the depth-first search of `_connected_cluster/search.py`, which `method="connected_cluster"` selects.
   It grows supports through the unsatisfied rows of a check matrix `H`.
   It finds light binary or symplectic words outside the row space of an excluded matrix `G`, or light vectors with a given syndrome.
-  Unless enumerating is cheap, `"auto"` runs it for most distance searches of quantum codes and circuits (steps 2 and 3 of [Choosing a method](problems.md#sec-choosing-a-method) in `problems.md`).
+  Unless enumerating is cheap, `"auto"` runs it for most distance searches of quantum codes and circuits ([Choosing a method](problems.md#sec-choosing-a-method) in `problems.md`).
 - **Automorphism:** in this package, a permutation of the coordinates of a search that maps the words it searches, and those it excludes, onto themselves.
   The public functions take only permutation automorphisms of a code, which permute qudits and apply no single-qudit gates, and lift them to the coordinates of a Pauli problem ([Pauli weight as Hamming weight](brouwer_zimmermann.md#sec-pauli-weight) in `brouwer_zimmermann.md`).
   An automorphism of a quantum code can also apply single-qudit Clifford gates (see `get_transversal_automorphism_group` in `qldpc.circuits`).
@@ -112,7 +112,7 @@ The documentation cites the other names at `qldpc.codes.distance`.
 - `distances.py` and `logical_counts.py` are the public interfaces of the distances and the counts.
 - `coset_leaders.py` is the public interface of the coset-leader search.
 - `min_weight_bounds.py` defines `MinWeightBound`, the answer of a coset-leader query for one syndrome.
-- `_auto.py` holds the parts of the automatic choice of a method, `method="auto"`, that compare the costs of the methods (see [Choosing a method](problems.md#sec-choosing-a-method) in `problems.md`).
+- `_auto.py` holds the parts of the automatic choice of a method, `method="auto"`, that compare the costs of the methods (see its module docstring).
 - `_brouwer_zimmermann/` and `_connected_cluster/` hold the Brouwer-Zimmermann and connected-cluster searches.
   Each holds the distance search of its method, and the coset searches that answer the single and batch queries of the coset-leader search by that method.
   `_brute_force.py` holds exhaustive enumeration.
