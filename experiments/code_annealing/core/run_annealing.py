@@ -10,8 +10,8 @@ Files.  A search writes to the ``logs/`` of the results directory, under a name 
 ``css_n20_k04_s003`` (code type, n, k, seed, and any ``--tag``), or beside the checkpoint that
 ``--output`` names:
 
-- its chain checkpoint, such as ``css_n20_k04_s003.json``, when the search starts and after every
-  epoch;
+- its chain checkpoint, such as ``css_n20_k04_s003.json``, once it has chosen its starting code and
+  fitted its first temperature, and after every epoch;
 - records of its lowest-energy and greatest-distance codes (``.lowest-energy.json`` and
   ``.greatest-distance.json``) as soon as either improves, so that an interruption loses none;
 - a ``.lock`` file, which it holds while it runs.

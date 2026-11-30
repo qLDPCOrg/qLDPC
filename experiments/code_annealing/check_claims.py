@@ -4,9 +4,10 @@
 
 Run with ``python -m experiments.code_annealing.check_claims``, which takes seconds.  It recounts
 every code of ``paper_data/`` exactly, and prints how many meet the Gilbert-Varshamov bounds, how
-many no code at qecdb.org matches or betters in ``n``, ``k``, and ``d``, and the order of the group
-of logical Clifford gates of the automorphisms of the [[20, 6, 4]] SWEL code.  The parameters of
-qecdb.org are those of the dated scrape in ``paper_data/``, taken as listed.
+many no CSS code at qecdb.org (self-dual for SWEL codes) matches or betters in ``n``, ``k``, and
+``d``, and the order, modulo logical Pauli gates, of the group of logical Clifford gates that the
+SWAP-transversal automorphisms of the [[20, 6, 4]] SWEL code generate.  The parameters of qecdb.org
+are those of the dated scrape in ``paper_data/``, taken as listed.
 """
 
 from __future__ import annotations
@@ -45,7 +46,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         css = sum(entry.distance >= get_css_gv_distance(*entry.params[:2]) for entry in codes)
         print(f"   {code_type}: stabilizer {qgv}/{len(codes)}, CSS {css}/{len(codes)}")
 
-    print("3. Codes that no code at qecdb.org matches or betters in n, k, and d")
+    print(
+        "3. Codes that no CSS code at qecdb.org (self-dual for SWEL) matches or betters in n, k,"
+        " and d"
+    )
     for code_type, neighbors in read_best_known(code_files, PAPER_SNAPSHOT_FILE).items():
         wins = sum(best_known.undominated for best_known in neighbors)
         print(f"   {code_type}: {wins}/{len(neighbors)} (snapshot {PAPER_SNAPSHOT_FILE.name})")

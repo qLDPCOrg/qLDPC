@@ -3,9 +3,10 @@
 """Collect the best code of each size from a campaign's logs, and the data computed from them.
 
 Run with ``python -m experiments.code_annealing.collect_data [--scrape] [--test]``.  The script
-recounts each code exactly, and writes its files to ``data/`` of the results directory.  It writes
-the LaTeX tables only if the newest scrape of qecdb.org matches the codes: ``--scrape`` takes a new
-one, which needs network access.
+keeps the best code of each size from every search in the logs and from the code files already in
+``data/``, recounts each exactly, and writes its files to ``data/`` of the results directory.  It
+writes the LaTeX tables and listings only if the newest scrape of qecdb.org matches the codes:
+``--scrape`` takes a new one, which needs network access.
 """
 
 from __future__ import annotations

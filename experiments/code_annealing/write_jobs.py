@@ -8,10 +8,11 @@ GNU parallel, one search per core, such as from the root of the repository::
     parallel -j 16 < experiments/code_annealing/results/logs/jobs.txt
 
 Without options, the jobs are the paper's campaign, of which ``--qubits``, ``--code-types``, and
-``--max-seeds`` select part.  ``--test`` writes a small trial campaign to the ``test/`` subdirectory
-instead.  To resume after an interruption, or to extend a campaign, run ``write_jobs`` again,
-changing only those three options: the new file skips finished searches and resumes unfinished ones
-with their old settings.
+``--max-seeds`` select part.  The jobs run seed by seed, so a campaign stopped early has searches of
+every size.  ``--test`` writes a small trial campaign to the ``test/`` subdirectory instead.  To
+resume after an interruption, or to extend a campaign, run ``write_jobs`` again, changing only those
+three options: the new file skips finished searches and resumes unfinished ones with their old
+settings.
 """
 
 from __future__ import annotations

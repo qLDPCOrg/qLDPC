@@ -5,7 +5,7 @@ No script writes them; [`check_claims`](../check_claims.py) and [`reproduce_pape
 
 - `annealed_codes.txt` and `annealed_codes_swel.txt`: the best CSS and SWEL code of each size that the paper's campaign found, with minimum-weight stabilizer generators, in the format of [`core/code_files.py`](../core/code_files.py).
 - `searches.txt`: the search that found each code, by its name, such as `css_n24_k04_s016` for code type, `n`, `k`, and seed; `write_jobs` writes each search's command.
-- `scrape_qecdb_2026-11-14.txt`: the best known neighbors of each code at [qecdb.org](https://qecdb.org) on that date, in the format of [`analysis/scrape_qecdb.py`](../analysis/scrape_qecdb.py).
+- `scrape_qecdb_2026-11-14.txt`: the best known neighbors of each code among the CSS codes at [qecdb.org](https://qecdb.org) on that date, or among its self-dual CSS codes for SWEL codes, in the format of [`analysis/scrape_qecdb.py`](../analysis/scrape_qecdb.py).
   Its parameters are those that the database listed, not recomputed.
 - `automorphisms_swel_n20_k06.txt`: Stim circuits that generate SWAP-transversal logical Clifford gates of the [[20, 6, 4]] SWEL code.
 
