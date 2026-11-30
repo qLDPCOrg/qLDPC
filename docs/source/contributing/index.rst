@@ -90,11 +90,11 @@ The first two, the drafting checks, run while a change is in progress, including
 
 * **Anytime:** ``format_.py --check``, ``lint_.py``, and ``mypy_.py`` over the whole repository.
 * **As needed:** targeted tests of the change, such as the test files of changed modules.
-  When these do not settle whether a module's own tests cover it fully, or pass and run fast as plain Python, run ``coverage_.py`` on the module and its test file.
+  When it is unclear whether a module's test file covers it fully, or whether its tests pass and stay fast with compilation disabled, run ``coverage_.py`` on the module and its test file.
 * **Extended:** the anytime checks, ``coverage_.py`` over the whole repository, the compiled runs, and ``build_docs.py``: the checks that CI runs on every pull request, other than the notebook runs.
 
 CI runs on pull requests that are ready for review, not on drafts.
-It also runs the checks that need extra dependencies or platforms, such as the notebook and GAP integration tests, so these need not run locally.
+It also runs the checks that need extra dependencies or platforms, such as the notebook and GAP integration tests, so these need not run locally; refreshing a changed notebook's saved outputs, which the `writing standard <standards/writing.rst>`__ requires, is not such a check.
 
 .. github display off
 
