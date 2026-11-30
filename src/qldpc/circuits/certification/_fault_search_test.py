@@ -987,8 +987,8 @@ def test_only_costly_listings_move_to_threads(
     left over 6 for its own, exceeds the split, so the listing starts threads.  A split of 600
     comes after the first three roots, in ranges of 1 and 2, whose 652 probes, times 6 left over
     their 15, fall far short of it, so the calling thread lists the other roots too.  Either way,
-    the lister checks the faults of one thread.  This checks
-    ``fault_propagation.md#sec-listing-on-threads``.
+    the lister checks the faults of one thread.  This checks the split that the comments of
+    ``FaultLister._iter_class_tuples`` describe.
     """
     monkeypatch.setattr(_fault_search, "_SPLIT_PROBES_PER_THREAD", split_probes)
     iterations: list[int] = []
@@ -1248,7 +1248,7 @@ def test_the_table_of_syndromes_has_room_for_at_most_2_to_the_31_syndromes(
 def test_roots_are_weighed_by_the_choices_of_their_other_classes() -> None:
     """The weights of the roots are in proportion to ``C(q - 1 - r, m - 2)``, and stay finite.
 
-    This checks ``fault_propagation.md#sec-listing-on-threads``.
+    This checks the docstring of ``_get_root_weights``.
     """
     for num_classes, fault_weight in itertools.product(range(12), range(3, 9)):
         for num_roots in range(num_classes + 1):

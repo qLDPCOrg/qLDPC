@@ -12,9 +12,11 @@ circuit::
     calibration = get_steane_swap_consumer(code, noise_model).calibrate()
     phi, standard_error = calibration.estimate_excess_failure_probability(circuit)
 
-See the :guide:`consumer-calibration guide
-<experimental/circuits/benchmarking/consumer_calibration.md>` for the model, the scoring formula,
-its approximations, and validation guidance.
+The first call simulates the consumer, which is the costly step.  The second scores the circuit
+from the residual weights of the errors that it leaves, without simulating the consumer again.
+``Consumer.estimate_excess_failure_probability`` checks a calibration by direct simulation.  See
+the :guide:`consumer-calibration guide <experimental/circuits/benchmarking/consumer_calibration.md>`
+for the model, the scoring formula, and its approximations.
 """
 
 from __future__ import annotations
@@ -88,9 +90,8 @@ class Consumer:
     to include Pauli operators on qubits, as the observables of ``get_steane_swap_consumer`` do.
     The consumer does not post-select.  Every operation must be a Clifford operation or Pauli noise,
     so that a Pauli error on the block flips a fixed set of detectors and observables.  See
-    :guide:`Consumers and profiles
-    <experimental/circuits/benchmarking/consumer_calibration.md#sec-consumers>` for what a consumer
-    models.
+    :guide:`Consumers <experimental/circuits/benchmarking/consumer_calibration.md#sec-consumers>`
+    for what a consumer models.
 
     Only the first three attributes can be passed by position.
 
@@ -286,9 +287,17 @@ class Consumer:
         Each accepted shot of the preparation circuit leaves a Pauli error on its output qubits.
         The block qubits take the place of the output qubits, in order.  Each error is paired with
         one independently noisy shot of the consumer, which is decoded with and without the error.
-        The estimate is the mean paired change in failure per accepted shot.  It validates a
-        calibration at the cost of a simulation for every circuit (see :guide:`How to validate
-        <experimental/circuits/benchmarking/consumer_calibration.md#sec-validation>`).
+        The estimate is the mean paired change in failure per accepted shot.
+
+        This checks a calibration, but needs a simulation for every circuit, whose cost grows as
+        failures become rarer.  It samples the noise channels of both circuits with Stim, and keeps
+        each error that the circuit leaves whole.  It therefore avoids three approximations of
+        a calibration together: independent error mechanisms, separate Pauli types, and the
+        calibration ensemble (see :guide:`Approximations and uncertainty
+        <experimental/circuits/benchmarking/consumer_calibration.md#sec-approximations>`).  A
+        discrepancy with a calibration does not say which of them causes it.  This estimate runs the
+        same consumer as a calibration, so it does not test how well the consumer stands in for a
+        larger computation.
 
         The point estimate is the sample mean.  The standard error is the posterior standard
         deviation of the excess per accepted shot under a Jeffreys prior, which rejected shots do
@@ -303,7 +312,11 @@ class Consumer:
 
         Keyword args:
             pauli: ``Pauli.X`` or ``Pauli.Z`` (or ``"X"`` or ``"Z"``) to keep only that part of each
-                error, or None (the default) to keep the whole error.
+                error, or None (the default) to keep the whole error.  The whole-error estimate,
+                minus the X-only and Z-only estimates, measures the interaction of the X and Z
+                parts, which a calibration neglects.  With the same ``seed``, the three runs share
+                their shots, so much of their sampling error cancels from this difference, and the
+                quadrature sum of their standard errors can overstate its error.
             output_qubits: The output qubits of the circuit, in the order of the qubits of the
                 block, as for ``estimate_residual_weight_histogram``.
             add_flags: Whether to add flag detectors, as for ``estimate_residual_weight_histogram``.
@@ -410,13 +423,13 @@ class ConsumerCalibration:
     <experimental/circuits/benchmarking/consumer_calibration.md#sec-estimand>` and :guide:`The
     figure of merit
     <experimental/circuits/benchmarking/consumer_calibration.md#sec-figure-of-merit>` for the
-    scoring model, :guide:`Approximations and uncertainty
+    scoring model, and :guide:`Approximations and uncertainty
     <experimental/circuits/benchmarking/consumer_calibration.md#sec-approximations>` for its
-    approximations, :guide:`Supplying a consumer's response
-    <experimental/circuits/benchmarking/consumer_calibration.md#sec-supplied-response>` for costs
-    measured at a fixed noise level, and :guide:`How to validate
-    <experimental/circuits/benchmarking/consumer_calibration.md#sec-validation>` for validation
-    guidance.
+    approximations.
+
+    For failure probabilities ``c_s(m)`` measured at a fixed noise level, such as on hardware, use
+    one column, ``g = 0``: pass the excesses ``c_s(m) - c(0)`` as the tables, ``[c(0)]`` as the
+    baseline, and no mechanism probabilities, so that ``Pr[g = 0] = 1``.
 
     ``Consumer.calibrate`` estimates a calibration by simulation.  Only the first three attributes
     can be passed by position.
@@ -691,7 +704,7 @@ class ConsumerCalibration:
         count as certain failure.  The second is that of the truncation of consumer fault weights
         above ``G``.  :guide:`Approximations and uncertainty
         <experimental/circuits/benchmarking/consumer_calibration.md#sec-approximations>` explains
-        this cancellation and these biases.
+        these biases.
 
         Args:
             first: The histograms of circuit a, as for ``get_excess_failure_probability``.
@@ -1168,8 +1181,8 @@ class _SteaneSwapDecoder:
     the syndromes of each type of check with a decoder built from the specification and a detector
     error model of one code block.  That model has one error mechanism on each qubit, each of
     probability ``PLACEHOLDER_ERROR_RATE``, the independent checks of the type as detectors, and
-    the logical operators of the type as observables.  ``consumer_calibration.md#sec-decoders``
-    describes these decoders.
+    the logical operators of the type as observables.  ``consumer_calibration.md#sec-window`` says
+    why the decoders decode each step on their own.
 
     Attributes:
         name: The name of the decoder in error messages.

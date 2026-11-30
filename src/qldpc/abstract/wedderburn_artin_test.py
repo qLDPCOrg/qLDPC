@@ -192,6 +192,31 @@ def test_wedderburn_artin_errors(ring_cyclic3_gf2: abstract.GroupRing) -> None:
         abstract.WedderburnArtinComponentTransformer(ring.one)
 
 
+def test_components_follow_primitive_central_idempotents(
+    ring_alternating4_gf5: abstract.GroupRing,
+) -> None:
+    """Components come in the order of the primitive central idempotents, not of their sizes."""
+    transformer = ring_alternating4_gf5.get_transformer()
+    sizes = [component.size for component in transformer.transformers]
+    assert sizes not in (sorted(sizes), sorted(sizes, reverse=True))
+    assert [component.pci for component in transformer.transformers] == list(
+        ring_alternating4_gf5.get_primitive_central_idempotents()
+    )
+
+
+def test_transformer_passes_skip_validation_to_components() -> None:
+    """skip_validation skips each component's checks of its primitive central idempotent.
+
+    Construction then fails later instead, since the component's center is not a field.
+    """
+    ring = abstract.GroupRing(abstract.DihedralGroup(3), field=5)
+    ring._idempotents = (ring.one,)  # central and idempotent, but not primitive
+    with pytest.raises(ValueError, match=re.escape("(size**2 * degree)")):
+        abstract.WedderburnArtinTransformer(ring, seed=0)
+    with pytest.raises(ValueError, match="not a field"):
+        abstract.WedderburnArtinTransformer(ring, seed=0, skip_validation=True)
+
+
 def test_blocks_of_matrix_components(ring_dihedral3_gf5: abstract.GroupRing) -> None:
     """Arrays of blocks must have shapes that are multiples of the size of their component."""
     transformer = ring_dihedral3_gf5.get_transformer()

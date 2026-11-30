@@ -13,7 +13,7 @@ the noise of a circuit.  A ``ConsumerCalibration`` scores preparation circuits w
 tables for X-type and Z-type errors.  ``Consumer.calibrate`` estimates these tables for a simulated
 ``Consumer``, such as the consumer of Steane error-correction steps that
 ``get_steane_swap_consumer`` builds.  See the :guide:`consumer-calibration guide
-<experimental/circuits/benchmarking/consumer_calibration.md>` for the model and validation guidance.
+<experimental/circuits/benchmarking/consumer_calibration.md>` for the model and its approximations.
 """
 
 from .consumer_profiles import ConsumerProfile, estimate_downstream_fault_weight
