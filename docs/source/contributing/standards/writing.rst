@@ -73,7 +73,7 @@ Where documentation belongs
   A page may instead link a package or module to its source by a relative link, as in ```qldpc.codes <../../src/qldpc/codes>`__``, so that GitHub readers can open it.
   An index page links each of its subpages in its prose, and hides a ``toctree`` that repeats those links.
   Each ``toctree`` stays at the end of the section whose navigation it defines.
-  Wrap every ``toctree`` and ``currentmodule`` between ``.. github display off`` and ``.. github display on`` to hide it on GitHub.
+  Wrap every directive that only Sphinx knows between ``.. github display off`` and ``.. github display on`` to hide it on GitHub.
 * Some guides explain how a package's code works, as those of ``codes/distance/`` and ``circuits/certification/`` do; the guides to workarounds do not.
   Such a guide, not the code, gives the correctness arguments for the package's code, such as why a bound holds.
   A function, class, or module of the package cites each section of such a guide that explains it, and any code cites each section that it relies on.

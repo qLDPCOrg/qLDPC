@@ -739,7 +739,7 @@ def compile_search_setup() -> None:
 def _get_logical_count_method(method: LogicalCountMethod) -> _ChosenLogicalCountMethod:
     """Validate a logical-count method, and return the method that the count runs.
 
-    ``"auto"`` takes the Brouwer-Zimmermann method (``problems.md#sec-choosing-a-method``).
+    ``"auto"`` takes the Brouwer-Zimmermann method.
     """
     validate_method(method, LogicalCountMethod, "logical-count")
     return "brouwer_zimmermann" if method == "auto" else method
