@@ -4,7 +4,7 @@ This guide lists the code in qLDPC that exists only because a path of [Stim](htt
 
 Each site carries a marker that cites its section's label, the `sec-…` name of the anchor above the section's heading, so `git grep stim_workarounds.md#<label>` lists the section's sites.
 A function that the migration deletes has the marker right after its docstring's summary line.
-Anything else that the migration deletes or changes has the marker as a comment above it, apart from imports, and the calls of a name that the migration deletes, which its steps name:
+Anything else that the migration deletes or changes has the marker as a comment above it, apart from imports and from calls of a name that the migration deletes, which the steps name:
 
 ```python
 # TEMPORARY until <trigger>: see circuits/stim_workarounds.md#<label>.
