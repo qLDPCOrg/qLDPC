@@ -1,6 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Validation of permutations that act separately on consecutive blocks of points."""
+"""Validation of permutations that act separately on consecutive blocks of points.
+
+A symmetry of a chain complex permutes the basis of each of its modules, and a symmetry of a
+classical code permutes its checks and its bits.  Such a symmetry either has one permutation for
+each block of points, or one permutation of all points that maps each block to itself.  Members of
+the automorphism group of a parity check matrix take the second form, with bits following checks.
+"""
 
 from __future__ import annotations
 

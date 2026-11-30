@@ -1,6 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Module for abstract algebra: groups and representations thereof."""
+"""Module for abstract algebra: groups and representations thereof.
+
+All groups in this module are finite and represented under the hood as a SymPy PermutationGroup, or
+a subgroup of the symmetric group.  The class of group members, GroupMember, subclasses the SymPy
+Permutation class.
+
+This module represents group members by matrices over a finite field via a lift L, a homomorphism
+with L(g . h) = L(g) @ L(h).  The default lift is the regular representation, whose matrices are
+permutation matrices and hence orthogonal, so that L(~g) = L(g).T for the inverse ~g = g**-1 of a
+group member g (see RingMember.T).  Some custom lifts, such as those of SpecialLinearGroup,
+ProjectiveSpecialLinearGroup, GeneralLinearGroup, ProjectiveGeneralLinearGroup, and QuaternionGroup,
+are not orthogonal, so this identity does not hold for them.
+"""
 
 from __future__ import annotations
 
@@ -145,12 +157,20 @@ GenerateFunc = Callable[[], Iterator[comb.Permutation]]
 
 
 class Group:
-    """Base class for a finite group, which wraps a SymPy permutation group.
+    """Base class for a finite group.
 
-    A group lifts each member to a matrix by a homomorphism (see ``Group.lift``).  By default, the
-    lift is the left-regular representation, whose matrices are permutation matrices and hence
-    orthogonal: ``lift(~g) == lift(g).T``.  A custom lift, given at construction, may map members
-    to matrices over a finite field, and need not be orthogonal.
+    Under the hood, a Group is represented by a SymPy PermutationGroup, and group members are
+    represented by SymPy permutations.
+
+    A group naturally comes equipped with a "regular lift" that maps each group member to a
+    permutation matrix corresponding to the regular representation of the group.  The regular
+    representation of a group represents group members by how they act on the group itself.  See
+    https://en.wikipedia.org/wiki/Regular_representation.
+
+    A group may additionally be equipped with a custom lift to a matrix over a finite field, for
+    which the group action corresponds to matrix multiplication.  Custom lifts are not required to
+    be orthogonal (some, such as SpecialLinearGroup, are not).  If no lift is provided,
+    group.lift(member) will default to the regular lift of the group.
 
     Methods that take a group member, such as ``in``, ``index``, and lifts, read it on as many
     points as the group acts on: they pad a member on fewer points with fixed points, and drop fixed
@@ -267,7 +287,8 @@ class Group:
 
     def generate(self) -> Iterator[GroupMember]:
         """Iterate over all group members, in the order of their indices (see ``Group.index``)."""
-        # lazy, so that callers that stop early do not build every member
+        # Keep iteration lazy.  ``index`` still materializes the lookup table when random access is
+        # requested, but callers that stop early should not pay the memory cost of the full group.
         generate = self._generate_func or self._sympy_generate
         yield from map(GroupMember.from_sympy, generate())
 
@@ -345,8 +366,11 @@ class Group:
 
             ``G.regular_lift(g, right=True).T = G.regular_lift(~g, right=True)``,
 
-        where ``~g = g**-1`` is the inverse of g.  See
-        https://en.wikipedia.org/wiki/Regular_representation.
+        where ``~g = g**-1`` is the inverse of g.
+
+        See:
+
+        - https://en.wikipedia.org/wiki/Regular_representation
         """
         member = self._at_degree(member)
         if (member, right) not in self._regular_lift_cache:
@@ -516,7 +540,16 @@ class Group:
         permutation_to_index = {tuple(row): idx for idx, row in enumerate(table)}
 
         def lift(member: GroupMember) -> npt.NDArray[np.int_]:
-            """Lift a member g to the transpose of the matrix M_g that it came from."""
+            """Lift a member to its (transposed) matrix representation.
+
+            Each member g is identified with the matrix M_g that it came from.  If we returned M_g
+            directly, the lift would not be a homomorphism: SymPy multiplies permutations in the
+            order opposite to matrix multiplication, so the product g . h corresponds to M_h @ M_g
+            rather than M_g @ M_h.  Transposing swaps the order back, since (M_h @ M_g).T equals
+            M_g.T @ M_h.T, giving lift(g . h) = lift(g) @ lift(h) as desired.
+
+            These matrices are generally not orthogonal (see the module docstring).
+            """
             return index_to_member[permutation_to_index[tuple(member.array_form)]].T.copy()
 
         # identify generating permutations and build the group itself
@@ -533,7 +566,8 @@ class Group:
 
         If exclude_identity is True, the subset excludes the identity element.  Such a subset of a
         given size exists exactly if the size is at most the order of the group minus one, and the
-        size or the order is even.
+        size or the order is even.  A symmetric subset of odd size needs a member other than the
+        identity that is its own inverse, and only groups of even order have one.
 
         Raises:
             ValueError: If size is not positive, or no symmetric subset of that size exists.
@@ -572,8 +606,9 @@ class Group:
                 return singles | doubles
 
             elif num_extra > 0 and len(singles):
-                # Overshot: drop inverse pairs, and also a self-inverse member if the overshoot is
-                # odd.  Without one, keep sampling.
+                # We have overshot, so throw away members to get down to the right size.  Removing
+                # an inverse pair removes two members, so an odd overshoot also removes a member
+                # that is its own inverse.  Without one, keep sampling.
                 for _ in range(num_extra // 2):
                     member = sorted(doubles)[rng.randint(0, len(doubles) - 1)]
                     doubles.remove(member)
@@ -590,13 +625,24 @@ class Group:
         from_magma: bool = False,
         warning_to_raise_if_calling_gap: str | None = None,
     ) -> Group:
-        """Retrieve a group by name from GAP, or from MAGMA if ``from_magma=True``.
+        """Retrieve a group from the GAP computer algebra system (CAS), or from MAGMA.
 
-        Retrieval may run GAP, access GroupNames.org, or fall back to a manual workflow that copies
-        commands to the system clipboard and blocks until the user pastes their output into standard
-        input.  MAGMA groups always use this manual workflow.  Calling GAP may ask on standard input
-        for consent to install the GAP package GUAVA, and raises the warning
-        warning_to_raise_if_calling_gap, if provided.  Retrieved generators are cached to disk.
+        If ``from_magma=True``, retrieve the group from the MAGMA CAS instead of GAP.
+
+        A GAP group is retrieved from the first of these sources that provides it:
+
+        1. a small local database;
+        2. GAP, if GAP can be called without user interaction;
+        3. GroupNames.org, for a SmallGroup;
+        4. a manual workflow.  Before falling back to it, qLDPC asks on standard input whether GAP
+           is available for copy/paste.  The manual workflow prints GAP commands, copies them to the
+           system clipboard, and reads the output that the user pastes into standard input.  It
+           blocks, and raises EOFError if standard input is closed.
+
+        Calling GAP may install the GAP GUAVA package, after asking for consent on standard input,
+        and raises the warning warning_to_raise_if_calling_gap, if provided.  A MAGMA group is
+        always retrieved by such a manual copy/paste workflow.  Retrieved generators are cached to
+        disk.
 
         Raises:
             ValueError: If no source provides the group, the user declines to install GUAVA, or the
@@ -627,11 +673,13 @@ class Group:
         """Evaluate a word in the given symbols as a member of this group.
 
         A word is built from the given symbols by products and integer powers, as in ``a * b**-1``
-        or ``(a * b)**2``, and ``1`` is the identity.  Integer-valued floats are read as integers.
-        Raise a ValueError for other expressions, such as sums and words times coefficients other
-        than 1, and if a symbol in the word stands for a permutation that is not a member of this
-        group.  Raise a TypeError if SymPy reads the input as something other than an expression,
-        such as an equation.
+        or ``(a * b)**2``.  This method maps each symbol to its member, a product to the product of
+        the members of its factors in order, a power ``w**n`` to the ``n``-th power of the member of
+        ``w``, and ``1`` to the identity.  Integer-valued floats are read as integers.  Raise a
+        ValueError for other expressions, such as sums and words times coefficients other than 1,
+        and if a symbol in the word stands for a permutation that is not a member of this group.
+        Raise a TypeError if SymPy reads the input as something other than an expression, such as an
+        equation.
 
         Use noncommutative symbols for members that do not commute.  SymPy sorts commutative symbols
         into its own order, and cancels them, when it builds an expression: ``x * y * x**-1``
@@ -916,9 +964,13 @@ class AbelianGroup(Group):
 
 
 class CyclicGroup(AbelianGroup):
-    """Cyclic group of a specified order R.
+    """Cyclic group of a specified order.
 
-    Its generator g lifts to an ``R×R`` shift matrix: ``lift(g^p) |i> = |i + p mod R>``.
+    The cyclic group has one generator, g.  All members of the cyclic group of order R can be
+    written as ``g^p`` for an integer power p in ``{0, 1, ..., R-1}``.  The member ``g^p`` can be
+    represented by (that is, lifted to) an ``R×R`` "shift matrix", or the identity matrix with all
+    rows shifted down by p.  That is, the lift ``L(g^p)`` acts on a standard basis vector ``|i>`` as
+    ``L(g^p) |i> = |i + p mod R>``.
     """
 
     def __init__(self, order: int) -> None:
@@ -956,8 +1008,8 @@ class SymmetricGroup(Group):
 class QuaternionGroup(Group):
     """Quaternion group: 1, i, j, k, -1, -i, -j, -k.
 
-    The 2-dimensional lift over GF(3) is a faithful homomorphism, but it is not orthogonal: lift(i)
-    and lift(j) satisfy ``M.T @ M == -I``.
+    The 2-dimensional lift over GF(3) is a faithful homomorphism, but it is not orthogonal (see the
+    module docstring): lift(i) and lift(j) satisfy ``M.T @ M == -I``.
     """
 
     # multiplication table for this group
@@ -1035,8 +1087,9 @@ class SmallGroup(Group):
     def count_groups(order: int) -> int:
         """The number of groups of a given order.
 
-        Counting may run GAP, access GroupNames.org, or prompt on standard input, as in
-        Group.from_name.  Results are cached to disk.
+        This number is retrieved from the GAP SmallGrp package if GAP can be called without user
+        interaction, else from GroupNames.org, and finally by the manual copy/paste GAP workflow
+        described in Group.from_name.  Results are cached to disk.
         """
         from qldpc.external import _groups  # avoid circular import
 
@@ -1116,10 +1169,14 @@ class SpecialLinearGroup(_MatrixGroup):
     """Special linear group (SL): square matrices with determinant 1, of dimension at least 2.
 
     A member g lifts to the transpose of the matrix M_g that it represents: SymPy's product
-    ``g * h`` represents ``M_h @ M_g``, so the transpose makes the lift a homomorphism.  The lift is
-    generally not orthogonal.  ``linear_rep`` chooses whether members permute the nonzero vectors
-    of ``F_q^d`` (if True, the default) or the members of the group, which changes the degree of
-    the group but not its lift.
+    ``g * h`` represents ``M_h @ M_g``, so the transpose makes the lift a homomorphism.  The lift's
+    matrices are generally not orthogonal (see the module docstring).
+
+    The ``linear_rep`` argument chooses the points that members permute, which changes the degree of
+    the group but not its lift:
+
+    - ``True`` (default): the nonzero vectors of ``F_q^d``.
+    - ``False``: the members of the group.
     """
 
     def __init__(
@@ -1171,11 +1228,18 @@ class SpecialLinearGroup(_MatrixGroup):
 class ProjectiveSpecialLinearGroup(_MatrixGroup):
     """Projective special linear group (PSL = SL/center), of dimension at least 2.
 
+    Here "center" is the subgroup of SL that commutes with all elements of SL.  Specifically, every
+    element in the center of SL is a scalar multiple of the identity matrix I.  In the case of
+    ``SL(d, q)`` (``d × d`` matrices over ``F_q`` with determinant 1), the determinant of
+    ``scalar*I`` is ``scalar**d``, so ``scalar*I`` lies in ``SL(d, q)`` only if ``scalar**d == 1``.
+
+    Altogether, we construct ``PSL(d, q)`` by ``SL(d, q)`` mod [d-th roots of unity over ``F_q``].
+
     There are two ways to represent ``PSL`` by matrices.  The ``d``-dimensional linear
-    representation inherited from ``SL`` only works when ``gcd(d, q - 1) == 1``, so that
-    ``SL(d, q)`` has a trivial center, as for ``PSL(2, 4)`` but not ``PSL(2, 5)``.  The
-    ``d²``-dimensional representation by conjugation, ``X -> g X g^-1`` on ``d × d`` matrices X,
-    always works.  The ``linear_rep`` argument chooses between them:
+    representation inherited from ``SL`` only works when ``gcd(d, q - 1) == 1``, as for
+    ``PSL(2, 4)`` but not ``PSL(2, 5)``.  The ``d²``-dimensional representation by conjugation,
+    ``X -> g X g^-1`` on ``d × d`` matrices X, always works.  The ``linear_rep`` argument chooses
+    between them:
 
     - ``None`` (default): use the linear representation if it exists, and otherwise conjugation.
     - ``True``: use the linear representation, and raise an error if it does not exist.
@@ -1192,7 +1256,9 @@ class ProjectiveSpecialLinearGroup(_MatrixGroup):
         field: int | type[galois.FieldArray] | None = None,
         linear_rep: bool | None = None,
     ) -> None:
-        # the linear representation exists only when the center, of order gcd(d, q - 1), is trivial
+        # The linear representation of PSL exists only when SL has a trivial center.  The center is
+        # the scalar matrices in SL, of size gcd(d, q - 1), so this happens exactly when the size is
+        # one.  See the class docstring for how linear_rep selects the representation.
         order = resolve_field(field).order
         num_roots = math.gcd(dimension, order - 1)
         has_linear_rep = num_roots == 1
@@ -1251,10 +1317,14 @@ class GeneralLinearGroup(_MatrixGroup):
     """General linear group (``GL``): invertible square matrices, of dimension at least 2.
 
     A member g lifts to the transpose of the matrix M_g that it represents: SymPy's product
-    ``g * h`` represents ``M_h @ M_g``, so the transpose makes the lift a homomorphism.  The lift is
-    generally not orthogonal.  ``linear_rep`` chooses whether members permute the nonzero vectors
-    of ``F_q^d`` (if True, the default) or the members of the group, which changes the degree of
-    the group but not its lift.
+    ``g * h`` represents ``M_h @ M_g``, so the transpose makes the lift a homomorphism.  The lift's
+    matrices are generally not orthogonal (see the module docstring).
+
+    The ``linear_rep`` argument chooses the points that members permute, which changes the degree of
+    the group but not its lift:
+
+    - ``True`` (default): the nonzero vectors of ``F_q^d``.
+    - ``False``: the members of the group.
     """
 
     def __init__(
@@ -1271,8 +1341,9 @@ class GeneralLinearGroup(_MatrixGroup):
     ) -> tuple[galois.FieldArray, ...]:
         """Generating matrices for the General Linear group.
 
-        ``GL(d, q)`` is generated by ``SL(d, q)`` together with a diagonal matrix whose determinant,
-        a primitive element of the field, generates ``F_q^*``.
+        ``GL(d, q)`` is generated by ``SL(d, q)`` together with any matrix whose determinant
+        generates ``F_q^*``.  We add a diagonal matrix that scales one basis vector by a primitive
+        element of the field, which is the determinant of that matrix.
         """
         field = resolve_field(field)
         gen_x, gen_w = SpecialLinearGroup.get_generating_mats(dimension, field)
@@ -1299,12 +1370,18 @@ class GeneralLinearGroup(_MatrixGroup):
 class ProjectiveGeneralLinearGroup(_MatrixGroup):
     """Projective general linear group (``PGL = GL/center``), of dimension at least 2.
 
-    The center of ``GL(d, q)`` consists of all nonzero scalar matrices, and has order ``q - 1``.
+    Here "center" is the subgroup of ``GL`` that commutes with all elements of ``GL``.
+    Specifically, every element in the center of ``GL`` is a scalar multiple of the identity matrix
+    ``I``.  Unlike ``SL``, ``GL`` places no constraint on the determinant, so *every* nonzero scalar
+    in ``F_q`` times ``I`` lies in ``GL`` and hence in its center.
+
+    Altogether, we construct ``PGL(d, q)`` by quotienting ``GL(d, q)`` by the subgroup of nonzero
+    scalars in ``F_q``, which has order ``q - 1``.
 
     There are two ways to represent ``PGL`` by matrices.  The ``d``-dimensional linear
-    representation inherited from ``GL`` only works when the center of ``GL`` is trivial.  The
-    ``d²``-dimensional representation by conjugation, ``X -> g X g^-1`` on ``d × d`` matrices X,
-    always works.  The ``linear_rep`` argument chooses between them:
+    representation inherited from ``GL`` only works when the center of ``GL`` is trivial, which is
+    when ``q == 2``.  The ``d²``-dimensional representation by conjugation, ``X -> g X g^-1`` on
+    ``d × d`` matrices X, always works.  The ``linear_rep`` argument chooses between them:
 
     - ``None`` (default): use the linear representation if it exists, and otherwise conjugation.
     - ``True``: use the linear representation, and raise an error if it does not exist.
@@ -1321,7 +1398,9 @@ class ProjectiveGeneralLinearGroup(_MatrixGroup):
         field: int | type[galois.FieldArray] | None = None,
         linear_rep: bool | None = None,
     ) -> None:
-        # the linear representation exists only when the center, of order q - 1, is trivial
+        # The linear representation of ``PGL`` exists only when ``GL`` has a trivial center.  The
+        # center is all nonzero scalar matrices, of size ``q - 1``, so this happens exactly when
+        # ``q == 2``.  See the class docstring for how ``linear_rep`` selects the representation.
         order = resolve_field(field).order
         has_linear_rep = order == 2
         if linear_rep and not has_linear_rep:

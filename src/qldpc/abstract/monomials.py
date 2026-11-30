@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Helpers for parsing SymPy monomial and polynomial expressions."""
+"""Helpers for parsing SymPy monomial and polynomial expressions.
+
+These utilities turn user-supplied SymPy expressions into their constituent monomials, coefficients,
+and exponents, for group algebras and two-block codes.  They are pure symbolic bookkeeping with no
+dependence on the group machinery, so they live in their own module.
+"""
 
 from __future__ import annotations
 
@@ -13,10 +18,11 @@ def iter_monomial_terms(
 ) -> tuple[sympy.Expr, ...]:
     """Split a SymPy polynomial into its monomial terms, distributing any products of sums.
 
-    For example, (1 + x) * (1 + y) becomes (1, x, y, x*y), while a lone monomial or constant such as
-    2 * x or 5 becomes a one-element tuple.  Integer-valued float exponents are read as integers, so
-    (1 + x)**2.0 is expanded as (1 + x)**2.  Raise a TypeError if SymPy reads the input as something
-    other than an expression, such as an equation.
+    Accepts a sympy.Expr, a sympy.Poly, or a (Python or NumPy) integer, and always returns a tuple
+    of single-term monomials.  For example, (1 + x) * (1 + y) becomes (1, x, y, x*y), while a lone
+    monomial or constant such as 2 * x or 5 becomes a one-element tuple.  Integer-valued float
+    exponents are read as integers, so (1 + x)**2.0 is expanded as (1 + x)**2.  Raise a TypeError if
+    SymPy reads the input as something other than an expression, such as an equation.
     """
     # expand so that make_args sees a sum of monomials
     return sympy.Add.make_args(_read_polynomial(polynomial).expand())

@@ -80,8 +80,10 @@ class RingArray(np.ndarray[Any, np.dtype[np.object_]]):
     Numpy operations with non-object results, such as comparisons, return plain arrays, and ufuncs
     that give a boolean for a 0-dimensional RingArray, such as ``np.logical_not``, return that
     boolean rather than a ring member.  Ufuncs from ``np.vectorize`` and ``np.frompyfunc`` return
-    their results as computed.  A numpy function whose first array argument is a field array is
-    handled by galois and does not return a RingArray, as in
+    their results as computed, and those from ``np.frompyfunc`` raise a TypeError when given a
+    RingArray as ``out``.  A ufunc or operator with a field array on the left, or a field array
+    given as ``out``, raises an error from galois.  A numpy function whose first array argument is a
+    field array is handled by galois and does not return a RingArray, as in
     ``np.concatenate([field_array, ring_array])``, so convert the field array with
     ``RingArray.build`` before the call.  A numpy function or ufunc that raises while writing into
     ``out``, as in ``ring_array += values``, may leave the values that it wrote, unread.
@@ -95,10 +97,11 @@ class RingArray(np.ndarray[Any, np.dtype[np.object_]]):
     # None only for a view of a plain array that has not yet been assigned a ring
     _ring: Ring | None
 
-    # Howell-form provenance, which howell_normal_form_semisimple records (see _mark_as_hnf): the
-    # transformer, the orientation, and a snapshot of the entry objects.  get_howell_dual trusts it
-    # only while the array holds the same entry objects in the same shape.  __array_finalize__ does
-    # not copy it.
+    # Howell-form provenance, which howell_normal_form_semisimple records on its output (see
+    # _mark_as_hnf): the transformer, the orientation, and a snapshot of the entry objects.
+    # get_howell_dual trusts the output only while the array holds the same entry objects in the
+    # same shape.  __array_finalize__ copies only _ring, so copies, slices, transposes, and
+    # arithmetic results have no provenance.
     _hnf_provenance: tuple[WedderburnArtinTransformer, bool, npt.NDArray[np.object_]] | None = None
 
     def __new__(
@@ -156,7 +159,8 @@ class RingArray(np.ndarray[Any, np.dtype[np.object_]]):
     def __array_finalize__(self, obj: npt.NDArray[np.object_] | None) -> None:
         """Propagate metadata to newly constructed arrays."""
         # A view of a plain array (obj without _ring) has no ring until its creator assigns one,
-        # which every .view(RingArray) in this module does immediately.
+        # which every .view(RingArray) in this module does immediately.  Howell-form provenance is
+        # not copied (see the class attributes).
         self._ring = getattr(obj, "_ring", None)
 
     def __array_function__(
@@ -591,9 +595,11 @@ class RingArray(np.ndarray[Any, np.dtype[np.object_]]):
     def row_reduce(self, transformer: WedderburnArtinTransformer | None = None) -> RingArray:
         """Compute a generalized reduced row echelon form of a RingArray over a semisimple ring.
 
-        This method decomposes the matrix into matrices over the simple components of the ring (see
-        ``WedderburnArtinTransformer``), puts each into reduced row echelon form (RREF), and
-        recombines them.
+        This method relies on the Wedderburn-Artin decomposition:
+
+        1. Decompose the matrix over a ring into matrices over simple components.
+        2. Put the matrices over simple components into reduced row echelon form (RREF).
+        3. Re-combine the simple components into a matrix over the original ring.
 
         The RREF of a RingArray over a commutative ring is unique.  For noncommutative rings, the
         RREF is only unique up to a choice of matrix basis for simple components of the ring.
@@ -721,7 +727,12 @@ class RingArray(np.ndarray[Any, np.dtype[np.object_]]):
 
 
 def _iter_ring_arrays(obj: object) -> Iterator[RingArray]:
-    """Yield every RingArray in a numpy-function argument, also inside nested lists and tuples."""
+    """Yield every RingArray in a (possibly nested) numpy-function argument.
+
+    Functions such as ``np.concatenate`` and ``np.stack`` take a *sequence* of arrays as a single
+    argument, so the RingArrays are nested one level (or more) inside a list/tuple rather than
+    passed directly.
+    """
     if isinstance(obj, RingArray):
         yield obj
     elif isinstance(obj, (list, tuple)):
