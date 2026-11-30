@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Persistent disk caching for the results of expensive computations."""
+"""Persistent disk caching for the results of expensive computations.
+
+qLDPC's user cache directory is the ``qldpc`` directory inside the user's cache directory, which
+``platformdirs.user_cache_dir()`` gives.  By default, each cache is a directory there, named after
+the cache.
+"""
 
 from __future__ import annotations
 

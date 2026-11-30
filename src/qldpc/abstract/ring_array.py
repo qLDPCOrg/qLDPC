@@ -69,6 +69,9 @@ _IN_PLACE_FUNCTIONS = {
 class RingArray(np.ndarray[Any, np.dtype[np.object_]]):
     """Array whose entries are members of a Ring.
 
+    Every RingArray has one base ring.  Arithmetic between RingArrays, or between a RingArray and
+    ring members, over different rings raises a ValueError.
+
     Values written into a RingArray, by indexing, ``fill``, numpy functions such as ``np.copyto``,
     the ``out`` keyword argument of a numpy function, or the ``out`` argument of a ufunc, are read
     as in ``RingArray.build``.  Unlike in ``RingArray.build``, members of other rings raise a

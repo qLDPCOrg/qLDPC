@@ -25,6 +25,8 @@ The ILP decoder needs the ``ilp`` extra, which installs ``cvxpy``: ``pip install
 The Frontier decoder is not available on PyPI, and must be installed manually; see its `backend notes <reference.rst#backend-notes>`__.
 
 The default decoder in qLDPC (with an argument of ``decoder=None``, where applicable) is BP+OSD for binary codes, and generalized union-find for codes over nonbinary finite fields.
+Over fields other than GF(2), only the generalized union-find, lookup, and ILP decoders work, and ILP needs a prime field.
+The other built-in decoders reject a matrix over another field with an error, except that BP+OSD, BP+LSD, belief-find, and MWPM decode such a matrix as if it were binary when its entries are all 0 or 1.
 
 Inferring errors
 ~~~~~~~~~~~~~~~~
