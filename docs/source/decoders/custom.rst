@@ -2,7 +2,6 @@ Using your own decoder
 ======================
 
 This page shows how to write a decoder that code-capacity estimates and Sinter decoders accept in place of a decoder specification.
-To add a decoder to qLDPC itself, follow the `decoder standard <../contributing/standards/decoders.rst>`__.
 
 Pass a decoder class, or another factory, as ``decoder=``.
 Each workflow calls the factory with one input, and calls one method of the decoder that it returns:
@@ -71,6 +70,5 @@ Optional capabilities:
 
 * **Batch decoding:** implement ``decode_errors_batch`` or ``decode_observables_batch``.
 * **Erasure signaling:** set ``has_erasure_bit = True``, and append one binary flag to each prediction.
-* **Detailed results:** implement `qldpc.decoders.DetailedErrorDecoder` or `qldpc.decoders.DetailedObservableDecoder`.
 * **Nonbinary codes:** return errors over the field of the parity-check matrix, and raise an error for fields that the decoder does not support.
 * **Sinter with several workers:** define the decoder in an importable module.

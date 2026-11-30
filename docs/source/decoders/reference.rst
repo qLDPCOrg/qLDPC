@@ -1,14 +1,8 @@
 Decoder reference
 =================
 
-This page lists the decoder specifications that qLDPC provides, and explains detailed decoding results.
-
-.. _specification-helpers:
-
-Specification helpers
----------------------
-
-The specification helpers are the functions of `qldpc.decoders` (`source <../../../src/qldpc/decoders/__init__.py>`__) that return a `qldpc.decoders.DecoderSpec`, such as `qldpc.decoders.bp_osd`; the site renders their documentation here.
+This page documents the decoder specifications that qLDPC provides: the functions of `qldpc.decoders` that return a `qldpc.decoders.DecoderSpec`.
+On GitHub, see their `source <../../../src/qldpc/decoders/__init__.py>`__.
 
 .. github display off
 
@@ -26,16 +20,3 @@ The specification helpers are the functions of `qldpc.decoders` (`source <../../
 .. autofunction:: qldpc.decoders.guf
 
 .. github display on
-
-Detailed decoding results
--------------------------
-
-Decoders with per-shot diagnostics have a ``decode_errors_detailed`` or ``decode_observables_detailed`` method, which returns a `qldpc.decoders.ErrorDecodeResult` or `qldpc.decoders.ObservableDecodeResult`.
-Each such method documents its diagnostics.
-For ``dem`` and ``events`` from the observable-decoding example of the `decoder guide <index.rst>`__:
-
-.. code-block:: python
-
-   decoder = decoders.mwpm().build_observable_decoder(dem)
-   result = decoder.decode_observables_detailed(events)
-   print(result.observable_flips, result.erasure, result.diagnostics)
