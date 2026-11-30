@@ -5,7 +5,7 @@
 
 This guide explains the Brouwer-Zimmermann algorithm and proves the bounds by which qLDPC's version of it stops, skips words, and counts, so that each answer is exact.
 It is for contributors who change these bounds, and for readers who want to learn the method.
-It argues about words, bases, and layers, and leaves out how the code schedules and tunes that work.
+It argues about words, bases, and layers.
 
 <a name="sec-algorithm"></a>
 ## The Brouwer-Zimmermann algorithm
@@ -391,6 +391,8 @@ The counts leave out layer one, whose rows give the initial `U`, and the cost of
 ### Skipping completions by completion tables
 
 The layers that a search scans last dominate its cost, and most of their words weigh far more than `U`.
+For example, the X sector of the [[288, 12, 18]] code of [arXiv:2308.07915](https://arxiv.org/abs/2308.07915v2) has dimension `r = 150`.
+So in each of its search bases, the layer of eight rows has `binom(150, 8)` supports, about `5 × 10^12`.
 qLDPC skips whole groups of supports when a lower bound read from **completion tables** proves that none of their words is lighter than `U`.
 A distance search can build tables for each search basis whose block is an information set, such as the one set of an automorphism family, if they pay (see [When a search uses the tables](#sec-completion-gate) below).
 Coset searches by Hamming weight can use them too, even in search bases whose blocks are not information sets.
