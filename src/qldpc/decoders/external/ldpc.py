@@ -23,7 +23,12 @@ from qldpc._deprecations.decoders import deprecate_error_rate_option
 from qldpc._utils import get_external_caller_stacklevel
 from qldpc.math import IntegerArray
 
-from ..common import _PLACEHOLDER_ERROR_RATE, _erasure_bit_support, _get_matrix_error_channel
+from ..common import (
+    _PLACEHOLDER_ERROR_RATE,
+    _erasure_bit_support,
+    _get_matrix_error_channel,
+    _reject_nonbinary_matrix,
+)
 from ..construction.specs import decoder_spec
 from ..dems import DetectorErrorModelArrays
 from ..protocols import ErrorDecoder, ErrorDecodeResult
@@ -75,6 +80,7 @@ def _get_decoder_bp_osd(
     error_rate: float | None = None,  # DEPRECATED: see qldpc._deprecations
 ) -> ErrorDecoder:
     """Build a BP+OSD decoder; see ``decoders.bp_osd`` for its options."""
+    _reject_nonbinary_matrix(pcm_or_dem, "BP_OSD")
     # DEPRECATED: see qldpc._deprecations
     pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate)
     return _build_ldpc_decoder(
@@ -117,6 +123,7 @@ def _get_decoder_bp_lsd(
     error_rate: float | None = None,  # DEPRECATED: see qldpc._deprecations
 ) -> ErrorDecoder:
     """Build a BP+LSD decoder; see ``decoders.bp_lsd`` for its options."""
+    _reject_nonbinary_matrix(pcm_or_dem, "BP_LSD")
     # DEPRECATED: see qldpc._deprecations
     pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate)
     _warn_unknown_bp_lsd_options(backend_options or {})
@@ -160,6 +167,7 @@ def _get_decoder_bf(
     error_rate: float | None = None,  # DEPRECATED: see qldpc._deprecations
 ) -> ErrorDecoder:
     """Build a belief-find decoder; see ``decoders.bf`` for its options."""
+    _reject_nonbinary_matrix(pcm_or_dem, "BF")
     # DEPRECATED: see qldpc._deprecations
     pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate)
     return _build_ldpc_decoder(
@@ -191,7 +199,8 @@ See the `ldpc BP+OSD documentation
 <https://software.roffe.eu/ldpc/ldpc/bposd_decoder.html>`_ for a discussion of its options, as
 well as ``help(ldpc.BpOsdDecoder)`` and `arXiv:2005.07016 <https://arxiv.org/abs/2005.07016>`_.
 
-This decoder is only for binary matrices, and may silently misdecode a matrix over another field.
+This decoder is only for binary matrices.  It raises a ValueError for a ``galois.FieldArray`` over
+another field.
 
 Args:
     error_channel: Matrix-column error probabilities, as one value or a vector.  Defaults to
@@ -227,7 +236,8 @@ See the `ldpc BP+LSD documentation
 well as ``help(ldpc.bplsd_decoder.BpLsdDecoder)`` and
 `arXiv:2406.18655 <https://arxiv.org/abs/2406.18655>`_.
 
-This decoder is only for binary matrices, and may silently misdecode a matrix over another field.
+This decoder is only for binary matrices.  It raises a ValueError for a ``galois.FieldArray`` over
+another field.
 
 Args:
     error_channel: Matrix-column error probabilities, as one value or a vector.  Defaults to
@@ -269,7 +279,8 @@ as well as ``help(ldpc.BeliefFindDecoder)``,
 `arXiv:2103.08049 <https://arxiv.org/abs/2103.08049>`_, and
 `arXiv:2209.01180 <https://arxiv.org/abs/2209.01180>`_.
 
-This decoder is only for binary matrices, and may silently misdecode a matrix over another field.
+This decoder is only for binary matrices.  It raises a ValueError for a ``galois.FieldArray`` over
+another field.
 
 Args:
     error_channel: Matrix-column error probabilities, as one value or a vector.  Defaults to
