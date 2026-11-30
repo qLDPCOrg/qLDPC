@@ -125,14 +125,10 @@ def _require_symplectic_length(vectors: npt.NDArray[np.int_]) -> None:
 def first_nonzero_cols(
     matrix: npt.NDArray[np.generic] | Sequence[npt.NDArray[np.generic]],
 ) -> npt.NDArray[np.int_]:
-    """Get the first nonzero column for every row in a matrix.
+    """Get the first nonzero column of every row of a matrix.
 
-    If all columns are zero in a particular row, the column value is set to the number of columns.
-
-    If the input ``matrix`` has more than two dimensions, return an ``output`` vector of length
-    ``matrix.shape[0]``, where ``output[r]`` is the first "column" ``c`` for which
-    ``np.any(matrix[r, c])`` is nonzero; (or set ``output[r] = matrix.shape[1]`` if
-    ``not np.any(matrix[r])``).
+    A row whose columns are all zero gets the number of columns.  For a matrix with more than two
+    dimensions, column ``c`` of row ``r`` is nonzero if ``np.any(matrix[r, c])``.
     """
     _matrix = np.atleast_2d(np.asarray(matrix))
     if _matrix.shape[1] == 0:
@@ -199,14 +195,9 @@ def block_matrix(
 def get_dual_basis(basis: galois.FieldArray, *, validate: bool = True) -> galois.FieldArray:
     """Construct a dual basis, for which ``dual_basis @ basis.T = identity_matrix``.
 
-    The rows of ``basis`` must be linearly independent, and it must have at least as many columns as
-    rows; a dual basis exists only in that case.
-
     Args:
-        basis: A full-row-rank matrix with at least as many columns as rows, whose rows form the
-            basis to dualize.
-        validate: If True (default), check the precondition above and raise a ``ValueError`` when it
-            fails.  Pass False to skip the check when the precondition is already guaranteed.
+        basis: A matrix of full row rank, whose rows form the basis to dualize.
+        validate: If True (default), raise a ``ValueError`` unless ``basis`` has full row rank.
     """
     if validate and (
         basis.shape[0] > basis.shape[1] or np.linalg.matrix_rank(basis) != basis.shape[0]
@@ -225,23 +216,12 @@ def get_orthonormal_basis(
 ) -> galois.FieldArray | None:
     """An orthonormal basis for the row space of a matrix over a finite field.
 
-    Given a matrix whose rows span a subspace V of ``GF(q)^n``, return a matrix L whose rows are a
-    basis for V with ``L @ L.T = identity`` -- that is, a basis of V whose vectors each have
-    self-overlap ``v @ v = 1`` and are pairwise orthogonal under the dot product.  If V has no such
-    basis, return None.
+    Return a matrix L whose rows are a basis of the row space V of the matrix, with
+    ``L @ L.T = identity``, or None if V has no such basis.  The rows of the matrix may be linearly
+    dependent; pass ``promise_full_rank=True`` to skip reducing them to a basis when they are not.
 
-    The rows of the matrix may be linearly dependent; they are first reduced to a basis of V.  Pass
-    ``promise_full_rank=True`` to skip this reduction when the rows are already independent.
-
-    An orthonormal basis for V exists if and only if (a) V is nondegenerate, meaning no nonzero
-    vector of V is orthogonal to all of V, and (b), according to the field's characteristic:
-
-    - over a field of characteristic 2, some vector of V has nonzero self-overlap ``v @ v``;
-    - over a field of odd characteristic, an even number of the vectors in any mutually orthogonal
-      basis of V have a self-overlap with no square root in ``GF(q)``.
-
-    The construction is a variant of Gram-Schmidt orthogonalization; the characteristic-2 case
-    follows Algorithm 1 and Lemma 2 of https://arxiv.org/abs/2503.19790.
+    Over a field of characteristic 2, the construction follows Algorithm 1 and Lemma 2 of
+    https://arxiv.org/abs/2503.19790.
     """
     field = type(matrix)
     dimension = matrix.shape[1]
@@ -263,26 +243,18 @@ def symplectic_gram_schmidt(
 ) -> tuple[galois.FieldArray, galois.FieldArray]:
     """Reduce vectors to symplectic hyperbolic pairs and a symplectic radical.
 
-    The rows of ``vectors`` span a subspace V of ``GF(q)^(2n)`` equipped with the symplectic inner
-    product ``⟨a, b⟩_s = a @ symplectic_conjugate(b)`` (see symplectic_conjugate).  Return a pair
-    ``(hyperbolic, radical)``:
+    The rows of ``vectors`` span a subspace V of ``GF(q)^(2n)`` with the symplectic inner product
+    ``⟨a, b⟩_s = a @ symplectic_conjugate(b)``.  Return a pair ``(hyperbolic, radical)`` of
+    matrices whose rows together form a basis of V:
 
-    - ``hyperbolic`` has shape ``(2m, 2n)`` and holds ``m`` mutually orthogonal hyperbolic pairs.
-      Its rows are ordered ``[b_0, ..., b_{m-1}, c_0, ..., c_{m-1}]``, so that
-      ``hyperbolic @ symplectic_conjugate(hyperbolic).T`` is the block matrix ``[[0, I], [-I, 0]]``:
-      ``⟨b_i, c_j⟩_s = δ_ij`` and all other products vanish.
-    - ``radical`` spans the symplectic radical of V -- the vectors of V that are orthogonal to all
-      of V.  Its rows are isotropic and orthogonal to every row of ``hyperbolic`` and ``radical``.
+    - ``hyperbolic`` has rows ``[b_0, ..., b_{m-1}, c_0, ..., c_{m-1}]`` with
+      ``⟨b_i, c_j⟩_s = δ_ij`` and ``⟨b_i, b_j⟩_s = ⟨c_i, c_j⟩_s = 0``, so that
+      ``hyperbolic @ symplectic_conjugate(hyperbolic).T`` is the block matrix ``[[0, I], [-I, 0]]``.
+    - ``radical`` spans the vectors of V that are orthogonal to all of V.
 
-    Together the rows of ``hyperbolic`` and ``radical`` form a basis for V.  The rows of ``vectors``
-    may be linearly dependent; they are first reduced to a basis of V.  Pass
-    ``promise_full_rank=True`` to skip this reduction when the rows are already independent; passing
-    it for dependent rows leaves the dependent directions in ``radical`` as spurious (possibly zero)
-    rows, though the ``hyperbolic`` pairs stay correct.
-
-    Because the symplectic form is alternating, ``⟨v, v⟩_s = 0`` for every vector in every
-    characteristic, so -- unlike get_orthonormal_basis -- there is no unit-vector case: the
-    construction peels off one hyperbolic pair at a time and collects the leftover radical.
+    The rows of ``vectors`` may be linearly dependent; pass ``promise_full_rank=True`` to skip
+    reducing them to a basis when they are not.  Passing it for dependent rows leaves spurious,
+    possibly zero, rows in ``radical``, but ``hyperbolic`` stays correct.
     """
     field = type(vectors)
     dimension = vectors.shape[1]
@@ -324,14 +296,12 @@ def get_min_weight_basis(vectors: galois.FieldArray) -> galois.FieldArray:
 
     The weight of a vector is its number of nonzero entries.  A basis of a space has minimum weight
     if, for each i, its i-th lightest vector is as light as the i-th lightest vector of any basis of
-    the space.  This function finds such a basis with the greedy algorithm, which is exact for the
-    independent sets of any matroid, such as the linearly independent sets of vectors in a space
-    (https://doi.org/10.1007/BF01584082): it considers the vectors of the space in order of weight,
-    and keeps each one that is independent of those kept before it.
+    the space.  This function keeps each vector of the space, in order of weight, that is
+    independent of those kept before it; this greedy algorithm is exact for the independent sets of
+    any matroid (https://doi.org/10.1007/BF01584082).
 
     The search enumerates all q^r vectors of the space, for a field of order q and a space of
-    dimension r, so its time grows as q^r.  It enumerates them in chunks, so its memory stays
-    bounded.
+    dimension r, so its time grows as q^r, but its memory stays bounded.
 
     Args:
         vectors: Vectors over a finite field, as the rows of a matrix.  They may be linearly
@@ -402,9 +372,9 @@ def _orthonormalize_char_2(words: list[galois.FieldArray]) -> list[galois.FieldA
     Reduce the row space to mutually orthogonal "unit" vectors u with ``u @ u = 1`` and "hyperbolic
     pairs" (b, c) with ``b @ b = c @ c = 0`` and ``b @ c = 1`` (Algorithm 1 of
     https://arxiv.org/abs/2503.19790).  Every element of a characteristic-2 field is a square, so
-    any vector with nonzero self-overlap can be rescaled to a unit vector.  Lemma 2 of
-    https://arxiv.org/abs/2503.19790 then rewrites one unit vector and one hyperbolic pair into
-    three unit vectors, eliminating every hyperbolic pair.
+    any vector with nonzero self-overlap can be rescaled to a unit vector.  Lemma 2 of the same
+    paper then rewrites one unit vector and one hyperbolic pair into three unit vectors, eliminating
+    every hyperbolic pair.
     """
     units: list[galois.FieldArray] = []  # vectors u with u @ u = 1
     pairs: list[tuple[galois.FieldArray, galois.FieldArray]] = []  # (b, c) with b @ c = 1
@@ -444,19 +414,12 @@ def _orthonormalize_odd(
 ) -> list[galois.FieldArray] | None:
     """Try to orthonormalize linearly independent vectors over a field of odd characteristic.
 
-    First, find an orthogonal basis in which each vector has nonzero self-overlap (with Gram-Schmidt
-    orthogonalization): at each step, pick a vector with nonzero self-overlap ``v @ v`` and subtract
-    its projection from the others.  Out of the remaining null vectors (with zero self-overlap), if
-    a pair (u, v) have nonzero overlap ``u @ v``, then their sum has nonzero self-overlap (in a
-    field with odd characteristic), ``(u + v) @ (u + v) = 2 * u @ v``, so replace ``u <- u + v``,
-    and orthogonalize remaining vectors against u.  If no remaining null vectors have nonzero
-    overlap, no orthonormal basis exists.
-
-    A vector with nonzero self-overlap can be rescaled to a unit vector (self-overlap 1) exactly
-    when its self-overlap has a square root in the field, by taking ``v -> v / sqrt(v @ v)``.
-    Vectors with non-square self-overlaps cannot be rescaled on their own, but a pair of them may be
-    combined into two unit vectors, allowing an orthonormal basis when the number of such vectors is
-    even.
+    First build an orthogonal basis of vectors with nonzero self-overlap by Gram-Schmidt
+    orthogonalization.  If every remaining vector has zero self-overlap, a pair (u, v) of them with
+    ``u @ v != 0`` has a sum with self-overlap ``2 * u @ v != 0``; if no pair has, no orthonormal
+    basis exists.  Then rescale each vector whose self-overlap is a square to a unit vector, and
+    combine the others in pairs into two unit vectors each.  If their number is odd, no orthonormal
+    basis exists.
     """
     # diagonalize: build an orthogonal basis of vectors with nonzero self-overlap
     diagonal: list[tuple[galois.FieldArray, galois.FieldArray]] = []
@@ -527,7 +490,7 @@ def _sum_of_two_squares(
 def _sqrt(value: galois.FieldArray) -> galois.FieldArray:
     """A square root of a (0-dimensional) field element that is known to be a square.
 
-    Delegates to np.sqrt, which computes finite-field square roots but must be given an array rather
-    than a 0-dimensional scalar (which it rejects over some extension fields).
+    Over some extension fields, np.sqrt rejects 0-dimensional field elements, so this function
+    passes it an array.
     """
     return np.sqrt(np.atleast_1d(value))[0]
