@@ -42,10 +42,7 @@ The lookup costs little next to a search, except a cheap search of a large code.
 The switch `sector_maps` of `SearchTuning` turns the lookup off (see the docstring of `_tuning.py`).
 Code classes that promise equal distances with `promise_equal_distance_xz`, such as `BBCode`, search one sector already through `CSSCode.get_distance_exact`; this lookup covers other codes, and the functions that take matrices.
 
-Other exact distance tools use the same idea.
-DistQLDPC, at commit fae495b, finds a map of the X sector onto the Z sector by a search for an isomorphism of its Tanner graph that exchanges the colors of the X and Z checks ([cc_aut.cc, lines 537–571](https://github.com/guluchen/DistQLDPC/blob/fae495bce77d6fff2cbb308aaca0676b45c8e98e/src/cc/cc_aut.cc#L537-L571)), and verifies it before it searches one sector ([cc_driver.cc, lines 172–193](https://github.com/guluchen/DistQLDPC/blob/fae495bce77d6fff2cbb308aaca0676b45c8e98e/src/cc/cc_driver.cc#L172-L193) and [316–330](https://github.com/guluchen/DistQLDPC/blob/fae495bce77d6fff2cbb308aaca0676b45c8e98e/src/cc/cc_driver.cc#L316-L330)).
-QEDist, at commit 71a0f0c, takes a map that its user supplies or that its constructor of lifted-product codes proposes ([constructors.py, lines 103–116](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/constructors.py#L103-L116)), verifies it when it builds a `CSSCode` ([code.py, lines 59–67](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/code.py#L59-L67)), and then certifies the distance by searching one sector ([audit.py, lines 39–43](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/audit.py#L39-L43)).
-Qubitserf, at commit 04b9349, tests whether the identity, the reversal of the qubits, or a cyclic shift by half of them swaps the row spaces ([cc.cpp, lines 105–120](https://github.com/Quantinuum/Qubitserf/blob/04b9349a2d421815c35b2a3d53878167e7237f47/cpp/distfind/cc.cpp#L105-L120)).
+Other exact distance programs also search one sector under such a map ([References](#sec-references)).
 
 <a name="sec-choosing-a-method"></a>
 ## Choosing a method
@@ -112,23 +109,14 @@ These two overestimates push the choice in opposite directions, so a refinement 
 The known ways for the rule to lose are these:
 
 - A classical code whose checks are sparse enough for a connected-cluster search to be much faster takes BZ.
-- A classical code of high relative distance whose space exceeds `auto_brute_force_max_words` takes BZ, which can be slower than enumerating it, as on a BCH code of length 127 and dimension 29, on which BZ takes about 1.4 times as long on one thread.
+- A classical code of high relative distance whose space exceeds `auto_brute_force_max_words` takes BZ, which can be slower than enumerating it, as on a BCH code of length 127 and dimension 29.
 - A quantum code on which BZ is much faster pays for the connected-cluster search up to the switch, the probe, and the setup of a BZ search that starts again, since the switch discards the probe.
 - A quantum code on which the connected-cluster search would win switches to BZ if the estimates make BZ look cheaper than it is, as when a basis has columns that its information sets cannot cover evenly.
   The comparison at the level of the next limit does not ask for faster growth, so such an estimate alone can make it switch.
 - A search with a cutoff near the distance may never switch (see above).
   It then pays for the whole connected-cluster search unless its probe finishes.
 
-A better rule could use:
-
-- the work of each layer that a BZ search plans, which counts the sets of its family, in place of the closed form;
-- the work that the completion tables of a BZ search are predicted to skip;
-- a projection to `U` that stops before the limit at `U`;
-- a race that interleaves the two searches;
-- more features of the sectors, such as the weights of their checks.
-
-It could also resume the probe rather than start a new BZ search.
-It must read from a search only what is the same on any number of threads, as [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements) in `brouwer_zimmermann_code.md` and [Correctness requirements](connected_cluster.md#sec-requirements) in `connected_cluster.md` require ("Decide only from what a layer leaves the same on any number of threads" in the first).
+A refinement must read from a search only what is the same on any number of threads, as [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements) in `brouwer_zimmermann_code.md` and [Correctness requirements](connected_cluster.md#sec-requirements) in `connected_cluster.md` require ("Decide only from what a layer leaves the same on any number of threads" in the first).
 For example, the counts of supports that a BZ layer on threads weighs and skips depend on the timing of its threads, but the predictions of its completion tables do not.
 To check a refinement, record its choice and its predicted cost for each code before you time it, and then time it on codes other than those it was designed on, against each method alone.
 A refinement should never make a choice that is much slower, in absolute time, than the one it replaces.
@@ -194,3 +182,6 @@ qLDPC uses 64-bit integers below the first weight that fails this bound, and Pyt
 ## References
 
 - J. MacWilliams, "A theorem on the distribution of weights in a systematic code," *Bell System Technical Journal* 42(1), 79-94, 1963 ([doi:10.1002/j.1538-7305.1963.tb04003.x](https://doi.org/10.1002/j.1538-7305.1963.tb04003.x)): the MacWilliams identity of [The MacWilliams method](#sec-macwilliams).
+- [guluchen/DistQLDPC](https://github.com/guluchen/DistQLDPC/tree/fae495bce77d6fff2cbb308aaca0676b45c8e98e), at commit `fae495b`: [`src/cc/cc_aut.cc`](https://github.com/guluchen/DistQLDPC/blob/fae495bce77d6fff2cbb308aaca0676b45c8e98e/src/cc/cc_aut.cc) finds a map of the X sector onto the Z sector by a search for an isomorphism of the Tanner graph that exchanges the colors of the X and Z checks, and [`src/cc/cc_driver.cc`](https://github.com/guluchen/DistQLDPC/blob/fae495bce77d6fff2cbb308aaca0676b45c8e98e/src/cc/cc_driver.cc) verifies the map before it searches one sector, as in [Searching one sector of a CSS code](#sec-one-sector).
+- [yeon-lee/QEDist](https://github.com/yeon-lee/QEDist/tree/71a0f0c1020ffa48f6839e15c1a24b6642a8480e), at commit `71a0f0c`: it takes a map that its user supplies or that its constructor of lifted-product codes proposes ([`cssdist/constructors.py`](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/constructors.py)), verifies the map when it builds a `CSSCode` ([`cssdist/code.py`](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/code.py)), and then certifies the distance by searching one sector ([`cssdist/audit.py`](https://github.com/yeon-lee/QEDist/blob/71a0f0c1020ffa48f6839e15c1a24b6642a8480e/cssdist/audit.py)), as in [Searching one sector of a CSS code](#sec-one-sector).
+- [Quantinuum/Qubitserf](https://github.com/Quantinuum/Qubitserf/tree/04b9349a2d421815c35b2a3d53878167e7237f47), at commit `04b9349`: [`cpp/distfind/cc.cpp`](https://github.com/Quantinuum/Qubitserf/blob/04b9349a2d421815c35b2a3d53878167e7237f47/cpp/distfind/cc.cpp) tests whether the identity, the reversal of the qubits, or a cyclic shift by half of them swaps the row spaces, as in [Searching one sector of a CSS code](#sec-one-sector).
