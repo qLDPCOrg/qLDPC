@@ -105,8 +105,8 @@ class TetrahedralCode(CSSCode):
     Args:
         algebraic: If True, use the parity checks of the punctured Reed-Muller code
             ``ReedMullerCode(1, 4).punctured([0])`` as the Z-type parity checks, rather than the
-            2-cells.  Both choices define the same code, with the
-            same logical operators.  Default: False.
+            2-cells.  Both choices define the same code, with the same logical operators.
+            Default: False.
     """
 
     def __init__(self, *, algebraic: bool = False) -> None:

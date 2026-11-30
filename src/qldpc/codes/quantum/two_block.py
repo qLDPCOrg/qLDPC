@@ -93,7 +93,7 @@ class GALACode(CSSCode):
     The first J block rows of each parent matrix are the active rows that define the parity checks
     of the code.  The remaining rows are latent rows and do not define stabilizers.
 
-    Group algebras over other fields raise a ValueError.
+    Group algebras over fields other than GF(2) raise a ValueError.
 
     References:
 
