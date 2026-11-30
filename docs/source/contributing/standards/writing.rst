@@ -7,10 +7,11 @@ The `code standard <code.rst#simplicity-and-clarity>`__ covers names and the com
 Prose style
 -----------
 
-* Write and review prose by purpose.
+* Write and review prose by purpose, to say what its reader needs rather than everything that is true.
   For each paragraph, docstring section, or comment, ask what its reader needs from it, and whether that reader would miss it if it were gone.
   If not, delete it, or point to where the information lives.
   If so, state its message in one line, then write the simplest text that gets that message across, without tangents or restated implementation details.
+  If unsure, treat it as unneeded, unless it may be what a standard calls for, such as a contract, a limitation, or a correctness argument.
 * Fix unclear text by cutting or restructuring it before adding words.
 * A docstring says what its object does, and what its arguments and results mean where the signature and summary line leave that unclear.
   Beyond that, state a behavior when, and only when, a reader who knows the subject's standard terms could reasonably expect something else, and so get a wrong or materially misleading result without an error.
@@ -52,7 +53,11 @@ Where documentation belongs
 * ``AGENTS.md`` holds how agents behave, such as when they act on their own and which changes need approval, and may remind agents of a rule elsewhere in one sentence that links to it.
   Put anything that people need in a guide or a standard, never only in ``AGENTS.md``.
 * Keep each page focused on one topic or task, and small enough to read whole; split a page that outgrows that.
+  Open each document by saying what it is for.
 * Put explanations that span packages in the `library map <../../library_map.rst>`__, exact API behavior in docstrings, and executable workflows in ``examples/``.
+  A package's README helps a reader find their way in the package, without repeating its guides.
+  An experiment's README says what the experiment does and what it outputs, gives the commands to run it and a cheap trial run that works, and warns only of pitfalls that would make its results wrong or irreproducible.
+  A script's ``--help`` gives its usage, without naming its internals.
 * Write each statement next to what it describes, and point references from the specific to the general, so that a change stays local.
   A docstring, comment, or guide explains its object without relying on the code or documents that extend or use that object.
   It may name one of them as an example, but only the library map and the guides to workarounds may list them.
