@@ -9,7 +9,7 @@ Getting started
 ---------------
 
 Start with `qLDPC basics <basics.ipynb>`__ to construct and inspect classical, quantum, subsystem, and nonbinary codes.
-Then choose a topic: `choosing a decoder <decoders.ipynb>`__, `bivariate bicycle codes <bivariate_bicycle_codes.ipynb>`__, `quantum Tanner codes <quantum_tanner_codes.ipynb>`__, `adding noise to a Stim circuit <noise_models.ipynb>`__, or `finding transversal Clifford gates <transversal_gates.ipynb>`__.
+The others stand alone: `configuring and using decoders <decoders.ipynb>`__, `bivariate bicycle codes <bivariate_bicycle_codes.ipynb>`__, `quantum Tanner codes <quantum_tanner_codes.ipynb>`__, `adding noise to a Stim circuit <noise_models.ipynb>`__, or `finding transversal Clifford gates <transversal_gates.ipynb>`__.
 
 .. github display off
 
@@ -83,7 +83,7 @@ Self-contained examples on narrower topics:
 Experimental
 ------------
 
-These notebooks use ``qldpc.experimental``, whose API is unstable and may change without notice: `lattice surgery <lattice_surgery.ipynb>`__, and `scoring logical state preparation by its effect on later error correction <experimental/logical_state_preparation.ipynb>`__.
+These notebooks use ``qldpc.experimental``, whose API is unstable and may change without notice: `lattice surgery <lattice_surgery.ipynb>`__ and `scoring logical state preparation by its effect on later error correction <experimental/logical_state_preparation.ipynb>`__.
 
 .. github display off
 
