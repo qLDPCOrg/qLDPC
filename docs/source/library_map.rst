@@ -1,7 +1,7 @@
 Library map
 ===========
 
-This page shows what each package of qLDPC does and how the packages connect.
+This page shows what each package of qLDPC does, how the packages connect, and where to read more.
 
 .. list-table::
    :header-rows: 1
@@ -32,4 +32,4 @@ Some code constructors take groups and rings from `qldpc.abstract <../../src/qld
 Code-capacity estimates and some distance bounds use decoders from `qldpc.decoders <../../src/qldpc/decoders>`__.
 Circuit builders in `qldpc.circuits <../../src/qldpc/circuits>`__ make Stim circuits from qubit codes.
 `qldpc.decoders <../../src/qldpc/decoders>`__ decodes the detector error models of these circuits, directly or through Sinter.
-The `decoder guide <decoders/index.rst>`__ and the `logical-error-rate examples <examples/index.rst#examples-logical-error-rates>`__ show these workflows.
+The `decoder guide <decoders/index.rst>`__ explains how to choose and use decoders, and the `logical-error-rate examples <examples/index.rst#examples-logical-error-rates>`__ show code-capacity and circuit-level workflows.

@@ -3,7 +3,6 @@ qLDPC documentation
 
 ``qLDPC`` is a Python toolkit for constructing and analyzing finite-size `quantum low-density parity-check codes <https://errorcorrectionzoo.org/c/qldpc>`_, as well as `stabilizer <https://errorcorrectionzoo.org/c/stabilizer>`_ and `subsystem <https://errorcorrectionzoo.org/c/oecc>`_ codes more broadly.
 It provides shared implementations and scientific conventions that researchers and their AI assistants can inspect, combine, and extend.
-Its `project goals <../../README.md#sec-goals>`__ guide its design.
 
 Installation
 ------------
@@ -36,7 +35,6 @@ Where to go next
 ----------------
 
 * `Library map <library_map.rst>`__ shows what each package does and how the packages connect.
-* `Exact-search performance and tuning <exact_search_tuning.rst>`__ suggests what to try when exact distance searches or logical-operator counts are slow or memory-hungry.
 * `Decoders <decoders/index.rst>`__ explains how to choose and use a decoder.
 * `Examples <examples/index.rst>`__ are notebooks of complete workflows.
 * The `qldpc` API reference documents every public class and function.
@@ -52,7 +50,6 @@ Where to go next
 
    installation
    library_map
-   exact_search_tuning
    decoders/index
 
 .. toctree::

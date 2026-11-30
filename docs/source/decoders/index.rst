@@ -9,7 +9,7 @@ The `decoders example notebook <../examples/decoders.ipynb>`__ walks through the
 
 * `Decoding workflows <workflows.rst>`__ covers code-capacity estimates and Sinter, including sliding-window decoding.
 * `Using your own decoder <custom.rst>`__ covers what a decoder of your own must implement.
-* `Decoder reference <reference.rst>`__ documents each specification helper and backend.
+* `Decoder reference <reference.rst>`__ documents each specification helper.
 
 Built-in decoders
 -----------------
