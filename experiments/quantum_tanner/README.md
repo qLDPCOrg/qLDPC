@@ -7,7 +7,9 @@ The search either enumerates these subsets or draws them with `codes.QTCode.rand
 The sizes of the subsets are the block lengths of the two local codes, whose bits are labeled by the members of the subsets.
 See the docstrings of `codes.QTCode` and `objects.CayleyComplex` for the construction.
 The search builds the parity checks of its codes from minimum-weight bases of their local check spaces, as `codes.QTCode` does by default, and saved codes record this choice.
-The [experiments index](../README.md) says which scripts use GAP, what happens without it, and where results go.
+`run_search.py` and `verify_codes.py` use [GAP](../../docs/source/installation.rst#installation-gap) for groups of the SmallGroups library and for Cordaro-Wagner local codes.
+Without GAP, groups come from GroupNames.org, whose generators can differ from GAP's, so the saved codes can then fail verification on a machine that uses GAP.
+The [experiments index](../README.md#results) says where results go.
 Run the commands below from the root of the repository.
 
 The options of `run_search.py` choose the groups, the local codes, and the complex on which the codes live:

@@ -12,16 +12,7 @@ The code-annealing experiment has offline tests that you can run locally, but th
 | [`distance_tuning/`](distance_tuning/README.md) | Timings of the exact distance searches, and checks of the heuristics behind their tuning |
 | [`lattice_surgery/`](lattice_surgery/README.md) | Logical error rates of lattice-surgery gadgets versus quantum memory (experimental; see its warning) |
 
-Each script's module docstring summarizes its method and outputs; run it with `--help` to see its options.
-The quantum Tanner `run_search.py` and `verify_codes.py` use [GAP](https://www.gap-system.org) for groups in the SmallGroups library and for Cordaro-Wagner base codes (the GUAVA package), whereas `compute_distances.py` and `collect_results.py` only read saved files.
-If GAP cannot be called, `abstract.SmallGroup` retrieves groups from GroupNames.org instead.
-The generators of a group from GroupNames.org can differ from those of GAP, so the same file names can then save different codes, which fail verification on a machine that uses GAP.
-qLDPC caches retrieved groups and codes on disk, so the first source that a machine uses for a group stays in use there.
-Without GroupNames.org, `abstract.SmallGroup` offers a manual workflow, which prints GAP commands and reads their output from standard input.
-`codes.ClassicalCode.from_name` offers this workflow whenever GAP cannot be called.
-The bivariate bicycle and quantum Tanner searches bound distances with the default backend of `get_distance_bound`, which uses `sqetch` if installed, then GAP's QDistRnd package if available, and a decoder-based method otherwise.
-Code annealing instead computes exact distances and counts of minimum-weight logical operators with qLDPC alone, without GAP.
-See the [GAP integration instructions](../docs/source/installation.rst#installation-gap) to set up GAP, for example with `pip install 'qldpc[gap]'`.
+Run a script with `--help` to see its options.
 
 ## Results
 

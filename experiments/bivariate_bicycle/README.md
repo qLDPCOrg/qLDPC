@@ -5,7 +5,7 @@ In a toric layout, qubits and checks sit on a periodic two-dimensional lattice, 
 A bivariate bicycle code has a manifestly toric layout if its generating polynomials have the form `A = 1 + x + ...` and `B = 1 + y + ...`, where `x` and `y` generate cyclic groups whose orders are the width and height of the torus.
 The search therefore covers codes with generating polynomials `A = 1 + x + x^ax y^ay` and `B = 1 + y + x^bx y^by`.
 Every bivariate bicycle code with a toric layout and three terms per polynomial is equivalent to a code of this form; see `BBCode.get_equivalent_toric_layout_code_data` and the [bivariate bicycle notebook](../../examples/bivariate_bicycle_codes.ipynb).
-The [experiments index](../README.md) says which backends bound the distances, and where results go.
+The [experiments index](../README.md#results) says where results go.
 Run the commands below from the root of the repository.
 
 1. `run_search.py DIM_X` searches over every torus with width `DIM_X` and height between `--min-order` and `DIM_X`, skipping codes that are equivalent by symmetry or whose generating polynomials reduce to monomials.
