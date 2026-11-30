@@ -26,7 +26,7 @@ Prose style
 * Describe what code does, not how it used to work.
   Mention a rejected approach only where a reader needs it to make a choice or interpret a result.
   Give readers a sense of what happens, and point to where details live rather than repeating or counting them.
-  List cases, options, or modules only where a reader can use the list.
+  Enumerate cases, options, or modules only where a reader can use them, whether in a list or in prose.
   Check that what prose states or implies matches what the code does, and update the prose when the code changes.
 * In substantial scientific exposition, introduce a problem and explain why it matters before describing implementation details, and include background only where it helps intended readers.
 * Introduce or explicitly identify an object, quantity, or concept before using a definite reference or pronoun, and check that each such reference can mean only the one intended.
