@@ -1,8 +1,21 @@
 Decoder reference
 =================
 
-This page documents the functions that configure qLDPC's decoders: `qldpc.decoders.bp_osd`, `qldpc.decoders.bp_lsd`, `qldpc.decoders.bf`, `qldpc.decoders.mwpm`, `qldpc.decoders.frontier`, `qldpc.decoders.relay_bp`, `qldpc.decoders.min_sum_bp`, `qldpc.decoders.tesseract`, `qldpc.decoders.tesseract_preset`, `qldpc.decoders.lookup`, `qldpc.decoders.ilp`, and `qldpc.decoders.guf`.
+This page documents the functions that configure qLDPC's decoders.
 Each one returns a `qldpc.decoders.DecoderSpec`, and its docstring lists its options, as ``help(qldpc.decoders.bp_osd)`` shows.
+
+* `qldpc.decoders.bp_osd`: belief propagation with ordered-statistics decoding
+* `qldpc.decoders.bp_lsd`: belief propagation with localized-statistics decoding
+* `qldpc.decoders.bf`: belief-find decoding
+* `qldpc.decoders.mwpm`: minimum-weight perfect matching
+* `qldpc.decoders.frontier`: approximate maximum-likelihood observable decoding
+* `qldpc.decoders.relay_bp`: Relay-BP decoding
+* `qldpc.decoders.min_sum_bp`: min-sum belief propagation with Relay-BP
+* `qldpc.decoders.tesseract`: Tesseract decoding of a binary code
+* `qldpc.decoders.tesseract_preset`: one of Tesseract's named Sinter presets
+* `qldpc.decoders.lookup`: a bounded-weight lookup table
+* `qldpc.decoders.ilp`: integer-linear-program decoding
+* `qldpc.decoders.guf`: generalized union-find decoding
 
 .. github display off
 
