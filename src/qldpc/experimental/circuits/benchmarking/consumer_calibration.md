@@ -9,31 +9,14 @@ A logical-observable readout of the prepared state detects only the errors that 
 A [bounded-fault-propagation certificate](../../../circuits/certification/fault_propagation.md) determines whether small faults can leave disproportionately heavy residual errors.
 Consumer calibration instead measures how preparation errors change the failure probability of a specified consumer.
 
-The calibrated figure of merit is the signed change in the failure probability of a consumer that the errors of a preparation circuit cause, relative to an ideal block.
+The calibrated figure of merit, written `Φ`, is the signed change in the failure probability of a consumer that the errors of a preparation circuit cause, relative to an ideal block.
 It is conditioned on the preparation passing post-selection.
 The consumer's response comes either from simulating a `Consumer` or from calibration tables or profiles that the caller supplies.
 One calibration of a consumer then scores any preparation circuit of the same ideal block, whatever its noise and post-selection.
+Calibrating a consumer by simulation is the costly step, and scoring a circuit needs only the [residual weights](#sec-residual-weights) of the errors that it leaves.
+The [state-preparation benchmarking notebook](../../../../../examples/experimental/logical_state_preparation.ipynb) demonstrates this workflow with [the built-in consumer](#sec-built-in-consumer).
 Use the figure of merit to compare preparation circuits for one fixed consumer.
 It is not a logical error rate, a fault-tolerance certificate, or a bound on the failure of a real computation.
-
-<a name="sec-workflow"></a>
-## Two-call workflow
-
-The [built-in consumer](#sec-built-in-consumer) runs a short sequence of steps of swap-type Steane quantum error correction (QEC).
-With it, two calls score a preparation circuit:
-
-```python
-calibration = get_steane_swap_consumer(code, noise_model).calibrate()
-phi, standard_error = calibration.estimate_excess_failure_probability(preparation_circuit)
-```
-
-The first call calibrates the consumer by simulation, which is the expensive step.
-The second call scores a preparation circuit from the [residual weights](#sec-residual-weights) of the errors that it leaves, without simulating the consumer again.
-Steane QEC consumes freshly prepared code blocks, and the prepared block enters the consumer in place of one of these fresh blocks.
-We call the prepared block the **block under test**.
-By default, it is a fresh logical `|0>` block, and with `basis="X"` it is a fresh logical `|+>` block (see [The built-in consumer](#sec-built-in-consumer)).
-The rest of this guide defines `phi`, written `Φ` below, and explains the calibration and its approximations.
-The [state-preparation benchmarking notebook](../../../../../examples/experimental/logical_state_preparation.ipynb) demonstrates the workflow.
 
 <a name="sec-definitions"></a>
 ## Definitions
@@ -99,7 +82,8 @@ Steps come in two kinds:
 A **cycle** of the protocol has one step of each kind, so it consumes one fresh `|0>` block and one fresh `|+>` block.
 We call these two places for fresh blocks the **slots** of the cycle.
 The consumer runs a **window**, a short run of consecutive steps.
-The block under test enters the window as the fresh block of its **entry step**.
+The prepared block, which we call the **block under test**, takes the place of one fresh block: a fresh logical `|0>` block by default, or a fresh logical `|+>` block with `basis="X"`.
+It enters the window as the fresh block of its **entry step**.
 The window starts with the logical qubits on an ideal **data block** in logical `|0>`.
 It ends with a noiseless **final readout**, which measures the checks of the **last block** to define detectors.
 The last block is the block that holds the logical qubits after the last step.
@@ -312,7 +296,7 @@ The fixed numbers remove the variation in the mix of physical weights, so the st
 Within one physical weight `w`, the numbers of samples that reach the residual weights are multinomial.
 Excess cells of different residual weights are therefore not exactly independent, and the baseline shares their samples.
 
-The direct check `Consumer.estimate_excess_failure_probability`, described [below](#sec-validation), uses the same posterior for the paired changes of its accepted shots.
+The direct estimate of `Consumer.estimate_excess_failure_probability` uses the same posterior for the paired changes of its accepted shots.
 Each of its shots is rejected, or accepted with a paired change of `1`, `0`, or `-1`.
 The Jeffreys prior `Dirichlet(1/2, 1/2, 1/2, 1/2)` over these four outcomes gives the probabilities of the changes, conditioned on acceptance, the posterior `Dirichlet(n₊ + 1/2, n₀ + 1/2, n₋ + 1/2)`.
 Here `n₊`, `n₀`, and `n₋` count the accepted shots with each change.
@@ -396,53 +380,3 @@ The method keeps this cancellation, and adds the histogram parts of the two circ
 It treats every histogram of either circuit as independent of the others, so give each histogram its own seed, or `seed=None`.
 The truncations of approximation 4 are a bias that no standard error includes.
 Certain failures beyond a table or in an unsampled cell can only raise each score, apart from the statistical error of the baseline, but they can move a difference either way.
-
-<a name="sec-supplied-response"></a>
-## Supplying a consumer's response
-
-- **The built-in consumer.**
-  `get_steane_swap_consumer` builds a simulated consumer from a window of swap-type Steane QEC steps; see [the built-in consumer](#sec-built-in-consumer) and the [two-call workflow](#sec-workflow).
-- **A Poisson profile.**
-  `ConsumerProfile.poisson(expected_fault_weight, t)` models a consumer that fails exactly when `m + g > t` for a Poisson-distributed `g`.
-  `estimate_downstream_fault_weight` estimates the expected fault weight from an operation-count preset.
-  Score the profile with `ResidualWeightHistogram.get_excess_failure_probability` on a histogram computed with `pauli=None`.
-  Its hard-threshold response and Poisson approximation make it an approximate score rather than a calibrated one or a bound.
-- **A simulated consumer.**
-  `Consumer(block_preparation, circuit, decoder).calibrate(...)` estimates [stratified tables](#sec-sampling).
-  The consumer can be any noisy Clifford circuit that uses a block in a CSS stabilizer state.
-  Its decoder can be an observable decoder or a decoder specification such as `decoders.mwpm(decompose_errors=True)`.
-  A specification is built from the detector error model of the consumer, which keeps its detector coordinates and Stim's suggested decompositions of errors.
-- **Stratified tables.**
-  Construct a `ConsumerCalibration` from excesses `Δ_s(m, g)`, the baseline `f(0, g)`, and the probabilities of the consumer's error mechanisms.
-  Standard errors, sample counts, and `state_stabilizers` are optional.
-  Use `rescaled` to adapt the calibration to a nearby error rate.
-- **Costs at a fixed noise level.**
-  For failure probabilities `c_s(m)` measured at a fixed noise level, such as on hardware, use one column, `g = 0`.
-  Pass the excesses `c_s(m) - c(0)` as the tables, `[c(0)]` as the baseline, and no mechanism probabilities, so that `Pr[g = 0] = 1`.
-- **Serialization.**
-  `calibration.to_dict()` returns JSON-compatible values, which `ConsumerCalibration.from_dict` loads.
-
-<a name="sec-validation"></a>
-## How to validate
-
-- **Direct simulation.**
-  `Consumer.estimate_excess_failure_probability(circuit, ...)` runs the consumer on the errors that the preparation circuit actually leaves.
-  It pairs each error with one shot of the consumer's noise, decoded with and without the error.
-  Its standard error is a Jeffreys-prior posterior standard deviation, like those of a calibration (see [above](#sec-standard-errors)).
-  It samples the noise channels of both circuits with Stim, and keeps the joint X and Z parts of each error and the circuit's own errors.
-  It therefore probes approximations 1, 2, and 3 together, and a discrepancy does not identify its cause.
-  Direct simulation runs the same consumer as the calibration, so it does not test how well the consumer models a larger computation.
-  Compare the calibrated estimate with direct simulation when introducing a new consumer, code family, or noise regime.
-  Direct simulation must be repeated for every circuit, and its cost grows as failures become rarer.
-- **Interaction of the X and Z parts.**
-  The `pauli` option of `Consumer.estimate_excess_failure_probability` keeps one part of each error.
-  Compare the whole-error estimate with the sum of the X-only and Z-only estimates.
-  Their difference estimates the X–Z interaction neglected by approximation 2.
-  With the same `seed`, the three runs share their shots, so much of their sampling error cancels from the difference, and the quadrature sum of their reported standard errors can overstate its error.
-- **Fault tolerance of the consumer.**
-  For a consumer that tolerates `t` faults in total, the calibrated excesses `Δ_s(m, g)` with `m + g ≤ t` should vanish.
-- **Truncation and coverage.**
-  `truncated_probability` should be small compared with the excesses of interest.
-  `excess_num_samples` should be nonzero for every reachable cell that a histogram gives weight.
-- **Exact small-instance comparison.**
-  Compare calibrations, direct estimates, and histograms with exact calculations on a small controlled instance.
