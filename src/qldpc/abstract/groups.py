@@ -425,6 +425,9 @@ class Group:
         If ``right=True``, lift to an anti-representation, for which
 
             ``self.lift(g·h) = self.lift(h) @ self.lift(g)``.
+
+        Raises:
+            ValueError: If ``right=True`` for a non-commutative group with a custom lift.
         """
         if self._lift is None:
             return self.regular_lift(member, right=right)
@@ -488,9 +491,10 @@ class Group:
         fields raise a ValueError.  Integer matrices must generate a finite group, and multiply as
         NumPy's fixed-width integers, which overflow silently.
 
-        A member g lifts to the transpose of the matrix M_g that it corresponds to: SymPy's product
-        ``g * h`` corresponds to ``M_h @ M_g``, so the transpose makes the lift a homomorphism.  The
-        lift's matrices are generally not orthogonal (see the module docstring).
+        A member g lifts to the transpose of the matrix M_g that it corresponds to.  SymPy's
+        product ``g * h``, which applies g first, corresponds to ``M_h @ M_g``.  Since
+        ``(M_h @ M_g).T = M_g.T @ M_h.T``, the transpose makes the lift a homomorphism.  The lift's
+        matrices are generally not orthogonal (see the module docstring).
         """
         if not matrices:
             return TrivialGroup()
@@ -620,7 +624,8 @@ class Group:
         """Retrieve a group from the GAP computer algebra system (CAS), or from MAGMA.
 
         If ``from_magma=True``, retrieve the group from the MAGMA CAS instead of GAP, by a manual
-        copy/paste workflow like the one in item 4 below.
+        copy/paste workflow, which prints the MAGMA command, copies it to the system clipboard, and
+        reads the output that the user pastes into standard input.
 
         A GAP group is retrieved from the first of these sources that provides it:
 
@@ -636,14 +641,18 @@ class Group:
         and raises the warning warning_to_raise_if_calling_gap, if provided.  Retrieved generators
         are cached to disk.  A later call with the same name returns the cached generators before
         trying these sources.  To discard a cached entry, call
-        ``qldpc.cache.clear_entry(cache_name, name)`` with the cache name ``"group_generators"``, or
-        ``"magma_groups"`` for MAGMA, and the name without whitespace.
+        ``qldpc.cache.clear_entry("group_generators", key)``, or
+        ``qldpc.cache.clear_entry("magma_groups", key)`` for MAGMA, where key is ``name`` without
+        whitespace.  Output pasted into the manual GAP workflow is cached separately, in
+        ``"gap_output"``, and the workflow prints how to clear it when it reuses that output.
 
         Raises:
             ValueError: If no source provides the group, GAP rejects the name, the pasted output
                 cannot be parsed, GUAVA is declined or fails to install, or ``QLDPC_GAP_COMMAND``
                 cannot be parsed.
             ModuleNotFoundError: If GUAVA is missing and GAP cannot be called to install it.
+            FileNotFoundError: If GUAVA must be installed by cloning its repository, but Git is not
+                installed.
             EOFError: If a prompt needs input, but standard input is closed.
         """
         from qldpc.external import _groups  # avoid circular import
@@ -1165,14 +1174,16 @@ class _MatrixGroup(Group):
 class SpecialLinearGroup(_MatrixGroup):
     """Special linear group (SL): square matrices with determinant 1, of dimension at least 2.
 
-    A member g lifts to the transpose of the matrix M_g that it represents: SymPy's product
-    ``g * h`` represents ``M_h @ M_g``, so the transpose makes the lift a homomorphism.  The lift's
+    A member g lifts to the transpose of the matrix M_g that it represents.  SymPy's product
+    ``g * h``, which applies g first, represents ``M_h @ M_g``.  Since
+    ``(M_h @ M_g).T = M_g.T @ M_h.T``, the transpose makes the lift a homomorphism.  The lift's
     matrices are generally not orthogonal (see the module docstring).
 
-    The ``linear_rep`` argument chooses the points that members permute, which changes the degree of
-    the group but not the matrix that each member lifts to:
+    Let d be ``dimension`` and F_q the ``field``.  The ``linear_rep`` argument chooses the points
+    that members permute, which changes the degree of the group and the order of its members, and so
+    the results of seeded random methods, but not the matrix that each member lifts to:
 
-    - ``True`` (default): the nonzero vectors of ``F_q^d``, for ``dimension`` d over ``field`` F_q.
+    - ``True`` (default): the q^d - 1 nonzero vectors of ``F_q^d``.
     - ``False``: the members of the group.
     """
 
@@ -1243,10 +1254,10 @@ class ProjectiveSpecialLinearGroup(_MatrixGroup):
     - ``False``: use conjugation, except over GF(2), where ``PSL(d, 2) = SL(d, 2)`` and the
       ``d``-dimensional representation is used.
 
-    A member lifts to the transpose of the matrix that represents it, d × d or d² × d² as chosen
-    above.  As for ``SpecialLinearGroup``, the transpose makes the lift a homomorphism for SymPy's
-    order of products, and the lift's matrices are generally not orthogonal (see the module
-    docstring).
+    A member lifts to the transpose of the matrix that represents it in ``get_generating_mats``:
+    d × d, or for conjugation the d² × d² matrix ``kron((g^-1).T, g)``.  As for
+    ``SpecialLinearGroup``, the transpose makes the lift a homomorphism for SymPy's order of
+    products, and the lift's matrices are generally not orthogonal (see the module docstring).
     """
 
     def __init__(
@@ -1315,14 +1326,16 @@ class ProjectiveSpecialLinearGroup(_MatrixGroup):
 class GeneralLinearGroup(_MatrixGroup):
     """General linear group (``GL``): invertible square matrices, of dimension at least 2.
 
-    A member g lifts to the transpose of the matrix M_g that it represents: SymPy's product
-    ``g * h`` represents ``M_h @ M_g``, so the transpose makes the lift a homomorphism.  The lift's
+    A member g lifts to the transpose of the matrix M_g that it represents.  SymPy's product
+    ``g * h``, which applies g first, represents ``M_h @ M_g``.  Since
+    ``(M_h @ M_g).T = M_g.T @ M_h.T``, the transpose makes the lift a homomorphism.  The lift's
     matrices are generally not orthogonal (see the module docstring).
 
-    The ``linear_rep`` argument chooses the points that members permute, which changes the degree of
-    the group but not the matrix that each member lifts to:
+    Let d be ``dimension`` and F_q the ``field``.  The ``linear_rep`` argument chooses the points
+    that members permute, which changes the degree of the group and the order of its members, and so
+    the results of seeded random methods, but not the matrix that each member lifts to:
 
-    - ``True`` (default): the nonzero vectors of ``F_q^d``, for ``dimension`` d over ``field`` F_q.
+    - ``True`` (default): the q^d - 1 nonzero vectors of ``F_q^d``.
     - ``False``: the members of the group.
     """
 
@@ -1387,10 +1400,10 @@ class ProjectiveGeneralLinearGroup(_MatrixGroup):
     - ``False``: use conjugation, except over GF(2), where the center is trivial and the
       ``d``-dimensional representation is used.
 
-    A member lifts to the transpose of the matrix that represents it, d × d or d² × d² as chosen
-    above.  As for ``SpecialLinearGroup``, the transpose makes the lift a homomorphism for SymPy's
-    order of products, and the lift's matrices are generally not orthogonal (see the module
-    docstring).
+    A member lifts to the transpose of the matrix that represents it in ``get_generating_mats``:
+    d × d, or for conjugation the d² × d² matrix ``kron((g^-1).T, g)``.  As for
+    ``SpecialLinearGroup``, the transpose makes the lift a homomorphism for SymPy's order of
+    products, and the lift's matrices are generally not orthogonal (see the module docstring).
     """
 
     def __init__(

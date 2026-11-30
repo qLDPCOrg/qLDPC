@@ -698,7 +698,10 @@ def assert_lift_is_homomorphism(group: abstract.Group) -> None:
 
 @pytest.mark.parametrize("dimension,field,linear_rep", [(2, 4, True), (2, 2, False), (3, 2, True)])
 def test_SL(dimension: int, field: int, linear_rep: bool) -> None:
-    """Special linear group; its lift is a homomorphism."""
+    """Special linear group; its lift is a homomorphism, and linear_rep sets its degree.
+
+    The lift sends each generator to the transpose of its matrix.
+    """
     group = abstract.SL(dimension, field=field, linear_rep=linear_rep)
     assert group.dimension == dimension and group.field.order == field
     order = np.prod([field**dimension - field**jj for jj in range(dimension)]) // (field - 1)
@@ -732,6 +735,8 @@ def assert_lifts_generating_mats(
 )
 def test_PSL(dimension: int, field: int, linear_rep: bool | None) -> None:
     """Projective special linear group; its lift is a homomorphism.
+
+    The lift sends each generator to the transpose of its matrix.
 
     ``linear_rep=None`` (the default) uses the linear representation where it exists (``gcd = 1``,
     as in ``PSL(2, 4)`` and ``PSL(3, 2)``), and otherwise the representation by conjugation
@@ -802,7 +807,10 @@ def test_psl_requires_trivial_center() -> None:
 
 @pytest.mark.parametrize("dimension,field,linear_rep", [(2, 4, True), (2, 2, False), (3, 2, True)])
 def test_GL(dimension: int, field: int, linear_rep: bool) -> None:
-    """General linear group; its lift is a homomorphism."""
+    """General linear group; its lift is a homomorphism, and linear_rep sets its degree.
+
+    The lift sends each generator to the transpose of its matrix.
+    """
     group = abstract.GL(dimension, field=field, linear_rep=linear_rep)
     order = np.prod([field**dimension - field**jj for jj in range(dimension)])
     mats = tuple(abstract.GL.iter_mats(dimension, field))
@@ -819,6 +827,8 @@ def test_GL(dimension: int, field: int, linear_rep: bool) -> None:
 )
 def test_PGL(dimension: int, field: int, linear_rep: bool | None) -> None:
     """Projective general linear group; its lift is a homomorphism.
+
+    The lift sends each generator to the transpose of its matrix.
 
     ``linear_rep=None`` (the default) uses the linear representation where it exists (the center of
     ``GL`` is trivial only for ``q == 2``, as in ``PGL(2, 2)`` and ``PGL(3, 2)``), and otherwise the
