@@ -71,9 +71,13 @@ Some decoders (such as Frontier) support observable predictions but not error in
 A detector error model supplies its own error probabilities, so passing ``error_channel`` together with a detector error model raises a ``ValueError``.
 To override these probabilities, decode the detector-flip matrix of the model instead, as in ``decoders.bp_osd(error_channel=p).build(decoders.DetectorErrorModelArrays(dem).detector_flip_matrix)``.
 
+.. github display off
+
 .. toctree::
    :hidden:
 
    workflows
    custom
    reference
+
+.. github display on

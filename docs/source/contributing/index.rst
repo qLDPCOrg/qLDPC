@@ -123,7 +123,11 @@ Refreshing the saved outputs of a changed notebook, as the `writing standard <st
 If a notebook runner starts its kernel from ``examples/``, put the absolute path of this checkout's ``src`` directory in ``PYTHONPATH``.
 The TQEC notebook (``examples/logical_error_rates/specialized/decoding_tqec_circuits.ipynb``) requires Python 3.11--3.13, since its pinned TQEC dependency does not support Python 3.14.
 
+.. github display off
+
 .. toctree::
    :hidden:
 
    standards/index
+
+.. github display on

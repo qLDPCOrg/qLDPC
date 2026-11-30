@@ -15,6 +15,8 @@ Getting started
 Start with `qLDPC basics: classical and quantum codes <basics.ipynb>`__ for matrix-defined classical and CSS codes, logical operators, Tanner graphs, subsystem-code terminology, and codes over other finite fields.
 The other notebooks in this group are standalone technical examples: `choosing a decoder <decoders.ipynb>`__, `bivariate bicycle codes <bivariate_bicycle_codes.ipynb>`__, `quantum Tanner codes <quantum_tanner_codes.ipynb>`__, `adding noise to a Stim circuit <noise_models.ipynb>`__, and `finding transversal Clifford gates <transversal_gates.ipynb>`__.
 
+.. github display off
+
 .. toctree::
    :maxdepth: 1
    :hidden:
@@ -25,6 +27,8 @@ The other notebooks in this group are standalone technical examples: `choosing a
    quantum_tanner_codes
    noise_models
    transversal_gates
+
+.. github display on
 
 .. _examples-logical-error-rates:
 
@@ -46,6 +50,8 @@ For preparation protocols, start directly with state preparation, then continue 
 These are suggested reading routes, not execution prerequisites.
 The Sinter examples on this route use one worker by default and keep collected statistics separate from plotting.
 
+.. github display off
+
 .. toctree::
    :maxdepth: 1
    :hidden:
@@ -57,6 +63,8 @@ The Sinter examples on this route use one worker by default and keep collected s
    logical_error_rates/5_fault_tolerance_certificates
    logical_error_rates/6_steane_qec
 
+.. github display on
+
 Specialized topics
 ------------------
 
@@ -65,6 +73,8 @@ Use `individual-observable rates <logical_error_rates/specialized/per_observable
 The `AlphaSyndrome example <logical_error_rates/specialized/alpha_syndrome.ipynb>`__ explores extraction schedules, while the `magic-state preparation proxy <logical_error_rates/specialized/magic_state_proxy.ipynb>`__ applies preparation diagnostics to a circuit inspired by a non-Clifford protocol without simulating that protocol.
 The `TQEC example <logical_error_rates/specialized/decoding_tqec_circuits.ipynb>`__ connects externally generated lattice-surgery circuits to qLDPC decoders.
 The TQEC example requires Python 3.11--3.13 because its pinned ``tqec==0.2.0`` dependency does not support Python 3.14.
+
+.. github display off
 
 .. toctree::
    :maxdepth: 1
@@ -76,6 +86,8 @@ The TQEC example requires Python 3.11--3.13 because its pinned ``tqec==0.2.0`` d
    logical_error_rates/specialized/per_observable_error_rates
    logical_error_rates/specialized/sliding_window_decoding
 
+.. github display on
+
 Experimental
 ------------
 
@@ -83,9 +95,13 @@ Examples built on ``qldpc.experimental``, whose public API is unstable and may c
 The `lattice-surgery notebook <lattice_surgery.ipynb>`__ is an advanced, bounded tutorial with separate scripts for publication-scale data collection.
 The `notebook on benchmarking logical state preparation <experimental/logical_state_preparation.ipynb>`__ scores noisy preparation circuits by the change that they cause in the failure probability of a short run of Steane error-correction steps, from one calibration of that run.
 
+.. github display off
+
 .. toctree::
    :maxdepth: 1
    :hidden:
 
    lattice_surgery
    experimental/logical_state_preparation
+
+.. github display on
