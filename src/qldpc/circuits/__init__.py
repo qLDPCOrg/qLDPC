@@ -2,7 +2,7 @@
 
 """Stim circuits: encoding, memory, noise, benchmarking, certification, and transversal gates.
 
-Functions here that take a code accept only qubit codes.
+Functions here that take a quantum code accept only qubit codes.
 
 The top-level modules and subpackages of this package import each other in layers, from shared
 foundations to complete workflows: each imports only from itself and from lower layers, which rules
