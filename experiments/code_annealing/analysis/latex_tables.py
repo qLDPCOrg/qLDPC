@@ -2,35 +2,29 @@
 
 """Write the LaTeX tables and the listings of the best codes, one of each for each code type.
 
-Run with ``python -m experiments.code_annealing.analysis.latex_tables``.  The tables are those of
-the paper whose code search this experiment implements, arXiv:2607.19574.  Each row is a code of
-the code files, in their order, with:
+Run with ``python -m experiments.code_annealing.analysis.latex_tables``.  Each row of the paper's
+table is a code of the code files, in their order, with:
 
 - ``n``, ``k``, and ``d``;
 - ``delta_QGV`` and ``delta_CSS``, the excess of ``d`` over the stabilizer and CSS
   Gilbert-Varshamov bounds of ``(n, k)`` (see ``gv_bounds.py``), with a dot for zero;
 - the numbers of minimum-weight X-only and Z-only logical operators, in bold if neither exceeds
   ``--few-logicals``;
-- the mean and maximum weight of the stabilizer generators, after ``reduce_weights``;
+- the mean and maximum weight of minimum-weight stabilizer generators;
 - the best known neighbors of the code at qecdb.org, from a scrape of the database,
   ``data/scrape_qecdb_YYYY-MM-DD.txt`` (see ``scrape_qecdb.py``): the newest one, or the one that
   ``--data-file`` names.  If no code of the database is at least as good in all of ``n``, ``k``,
   and ``d``, the code beats its three neighbors: its parameters are highlighted in green, and those
   of the neighbors in red.
 
-Every distance and count is recomputed exactly, and a code whose distance or count differs from the
-claims of its code file is an error.  The data file of qecdb.org must describe the current codes:
-run ``collect_data --scrape`` to update it.
+Every distance and count is recounted exactly, and must match its code file.  The data file of
+qecdb.org must describe the current codes: run ``collect_data --scrape`` to update it.
 
 The tables go to ``data/table_css.tex`` and ``data/table_swel.tex`` of the results directory, and a
-document includes one with ``\\input{table_css.tex}``.  Each file defines the commands of its
-highlights within a group, so nothing leaks into the document, and a document that defines
-``\\hlgreen`` and ``\\hlred`` itself keeps its own definitions.  The document only needs
-``\\usepackage[table]{xcolor}`` and ``\\usepackage{makecell}`` in its preamble.
-
-The listings go to ``data/listing_css.txt`` and ``data/listing_swel.txt``, for a document to show
-verbatim, for example with ``\\lstinputlisting``.  They are the code files with a header such as
-``# CSS (20, 4, 4)`` for each code.  A rerun with the same data writes the same files.
+document includes one with ``\\input{table_css.tex}``, after ``\\usepackage[table]{xcolor}`` and
+``\\usepackage{makecell}`` in its preamble.  The listings go to ``data/listing_css.txt`` and
+``data/listing_swel.txt``, for a document to show verbatim: the code files with a header such as
+``# CSS (20, 4, 4)`` for each code.
 """
 
 from __future__ import annotations

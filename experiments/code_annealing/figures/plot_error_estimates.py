@@ -11,13 +11,11 @@ Run with ``python -m experiments.code_annealing.figures.plot_error_estimates``. 
 qubit of every code at one physical error rate: the simulated rate, an estimate from the numbers of
 minimum-weight logical operators, and a refined estimate from the numbers of distinct subsets of
 their supports, which also leaves out the errors that the decoder discards.  The codes are grouped
-by distance, and sorted by decreasing simulated rate per logical qubit within each group.  Their
-colors identify the code sizes ``(n, k)``, in order of size.
+by distance, and sorted by decreasing simulated rate per logical qubit within each group.
 
 The counts of operators and subsets come from ``data/half_supports.txt`` of the results directory,
-which ``analysis/half_supports.py`` writes and reads.  Codes without counts are skipped.  The
-simulations and their cache are those of ``plot_error_rates`` (see ``common.py``), and
-``--error-rate`` sets the physical error rate of the comparison.
+which ``collect_data`` writes, and codes without counts are skipped.  ``--error-rate`` sets the
+physical error rate of the comparison.
 """
 
 from __future__ import annotations

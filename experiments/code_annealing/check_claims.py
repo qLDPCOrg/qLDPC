@@ -2,19 +2,11 @@
 
 """Check the headline claims of the paper against its codes, without changing any file.
 
-Run with ``python -m experiments.code_annealing.check_claims``, which takes seconds.  It reads the
-codes, the dated qecdb.org snapshot, and the automorphisms of the paper from ``paper_data/``, and
-prints what it observes:
-
-1. Every code has the distance and number of minimum-weight logical operators that its file claims,
-   recounted exactly.
-2. How many codes of each code type meet or exceed the stabilizer and the CSS Gilbert-Varshamov
-   bounds (the columns delta_QGV and delta_CSS of the paper's table).
-3. How many codes of each code type no code at qecdb.org dominates: none that the database listed
-   on the date of the snapshot is at least as good in all of ``n``, ``k``, and ``d``.  The
-   database's parameters are a trusted input, not recomputed.
-4. The order of the group of logical Clifford gates, modulo logical Pauli gates, that the
-   SWAP-transversal automorphisms of the [[20, 6, 4]] SWEL code generate.
+Run with ``python -m experiments.code_annealing.check_claims``, which takes seconds.  It recounts
+every code of ``paper_data/`` exactly, and prints how many meet the Gilbert-Varshamov bounds, how
+many no code at qecdb.org matches or betters in ``n``, ``k``, and ``d``, and the order of the group
+of logical Clifford gates of the automorphisms of the [[20, 6, 4]] SWEL code.  The parameters of
+qecdb.org are those of the dated scrape in ``paper_data/``, taken as listed.
 """
 
 from __future__ import annotations

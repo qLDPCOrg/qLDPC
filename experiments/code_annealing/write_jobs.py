@@ -2,21 +2,16 @@
 
 """Write the jobs of an annealing campaign to ``logs/jobs.txt`` of the results directory.
 
-Run with ``python -m experiments.code_annealing.write_jobs [options]``, then run the jobs with GNU
-parallel, one search per core.  Each job changes into the root of the repository, so the file runs
-from any directory.  From the root::
+Run with ``python -m experiments.code_annealing.write_jobs [options]``, and then run the jobs with
+GNU parallel, one search per core, such as from the root of the repository::
 
     parallel -j 16 < experiments/code_annealing/results/logs/jobs.txt
 
-``--qubits``, ``--code-types``, and ``--max-seeds`` select part of the campaign, ``CAMPAIGN``.
-``--test`` writes a small smoke-test campaign to the ``test/`` subdirectory instead.  After an
-interruption, run ``write_jobs`` again with the same options; to extend a campaign, change only the
-options that select its part.  The new file resumes unfinished searches and skips finished ones.
-``README.md#sec-rerun-searches`` describes a campaign and its cost, and ``core/run_annealing.py``
-what a job saves.
-
-Every search starts from the lowest-energy code of ``--init-samples`` random codes, which are
-self-dual for both code types.
+Without options, the jobs are the paper's campaign, of which ``--qubits``, ``--code-types``, and
+``--max-seeds`` select part.  ``--test`` writes a small trial campaign to the
+``test/`` subdirectory instead.  To resume after an interruption, or to extend a campaign, run
+``write_jobs`` again, changing only those three options: the new file skips finished searches and
+resumes unfinished ones with their old settings.
 """
 
 from __future__ import annotations

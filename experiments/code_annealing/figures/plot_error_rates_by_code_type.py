@@ -5,10 +5,7 @@
 Run with ``python -m experiments.code_annealing.figures.plot_error_rates_by_code_type``.  Each code
 type (CSS and SWEL) gets its own figure, ``error_rates_css.pdf`` or ``error_rates_swel.pdf``, with
 the logical error rate per logical qubit in the top row and the discard rate per logical qubit in
-the bottom row.  The codes are spread over columns of as many codes as the color cycle has colors,
-so that no color repeats within a column.
-
-The simulations, the rates, and the options are those of ``plot_error_rates``.
+the bottom row.  The simulations, the rates, and the options are those of ``plot_error_rates``.
 """
 
 from __future__ import annotations

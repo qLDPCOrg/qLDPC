@@ -1,24 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Plot the figures of the experiment from the data of ``collect_data.py``.
+"""Simulate the codes of ``collect_data``, and plot the figures of the experiment.
 
-Run with ``python -m experiments.code_annealing.make_figures [options]``.  It runs the plotting
-scripts of ``figures/``, in order, on the same results directory, and saves their PDF files to
-``figures/`` of that directory:
-
-1. ``plot_error_rates`` saves ``error_rates.pdf``: the logical error rates and discard rates of the
-   annealed codes of both code types.
-2. ``plot_error_rates_by_code_type`` saves ``error_rates_css.pdf`` and ``error_rates_swel.pdf``: the
-   same curves, with one figure for each code type.
-3. ``plot_error_estimates`` saves ``error_estimates.pdf``: the simulated logical error rates at one
-   physical error rate, next to estimates from the counts in ``data/half_supports.txt``.
-4. ``plot_random_histogram`` saves ``random_counts_{code_type}_n{N}_k{KK}.pdf`` for every set of
-   random codes that ``baseline/run_random.py`` saved to the logs: how many minimum-weight logical
-   operators random codes have.
-
-The simulations of steps 1 to 3 take most of the time, and are cached in ``cache/`` for later steps
-and runs.  ``--workers N`` runs them in N processes first.  Each plotting script also runs alone,
-with more options, as ``python -m experiments.code_annealing.figures.NAME``.
+Run with ``python -m experiments.code_annealing.make_figures [options]``.  The figures go to
+``figures/`` of the results directory, and the simulations to ``cache/``, where later runs reuse
+them.  The simulations take most of the time, and ``--workers N`` runs them in N processes.
 """
 
 from __future__ import annotations
