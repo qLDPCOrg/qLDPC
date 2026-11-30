@@ -72,12 +72,13 @@ class SteaneCode(QuantumHammingCode):
 class TetrahedralCode(CSSCode):
     r"""Smallest quantum error-correcting CSS code with a transversal non-Clifford (T) gate.
 
-    This [[15, 1, 3]] code is often called the quantum Reed-Muller code.  Its qubits are the
-    vertices of a tessellation of a tetrahedron into four polyhedra, or 3-cells.  Each 3-cell is
-    the convex hull of a vertex of the tetrahedron, the centers of the edges and faces incident to
-    that vertex, and the centroid of the tetrahedron.  Every 3-cell is an X-type stabilizer, and
-    every 2-cell (face of a 3-cell) is a Z-type stabilizer.  With the 3-cells colored red, green,
-    blue, and yellow, the qubits are numbered as follows::
+    This [[15, 1, 3]] code is often called the quantum Reed-Muller code, but it is not a
+    ``QuantumReedMullerCode``.  Its qubits are the vertices of a tessellation of a tetrahedron into
+    four polyhedra, or 3-cells.  Each 3-cell is the convex hull of a vertex of the tetrahedron, the
+    centers of the edges and faces incident to that vertex, and the centroid of the tetrahedron.
+    Every 3-cell is an X-type stabilizer, and every 2-cell (face of a 3-cell) is a Z-type
+    stabilizer.  With the 3-cells colored red, green, blue, and yellow, the qubits are numbered as
+    follows::
 
                             red
                              0                           8
@@ -98,24 +99,25 @@ class TetrahedralCode(CSSCode):
     References:
 
     - https://arxiv.org/abs/1403.2734
-    - https://arxiv.org/abs/2409.13465
+    - https://arxiv.org/abs/2409.13465 (which swaps X and Z and numbers the qubits differently)
     - https://errorcorrectionzoo.org/c/stab_15_1_3
 
     Args:
-        algebraic: If True, take the Z-type parity checks from the punctured Reed-Muller code
-            RM(1, 4), rather than from the 2-cells.  Both choices define the same code, with the
+        algebraic: If True, use the parity checks of RM(1, 4), punctured at bit 0, as the Z-type
+            parity checks, rather than the 2-cells.  Both choices define the same code, with the
             same logical operators.  Default: False.
     """
 
     def __init__(self, *, algebraic: bool = False) -> None:
-        """Construct an instance of the [15, 1, 3] tetrahedral code."""
+        """Construct an instance of the [[15, 1, 3]] tetrahedral code."""
         code_x = ReedMullerCode(2, 4).punctured([0])  # or HammingCode(4)
 
         if algebraic:
             code_z = ReedMullerCode(1, 4).punctured([0])
 
         else:
-            # the stabilizers of Eq. 2 in arXiv:2409.13465v2, in a different order
+            # the stabilizers of Eq. 2 of arXiv:2409.13465v2, with X and Z swapped and the qubits
+            # relabeled (see named_test.py)
             stabilizer_support_z = [
                 # red / green / blue 2-cells on the base
                 [0, 2, 4, 6],  # red

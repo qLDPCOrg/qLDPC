@@ -42,7 +42,7 @@ class RepetitionCode(ClassicalCode):
 
 
 class RingCode(ClassicalCode):
-    """Classical ring code: the ``[n, 1, n]`` repetition code with one more parity check.
+    """Classical ring code: the ``[bits, 1, bits]`` repetition code with one more parity check.
 
     The parity checks compare neighboring bits, including the last and first bits, so that they form
     a cycle.
@@ -67,8 +67,8 @@ class RingCode(ClassicalCode):
 class CyclicCode(ClassicalCode):
     """Classical cyclic code.
 
-    Row ``r`` of the parity check matrix holds the coefficients of ``x**r * poly`` modulo
-    ``x**bits - 1``, with column ``i`` holding the coefficient of ``x**i``.
+    The parity check matrix has ``bits`` rows.  Row ``r`` holds the coefficients of ``x**r * poly``
+    modulo ``x**bits - 1``, with column ``i`` holding the coefficient of ``x**i``.
 
     References:
 
@@ -100,8 +100,8 @@ class CyclicCode(ClassicalCode):
 class GolayCode(CyclicCode):
     """Classical binary [23, 12, 7] Golay code.
 
-    Its code words are the multiples (mod ``x^23 - 1``) of the generator polynomial ``g(x) = x^11 +
-    x^9 + x^7 + x^6 + x^5 + x + 1``, and its parity checks are the cyclic shifts of
+    Its code words are the multiples (mod ``x**23 - 1``) of the generator polynomial ``g(x) = x**11
+    + x**9 + x**7 + x**6 + x**5 + x + 1``, and its parity checks are the cyclic shifts of
     ``(x + 1) g(x)``.
 
     References:
@@ -122,9 +122,9 @@ class GolayCode(CyclicCode):
 class HammingCode(ClassicalCode):
     """Classical Hamming code.
 
-    A Hamming code of rank ``m`` over a field of order ``q`` has parameters ``[n, n - m, 3]``, with
-    ``n = (q**m - 1) / (q - 1)``.  The columns of its parity check matrix are the nonzero vectors
-    of ``F_q^m`` whose first nonzero entry is 1.
+    A Hamming code of rank ``m = size`` over a field of order ``q`` has parameters
+    ``[n, n - m, 3]``, with ``n = (q**m - 1) / (q - 1)``.  The columns of its parity check matrix
+    are the nonzero vectors of ``F_q^m`` whose first nonzero entry is 1.
 
     References:
 

@@ -15,17 +15,17 @@ from ..common import CSSCode
 
 
 class TrivialCode(CSSCode):
-    """The trivial code with single-qubit logical operators.
+    """The trivial code with single-qudit logical operators.
 
-    The code is a direct sum whose ``size`` qubits are laid out, in order, as
+    The code is a direct sum whose ``size`` qudits are laid out, in order, as
 
-    - ``dimension = size - gauge_dimension - num_stabs_x - num_stabs_z`` logical qubits,
-    - ``gauge_dimension`` gauge qubits (each carrying a weight-one X and Z gauge operator),
-    - ``num_stabs_x`` qubits each stabilized by a single-qubit X-type operator, and
-    - ``num_stabs_z`` qubits each stabilized by a single-qubit Z-type operator.
+    - ``dimension = size - gauge_dimension - num_stabs_x - num_stabs_z`` logical qudits,
+    - ``gauge_dimension`` gauge qudits (each carrying a weight-one X and Z gauge operator),
+    - ``num_stabs_x`` qudits each stabilized by a single-qudit X-type operator, and
+    - ``num_stabs_z`` qudits each stabilized by a single-qudit Z-type operator.
 
     If ``self_dual is True``, then ``num_stabs_x`` and ``num_stabs_z`` must be equal, and the X-type
-    and Z-type stabilizers are paired into weight-two XX and ZZ operators on shared qubits, so that
+    and Z-type stabilizers are paired into weight-two XX and ZZ operators on shared qudits, so that
     ``matrix_x == matrix_z``.  It is enough to specify just one of ``num_stabs_x`` and
     ``num_stabs_z`` in this case; the other defaults to the same value.
     """
@@ -67,7 +67,6 @@ class TrivialCode(CSSCode):
         stab_x_qubits = range(size - num_stabs_x - num_stabs_z, size - num_stabs_z)
         stab_z_qubits = range(size - num_stabs_z, size)
 
-        # add gauge operators
         matrix_x[range(gauge_dimension), gauge_qubits] = 1
         matrix_z[range(gauge_dimension), gauge_qubits] = 1
 

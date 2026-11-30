@@ -28,13 +28,18 @@ from ..distance import DistanceMethod, NoDistance
 class QuantumHammingCode(CSSCode):
     """Quantum Hamming code, whose parity check matrices are classical Hamming codes.
 
+    A quantum Hamming code of rank m over GF(q) is an [[n, n - 2m, 3]] code, with
+    n = (q**m - 1) / (q - 1).
+
     References:
 
     - https://errorcorrectionzoo.org/c/quantum_hamming_css
 
     Args:
         size: The rank of the classical Hamming code.
-        field: The finite field of the code.  Default: GF(2).
+        field: The finite field of the code.  Default: GF(2).  The checks commute only over GF(2)
+            with ``size >= 3`` and over GF(3).  Other choices give checks that do not commute,
+            without an error.
         set_logicals: If True and the code is the binary ``[[15, 7, 3]]`` code (``size == 4``),
             choose logical operators such that pinning all but the last logical qubit to ``|0>``
             yields the TetrahedralCode.  Default: True.
@@ -89,9 +94,10 @@ class QuantumHammingCode(CSSCode):
 class QuantumReedMullerCode(CSSCode):
     """Self-orthogonal CSS code from a classical Reed-Muller code.
 
-    The code CSS(RM(r, m), RM(r, m)), whose X-type and Z-type stabilizers both span RM(r, m), is a
-    [[2**m, 2**m - 2 * dim(RM(r, m)), 2**(r + 1)]] code for 0 <= r < (m - 1) / 2, that is, whenever
-    RM(r, m) is strictly contained in its dual, RM(m - r - 1, m).
+    With r = ``order`` and m = ``size``, the code CSS(RM(r, m), RM(r, m)), whose X-type and Z-type
+    stabilizers both span RM(r, m), is a [[2**m, 2**m - 2 * dim(RM(r, m)), 2**(r + 1)]] code for
+    0 <= r < (m - 1) / 2, that is, whenever RM(r, m) is strictly contained in its dual,
+    RM(m - r - 1, m).
 
     References:
 
