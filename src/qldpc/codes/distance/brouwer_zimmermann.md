@@ -3,20 +3,14 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-The Brouwer-Zimmermann (BZ) algorithm computes the distance of a classical code ([arXiv:1603.06757](https://arxiv.org/abs/1603.06757v2)), and has been adapted to quantum codes ([arXiv:2408.10743](https://arxiv.org/abs/2408.10743v2)).
-This guide, in this file and [brouwer_zimmermann_code.md](brouwer_zimmermann_code.md), is for contributors who need to understand, debug, or modify the BZ code in this directory.
-It explains how qLDPC computes exact distances of binary codes with BZ, how it counts logical operators ([Counting logical operators](#sec-counting)), and how the coset searches of `CosetLeaderSearch` use it ([Families for coset searches](#sec-coset-families)).
-[connected_cluster.md](connected_cluster.md) describes another exact search, for codes with sparse checks.
-
-- [The Brouwer-Zimmermann algorithm](#sec-algorithm) explains BZ as published, including its adaptation to quantum codes.
-- [Extensions and optimizations](#sec-extensions) explains the extensions and optimizations of qLDPC, and where each comes from.
-- [Guide to the source code](brouwer_zimmermann_code.md#sec-source-code), in [brouwer_zimmermann_code.md](brouwer_zimmermann_code.md), points to the modules that implement these concepts, and to their docstrings, and explains the coset searches, the heuristics and their cost models, and the behavior that spans files.
-- [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements), in the same file, lists the requirements that a change must preserve.
+This guide explains the Brouwer-Zimmermann algorithm and proves what the correctness of qLDPC's version rests on: the bounds by which its searches and counts stop and skip words, and how they recognize and count the words that they weigh.
+It is for contributors who change these searches and counts, and for readers who want to learn the method.
+[brouwer_zimmermann_code.md](brouwer_zimmermann_code.md) explains how the code runs these searches, including the coset searches of `CosetLeaderSearch`, and lists the correctness requirements that a change must preserve.
 
 <a name="sec-algorithm"></a>
 ## The Brouwer-Zimmermann algorithm
 
-This section describes BZ as presented in [arXiv:1603.06757](https://arxiv.org/abs/1603.06757v2) and [arXiv:2408.10743](https://arxiv.org/abs/2408.10743v2), together with a stopping rule within a layer from Grassl's chapter and from Lisoněk and Trummer (see [References](#sec-references)).
+This section describes the Brouwer-Zimmermann (BZ) algorithm for classical codes ([arXiv:1603.06757](https://arxiv.org/abs/1603.06757v2)) and its adaptation to quantum codes ([arXiv:2408.10743](https://arxiv.org/abs/2408.10743v2)).
 
 <a name="sec-problem"></a>
 ### The problem
@@ -89,7 +83,6 @@ After searching `G_I` through weight `t`, every unexamined word `v` therefore ha
 
 BZ searches a **disjoint family** of `m` **search bases** `G_1, ..., G_m` of `V`, each row reduced on its own **block** `B_i` of columns, with the blocks pairwise disjoint.
 The blocks are chosen greedily: `B_1` is an information set, `B_2` an information set among the other columns, and so on, and any columns that contain no further information set form one last block, of rank less than `r`.
-Once qLDPC has taken `2^r - 1` information sets, it leaves any remaining columns out ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics) gives the reason).
 
 If `B_i` has rank `r_i`, row reducing on `B_i` gives a basis `G_i` of `V` whose first `r_i` rows, the **pivot rows**, have distinct pivot columns in `B_i`, and whose other rows are zero on `B_i`.
 A word `v` of coefficient weight at least `t+1` in `G_i` selects at least `t + 1 - (r - r_i)` pivot rows, each of which contributes a distinct one to `v|_{B_i}`, so
@@ -134,12 +127,11 @@ $$
 $$
 
 `L(t, 0) = L(t-1)` and `L(t, m) = L(t)`.
+Equation (5) of Lisoněk and Trummer gives `L(t, j)` ([References](#sec-references)).
 Completing layer `t` in search basis `j` is step `(t, j)`, and the steps run in the order `(1, 1), ..., (1, m), (2, 1), ...`.
 When layer `t` starts, qLDPC finds the least `j` with `L(t, j) ≥ U`, or `m` if there is none, and searches only the first `j` bases in that layer.
 It searches these bases one at a time, and stops sooner once a word lowers `U` to at most the bound of a completed step.
 Stopping within a layer can save most of the last layer, which often dominates the cost of a search.
-Grassl notes this improvement in footnote 2 of his chapter, on page 295 of *Discovering Mathematics with Magma*, and Magma uses it.
-Equation (5) of Lisoněk and Trummer gives the same certificate.
 
 The cost of a search is counted in **candidate/set evaluations**, examinations of one candidate in one search basis, which code comments and `brouwer_zimmermann_code.md` call a **set** for short ([Work estimates and exhaustive enumeration](#sec-work-estimates)).
 
@@ -155,7 +147,7 @@ The certificate of [The stopping certificate](#sec-stopping-certificate) is unch
 
 An X-type or Z-type Pauli operator on `n` qubits is a binary vector of length `n`, whose Hamming weight is its physical weight.
 A general Pauli operator is a row `[x | z]` of length `2n`, whose physical weight `wt_P` counts the qubits on which `x` or `z` is nonzero.
-Section 2.4 of [arXiv:2408.10743](https://arxiv.org/abs/2408.10743v2) maps it, by the `Saved_isometry` construction that follows earlier work of White and Grassl, to
+Section 2.4 of [arXiv:2408.10743](https://arxiv.org/abs/2408.10743v2) maps it to
 
 $$
 T(x,z) = (x \mid z \mid x+z),
@@ -172,21 +164,26 @@ $$
 <a name="sec-extensions"></a>
 ## Extensions and optimizations
 
-qLDPC goes beyond [The Brouwer-Zimmermann algorithm](#sec-algorithm) as follows; each section says which parts are published.
+qLDPC extends [The Brouwer-Zimmermann algorithm](#sec-algorithm) as the following sections describe.
 
-- Extensions that strengthen the bounds of a search: overlapping search bases ([Overlapping search bases](#sec-overlapping-bases)), rounding the certificate up to a proven weight multiple or to the parity of a coset ([Rounding the certificate to a proven weight multiple](#sec-weight-multiples)), and witnesses shared between CSS sectors ([Sharing witnesses between CSS sectors](#sec-shared-witnesses)).
-- Optimizations: quotient labels for the stabilizer test ([Quotient labels for the stabilizer test](#sec-quotient-labels)), packed enumeration without pivot columns ([Packed enumeration with pivot-column deletion](#sec-packed-enumeration)), skipping words that precomputed tables prove too heavy ([Skipping completions by completion tables](#sec-completion-tables)), and minimum weights of cosets in one search ([Minimum weights of cosets](#sec-coset-min-weights)).
-- Both: certifying with the images of one information set under automorphisms while scanning only that set ([Images of an information set under automorphisms](#sec-automorphisms)).
+- Bounds: [Overlapping search bases](#sec-overlapping-bases) and [Rounding the certificate to a proven weight multiple](#sec-weight-multiples) raise the certificate, and [Sharing witnesses between CSS sectors](#sec-shared-witnesses) lowers the upper bound `U`.
+- Speed: [Quotient labels for the stabilizer test](#sec-quotient-labels), [Packed enumeration with pivot-column deletion](#sec-packed-enumeration), [Skipping completions by completion tables](#sec-completion-tables), and [Minimum weights of cosets](#sec-coset-min-weights) save work.
+  None changes a distance, a count, or the minimum weight of a coset.
+  With completion tables, though, a coset query can return a heavier word and a weaker lower bound than without them ([Coset searches](#sec-completion-cosets), in the section on completion tables).
+- Both: [Images of an information set under automorphisms](#sec-automorphisms) let a search certify with the images of one information set while scanning only that set, which raises the certificate and saves work.
 
-[Work estimates and exhaustive enumeration](#sec-work-estimates) defines the work estimate with which searches choose their search bases, and [Worked example](#sec-worked-example) works an example.
-[Counting logical operators](#sec-counting) adapts the search to counts of logical operators, and [problems.md](problems.md#sec-macwilliams) explains the MacWilliams method of counting.
+[Families for coset searches](#sec-coset-families) extends the certificates of families of search bases to the coset searches of `CosetLeaderSearch`, and the sections on rounding, packed enumeration, work estimates, and completion tables each say how coset searches use their technique.
+
+[Work estimates and exhaustive enumeration](#sec-work-estimates) defines the estimate by which searches choose their families of search bases, and [Worked example](#sec-worked-example) compares a disjoint and an overlapping family on one code.
+
+[Counting logical operators](#sec-counting) adapts the search to counts.
 
 <a name="sec-overlapping-bases"></a>
 ### Overlapping search bases
 
 An information set has `r` columns, so a disjoint family has at most `floor(N / r)` of them, and the other columns form at most one rank-deficient block, which can add little or nothing to `L(t) = Σ_i b_i(t)` ([Worked example](#sec-worked-example) gives an example).
 An **overlapping family of search bases** lets blocks share columns, so it can hold more information sets, but a column in several blocks then counts in several terms `b_i(t)`.
-Distance searches and counts build overlapping families in the overlapping and partitioning stages of [_information_sets/basis_families.py](_information_sets/basis_families.py) ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics), which also names the tuning fields that decide whether they are built and how large they grow).
+[Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics) says when searches build overlapping families, and how large.
 
 <a name="sec-overlapping-certificate"></a>
 #### The certificate
@@ -205,24 +202,7 @@ For `m` information sets, `L(t) = ceil(m(t+1)/C)`, which beats a disjoint family
 For example, the code generated by `101` and `011` has distance two, and a disjoint family holds one information set.
 Its three pairs of columns are information sets with `C = 2`, so after layer one `L(1) = ceil(3·2/2) = 3`; this bound on unexamined words exceeds the distance, and the search stops with `U = 2`.
 
-Grassl's chapter (page 291 and Algorithm 2.5, see [References](#sec-references)) credits Zimmermann with a certificate for an ordered list of information sets, `sum_i max(0, t+1 - o_i)`, where `o_i` counts the columns of block `i` that lie in an earlier block (`r - o_i` is its relative rank).
-Proposition 5 of Lisoněk and Trummer gives the coverage-divided certificate for blocks of equal bounds `t+1`, and its proof covers the different bounds of rank-deficient blocks and of steps within a layer.
-[arXiv:1603.06757](https://arxiv.org/abs/1603.06757v2) mentions the overlapping case in its Section 2, citing Grassl, without a formula.
-Neither Zimmermann's certificate nor the coverage-divided one dominates the other.
-A linear program gives a third bound.
-It minimizes `Σ_c x_c` over real `0 ≤ x_c ≤ 1` subject to `Σ_{c ∈ B_i} x_c ≥ b_i(t)` for each `i`.
-The coordinates of an unexamined word `v` satisfy these constraints, so `wt(v)` is at least the optimum.
-That optimum, rounded up to an integer, is at least both certificates, and can exceed them when coverage is uneven.
-An earlier version of qLDPC solved the program, but qLDPC no longer does, since the program never changed the work or the lower bound of a layer in either group of searches measured:
-
-- 14 distance searches and two counts at that version's defaults, which solved the program only in searches whose estimated work reached a threshold;
-- 12 of those distance searches and one count, with the program solved in every search that used an overlapping family.
-
-This guide at commit 0870f6a derives the program's bound and works an example in which it beats both certificates ([A certificate from linear programming](https://github.com/qLDPCOrg/qLDPC/blob/0870f6ac5273aa9544490a4835868c4da691a75c/src/qldpc/codes/distance/brouwer_zimmermann.md#a-certificate-from-linear-programming)).
-
-Section 6 of Tillmann's preprint gives an integer program like the linear program above, with binary `x_c` and right-hand sides of one, for the size of the smallest set of linearly dependent columns of a matrix over the real numbers ([References](#sec-references)).
-Tillmann's argument holds over any field.
-Over GF(2), applied to a parity-check matrix, his program computes the distance of the code of that matrix, with one constraint for each information set.
+Proposition 5 of Lisoněk and Trummer gives this certificate for information sets ([References](#sec-references)).
 
 <a name="sec-coset-families"></a>
 #### Families for coset searches
@@ -230,20 +210,15 @@ Over GF(2), applied to a parity-check matrix, his program computes the distance 
 The coset searches of `CosetLeaderSearch` ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches) in `brouwer_zimmermann_code.md`) search a coset `u + V` to answer **queries**: whether the coset has a word of weight at most a given maximum weight.
 For each search basis `G_i`, fix an **offset**, a word of the coset that is zero on the pivot columns of `B_i`.
 Every word of the coset is the offset plus a unique sum of rows of `G_i`, so once `G_i` has completed layer `t`, an unexamined word has at least `b_i(t)` ones on `B_i`, as a word of `V` does.
-So every certificate of this section holds for cosets, and any family of search bases of `V` serves every coset of `V`.
-A coset search can thus use an overlapping family, or a disjoint family that matroid partitioning finds ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)).
-The GAP package GUAVA searches a coset of a linear code with offsets in the same way, but only over a disjoint family of information sets ([References](#sec-references)).
-The distance program Qubitserf instead turns the minimum weight of a coset `u + V`, for `u` outside `V`, into a distance search ([References](#sec-references)).
-In the terms of [The problem](#sec-problem), that search takes `V + span(u)` in the role of `V`, and `V` in the role of `S`, so its eligible words are those of the coset.
+So every certificate above holds for cosets, and any family of search bases of `V` serves every coset of `V`.
 
 <a name="sec-weight-multiples"></a>
 ### Rounding the certificate to a proven weight multiple
 
 If every eligible weight is a multiple of an integer `D`, an unexamined eligible word weighs at least `D * ceil(L(t)/D)`, so the certificate can be rounded up to that value.
-Grassl's chapter notes this rounding on page 299, and Magma uses it for even binary and quaternary codes, doubly even binary codes, and ternary codes whose weights are all multiples of three.
+Grassl's chapter notes this rounding ([References](#sec-references)).
 In qLDPC, the distance functions pass `D = 2` for general Pauli problems, whose map `T` of [Pauli weight as Hamming weight](#sec-pauli-weight) doubles every weight, and qLDPC infers `D = 2` when every row of the basis of `V` has even weight, since sums of even words are even.
-
-qLDPC checks only parity.
+qLDPC infers only parity.
 Since `wt(u + v) = wt(u) + wt(v) - 2|u ∩ v|`, every word of `V` has a weight divisible by four exactly when every row does and every two rows overlap evenly: the rows `11110` and `01111` weigh four, but their sum `10001` weighs two.
 That stronger test mainly helps doubly even classical codes, since a CSS sector passes it only if every logical operator of the sector lies, as a binary vector, in the span of the stabilizers of the other type.
 
@@ -286,22 +261,18 @@ Every row operation `G' = EG` that builds a search basis must also give `M' = EM
 <a name="sec-packed-enumeration"></a>
 ### Packed enumeration with pivot-column deletion
 
-Packing stores a word in `ceil(N_stored/64)` 64-bit machine words, so that an XOR costs one operation per machine word and a weight is a population count ([arXiv:1603.06757](https://arxiv.org/abs/1603.06757v2)).
-Here `N_stored`, unlike `N` ([The idea: upper bounds and lower certificates](#sec-bounds-and-certificates)), counts every column of the stored basis, even all-zero ones.
-A search enumerates the **supports** of a layer, its sets of selected row indices, in lexicographic order.
-Consecutive supports share their first rows, whose XOR is computed once, so extending a support costs one XOR of a row, following the saved additions of [arXiv:1603.06757](https://arxiv.org/abs/1603.06757v2).
+A search basis is stored with `N_stored` columns, which, unlike the `N` coordinates of [The idea: upper bounds and lower certificates](#sec-bounds-and-certificates), include all-zero ones.
+A search packs the rows of the basis into 64-bit machine words, so that an XOR costs one operation per machine word and a weight is a population count.
+It enumerates the **supports** of a layer, its sets of selected row indices, in lexicographic order.
+Consecutive supports share their first rows, whose XOR a search computes once, so extending a support costs one XOR of a row, as in the saved additions of [arXiv:1603.06757](https://arxiv.org/abs/1603.06757v2).
 
-Pivot-column deletion is a qLDPC choice.
 In `G_i`, each pivot row has a one in its own pivot column of `B_i`, and the other rows are zero on `B_i`, so the word of a support of `w` rows has a **pivot one** for each selected row below `r_i` (counting from 0): `w` for an information set.
 The support alone determines that count, so qLDPC deletes the pivot columns before packing, and weighs a word as its pivot ones plus the population count of its **tail**, its restriction to the remaining columns.
 For example, with `r = 2` and rows `1 0 | 1 1` and `0 1 | 1 0`, the support `{0, 1}` has the tail `0 1` and the weight `2 + 1 = 3` of the full word `1 1 0 1`.
-
-Deletion shrinks a stored row from `ceil(N_stored/64)` to `ceil((N_stored - r_i)/64)` machine words.
-With `N_stored ≤ 64`, as in [Worked example](#sec-worked-example), a row takes at most one machine word either way.
-Deletion saves packed words, not time in proportion, since label XORs, comparisons with `U`, and loop overhead do not shrink.
+Deletion shrinks a stored row from `ceil(N_stored/64)` to `ceil((N_stored - r_i)/64)` machine words, but saves less time than that, since label XORs, comparisons with `U`, and loop overhead do not shrink.
 
 Coset searches by Hamming weight ([Terms](README.md#sec-terms) in README.md) also weigh words by their tails, in the queries that they predict to examine many words ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)).
-The offset of a search basis is zero on its pivot columns ([Overlapping search bases](#sec-overlapping-bases)), so the count of pivot ones still holds, and the tail keeps every remaining column, even one on which no row has a one, since an offset can have ones there.
+The offset of a search basis is zero on its pivot columns ([Families for coset searches](#sec-coset-families)), so the count of pivot ones still holds, and the tail keeps every remaining column, even one on which no row has a one, since an offset can have ones there.
 
 <a name="sec-work-estimates"></a>
 ### Work estimates and exhaustive enumeration
@@ -321,7 +292,6 @@ This keeps the requirement "Decide only from what a layer leaves the same on any
 
 Exhaustive enumeration, which `method="brute_force"` runs instead of BZ, examines all `(2^q - 1) * 2^(r-q)` eligible words, for `q = dim(V/S)`, in vectorized, packed batches updated by Gray-code steps.
 For classical codes of low dimension whose distance is a large fraction of their length, it can cost less than the setup and work of BZ.
-Algorithm 2.11 of Grassl's chapter (page 300) makes this choice itself, by comparing the work estimate of BZ with the number of codewords of the code or of its dual.
 
 <a name="sec-automorphisms"></a>
 ### Images of an information set under automorphisms
@@ -336,7 +306,6 @@ An **automorphism** of a problem is a permutation `g` of the coordinates that ma
 It therefore maps eligible words to eligible words of the same weight, and an information set `I` to an information set `g(I)`.
 qLDPC supplies only permutation automorphisms of a code, which permute bits or qubits and apply no single-qubit gates.
 For a Pauli problem, it applies the same permutation of the qubits to each of the three parts `x`, `z`, and `x+z` of `T` in [Pauli weight as Hamming weight](#sec-pauli-weight).
-A permutation that exchanges a qubit's coordinates among those parts applies a single-qubit Clifford gate; it can also satisfy the definition, and the certificate below holds for it, but qLDPC never supplies one.
 For a group `Γ` of automorphisms, the images `g(I)` for `g ∈ Γ` form an **automorphism family**.
 
 Suppose that a search has examined or skipped every word `v` with `wt(v|_I) ≤ t`, as searching `G_I` through weight `t` does.
@@ -398,15 +367,6 @@ An eligible word lighter than `U` is unexamined by both families, so both bounds
 The witnesses that the first family found still count in `U`.
 On threads, this decision must keep the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements).
 
-Once a search has verified automorphisms, the images under `Γ` of the blocks of its current family could also bound the unexamined words lighter than `U`, through a linear program over the orbits of `Γ`.
-Its optimum, rounded up to a multiple of the search's weight divisor, is at least the family's certificate.
-After a switch, the images of the blocks of both families could give one such program, whose rounded optimum is at least either certificate.
-Theorem 3.10 of White's thesis ([References](#sec-references)) gives a bound of this kind from the images of windows of cycles of automorphisms.
-Searches solve neither program.
-On 14 default distance searches, the bound from the program for the current family never changed the work of a layer.
-On default searches of about 80 CSS codes, the bound from the program for both families never ended a search sooner than the larger certificate.
-This guide at commit 0870f6a derives these bounds and compares them with White's theorem ([Images of the blocks of a family](https://github.com/qLDPCOrg/qLDPC/blob/0870f6ac5273aa9544490a4835868c4da691a75c/src/qldpc/codes/distance/brouwer_zimmermann.md#images-of-the-blocks-of-a-family)).
-
 <a name="sec-automorphism-sources"></a>
 #### Where automorphisms come from
 
@@ -418,7 +378,6 @@ Bliss finds the automorphisms of the Tanner graph of each set, whose edges are c
 These Tanner-graph automorphisms permute the checks and leave their Paulis unchanged, so they preserve the stabilizers, gauge operators, and logical operators, and for a CSS code those of each sector.
 They form a subgroup of the automorphisms of the code, which suffices, since any group of automorphisms gives a sound certificate.
 For a classical code, bliss searches only the parity check matrix, whose automorphisms permute checks and bits.
-G. Lee (Appendix C.4) likewise finds the automorphisms of Tanner graphs automatically, but for the roots of a connected-cluster search ([Symmetries](connected_cluster.md#sec-symmetries); [References](#sec-references)).
 
 With or without `pybliss`, the class of the code can supply generators of automorphisms that its construction provides.
 Quantum code classes supply them through a method of `QuditCode` that they override, such as the translations of the group of an `MBCode`, and classical code classes through a method of `ClassicalCode`, both in [codes/common.py](../common.py).
@@ -489,8 +448,6 @@ The scan looks up the bound each time it tries a new first row `s` for the pair 
 Until it skips, the scan looks up the bounds of one prefix for consecutive `s`, so the tables store the entries of every `s` for one value on a block next to each other, where these lookups share cache lines.
 A bound for a larger `s` is stronger, so a support is skipped exactly if the bound of its own `s` reaches `U - w`.
 The threads of a split layer ([Behavior spanning files](brouwer_zimmermann_code.md#sec-cross-file-behavior)), and coset queries that run at once, each read shared tables, so a table must be complete before any scan reads it, and unchanged while scans do ([Correctness requirements](brouwer_zimmermann_code.md#sec-requirements)).
-Heuristic search in artificial intelligence calls such tables additive pattern databases: their entries for disjoint parts of a problem add up to a lower bound.
-Korf and Felner describe them, as do Felner, Korf, and Hanan ([References](#sec-references)).
 
 <a name="sec-completion-contracts"></a>
 #### Certificates and contracts
@@ -506,13 +463,13 @@ Words that weigh exactly `U` can be skipped, since they cannot lower `U`.
 But a search whose answer depends on the words up to a weight may never skip a word of that weight, so it replaces `U` with the least bound that proves a word heavier than that weight.
 A count of the words of weight `t` ([Correctness requirements](brouwer_zimmermann_code.md#sec-requirements)) skips only completions that all weigh more than `t`, as if its best weight were `t + 1`.
 So none of its skipped words needs counting, and the certificate of its last step, which exceeds `t`, rules out any word of weight `t` that it neither visits nor skips.
-A coset query of maximum weight `ω` skips with the limit `h(ω)` of [Coset searches](#sec-completion-cosets) below.
+A coset query of maximum weight `ω` skips with the limit `h(ω)` of [Coset searches](#sec-completion-cosets) below, and a search for the minimum weight of a coset with the incumbent of [Minimum weights of cosets](#sec-coset-min-weights).
 
 <a name="sec-completion-cosets"></a>
 #### Coset searches
 
 In a coset search by Hamming weight, the queries that the search predicts to examine many words ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)) skip completions by tables in layers of two or more rows.
-The scan seeds every prefix with the tail `o` of the offset ([Overlapping search bases](#sec-overlapping-bases)), so the tables bound `wt(o + p + P_i + P_j)`.
+The scan seeds every prefix with the tail `o` of the offset ([Families for coset searches](#sec-coset-families)), so the tables bound `wt(o + p + P_i + P_j)`.
 The tables cover the tail columns up to the last on which a row has a one.
 Ones of `o` beyond that column only weaken the bound.
 The block of the search basis need not be an information set.
@@ -532,7 +489,6 @@ A query that skipped nothing returns the bound of a scan without tables, which i
 
 Until a query finds a word within `ω`, its lightest word has a Hamming weight of at least `h(ω)`, so skipping at `h(ω)` skips at least as much as skipping at that weight, as a distance search does.
 It therefore weighs no more words, at the price of the heavier word and smaller bound above.
-A search for the minimum weight of a coset skips at `h(ω)` too until it finds a word within `ω`, and then at a limit that falls as it finds lighter words ([Minimum weights of cosets](#sec-coset-min-weights)).
 
 <a name="sec-completion-gate"></a>
 #### When a search uses the tables
@@ -561,18 +517,16 @@ Within `completion_bound_max_table_bytes`, a count keeps the tables of the searc
 <a name="sec-coset-min-weights"></a>
 ### Minimum weights of cosets
 
-The residual-weight estimator of `qldpc.experimental` needs the minimum weight of each coset that it meets, up to a maximum weight `ω`, or `ω + 1` for a coset without a word within `ω`.
-Queries at increasing maximum weights would each repeat the scan of the one before, so the coset searches find this weight with one search.
+The coset searches also find the minimum weight of a coset up to a maximum weight `ω`: the weight of its lightest word if that is at most `ω`, and `ω + 1` otherwise.
+They do so in one search, since queries at increasing maximum weights would each repeat the scan of the one before.
 The search keeps `U`, the lesser of `ω + 1` and the weight of the lightest word found so far, starting from the word of its syndrome ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches) in `brouwer_zimmermann_code.md`).
 It stops after the first step whose bound reaches `U`.
 It also stops within a step once `U` is at most the bound of the step before, since every unvisited word then weighs at least `U`.
 `U` is then the minimum weight, if it is at most `ω`.
-The search finds its stopping step, the first step whose bound reaches `U`, by a binary search of the steps, and moves that step earlier whenever `U` falls.
 It skips the search bases that add nothing to its bound, and these add nothing to any earlier bound either.
-It uses the family and the completion tables of a query at `min(ω, n)`, for `n` qubits ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)), and since it stops no later than that query, those tables cover every layer that it scans.
-Batches run these searches on several threads at once, so they cache no stopping step in the planning buffer that queries share ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches) in `brouwer_zimmermann_code.md`), as "Keep coset queries reproducible" of [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements) requires.
+It uses the family and the completion tables of a query at `min(ω, n)`, for `n` qubits, since no coset has a larger minimum weight ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)), and since it stops no later than that query, those tables cover every layer that it scans.
 
-In a search by Hamming weight, the scans keep only the words lighter than an **incumbent**: `h(ω)` of [Skipping completions by completion tables](#sec-completion-tables) until the search finds a word within `ω`, and then `η U`, the Hamming weight of the lightest word.
+With `h(ω)` and the weight factor `η` of [Coset searches](#sec-completion-cosets), the scans of a search by Hamming weight keep only the words lighter than an **incumbent**: `h(ω)` until the search finds a word within `ω`, and then `η U`, the Hamming weight of the lightest word.
 In a search of Pauli errors by physical weight, whose words `T(x, z)` are all even, and of X or Z parts of an even code, every word of the coset has the parity of `η U`, so scans then lower the incumbent to `η U - 1`, keeping the same words and letting tables skip more.
 Completion tables skip the completions whose bound reaches the incumbent, or, once a scan finds a lighter word, the Hamming weight of that word.
 So the search skips no word lighter than its answer, and in a coset without a word within `ω`, it weighs and skips exactly the words of a query at `ω`.
@@ -584,13 +538,11 @@ For the CSS weight on a CSS state, `CosetLeaderSearch` searches the X part, then
 ### Counting logical operators
 
 `CSSLogicalCounter` of [logical_counts.py](logical_counts.py) counts the nontrivial logical operators of a given weight `t` in a binary CSS code, where `t` is by default the distance `d`.
-Its BZ method, which `"auto"` takes, scans each sector in layers of a family of search bases, but stops and skips only as [Skipping completions by completion tables](#sec-completion-tables) and [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements) allow, so that it visits every eligible word of weight `t`.
-A word lies in the layer of its coefficient weight in each search basis, so one step visits it first, and only that step counts it.
-Bouyuklieva and Bouyukliev (page 6) likewise list the words of a given weight without repetition, keeping each only in the first of their search bases that visits it ([References](#sec-references)).
+Its BZ method scans each sector in layers of a family of search bases, but stops and skips only as [Skipping completions by completion tables](#sec-completion-tables) and [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements) allow, so that it visits every eligible word of weight `t`.
+A word lies in the layer of its coefficient weight in each search basis, so one step visits it first, and only that step counts it, as on page 6 of Bouyuklieva and Bouyukliev ([References](#sec-references)).
 A count uses no automorphisms, since it counts each word individually and does not track orbit sizes.
 The X and Z sectors of a self-dual code, whose X and Z checks span the same space, are equal.
 So a counter scans only one of them if it knows the code to be self-dual: if it was built from such checks, or deformed from such a counter by a gate that acts alike on X and Z.
-[problems.md](problems.md#sec-macwilliams) explains the MacWilliams method, which counts from the weight distributions of the checks.
 
 <a name="sec-pauli-counts"></a>
 #### Full Pauli counts
@@ -614,22 +566,14 @@ So the gate maps the gauge operators, stabilizers, and sectors of a code onto th
 For each basis family that a counter keeps, the deformed counter reduces each mapped search basis again on the pivot columns of its block, with its labels.
 If every search basis keeps its rank there, the family keeps its blocks, ranks, and coverage; otherwise the counter builds the family again.
 A gate can change the parity of words, so the counter infers the weight divisor of [Rounding the certificate to a proven weight multiple](#sec-weight-multiples) again.
-It can also change the distance and the weights of check words, so the counter searches for the distance again, and the MacWilliams method recomputes the weight distributions of the checks.
+It can also change the distance, so the counter searches for the distance again.
 
 <a name="sec-references"></a>
 ## References
 
-- [arXiv:1603.06757v2](https://arxiv.org/abs/1603.06757v2) (Algorithm 1): Section 2 and Algorithm 1 give the classical disjoint and rank-deficient bound.
-- M. Grassl, "Searching for linear codes with large minimum distance," in *Discovering Mathematics with Magma*, Springer, 2006, pp. 287-313 ([doi:10.1007/978-3-540-37634-7_13](https://doi.org/10.1007/978-3-540-37634-7_13)): Algorithm 2.5 gives the certificate for overlapping information sets, footnote 2 on page 295 the certificate within a layer, page 299 the rounding to a weight divisor, and Algorithm 2.11 the choice between BZ and the weight distribution.
+- [arXiv:1603.06757v2](https://arxiv.org/abs/1603.06757v2): Algorithm 1 gives the classical algorithm with disjoint and rank-deficient blocks.
+- [arXiv:2408.10743v2](https://arxiv.org/abs/2408.10743v2): Sections 2.1 and 2.4 adapt it to quantum codes.
+- M. Grassl, "Searching for linear codes with large minimum distance," in *Discovering Mathematics with Magma*, Springer, 2006, pp. 287-313 ([doi:10.1007/978-3-540-37634-7_13](https://doi.org/10.1007/978-3-540-37634-7_13)): page 299 rounds the certificate to a weight divisor.
 - P. Lisoněk and L. Trummer, "Algorithms for the minimum weight of linear codes," *Advances in Mathematics of Communications* 10(1), 195-207, 2016 ([doi:10.3934/amc.2016.10.195](https://doi.org/10.3934/amc.2016.10.195)): equation (5) gives the certificate within a layer, Proposition 5 the coverage-divided certificate, and Section 5.1 builds families of information sets with bounded coverage by matroid partitioning.
-- G. White, *Enumeration-Based Algorithms in Linear Coding Theory*, PhD thesis, University of Sydney, 2006: Section 3.3 and Theorem 3.10 (pages 81-84) bound the weight of unexamined words of a code with known automorphisms by a sum over disjoint sets of columns: one term for each chosen cycle of an automorphism longer than `r`, from the images of a window of the cycle within an information set, rounded up on its own, and the usual terms on the other sets ([Images of an information set under automorphisms](#sec-automorphisms)).
-- [arXiv:2408.10743v2](https://arxiv.org/abs/2408.10743v2): Section 2.4 describes the `Saved_isometry` symplectic-to-Hamming construction.
-- A. M. Tillmann, "Computing the spark: mixed-integer programming for the (vector) matroid girth problem," *Computational Optimization and Applications* 74, 387-441, 2019 ([doi:10.1007/s10589-019-00114-9](https://doi.org/10.1007/s10589-019-00114-9)): Section 6 of its 2018 preprint ([Optimization Online 6525](https://optimization-online.org/2018/03/6525/)), with Lemma 13 and program (13), writes the girth of a matroid, the size of its smallest dependent set, as an integer program that asks a set to meet the complement of every basis, and program (14) applies it to the spark of a real matrix.
-  For the columns of a binary parity-check matrix, with linear dependence over GF(2), the girth is the distance of the code, and the complements of bases are its information sets ([Overlapping search bases](#sec-overlapping-bases)).
-- [gap-packages/guava](https://github.com/gap-packages/guava/blob/e3bce700b7dfd100b17241ebfd95b9cfe0757060/lib/codeops.gi#L568-L686), `lib/codeops.gi`, lines 568-686 at commit `e3bce70`: `MinimumDistance(C, w)` searches the coset `w + C` of a linear code `C` over disjoint information sets, each with an offset of the coset that is zero on that set ([Families for coset searches](#sec-coset-families)).
-- [Quantinuum/Qubitserf](https://github.com/Quantinuum/Qubitserf/blob/04b9349a2d421815c35b2a3d53878167e7237f47/cpp/distfind/css.cpp#L150-L174), by S. Cercelescu, `cpp/distfind/css.cpp`, lines 150-174 at commit `04b9349`: `coset_problem` makes the reduction of [Families for coset searches](#sec-coset-families), and Qubitserf's BZ search runs the result by default; lines 9-36 of `cpp/distfind/op_weight.cpp` use `coset_problem` for the least weights of the X and Z parts of a Pauli operator modulo a CSS group.
-- T. Junttila and P. Kaski, "Engineering an efficient canonical labeling tool for large and sparse graphs," in *Proceedings of the Ninth Workshop on Algorithm Engineering and Experiments (ALENEX)*, SIAM, 2007, pp. 135-149 ([doi:10.1137/1.9781611972870.13](https://doi.org/10.1137/1.9781611972870.13)), and "Conflict propagation and component recursion for canonical labeling," in *Theory and Practice of Algorithms in (Computer) Systems (TAPAS)*, Springer, 2011, pp. 151-162 ([doi:10.1007/978-3-642-19754-3_16](https://doi.org/10.1007/978-3-642-19754-3_16)): the bliss tool, which `pybliss` wraps ([Images of an information set under automorphisms](#sec-automorphisms)).
-- G. Lee, "Bicycle race: small two-block codes on the Pareto frontier" ([arXiv:2610.13880v2](https://arxiv.org/abs/2610.13880v2)): Appendix C.4 takes the roots of a connected-cluster search from the automorphisms of the Tanner graph, which pynauty finds ([Images of an information set under automorphisms](#sec-automorphisms)).
-- R. E. Korf and A. Felner, "Disjoint pattern database heuristics," *Artificial Intelligence* 134, 9-22, 2002 ([doi:10.1016/S0004-3702(01)00092-3](https://doi.org/10.1016/S0004-3702%2801%2900092-3)), and A. Felner, R. E. Korf, and S. Hanan, "Additive pattern database heuristics," *Journal of Artificial Intelligence Research* 22, 279-318, 2004 ([doi:10.1613/jair.1480](https://doi.org/10.1613/jair.1480)): disjoint and additive pattern databases ([Skipping completions by completion tables](#sec-completion-tables)).
-- S. Bouyuklieva and I. Bouyukliev, "An extension of the Brouwer-Zimmermann algorithm for calculating the minimum weight of a linear code," *Mathematics* 9(19), 2354, 2021 ([doi:10.3390/math9192354](https://doi.org/10.3390/math9192354)): page 6 lists the codewords of a given weight without repetition ([Counting logical operators](#sec-counting)).
-- The implementation and its tests: "[Where to look](README.md#sec-where-to-look)" in README.md says where to start for common kinds of change, and the tests of the [correctness requirements](brouwer_zimmermann_code.md#sec-requirements) cite that section in their docstrings.
+- T. Junttila and P. Kaski, "Engineering an efficient canonical labeling tool for large and sparse graphs," in *Proceedings of the Ninth Workshop on Algorithm Engineering and Experiments (ALENEX)*, SIAM, 2007, pp. 135-149 ([doi:10.1137/1.9781611972870.13](https://doi.org/10.1137/1.9781611972870.13)), and "Conflict propagation and component recursion for canonical labeling," in *Theory and Practice of Algorithms in (Computer) Systems (TAPAS)*, Springer, 2011, pp. 151-162 ([doi:10.1007/978-3-642-19754-3_16](https://doi.org/10.1007/978-3-642-19754-3_16)): the bliss tool, which `pybliss` wraps.
+- S. Bouyuklieva and I. Bouyukliev, "An extension of the Brouwer-Zimmermann algorithm for calculating the minimum weight of a linear code," *Mathematics* 9(19), 2354, 2021 ([doi:10.3390/math9192354](https://doi.org/10.3390/math9192354)): page 6 lists the codewords of a given weight without repetition.
