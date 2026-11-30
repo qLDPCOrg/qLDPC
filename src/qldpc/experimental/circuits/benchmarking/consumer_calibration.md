@@ -5,9 +5,7 @@
 
 A noisy state-preparation circuit leaves a Pauli error on the code block that it prepares.
 How much that error matters depends on the circuit that uses the block next, which we call its **consumer**, such as a round of fault-tolerant error correction.
-A logical-observable readout of the prepared state detects only the errors that anticommute with the chosen observable.
-A [bounded-fault-propagation certificate](../../../circuits/certification/fault_propagation.md) determines whether small faults can leave disproportionately heavy residual errors.
-Consumer calibration instead measures how preparation errors change the failure probability of a specified consumer.
+Consumer calibration measures how preparation errors change the failure probability of a specified consumer.
 
 The calibrated figure of merit, written `Φ`, is the signed change in the failure probability of a consumer that the errors of a preparation circuit cause, relative to an ideal block.
 It is conditioned on the preparation passing post-selection.
@@ -25,9 +23,7 @@ It is not a logical error rate, a fault-tolerance certificate, or a bound on the
 
 Stim describes the noise of a Clifford circuit by a detector error model (DEM): a list of error instructions, each with a probability and the detectors and logical observables that it flips.
 These instructions are the circuit's **error mechanisms**, which are treated as independent events.
-Stim approximates some noise channels by independent error mechanisms.
-For example, it represents the mutually exclusive components of a `DEPOLARIZE1` instruction as independent mechanisms.
-This approximation differs from the channel at second order in its probabilities.
+Stim represents some channels, such as the mutually exclusive components of `DEPOLARIZE1`, by independent mechanisms, which differs from the channel at second order in its probabilities.
 The results called exact below are exact for the independent error mechanisms.
 
 The **fault** of a shot is the set of error mechanisms that occur in it.
@@ -47,16 +43,11 @@ For a CSS state, the **residual weight of Pauli type `s`**, for `s = X` or `Z`, 
 The two types describe the X and Z parts of an error separately, by their marginal distributions.
 
 `estimate_residual_weight_histogram(circuit, ..., pauli=s)` estimates the distribution `p_s(m) = Pr[M_s = m | accepted]` of the type-`s` residual weight `M_s` of the error that the circuit leaves on its output qubits, as a `ResidualWeightHistogram`.
-Its docstring describes the exact enumeration and importance sampling by fault weight that it uses.
 
 <a name="sec-consumers"></a>
 ### Consumers and profiles
 
-A `Consumer` is a simulated consumer.
-It runs a noiseless circuit that prepares the ideal block, and then a noisy Clifford circuit that uses the block.
-A decoder predicts the flips of the circuit's observables from its detectors.
-The `Consumer` docstring states the requirements on these observables, which need not be logical operators.
-The consumer fails in a shot if the decoder mispredicts any of these observables.
+A simulated `Consumer` runs a noiseless preparation of the ideal block and then a noisy Clifford circuit that uses it, and fails in a shot if its decoder mispredicts any of the circuit's observables.
 For other consumers, the caller defines the failure event and supplies its probabilities.
 A **profile** `c_s(m)` is the failure probability for a type-`s` block error of residual weight `m`.
 It averages over the consumer's own noise and over the calibration ensemble of errors with that residual weight.
@@ -87,7 +78,6 @@ The window starts with the logical qubits on an ideal **data block** in logical 
 It ends with a noiseless **final readout**, which measures the checks of the **last block** to define detectors.
 The last block is the block that holds the logical qubits after the last step.
 For `basis="Z"`, the following table numbers the steps of the window relative to the entry step.
-The [window section](#sec-window) explains its last row.
 
 | Step | −2 | −1 | 0 (entry) | +1 | +2 |
 | --- | --- | --- | --- | --- | --- |
@@ -143,11 +133,7 @@ It makes these approximations of how the consumer stands in for a larger computa
 - Noise acts on the CNOTs and measurements of each step, and any idle noise that the noise model specifies acts on the two blocks of the step.
   Noise outside the steps is neglected, such as the idling of the data block while a fresh block is prepared, or of a fresh block before its step.
 
-To score a scheme that prepares blocks for both slots, calibrate both slots, with `basis="Z"` and `basis="X"`.
-Score the `|0>` preparation circuit with the first calibration and the `|+>` preparation circuit with the second, then add the two scores.
-Suppose that the code is self-dual, such as the Steane code, and that transversal Hadamard gates leave the noise model unchanged, as for `DepolarizingNoiseModel`.
-Then, with the default decoder, the two slots have the same costs, with X and Z exchanged.
-For comparison, the [Steane-QEC notebook](../../../../../examples/logical_error_rates/6_steane_qec.ipynb) simulates a full cycle, with noisy flagged preparations of all its fresh blocks at once.
+For a self-dual code whose noise model transversal Hadamard gates leave unchanged, as for `DepolarizingNoiseModel`, the two slots have the same costs with the default decoder, with X and Z exchanged.
 
 <a name="sec-decoders"></a>
 ### Decoders
@@ -171,15 +157,13 @@ f_s(m, g) = Pr[consumer fails | type-s block error of residual weight m, consume
 ```
 
 for the failure probability of the consumer in one stratum `g`.
-The figure of merit depends on differences of these probabilities.
-For each Pauli type `s`, a `ConsumerCalibration` therefore holds the table of **excesses**
+For each Pauli type `s`, a `ConsumerCalibration` holds the table of **excesses**
 
 ```text
 Δ_s(m, g) = f_s(m, g) - f_s(0, g)
 ```
 
 Each table has a row for each residual weight `m = 1, 2, ...` and a column for each fault weight `g = 0, ..., G`.
-The largest tabulated residual weight can differ between Pauli types.
 The calibration also holds the **baseline** `f(0, g) = f_s(0, g)`, the failure probability without a block error, which all Pauli types share.
 It also holds the probability of each error mechanism of the consumer.
 These probabilities determine the Poisson-binomial distribution `Pr[g]` exactly, so that
@@ -195,8 +179,6 @@ A large `truncated_probability` `Pr[g > G]` indicates that `G` is too small.
 Residual weights beyond the table of their Pauli type count as certain failure, with excess `1 - c(0)`.
 A cell `(m, g)` that no sample of the consumer reached also counts as certain failure, with excess `1 - f(0, g)`.
 Stratifying by `g` computes `Pr[g]` exactly, so only the conditional quantities `Δ_s(m, g)` and `f(0, g)` need estimates.
-Rare fault weights therefore need no naive sampling.
-The conditional quantities can still need many samples when failure within a stratum is rare.
 
 <a name="sec-sampling"></a>
 ### How it is sampled
@@ -216,17 +198,13 @@ Each sample is decoded with and without its block error.
 Its paired change in failure, with the block error minus without it, is `-1`, `0`, or `1`.
 The excess `Δ_s(m, g)` is the mean paired change over the samples whose block errors have residual weight `m`.
 The two decodings of a sample share the consumer's faults.
-Pairing reduces the variance of an excess when the failures with and without the block error are positively correlated, as when the consumer's own faults cause most failures.
-It does not guarantee a smaller standard error than independent estimates.
 The baseline `f(0, g)` is the fraction of all samples of fault weight `g`, across all requested Pauli types and sampled physical error weights, that fail without their block errors.
 Each sample contributes to one excess cell at most, and to the baseline.
 
 A cell `(m, g)` that no sample reaches counts as certain failure.
 It gets the excess `1 - f(0, g)`, a standard error of zero, and a sample count of zero in `excess_num_samples`, so its uncertainty is that of `f(0, g)`.
-This choice is conservative.
-Some residual weights have no errors, such as the Z-type residual weight 2 of the Steane code's logical `|0>` state.
-Every histogram gives such a residual weight probability zero, so its unsampled cells do not change `Φ`.
-For a reachable residual weight, a zero count means that the calibration needs more samples, or a smaller `max_residual_weight` or `G`.
+This choice is conservative, and does not change `Φ` for a residual weight that no error has.
+For a reachable residual weight, a zero count calls for more samples, or a smaller `max_residual_weight` or `G`.
 
 `Δ_s(m, g)` averages over the errors of residual weight `m` that this procedure draws.
 The procedure gives each sampled physical weight the same number of trials and samples uniformly within that weight.
@@ -257,10 +235,7 @@ The point estimates are the sample means: the mean paired change for an excess, 
 The prior changes only the standard errors.
 
 The posterior of a cell treats its samples as independent draws from the calibration ensemble of residual weight `m`.
-This is approximate, because the calibration draws a fixed number of samples for each physical error weight `w`, rather than a random `w` for each sample.
-The fixed numbers remove the variation in the mix of physical weights, so the standard error is typically conservative.
-Within one physical weight `w`, the numbers of samples that reach the residual weights are multinomial.
-Excess cells of different residual weights are therefore not exactly independent, and the baseline shares their samples.
+This is approximate, and typically conservative, because the calibration draws a fixed number of samples for each physical error weight `w`; cells of one `w` are also not exactly independent, and the baseline shares their samples.
 
 The direct estimate of `Consumer.estimate_excess_failure_probability` uses the same posterior for the paired changes of its accepted shots.
 Each of its shots is rejected, or accepted with a paired change of `1`, `0`, or `-1`.
@@ -306,7 +281,6 @@ For the built-in consumer, [What a calibration measures](#sec-calibration-measur
    These ratios change little when all probabilities are small.
    DEM probabilities are also only approximately proportional to the rates of a noise model.
    Rescaling therefore suits nearby low error rates.
-   Calibrating a consumer built at the target noise avoids this approximation.
 
 The standard errors cover the sampling of the calibration and of the histograms, propagated to first order.
 They exclude the approximations above.
