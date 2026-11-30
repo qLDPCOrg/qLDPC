@@ -55,7 +55,7 @@ Code style and organization
   A search reads the active tuning once and passes down the values that it needs, and a cache that outlives a search is keyed by the fields on which its entries depend.
   Change a default only when its heuristic changes, or when a check shows that its assumption, such as the cost of a step, is off by more than a factor of about 3, never to gain a factor of two on particular codes.
 * Code that the workers of ``qldpc.codes.distance._threads`` run takes tuning values from its search, never from ``_tuning.get_tuning``, and calls no numba code compiled with ``parallel=True``, such as some functions of galois.
-  A change to that code, to the data that it reads, or to a decision made from its results keeps the requirements on threads that the code's guide states, as ``src/qldpc/codes/distance/brouwer_zimmermann_code.md#sec-requirements`` does for the Brouwer-Zimmermann method.
+  A change to that code, to the data that it reads, or to a decision made from its results keeps the requirements on threads that its guide states, as ``src/qldpc/codes/distance/brouwer_zimmermann_code.md#sec-requirements`` does for the Brouwer-Zimmermann method.
 * Do not weaken a failure with ``noqa``, ``type: ignore``, or coverage exclusions unless the exceptional condition is real and documented.
 
 .. _simplicity-and-clarity:
