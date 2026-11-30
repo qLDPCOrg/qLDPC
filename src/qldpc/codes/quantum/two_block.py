@@ -33,14 +33,22 @@ class TBCode(CSSCode):
     """Two-block code.
 
     A two-block code is built from two commuting square matrices A and B, with the parity check
-    matrices
+    matrices::
 
-    (a) ``matrix_x = [A, B]``, and
-    (b) ``matrix_z = [B.T, -A.T]``.
+        matrix_x = [A, B]
+        matrix_z = [B.T, -A.T]
 
     References:
 
     - https://errorcorrectionzoo.org/c/two_block_quantum
+
+    Args:
+        matrix_a: The matrix A.
+        matrix_b: The matrix B.
+        field: The finite field of the matrices, if they are not ``galois.FieldArray`` objects.
+        promise_equal_distance_xz: A promise, which is not verified, that the X-distance and
+            Z-distance of this code are equal.  Default: False.
+        skip_validation: If True, skip the check that A and B commute.  Default: False.
     """
 
     def __init__(
@@ -85,7 +93,8 @@ class GALACode(CSSCode):
     The first J block rows of each parent matrix are the active rows that define the parity checks
     of the code.  The remaining rows are latent rows and do not define stabilizers.
 
-    GALA codes are currently supported only over GF(2).
+    GALA codes are currently supported only over GF(2).  Group algebras over other fields raise a
+    ValueError.
 
     References:
 
@@ -227,7 +236,8 @@ class MBCode(TBCode):
 
     The polynomials are SymPy expressions, such as ``1 + x + x * y**2``.  By default, the cyclic
     group orders are assigned to the free variables of the polynomials in lexicographic order.  A
-    dictionary, as in ``{x: 12, y: 6}``, assigns them explicitly.
+    dictionary, as in ``{x: 12, y: 6}``, assigns them explicitly.  The coefficients of the
+    polynomials are in ``field`` (default GF(2)).
 
     The X-distance and Z-distance of a multivariate bicycle code are equal.  Swapping the two
     blocks, inverting group elements, and negating one block maps the X-type checks onto the Z-type
@@ -484,9 +494,10 @@ class BBCode(MBCode):
     its row in the full parity check matrix of the code, is similarly obtained by associating
     ``(X, Z) ~ (0, 1)``.
 
-    If ``A_{ij} != 0``, then every X qubit addresses the L qubit that is (i, j) plaquettes (right,
-    up), and every Z qubit addresses the R qubit that is (i, j) plaquettes (left, down).  If
-    ``B_{ij} != 0``, the same holds with L and R exchanged.
+    If the coefficient ``A_{ij}`` of ``x^i y^j`` in A is nonzero, then every X qubit addresses the L
+    qubit that is ``(i, j)`` plaquettes (right, up), and every Z qubit addresses the R qubit that is
+    ``(i, j)`` plaquettes (left, down).  If ``B_{ij}`` is nonzero, the same holds with L and R
+    exchanged.
 
     References:
 

@@ -48,15 +48,15 @@ FieldOrRingArray = TypeVar("FieldOrRingArray", galois.FieldArray, abstract.RingA
 class HGPCode(CSSCode):
     """Hypergraph product code.
 
-    The hypergraph product of two classical codes, with parity check matrices ``H1`` and ``H2``, has
-    the parity check matrices::
+    The hypergraph product of two classical codes, ``code_a`` and ``code_b``, with parity check
+    matrices ``H1`` and ``H2``, has the parity check matrices::
 
         matrix_x = [ H1 ⨂ In2, Im1 ⨂ H2.T]
         matrix_z = [-In1 ⨂ H2, H1.T ⨂ Im2]
 
     Here ``I[m/n][1/2]`` are identity matrices, with ``(m1, n1) = H1.shape`` and ``(m2, n2) =
-    H2.shape``.  The minus sign, which matters only over nonbinary fields, follows the tensor
-    product of chain complexes.
+    H2.shape``.  The minus sign, which matters only over fields of odd characteristic, follows the
+    tensor product of chain complexes.
 
     The qudits and checks of this code are pairs of nodes of the Tanner graphs of the two classical
     codes.  A pair belongs to the sector ``(a, b)``, where ``a`` is 1 if its first node is a check
@@ -74,6 +74,13 @@ class HGPCode(CSSCode):
     - https://arxiv.org/abs/1202.0928
     - https://arxiv.org/abs/2202.01702
     - https://www.youtube.com/watch?v=iehMcUr2saM
+
+    Args:
+        code_a: The first classical code, or its parity check matrix.
+        code_b: The second classical code, or its parity check matrix.  Default: ``code_a``.
+        field: The finite field of the classical codes, if they are given as matrices.
+        set_logicals: If True, set the canonical logical line operators of this code (see
+            ``get_canonical_logical_line_ops``).  Default: True.
     """
 
     code_a: ClassicalCode
@@ -438,21 +445,28 @@ class CRCode(HGPCode):
 class SHPCode(CSSCode):
     """Subsystem hypergraph product code.
 
-    The subsystem hypergraph product of two classical codes, with parity check matrices ``H1`` and
-    ``H2``, has the gauge operators ``matrix_x = H1 ⨂ In2`` and ``matrix_z = In1 ⨂ H2``, where
-    ``In1`` and ``In2`` are identity matrices whose sizes are the block lengths of the classical
-    codes.  Unlike a hypergraph product code, it depends only on the classical codes, not on their
-    parity check matrices.
+    The subsystem hypergraph product of two classical codes, ``code_a`` and ``code_b``, with parity
+    check matrices ``H1`` and ``H2``, has the gauge operators ``matrix_x = H1 ⨂ In2`` and
+    ``matrix_z = In1 ⨂ H2``, where ``In1`` and ``In2`` are identity matrices whose sizes are the
+    block lengths of the classical codes.  Unlike a hypergraph product code, it depends only on the
+    classical codes, not on their parity check matrices.
 
-    If the classical generating codes of an SHPCode have code parameters ``[n1, k1, d1]`` and
-    ``[n2, k2, d2]``, the SHPCode has parameters ``[n1 n2, k1 k2, min(d1, d2)]``, where the distance
-    is dressed: its logical operators may be multiplied by gauge operators.
+    If the classical codes have code parameters ``[n1, k1, d1]`` and ``[n2, k2, d2]``, the SHPCode
+    has parameters ``[[n1 n2, k1 k2, min(d1, d2)]]``, with X-distance ``d2`` and Z-distance ``d1``,
+    both dressed: logical operators may be multiplied by gauge operators.
 
     References:
 
     - https://errorcorrectionzoo.org/c/subsystem_quantum_parity
     - https://arxiv.org/abs/2002.06257
     - https://arxiv.org/abs/2502.07150
+
+    Args:
+        code_a: The first classical code, or its parity check matrix.
+        code_b: The second classical code, or its parity check matrix.  Default: ``code_a``.
+        field: The finite field of the classical codes, if they are given as matrices.
+        set_logicals: If True, set the canonical logical line operators of this code (see
+            ``get_canonical_logical_line_ops``).  Default: True.
     """
 
     def __init__(
@@ -575,13 +589,18 @@ class BaconShorCode(SHPCode):
 class SHYPSCode(SHPCode):
     """Subsystem hypergraph product simplex (SHYPS) code.
 
-    A SHYPSCode is the subsystem hypergraph product of two classical SimplexCodes.  The large
-    automorphism groups of simplex codes give SHYPS codes many SWAP-transversal Clifford operations.
+    A SHYPSCode is the subsystem hypergraph product of two classical SimplexCodes.
 
     References:
 
     - https://errorcorrectionzoo.org/c/shyps
     - https://arxiv.org/abs/2502.07150
+
+    Args:
+        dim_x: The dimension of the first simplex code, ``code_a``.
+        dim_z: The dimension of the second simplex code, ``code_b``.  Default: ``dim_x``.
+        field: The finite field of the simplex codes.  Default: GF(2).
+        set_logicals: As for SHPCode.  Default: True.
     """
 
     def __init__(
@@ -625,8 +644,8 @@ class DistanceBalancedCode(CSSCode):
 
     Suppose that ``pauli`` is X, that the CSS code has parameters ``[[n, k, (d_X, d_Z)]]`` and
     ``m_X = len(H_X)`` X-type checks, and that the classical code has parameters ``[n_C, k_C, d_C]``
-    and ``m_C = len(H)`` checks.  By the Künneth formula, the distance-balanced code then has
-    ``n * n_C + m_X * m_C`` qudits and ``k * k_C + (m_X - rank(H_X)) * (m_C - rank(H))`` logical
+    and ``m_C = len(H)`` checks.  The distance-balanced code then has ``n * n_C + m_X * m_C`` qudits
+    and, by the Künneth formula, ``k * k_C + (m_X - rank(H_X)) * (m_C - rank(H))`` logical
     qudits.  If the rows of ``H`` are linearly independent and ``k * k_C`` is nonzero, it has
     distances ``(d_X * d_C, d_Z)``.
 

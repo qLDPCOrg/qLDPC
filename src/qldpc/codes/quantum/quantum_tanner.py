@@ -66,12 +66,11 @@ can differ:
 
 - "min_weight" (the default): a minimum-weight basis, whose i-th lightest word is no heavier than
   the i-th lightest word of any basis of the space, for each i.  It consists of the tensor products
-  u ⨂ v of the words u and v of minimum-weight bases of the two factors of the space.  Finding
-  these bases enumerates the words of each local
-  code and of its dual, so QTCode and LQTCode raise a ValueError if a local code or its dual has
-  more than 2^20 words.  Generating sets of the stabilizer group that combine checks at different
-  vertices can still be lighter, and the checks are not chosen to minimize the number of checks that
-  act on each qudit.
+  u ⨂ v of the words u and v of minimum-weight bases of the two factors of the space.  Finding these
+  bases enumerates the words of each local code and of its dual, so QTCode and LQTCode raise a
+  ValueError if a local code or its dual has more than 2^20 words.  Generating sets of the
+  stabilizer group that combine checks at different vertices can still be lighter, and the checks
+  are not chosen to minimize the number of checks that act on each qudit.
 - "from_codes": the rows of ``G_A ⨂ G_B`` for X-type checks, and of ``H_A ⨂ H_B`` for Z-type checks,
   where H_A and G_A are the parity check matrix and generator matrix that C_A carries
   (``code.matrix`` and ``code.generator``), and likewise for C_B.  A local code carries the
@@ -213,7 +212,8 @@ class QTCode(_SquareComplexCode):
     orders.  The local codes can be over any finite field.
 
     This is the construction of arXiv:2202.13641, Sec. 4.1, with the roles of X and Z exchanged, on
-    the bipartite complex or on the quadripartite complex of Sec. 3.2 of that paper.
+    the bipartite complex or on the quadripartite complex of Sec. 3.2 of that paper.  QTCodes
+    compare equal only if their generating data also agree (see QTCode.__eq__).
 
     References:
 
@@ -915,10 +915,11 @@ class LQTCode(_SquareComplexCode):
     ``QTCode(A, B, C_A, C_B)`` has the qudits, up to their order, and the stabilizer group of
     ``LQTCode(G, A, B, C_A, C_B, code_a1=C_A∘ι_A, code_b1=C_B∘ι_B)`` restricted to the component K
     of its complex that contains (e, 0, 0) (arXiv:2512.20532, Sec. 1).  The bipartite
-    ``QTCode(A, B, C_A, C_B, bipartite=True)`` likewise corresponds to the quotient of this LQTCode
-    by the involution ``σ: (g, s, t) -> (g, 1-s, 1-t)`` of its complex, restricted to the image of
-    K.  The parity checks of corresponding codes can differ: for example, the minimum-weight basis
-    that "min_weight" picks can depend on the order of coordinates.
+    ``QTCode(A, B, C_A, C_B, bipartite=True)`` likewise has the qudits, up to their order, and the
+    stabilizer group of the quotient of this LQTCode by the involution
+    ``σ: (g, s, t) -> (g, 1-s, 1-t)`` of its complex, restricted to the image of K.  The parity
+    checks of corresponding codes can differ: for example, the minimum-weight basis that
+    "min_weight" picks can depend on the order of coordinates.
 
     References:
 
@@ -1056,8 +1057,9 @@ class LQTCode(_SquareComplexCode):
 
         where I is the identity on the members of G, L_A maps qubit (i, j, g) to (i, j, a_i g), and
         R_B maps it to ``(i, j, g b_j^-1)``.  This method returns the LQTCode with members
-        ``a_i^-1`` in place of a_i, members b_j, and local codes ``C_A^s = ~C_s`` and ``C_B^t =
-        C'_t``, whose local check spaces are those of the rows of H_X and H_Z.
+        ``a_i^-1`` in place of a_i, members b_j, and local codes ``C_A^s = ~C_s`` and
+        ``C_B^t = C'_t``, which has the paper's qubits, in the order above, and the stabilizer group
+        of H_X and H_Z.
 
         With local_checks="from_codes", the parity checks of the returned code are the rows of H_X
         and H_Z, up to their order, if each code carries the matrices of the paper: its parity check
