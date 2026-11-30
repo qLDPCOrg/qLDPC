@@ -209,8 +209,8 @@ class Scheduler(abc.ABC):
     - An annotation joins a later moment if it must follow a measurement that it reads.
     - A heralded noise channel records measurements, so it joins no earlier moment than the
       measurement before it.
-    - The coordinate annotations DETECTOR, QUBIT_COORDS, and SHIFT_COORDS keep their order,
-      which sets the coordinates of detectors and qubits.
+    - The coordinate annotations DETECTOR, QUBIT_COORDS, and SHIFT_COORDS keep their order, which
+      sets the coordinates of detectors and qubits.
 
     A custom scheduler implements :meth:`get_schedule`, for example by laying a circuit out with
     TICKs and returning ``TickScheduler().get_schedule(timed_circuit)``.  A noise model can also use

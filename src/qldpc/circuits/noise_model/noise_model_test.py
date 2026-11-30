@@ -127,6 +127,7 @@ def test_idle_errors() -> None:
     - Annotations and noise channels join the moment of a gate.
     - Classically controlled gates take no time.
     - Zero errors are no noise.
+    - A Pauli product with a repeated qubit, as in ``MPP X0*Z0``, is one operation.
     """
     ticks = circuits.TickScheduler()
 

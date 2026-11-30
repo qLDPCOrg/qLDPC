@@ -232,8 +232,9 @@ def get_memory_experiment_parts(
     """Noiseless components of a memory experiment.
 
     Concatenating the initialization, qec_cycle, and readout circuits gives a noiseless memory
-    experiment, which :func:`get_memory_experiment` describes along with the arguments.  Unlike that
-    function's circuit, the readout for ``basis=None`` is not marked immune to noise added later.
+    experiment.  :func:`get_memory_experiment` describes this experiment, and the arguments that
+    both functions share.  Unlike the circuit that :func:`get_memory_experiment` returns without a
+    noise model, the readout for ``basis=None`` is not marked immune to noise added later.
 
     Returns:
         A MemoryExperimentParts named tuple with the following fields:
@@ -322,13 +323,17 @@ def get_observables(
             "Z" string) we wish to annotate, or None for both.
         on_measurements: If provided a sequence of measurement targets, assume that they correspond
             to measurements of the data qubits in a specified basis, and define observables using
-            these measurements.  The basis must then be Pauli.X or Pauli.Z, and the code a CSS code.
-            If True, define observables identically on the last len(code) measurements.  Otherwise
-            (if False), define observable using Pauli targets.  Default: False.
+            these measurements.  If True, define observables identically on the last len(code)
+            measurements.  In either case, the basis must be Pauli.X or Pauli.Z, and the code a CSS
+            code.  Otherwise (if False), define observables using Pauli targets.  Default: False.
         observable_indices: Indices to use for the observables.  Default: range(num_observables).
 
     Returns:
         A Stim circuit of OBSERVABLE_INCLUDE instructions.
+
+    Raises:
+        ValueError: If data_qubits, on_measurements, or observable_indices has the wrong length, or
+            if on_measurements is given for a non-CSS code or with basis None.
     """
     basis = None if basis is None else Pauli.coerce_xz(basis)
     data_qubits = range(len(code)) if data_qubits is None else data_qubits

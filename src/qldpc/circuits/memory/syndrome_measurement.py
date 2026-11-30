@@ -56,8 +56,8 @@ class EdgeColoring(SyndromeMeasurementStrategy):
             Defaults to "smallest_last".
         subgraph_kwargs: Keyword arguments to pass to custom ``code.get_syndrome_subgraphs``
             overrides.  The ``strategy`` above is not passed to that method, and cannot be passed
-            through ``subgraph_kwargs``, so built-in code families, whose method takes only a
-            ``strategy`` argument, use their default strategy.
+            through ``subgraph_kwargs``.  So built-in code families, whose method takes only a
+            ``strategy`` argument, use that method's default.
     """
 
     def __init__(self, strategy: str = "smallest_last", **subgraph_kwargs: object) -> None:

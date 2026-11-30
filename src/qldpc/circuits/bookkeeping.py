@@ -59,7 +59,7 @@ class QubitIDs:
             raise ValueError("Qubit IDs must be distinct")
 
     def __iter__(self) -> Iterator[tuple[int, ...]]:
-        """Iterate over the data, check, and ancilla qubits, but not the reference qubits.
+        """Iterate over the tuples of data, check, and ancilla qubits, but not of reference qubits.
 
         This supports the three-value unpacking ``data, check, ancilla = qubit_ids``.
         """
@@ -81,8 +81,8 @@ class QubitIDs:
         """Initialize from an error-correcting code with specific parity checks.
 
         Data qubits are numbered from 0, followed by check, ancilla, and reference qubits, all
-        offset by shift.  For a CSS code, the first code.num_checks_x check qubits are checks_x, and
-        the rest checks_z.
+        offset by shift.  For a CSS code, the first ``code.num_checks_x`` check qubits form
+        ``checks_x``, and the rest ``checks_z``; for any other code, both are empty.
         """
         data = tuple(range(len(code)))
         check = tuple(range(len(code), len(code) + code.num_checks))
@@ -218,7 +218,7 @@ class Record(Mapping[Hashable, list[int]]):
         All event numbers in the appended record are increased by the number of events in the
         current record.  That is, if the current record holds n events numbered from 0 to ``n - 1``,
         then events (0, 1, ...) in the appended record are added to the current record as
-        ``(n, n+1, ...)``.
+        ``(n, n+1, ...)``.  Each repetition's events follow those of the previous one.
 
         Raises:
             ValueError: If repeat is negative.
@@ -327,8 +327,9 @@ class DetectorRecord(Record):
     def after_post_selection(self, key: Hashable) -> DetectorRecord:
         """A record of the detectors remaining after post-selecting on the detectors of a key.
 
-        If ``detector_record`` is the record of the detectors of a circuit whose detector error
-        model is ``dem_arrays``, a ``qldpc.decoders.DetectorErrorModelArrays``, then the record::
+        If ``detector_record`` is the record of the detectors of a circuit, and ``dem_arrays`` is
+        the :class:`~qldpc.decoders.DetectorErrorModelArrays` of its detector error model, then the
+        record::
 
             new_detector_record = detector_record.after_post_selection(key)
 

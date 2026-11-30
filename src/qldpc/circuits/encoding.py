@@ -146,14 +146,15 @@ def get_logical_tableau(
 
             code.deformed(physical_circuit, preserve_logicals=True)
 
-    where ``physical_circuit`` is ``physical_circuit_or_tableau``, converted to a circuit if it is a
-    tableau.
+    where ``physical_circuit`` is ``physical_circuit_or_tableau``, converted to a circuit if it is
+    a tableau.
 
     Args:
         code: The qubit code that encodes the logical state.
-        physical_circuit_or_tableau: The physical circuit, or its tableau.
-        deform_code: If True, the physical circuit may also change the code that encodes the
-            logical state, as described above.  Default: False.
+        physical_circuit_or_tableau: A unitary Clifford circuit on the data qubits
+            ``0, 1, ..., len(code) - 1`` of the code, or its tableau.
+        deform_code: If True, the physical circuit may also change the code that encodes the logical
+            state, as described above.  Default: False.
 
     Returns:
         stim.Tableau: The logical tableau on ``code.dimension`` qubits.
@@ -310,8 +311,8 @@ def get_logical_state_stabilizers(
     Args:
         code: The code whose logical state is prepared by the provided state_prep_circuit.
         state_prep_circuit: A circuit that prepares a logical state of the provided code, and may
-            address qubits other than its data qubits.  The argument order (state_prep_circuit,
-            code) is deprecated; pass the code first.
+            address qubits other than the code's data qubits.  The argument order
+            (state_prep_circuit, code) is deprecated; pass the code first.
         qubit_ids: The qubits of the code in the circuit.  Default: ``QubitIDs.from_code(code)``,
             whose data qubits are ``range(len(code))``.
 

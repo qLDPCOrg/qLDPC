@@ -23,10 +23,11 @@ from qldpc import _deprecations, codes, math
 _ReturnType = TypeVar("_ReturnType")
 _Params = ParamSpec("_Params")
 
-# Tags that, by default, make an operation or REPEAT block noiseless (DEFAULT_IMMUNE_OP_TAG), and
-# the qubits of a tagged QUBIT_COORDS annotation immune to noise (DEFAULT_IMMUNE_QUBIT_TAG).  The
-# noise models of qldpc.circuits use them, and they are defined here so that circuit transformations
-# can respect them.
+# Tags that, by default, keep noise models from adding noise.  DEFAULT_IMMUNE_OP_TAG does this for a
+# tagged operation, and for the gates of a tagged REPEAT block and the idle runs that they end.
+# DEFAULT_IMMUNE_QUBIT_TAG does it for the qubits of a tagged QUBIT_COORDS annotation.  The noise
+# models of qldpc.circuits use them, and they are defined here so that circuit transformations can
+# respect them.
 DEFAULT_IMMUNE_OP_TAG = "__IMMUNE_TO_NOISE__"
 DEFAULT_IMMUNE_QUBIT_TAG = "__IMMUNE_QUBIT_TO_NOISE__"
 
