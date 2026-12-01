@@ -53,13 +53,7 @@ DistanceMethod = Literal["auto", "brouwer_zimmermann", "connected_cluster", "bru
   package).  Functions that take generators choose between ``"brute_force"`` and
   ``"brouwer_zimmermann"``.  Which method ``"auto"`` takes can depend on the tuning of searches (see
   :mod:`qldpc.codes.distance`) and on the version of qLDPC.  Every method gives the same result,
-  unless the search exits early at a ``cutoff`` (see :func:`get_distance_from_generators`).  If
-  ``"auto"`` is slow in a search that can run ``"connected_cluster"``, time ``"brouwer_zimmermann"``
-  and ``"connected_cluster"``, and pass the faster.  When ``"auto"`` runs ``"connected_cluster"``,
-  it searches every weight up to the ``cutoff`` in one step.  It switches only once it has measured
-  how that search grows with weight beyond the ``cutoff``.  So with a large ``cutoff`` it switches
-  late, and with one near or above the distance it may never switch.  Pass
-  ``"brouwer_zimmermann"`` to such a search if it is slow.
+  unless the search exits early at a ``cutoff`` (see :func:`get_distance_from_generators`).
 - ``"brouwer_zimmermann"``: the :guide:`Brouwer-Zimmermann algorithm
   <codes/distance/brouwer_zimmermann.md>`,
   which enumerates words of increasing weight in several information sets, and stops once a lower
@@ -77,6 +71,16 @@ DistanceMethod = Literal["auto", "brouwer_zimmermann", "connected_cluster", "bru
 - ``"brute_force"``: the enumeration of every word, for small codes and tests.  It is also fastest
   for classical codes of low dimension whose distance is a large fraction of their length, on which
   the time and setup memory of ``"brouwer_zimmermann"`` can grow with the square of the length.
+
+If ``"auto"`` is slow:
+
+- In a search that can run ``"connected_cluster"``, time ``"brouwer_zimmermann"`` and
+  ``"connected_cluster"``, and pass the faster.
+- When ``"auto"`` runs ``"connected_cluster"``, it first searches every weight up to the ``cutoff``
+  in one step.  It can switch to ``"brouwer_zimmermann"`` only after it has measured how the cost
+  of that search grows with weight beyond the ``cutoff``.  So with a large ``cutoff`` it switches
+  late, and with one near or above the distance it may never switch.  Pass
+  ``"brouwer_zimmermann"`` to such a search.
 
 Searches of coset leaders take a :data:`~qldpc.codes.distance.CosetMethod`, and counts of logical
 operators a :data:`~qldpc.codes.distance.LogicalCountMethod`.  :mod:`qldpc.codes.distance` says how

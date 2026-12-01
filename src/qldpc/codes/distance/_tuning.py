@@ -4,8 +4,8 @@
 
 :class:`SearchTuning` collects the values with which a search for an exact distance, a count of
 logical operators, or a ``CosetLeaderSearch`` chooses its route and limits its batches and memory.
-``README.md#sec-tuning`` of the distance package says which values belong here, and how contributors
-document and test them.
+The section ``README.md#sec-tuning`` of the distance package says which values belong here, and how
+contributors document and test them.
 
 This module is private: its names, fields, defaults, and constants can change in any release without
 warning, so code that uses it should pin the exact version of qLDPC.  It is meant for contributors,

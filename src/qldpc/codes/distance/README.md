@@ -184,7 +184,7 @@ They are not arguments of public functions, whose arguments say what to compute 
   The exception is the largest value of an integer field of `SearchTuning`, a constant of `_tuning.py`.
   The seeds make results reproducible rather than tune anything.
   Speed-only constants whose best value does not depend materially on the user, the code, or the machine also stay in their modules, such as the numbers of work items, blocks, and ranges for each thread in `_threads.py`, which only balance the threads.
-- Each field and constant has its own `#:` comment directly above it.
+- Each field and constant has its own comment directly above it, marked `#:` like the others.
   A field's comment says what the field controls, with its unit, its special values, and its range if its metadata narrows it.
   The comment also names the kind of the default and how the value was found, or says why the default was chosen by hand, as the "Retuning" section of the module docstring requires.
   Where a guide section or a cost model explains the field's heuristic, the comment points there.
@@ -205,13 +205,13 @@ With either method, the batch queries of `CosetLeaderSearch`, `find_first_not_wi
 A `CosetLeaderSearch` fixes its number of threads when it is built.
 By default, `num_threads` is `None`, which takes the value of the environment variable `QLDPC_NUM_THREADS` when qLDPC was imported, if it was set, and otherwise `numba.config.NUMBA_NUM_THREADS`.
 `QLDPC_NUM_THREADS` is the recommended control, and must be a positive integer.
-The docstring of the package tells users when to set it: to 1 when several processes or threads run searches at once, and to the CPU quota in a container.
 Numba never reads it.
 Numba's parallel code, such as some of galois's, uses numba's own count, which numba normally reads from the environment variable `NUMBA_NUM_THREADS` when it is imported, or else from the CPUs available to the process.
 So `QLDPC_NUM_THREADS` sets numba's count too only if qLDPC is imported before numba, and so before galois: qLDPC then sets `NUMBA_NUM_THREADS` to the same value.
 If numba was imported first with another count, qLDPC warns that numba keeps it; to avoid that, also set `NUMBA_NUM_THREADS` to the same value before Python starts.
 The docstring of `src/qldpc/_num_threads.py` gives the other warnings.
 `numba.set_num_threads` changes only the count of the calling thread's numba parallel code, not `QLDPC_NUM_THREADS` or `numba.config.NUMBA_NUM_THREADS`, nor the threads of searches.
+The docstring of the package tells users when to set `QLDPC_NUM_THREADS`: to 1 when several processes or threads run searches at once, and to the CPU quota in a container.
 Neither `QLDPC_NUM_THREADS` nor `num_threads` limits BLAS threads, which follow the BLAS library's own variables, such as `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS` (Accelerate on macOS), or `OMP_NUM_THREADS`.
 Exhaustive enumeration, single coset queries, and counts run on one thread, except the BZ distance search with which a count may find its default weight.
 [Working here](#sec-working-here) gives the rules for code that threads run, and the tests that check them.

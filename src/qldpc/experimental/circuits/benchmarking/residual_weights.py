@@ -354,7 +354,10 @@ def estimate_residual_weight_histogram(
     For the CSS weight, or the residual weight of one Pauli type, of a CSS state on at most 64
     qubits, two tables of the syndromes of light X-type and Z-type Pauli errors give it by a
     meet-in-the-middle lookup.  Otherwise, the slower exact search of
-    ``certify_bounded_fault_propagation``, by ``method``, gives it.
+    ``certify_bounded_fault_propagation``, by ``method``, gives it.  That search runs costly batches
+    of queries on several threads, as many as :mod:`qldpc.codes.distance` says, and the histogram
+    does not depend on their number.  Programs that run estimates in several processes or threads
+    at once should set ``QLDPC_NUM_THREADS`` to 1 (see :mod:`qldpc.codes.distance`).
 
     Args:
         circuit: A noisy Stim Clifford circuit starting in Stim's all-zero state.
