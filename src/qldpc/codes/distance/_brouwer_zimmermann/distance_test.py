@@ -1984,7 +1984,7 @@ def test_searches_resolve_their_number_of_threads_once(monkeypatch: pytest.Monke
 
 
 def _record_scan_threads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """The numbers of threads on which searches scan their work items, recorded as they run."""
+    """Record the number of threads of each call of ``run_work_items``, which still runs."""
     thread_counts: list[int] = []
     run_work_items = bz._threads.run_work_items
 
