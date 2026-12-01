@@ -14,12 +14,13 @@ from collections.abc import Callable, Iterator
 from fractions import Fraction
 from typing import Any
 
+import numba
 import numpy as np
 import numpy.typing as npt
 import pytest
 from sympy.abc import x, y
 
-from qldpc import _compilation, codes
+from qldpc import _compilation, _num_threads, codes
 from qldpc._binary import get_independent_rows, get_kernel, pack_bits
 from qldpc.objects import PAULIS_XZ, Pauli
 
@@ -1977,6 +1978,26 @@ def test_distance_searches_on_threads_take_the_steps_of_one_thread(
     assert steps[0] == steps[1]
     assert calls and set(calls) == {8}
     assert (steps[0][-1] == 4) if cutoff == 0 else (4 <= steps[0][-1] <= cutoff)
+
+
+def test_a_distance_search_scans_on_the_default_number_of_threads(
+    tune: Tune, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without QLDPC_NUM_THREADS, a distance search scans on numba's number of threads.
+
+    With QLDPC_NUM_THREADS, it scans on its value.  At exponent 0, the limits of the toric code
+    split across threads, as in ``test_distance_searches_on_threads_take_the_steps_of_one_thread``,
+    so that ``record_thread_counts`` records their number of threads.
+    """
+    tune(search_chunk_exponent=0)
+    calls = record_thread_counts(monkeypatch)
+    sectors = get_sectors(codes.ToricCode(4))
+    monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", 3)
+    for qldpc_num_threads, expected_threads in [(None, 3), (2, 2)]:
+        calls.clear()
+        monkeypatch.setattr(_num_threads, "NUM_THREADS", qldpc_num_threads)
+        assert cs.get_distance_connected_cluster(sectors, cutoff=0) == 4
+        assert calls and set(calls) == {expected_threads}
 
 
 def test_the_frontier_deepens_to_about_a_chunk_of_states_for_each_item(
