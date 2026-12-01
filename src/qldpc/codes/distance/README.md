@@ -184,7 +184,7 @@ They are not arguments of public functions, whose arguments say what to compute 
   The exception is the largest value of an integer field of `SearchTuning`, a constant of `_tuning.py`.
   The seeds make results reproducible rather than tune anything.
   Speed-only constants whose best value does not depend materially on the user, the code, or the machine also stay in their modules, such as the numbers of work items, blocks, and ranges for each thread in `_threads.py`, which only balance the threads.
-- Each field and constant has its own comment directly above it, marked `#:` like the others.
+- Each field and constant has its own comment directly above it, marked `#:` as throughout `_tuning.py`.
   A field's comment says what the field controls, with its unit, its special values, and its range if its metadata narrows it.
   The comment also names the kind of the default and how the value was found, or says why the default was chosen by hand, as the "Retuning" section of the module docstring requires.
   Where a guide section or a cost model explains the field's heuristic, the comment points there.
