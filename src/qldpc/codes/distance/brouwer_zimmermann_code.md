@@ -4,7 +4,7 @@
 ## Purpose and scope
 
 This guide is for contributors about to change how qLDPC runs its Brouwer-Zimmermann searches, estimates their work, or decides by heuristics how much of it to do.
-It says why none of this changes a distance, a count, whether a coset has a word within a maximum weight, or the minimum weight of a coset up to that weight, and states what a change must keep for these answers to stay exact.
+It describes how the searches run and estimate their work, maps their heuristics, and lists the correctness requirements that a change must keep.
 It takes as given the bounds of the algorithm, which [brouwer_zimmermann.md](brouwer_zimmermann.md) proves, and leaves the step-by-step procedures of the heuristics to the docstrings of their modules.
 It uses the [terms of the package README](README.md#sec-terms), and, like code comments, calls a search basis a **set** for short.
 
