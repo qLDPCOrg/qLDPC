@@ -3,11 +3,10 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-This guide explains how qLDPC runs its Brouwer-Zimmermann searches, estimates their work, and decides by heuristics how much of it to do.
-It says why none of this changes a distance, a count, whether a coset has a word within a maximum weight, or the minimum weight of a coset up to that weight.
-It states what a change to that code must keep for the answers to stay exact, and is for contributors about to make such a change.
-It takes the bounds of the algorithm, which [brouwer_zimmermann.md](brouwer_zimmermann.md) proves, as given, and leaves the step-by-step procedures of the heuristics to the docstrings of their modules.
-It uses the terms of [Terms](README.md#sec-terms), and, like code comments, calls a search basis a **set** for short.
+This guide is for contributors about to change how qLDPC runs its Brouwer-Zimmermann searches, estimates their work, or decides by heuristics how much of it to do.
+It says why none of this changes a distance, a count, whether a coset has a word within a maximum weight, or the minimum weight of a coset up to that weight, and states what a change must keep for these answers to stay exact.
+It takes as given the bounds of the algorithm, which [brouwer_zimmermann.md](brouwer_zimmermann.md) proves, and leaves the step-by-step procedures of the heuristics to the docstrings of their modules.
+It uses the [terms of the package README](README.md#sec-terms), and, like code comments, calls a search basis a **set** for short.
 
 <a name="sec-coset-searches"></a>
 ## Coset searches
@@ -149,20 +148,21 @@ Two decisions rest on weak estimates, and are the known weak spots of the heuris
   [distances.py](distances.py) makes the generators of the caller independent before every BZ and brute-force search of the distance functions, including those that `method="auto"` runs through [_auto.py](_auto.py).
 - **Resumable layers.**
   The module docstring of [_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) says how a distance search prepares, exits, and advances.
+  A compiled scan returns after each chunk of its work, and the next call resumes the layer from the scan's position: its support, the XORs of its prefixes, and its depth.
   Each advance of the search of a sector scans one layer, or its leading search bases.
   Once the search bases that it scans have completed the layer, it may raise the lower bound ([The stopping certificate](brouwer_zimmermann.md#sec-stopping-certificate)), but it moves on to the next layer only once every search basis has.
   If a scan stops at the cutoff or raises an exception, the advance leaves the lower bound and the next layer as they were before that scan, but keeps any earlier switch to an automorphism family ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)).
   A later advance restarts the layer from its first support, unless the search has finished, as it has after a stop at the cutoff.
   After an exception, a witness that the interrupted scan found can stay out of the `U` that the sectors share, so build a new search to search again.
 - **Threads.**
-  A search scans a costly layer of a set on `num_threads` threads, as the comment of `search_chunk_exponent` in [_tuning.py](_tuning.py) says.
+  A search scans a layer of a set on the `num_threads` threads of its tuning when the layer is costly, as the comment of `search_chunk_exponent` in [_tuning.py](_tuning.py) defines.
   - *Work items.*
     The layer splits into **work items**: for a layer of `w` rows, an item holds the supports that share their first `k` rows, with `k ≤ w - 2`.
-    So every completion of a prefix that completion tables skip ([Skipping completions by completion tables](brouwer_zimmermann.md#sec-completion-tables)) lies in the item of the prefix, and the items partition the supports that a scan of the layer weighs or skips.
+    So every completion of a prefix that completion tables skip ([Skipping completions by completion tables](brouwer_zimmermann.md#sec-completion-tables)) lies in the item of the prefix, and the items partition the supports that a scan of the layer weighs or skips, and the prefixes at which it looks up bounds.
     The threads claim ranges of consecutive items, in the order in which a scan steps through the layer, through [_threads.py](_threads.py).
-    They scan one set at a time, in the order of the sets, so each advance and its certificate are unchanged.
+    They scan one set at a time, in the order of the sets, so each advance and its certificate are those of one thread.
   - *The shared `U`.*
-    Each thread lowers `U` under a lock after each chunk of its scan, one call of its compiled scan, and starts its next chunk from the `U` of that moment, which skips more than an older `U` would.
+    Each thread lowers `U` under a lock after each chunk, and starts its next chunk from the `U` of that moment, which skips more than an older `U` would.
     Every value of `U` is the weight of an eligible word of some sector, or the caller's upper bound, so whichever value a chunk starts from, it skips only words that cannot lower `U`.
     After the layer, `U` is the least of its value before the layer and the weights of the eligible words of the layer, as on one thread.
     So every later decision, such as completion tables and the switch to an automorphism family, is that of one thread.
@@ -173,12 +173,12 @@ Two decisions rest on weak estimates, and are the known weak spots of the heuris
     Only in narrow windows, which a comment in `run_work_items` of [_threads.py](_threads.py) describes, can a further interrupt end the search while threads still run.
 - **Coset batches on threads.**
   The batch queries of `CosetLeaderSearch` run each batch of a BZ coset search through [_threads.py](_threads.py).
-  On more than one thread, the calling thread searches the batch alone until its queries have done a **split work** of `num_threads << search_chunk_exponent` units, as the comment of `search_chunk_exponent` in [_tuning.py](_tuning.py) defines them.
+  With more than one thread, the calling thread searches the batch alone until the queries of the batch have done a **split work** of `num_threads << search_chunk_exponent` units, as the comment of `search_chunk_exponent` in [_tuning.py](_tuning.py) defines them.
   Threads then search the rest of the batch in blocks.
   A batch query takes its route before its threads start, so no thread builds tails or tables.
   The batch loops of its queries run without the global interpreter lock.
-  The answer for a syndrome depends only on the code, the maximum weight, the tuning, and the floor of the syndrome, if it has one ([Correctness requirements](#sec-requirements)), so the weights of `get_min_weights` are those of one thread on any split.
-  `find_first_not_within_max_weight` returns the first syndrome in batch order without a word within the maximum weight, and its bound and lightest word, as one thread would.
+  The answer for a syndrome depends only on the code, the maximum weight, the tuning, and, in `get_min_weights`, its floor ([Correctness requirements](#sec-requirements)), so the weights of `get_min_weights` are those of one thread on any split.
+  `find_first_not_within_max_weight` returns the first syndrome in batch order without a word within the maximum weight, and its bound and lightest word, as one thread would, since every block before the first that ends the batch runs (the docstrings of `run_blocks` and `run_items_until_first` in [_threads.py](_threads.py)).
 
 <a name="sec-requirements"></a>
 ## Correctness requirements

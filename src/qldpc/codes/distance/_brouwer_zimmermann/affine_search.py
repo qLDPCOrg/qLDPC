@@ -141,8 +141,10 @@ def scan_set_items(
     Suppose the items of a layer are scanned in order, with each scan starting from the best weight
     left by its predecessor.  Together, these scans weigh the same supports, look up the same
     bounds, and skip the same completions as one scan of the layer.
-    ``brouwer_zimmermann_code.md#sec-cross-file-behavior`` ("Threads") says why, and ``pair_steps``
-    of ``_scan`` defines completions.
+    ``brouwer_zimmermann_code.md#sec-cross-file-behavior`` ("Threads") says why the items partition
+    these supports, and "Keep the scans of a layer splittable across threads" of
+    ``brouwer_zimmermann_code.md#sec-requirements`` says what a scan carries so that this holds.
+    ``pair_steps`` of ``_scan`` defines completions.
 
     Start the range with ``start_set_items`` at its first item.  The scan returns depth ``-1`` at
     the end of the range, once the first ``k`` rows of a support pass ``last_item``, as at the end

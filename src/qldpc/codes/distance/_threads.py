@@ -298,10 +298,12 @@ def run_blocks(
 
     If rows remain once the calling thread's work reaches ``split_work``, ``run_items_until_first``
     runs them on up to ``num_threads`` threads, in about ``BLOCKS_PER_THREAD`` contiguous blocks for
-    each thread, which they claim in increasing order.  ``run_items_until_first`` returns the first
-    block that ends the batch, and every row before that block runs, so the first row that ends the
-    batch is the one that one thread would find.  Exceptions propagate as in ``run_work_items``, and
-    the threads stop within their ranges, except in the narrow windows that its docstring describes.
+    each thread, which they claim in increasing order and run each in one call of ``run_rows``, so
+    a block that has started runs to its end or to its first row that ends the batch.
+    ``run_items_until_first`` returns the first block that ends the batch, and every row before that
+    block runs, so the first row that ends the batch is the one that one thread would find.
+    Exceptions propagate as in ``run_work_items``, and the threads stop within their ranges, except
+    in the narrow windows that its docstring describes.
 
     Returns:
         The first row that ends the batch, or ``num_rows`` if no row does.
