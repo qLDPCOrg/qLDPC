@@ -106,7 +106,8 @@ def start_set_items(
     ``first_item`` holds the ``k`` fixed rows of a work item of the layer ``len(support)``, with
     ``1 <= k <= len(support) - 2``, and ``prefixes[0]`` holds the offset of the words.  The support
     starts with the fixed rows and then the next row, and ``prefixes[1 : k + 1]`` get the XORs of
-    the offset and its leading rows.
+    the offset and its leading rows.  Later entries of ``support`` and ``prefixes`` keep whatever
+    they held, such as values from an earlier range, so a scan must read no entry beyond its depth.
 
     Returns:
         The depth at which ``scan_set_items`` starts.
@@ -140,8 +141,10 @@ def scan_set_items(
     Suppose the items of a layer are scanned in order, with each scan starting from the best weight
     left by its predecessor.  Together, these scans weigh the same supports, look up the same
     bounds, and skip the same completions as one scan of the layer.
-    ``brouwer_zimmermann_code.md#sec-cross-file-behavior`` ("Threads") says why, and ``pair_steps``
-    of ``_scan`` defines completions.
+    ``brouwer_zimmermann_code.md#sec-cross-file-behavior`` ("Threads") says why the items partition
+    these supports, and "Keep the scans of a layer splittable across threads" of
+    ``brouwer_zimmermann_code.md#sec-requirements`` says what a scan carries so that this holds.
+    ``pair_steps`` of ``_scan`` defines completions.
 
     Start the range with ``start_set_items`` at its first item.  The scan returns depth ``-1`` at
     the end of the range, once the first ``k`` rows of a support pass ``last_item``, as at the end

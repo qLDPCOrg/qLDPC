@@ -828,8 +828,8 @@ def test_batches_within_the_split_work_run_on_the_calling_thread(
 ) -> None:
     """A batch whose queries do less work than ``split_work`` runs in one call, on no thread.
 
-    It checks "Count only work without the global interpreter lock in the split of coset batches" of
-    ``brouwer_zimmermann_code.md#sec-requirements``.
+    It checks "When splitting coset batches, count only work done without the global interpreter
+    lock" of ``brouwer_zimmermann_code.md#sec-requirements``.
     """
     search, _ = _get_rank_deficient_search()
     compiled = getattr(coset, compiled_name)
@@ -1019,8 +1019,8 @@ def test_costly_batches_move_to_threads_once_their_work_reaches_the_split_work(
     The 16 queries alone count 16 units, one less than ``split_work``; each also weighs words, so
     the work reaches it before the batch ends.
 
-    It checks "Count only work without the global interpreter lock in the split of coset batches" of
-    ``brouwer_zimmermann_code.md#sec-requirements``.
+    It checks "When splitting coset batches, count only work done without the global interpreter
+    lock" of ``brouwer_zimmermann_code.md#sec-requirements``.
     """
     search, minima = _get_rank_deficient_search()
     max_weight = int(minima.max())

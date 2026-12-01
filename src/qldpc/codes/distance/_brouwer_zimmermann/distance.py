@@ -333,9 +333,9 @@ class _SectorSearch:
     def batch_size(self) -> int:
         """The most supports and lookups that one call of a compiled scan does on one thread.
 
-        When the search scans on threads, each call does ``num_threads`` times as many, up to
-        ``MAX_VALUE``, as the resumable layers of
-        ``brouwer_zimmermann_code.md#sec-cross-file-behavior`` describe.
+        Lookups count too, so that a call that skips most supports still returns promptly.  When the
+        search scans on threads, each call does ``num_threads`` times as many, up to ``MAX_VALUE``
+        (see ``_scan_set_on_threads``).
         """
         return 1 << self.tuning.search_chunk_exponent
 

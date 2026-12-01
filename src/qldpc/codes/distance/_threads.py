@@ -9,7 +9,9 @@ a search, such as its completion tables, rather than copy them, as processes wou
 the requirements on threads that the guide of its package states, as
 ``brouwer_zimmermann_code.md#sec-requirements`` does for the Brouwer-Zimmermann method.  Workers
 read the tuning only from their search, never through ``get_tuning``, since new threads normally
-start with the default tuning (see the module docstring of ``_tuning.py``).
+start with the default tuning (see the module docstring of ``_tuning.py``).  New threads are
+daemons exactly when the thread that starts them is, so the process waits for them at exit unless
+the search runs on a daemon thread.
 """
 
 from __future__ import annotations
@@ -296,10 +298,12 @@ def run_blocks(
 
     If rows remain once the calling thread's work reaches ``split_work``, ``run_items_until_first``
     runs them on up to ``num_threads`` threads, in about ``BLOCKS_PER_THREAD`` contiguous blocks for
-    each thread, which they claim in increasing order.  ``run_items_until_first`` returns the first
-    block that ends the batch, and every row before that block runs, so the first row that ends the
-    batch is the one that one thread would find.  Exceptions propagate as in ``run_work_items``, and
-    the threads stop within their ranges, except in the narrow windows that its docstring describes.
+    each thread, which they claim in increasing order and run each in one call of ``run_rows``, so
+    a block that has started runs to its end or to its first row that ends the batch.
+    ``run_items_until_first`` returns the first block that ends the batch, and every row before that
+    block runs, so the first row that ends the batch is the one that one thread would find.
+    Exceptions propagate as in ``run_work_items``, and the threads stop within their ranges, except
+    in the narrow windows that its docstring describes.
 
     Returns:
         The first row that ends the batch, or ``num_rows`` if no row does.

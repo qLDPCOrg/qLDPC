@@ -483,10 +483,10 @@ class SearchTuning:
     #: interrupts cannot stop: ``2**search_chunk_exponent`` units.  A BZ distance search scans at
     #: most that many supports and lookups of completion tables, counted together, in one call.  On
     #: several threads, each thread scans ``num_threads`` times as many
-    #: (``brouwer_zimmermann_code.md#sec-cross-file-behavior``).  A connected-cluster distance
-    #: search visits at most a chunk of states in one call on each thread, except in the passes that
-    #: choose its work items.  On threads, it splits a weight limit into work items of about a chunk
-    #: of states each, within bounds on their number
+    #: (``_SectorSearch.batch_size`` in ``_brouwer_zimmermann/distance.py``).  A connected-cluster
+    #: distance search visits at most a chunk of states in one call on each thread, except in the
+    #: passes that choose its work items.  On threads, it splits a weight limit into work items of
+    #: about a chunk of states each, within bounds on their number
     #: (``connected_cluster.md#sec-search-to-distance`` and ``connected_cluster.md#sec-threads``).
     #: The gates that decide when work moves to threads also count in chunks; their thresholds,
     #: chosen by hand, should pass only work that costs many times as much as starting threads.  On
@@ -523,10 +523,11 @@ class SearchTuning:
     #: ``QLDPC_NUM_THREADS`` when qLDPC was imported, if it was set, and otherwise
     #: ``numba.config.NUMBA_NUM_THREADS``.  The docstring of the distance package says when to set
     #: ``QLDPC_NUM_THREADS``, and that of ``qldpc/_num_threads.py`` says when it also sets numba's
-    #: own count.  The description of ``search_chunk_exponent`` says when work moves to threads
-    #: (``brouwer_zimmermann_code.md#sec-cross-file-behavior`` and
-    #: ``connected_cluster.md#sec-threads``).  Defaults to ``None``, chosen by hand: a search uses
-    #: the cores that numba counts unless its caller caps them.
+    #: own count.  The description of ``search_chunk_exponent`` says when work moves to threads, and
+    #: ``brouwer_zimmermann_code.md#sec-cross-file-behavior`` and
+    #: ``connected_cluster.md#sec-threads`` say how searches split it and what the split leaves
+    #: unchanged.  Defaults to ``None``, chosen by hand: a search uses the cores that numba counts
+    #: unless its caller caps them.
     num_threads: int | None = dataclasses.field(default=None, metadata={"minimum": 1})
 
     #: A count by the BZ or brute-force method scans in chunks.  Each chunk lies within one
