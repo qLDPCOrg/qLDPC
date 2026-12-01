@@ -99,14 +99,36 @@ def validate_rendered_docstrings() -> int:
     return 1
 
 
-if __name__ == "__main__":
-    ensure_sphinx_on_path()
-    ensure_pandoc_on_path()
-    # build from scratch, since an incremental build hides the warnings of unchanged pages, and
-    # leaves stale API pages for the docstring check
+def run(*args: str, exit_on_failure: bool = False) -> int:
+    """Build the docs strictly from scratch, then check the API pages for malformed docstrings.
+
+    This deletes ``docs/build`` first, since an incremental build hides the warnings of unchanged
+    pages and leaves stale API pages for the docstring check.  Given ``--skip build_docs``, it does
+    nothing.
+
+    Args:
+        *args: Command-line arguments, as ``checks_superstaq.build_docs.run`` takes them.
+        exit_on_failure: Whether to exit, rather than return, on failure.
+
+    Returns:
+        0 if the docs build and their docstrings pass, and a failing exit code otherwise.
+    """
+    parser = checks.check_utils.get_check_parser(no_files=True)
+    parsed_args, _ = parser.parse_known_intermixed_args(args)
+    if "build_docs" in parsed_args.skip:
+        return 0
+
     try:
         shutil.rmtree(pathlib.Path(__file__).parents[1] / "docs" / "build")
     except FileNotFoundError:
         pass
-    build_result = checks.build_docs.run(*sys.argv[1:])
-    sys.exit(build_result or validate_rendered_docstrings())
+    result = checks.build_docs.run(*args) or validate_rendered_docstrings()
+    if exit_on_failure and result:
+        sys.exit(result)
+    return result
+
+
+if __name__ == "__main__":
+    ensure_sphinx_on_path()
+    ensure_pandoc_on_path()
+    sys.exit(run(*sys.argv[1:]))
