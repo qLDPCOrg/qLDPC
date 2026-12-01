@@ -5,10 +5,10 @@
 
 This sets ``QLDPC_DISABLE_COMPILATION``, so that the functions that qLDPC compiles run as Python,
 which coverage can trace.  It also sets ``QLDPC_CLEAR_CACHES``, so that ``src/qldpc/conftest.py``
-empties qLDPC's functools caches after each test file.  A cache that one test file fills could
-otherwise keep lines from running in a later one.  This also fails if a module under ``src/`` that
-it checks has no test file, other than a ``conftest.py`` file or one that ``EXCLUDE`` matches, and
-names each such module.
+empties qLDPC's functools caches after each test file.  A functools cache that one test file fills
+could otherwise keep lines from running in a later one, which would then fail the check falsely.
+This also fails if a module under ``src/`` that it checks has no test file, and names each such
+module; ``conftest.py`` files and modules that ``EXCLUDE`` matches need no test file.
 
 Until a release of checks-superstaq includes ``--single-run``, this runs copies of its coverage
 modules in ``checks/_superstaq_coverage``.  To switch to such a release:

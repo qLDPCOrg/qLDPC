@@ -22,11 +22,13 @@ import pytest_
 def run_coverage(*args: str, exit_on_failure: bool = False, silent: bool = False) -> int:
     """Run ``checks/coverage_.py`` in place of the coverage step of ``checks_superstaq.all_.run``.
 
-    That function passes ``exit_on_failure`` and ``silent``, which ``checks/coverage_.py`` does not
-    take, so this drops them.  As a result:
+    CI checks coverage with ``checks/coverage_.py``, so this makes that function do the same.  That
+    function passes ``exit_on_failure`` and ``silent``, which ``checks/coverage_.py`` does not take,
+    so this drops them.  As a result:
 
     - a coverage failure does not stop that function early;
-    - a run with -i lists the changed files again, as those that the coverage check selects; and
+    - a run with -i lists the changed files a second time, limited to those that the coverage check
+      selects; and
     - a run on files, or with -i and a revision, warns of each file that has no test file.
     """
     return coverage_.run(*args)
