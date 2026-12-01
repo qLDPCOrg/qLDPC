@@ -728,9 +728,10 @@ def compile_search_setup() -> None:
     Call it once, at the start of a program that makes very many counts of similar codes, such as a
     search over many deformed codes.  The compiled code is cached on disk with the inner loops (see
     ``help(qldpc)``), so a later process that calls this function loads it rather than compiling it
-    again, unless qLDPC's source files have changed.  This function switches to the compiled code
-    only in the process that calls it.  The first compilation takes long, so it does not pay off for
-    a few counts.  Counters may be created before or after the call.
+    again, unless qLDPC's source files have changed.  This function switches to the compiled code in
+    the process that calls it, and in processes forked from it afterwards.  A pool that spawns its
+    workers needs a call in each worker.  The first compilation takes long, so it does not pay off
+    for a few counts.  Counters may be created before or after the call.
     """
     set_on_request_functions_compiled(True)
     try:

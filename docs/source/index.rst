@@ -37,7 +37,7 @@ Where to go next
 ----------------
 
 * `Library map <library_map.rst>`__ shows what each package does and how the packages connect.
-* The reference of `qldpc`, which ``help(qldpc)`` shows, says how to keep each exact search on one thread when many run at once, and `qldpc.codes.distance.DistanceMethod` says which method to try when a search is slow.
+* To keep each exact search on one thread when many run at once, see ``help(qldpc)`` (the reference of `qldpc`); to choose a method when a search is slow, see `qldpc.codes.distance.DistanceMethod`.
 * `Decoders <decoders/index.rst>`__ explains how to choose and use a decoder, or use one of your own.
 * `Examples <examples/index.rst>`__ walk from code construction through code-capacity and circuit-level simulations to exact fault-tolerance certificates.
 * The `qldpc` API reference documents every public class and function.

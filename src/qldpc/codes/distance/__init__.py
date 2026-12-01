@@ -3,8 +3,8 @@
 """Exact distances of binary codes, counts of their logical operators, and searches of cosets.
 
 The functions and classes of this package take plain binary arrays rather than code objects.  Most
-users call the exact-distance methods of the code classes in ``qldpc.codes``, which call these
-functions.
+users instead call the ``get_distance`` method of a code in ``qldpc.codes``, which calls these
+functions for binary codes.
 
 Matrices are binary: NumPy arrays, nested lists, ``galois`` arrays over GF(2), or SciPy sparse
 matrices, and a single vector is one row.  A Pauli string on ``n`` qubits is a row ``[P_x|P_z]`` of
@@ -13,9 +13,10 @@ matrices, and a single vector is one row.  A Pauli string on ``n`` qubits is a r
 ``LogicalCountMethod`` in counts.  Each type lists only the methods of its problem, and its
 ``"auto"`` chooses one of them.
 
-Costly searches run on several threads, and their compiled code is cached on disk (see
-``help(qldpc)``).  Programs that count the logical operators of very many similar codes can call
-``compile_search_setup`` first.
+Brouwer-Zimmermann and connected-cluster distance searches, and batches of coset queries, run on
+several threads, and the compiled code of searches is cached on disk (see ``help(qldpc)``).
+Programs that count the logical operators of very many similar codes can call
+``compile_search_setup`` first, so that each count runs faster.
 
 Contributors: see README.md in this package's directory, which maps its modules.
 """
