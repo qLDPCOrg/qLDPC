@@ -14,7 +14,7 @@ Four guides explain the code:
 To find the code that a section of a guide explains, grep for the section's label, such as `sec-coset-leader-search`.
 
 <a name="sec-grid"></a>
-## Which methods each problem takes, and how they run
+## Problems and methods
 
 The package solves a few problems, each by several methods, on one thread or several.
 The `method` argument of its functions and classes names the method.
@@ -72,7 +72,7 @@ The guides and the code use these terms in senses of their own:
   Elsewhere in qLDPC, an automorphism of a quantum code can also apply single-qudit Clifford gates (see `get_transversal_automorphism_group` in `qldpc.circuits`).
 
 <a name="sec-layout"></a>
-## Where to start
+## Where to make a change
 
 The names of most modules say what they hold, and the docstring of each module says more.
 For the kinds of change below, the file to start in is less obvious:
@@ -93,7 +93,7 @@ Code elsewhere in qLDPC, such as `src/qldpc/codes/common.py`, branches on the na
 So grep `src/qldpc` for a problem's method type and its method names before you add a method or change how names are checked, and for a private name before you rename or move it.
 
 <a name="sec-layers"></a>
-## How the modules depend on each other
+## Module layers
 
 The main levels of the package, from the top:
 
@@ -109,13 +109,13 @@ A top-level module or subpackage imports only from lower levels, as the [code st
 The `_layering_test.py` of the package, and that of each subpackage, lists the full order.
 `src/qldpc/codes/common.py` imports this package, so `logical_counts.py` imports the code classes of `qldpc.codes` inside the functions that use them.
 
-## Tuning
+## Search settings
 
 The settings of the searches live in `_tuning.py`, whose docstring says what tuning can and cannot change, and how defaults are retuned.
 The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) says when a value becomes a setting.
 
 <a name="sec-working-here"></a>
-## Working here
+## Tests, threads, and debugging
 
 - Tests sit beside their modules, as the [testing standard](../../../../docs/source/contributing/standards/testing.rst) requires, and `conftest.py` holds the fixtures and helpers that several test files share, such as a count of logical operators by enumeration.
 - `python checks/pytest_.py src/qldpc/codes/distance` runs the tests, `python checks/coverage_.py src/qldpc/codes/distance/<module>.py` checks one module's coverage, and `python -m pytest src/qldpc/codes/distance --compile-search-setup` runs the tests with the set-up code of searches compiled.
