@@ -11,7 +11,7 @@ The docstrings of the modules and of their functions say which code does what, a
 A flow that spans modules is described in the docstring of the module that coordinates it.
 For example, [_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) says how a BZ distance search prepares, exits, and advances by layers.
 
-The thresholds, limits, and coefficients of the heuristics are fields of `SearchTuning` in [_tuning.py](_tuning.py): [Heuristics and cost models](#sec-heuristics) says what those of BZ searches decide, and why none changes a distance, a count, or whether a coset has a word within a maximum weight.
+The thresholds, limits, and coefficients of the heuristics are fields of `SearchTuning` in [_tuning.py](_tuning.py): [Heuristics and cost models](#sec-heuristics) maps the heuristics of BZ searches.
 
 <a name="sec-coset-searches"></a>
 ### Coset searches
