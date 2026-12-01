@@ -47,6 +47,22 @@ Once prepared, the searches exit as follows:
   whose certificate may finish the search.  A finished search does no further work.
 - Once every sector's search has finished, or the shared ``U <= cutoff``,
   ``get_distance_brouwer_zimmermann`` returns ``U``.
+
+The search of a sector gets automorphisms, and builds their family, at most once
+(``brouwer_zimmermann.md#sec-automorphism-gate``):
+
+- Before matroid partitioning, if partitioning may try some coverage, passes its gate, and some
+  partitioned family could do less work, since a switch would discard the partitioned family.
+  Partitioning is then skipped if the automorphism family would do no more work than any
+  partitioned family could, and the search considers switching at the end of setup.
+- Otherwise, before the first layer whose work reaches ``automorphism_minimum_layer_work``.
+
+To consider switching, a search weighs the rows of the family's one set, which may lower ``U``.  It
+switches if the estimated work of the family is less than the work that its current family has left
+from its next layer, and then scans the new set from layer two.  Both estimates depend on ``U``, and
+at the same ``U`` the work left in the current family only falls, so a search that declines would
+decline again.  So it reconsiders only before a later layer whose work reaches
+``automorphism_minimum_layer_work``, and only if ``U`` has dropped since it declined.
 """
 
 from __future__ import annotations
@@ -122,7 +138,7 @@ def get_distance_brouwer_zimmermann(
             map the space and the excluded subspace of every sector onto themselves.  The search
             of each sector calls the function at most once, so a search of two sectors may call it
             twice.  Each search verifies the generators
-            (``brouwer_zimmermann.md#sec-automorphism-sources``).
+            (``brouwer_zimmermann.md#sec-automorphism-certificate``).
         tuning: The tuning that every search uses throughout.  Default: the active tuning.
 
     Returns:
@@ -284,11 +300,11 @@ class _SectorSearch:
     ``get_automorphism_family``, if given, returns an automorphism family of the sector, or None.
     The search calls it at most once, and then sets it to None.  A search that declines to switch
     keeps the family in ``automorphism_family``, and its best weight at that time in
-    ``declined_best`` (``brouwer_zimmermann.md#sec-automorphism-gate``).  ``completion_tables``
-    keeps the tables last chosen, for the set ``completion_tables_set``, for later layers of that
-    set (``brouwer_zimmermann.md#sec-completion-gate``).  ``num_threads`` is the number of threads
-    on which the search scans a costly layer of a set
-    (``brouwer_zimmermann_code.md#sec-cross-file-behavior``, "Threads").
+    ``declined_best`` (see the module docstring).  ``completion_tables`` keeps the tables last
+    chosen, for the set ``completion_tables_set``, for later layers of that set (see
+    ``_select_completion_tables``).  ``num_threads`` is the number of threads on which the search
+    scans a costly layer of a set (``brouwer_zimmermann_code.md#sec-cross-file-behavior``,
+    "Threads").
     """
 
     instance: affine_instance.AffineInstance
@@ -542,7 +558,9 @@ class _SectorSearch:
 
         Only a full set, one whose rank is the dimension, can have tables.  The search frees the
         tables of any other set before choosing, so that it holds those of one set at a time, and
-        keeps the chosen tables.
+        keeps the chosen tables.  So a search whose layers scan several sets rebuilds their tables
+        in each layer, which the prediction of ``completion_bounds.select_completion_tables``
+        counts.
 
         Returns:
             The chosen tables, or ``completion_bounds.NO_TABLES``.
@@ -569,8 +587,8 @@ class _SectorSearch:
         """Whether the search would consider switching to an automorphism family before a layer.
 
         It would until it has switched or found no family, and after declining, only once its best
-        weight has dropped (``brouwer_zimmermann.md#sec-automorphism-gate``).  The property is False
-        right after every consideration, which ends the recursion of ``advance``.
+        weight has dropped (see the module docstring).  The property is False right after every
+        consideration, which ends the recursion of ``advance``.
         """
         if self.get_automorphism_family is not None:
             return True

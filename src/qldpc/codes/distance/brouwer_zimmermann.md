@@ -287,6 +287,8 @@ An **automorphism** of a problem is a permutation `g` of the coordinates that ma
 It therefore maps eligible words to eligible words of the same weight, and an information set `I` to an information set `g(I)`.
 qLDPC supplies only permutation automorphisms of a code, which permute bits or qubits and apply no single-qubit gates.
 For a Pauli problem, it applies the same permutation of the qubits to each of the three parts `x`, `z`, and `x+z` of `T` in [Pauli weight as Hamming weight](#sec-pauli-weight).
+A wrong generator would make the certificate unsound, so a search first checks that each generator maps `V` and `S` onto themselves, and raises an error if one does not.
+For a Pauli problem, `T` commutes with the lifted permutation, so verifying the lifted permutation checks the original one.
 For a group `Γ` of automorphisms, the images `g(I)` for `g ∈ Γ` form an **automorphism family**.
 
 Suppose that a search has examined or skipped every word `v` with `wt(v|_I) ≤ t`, as searching `G_I` through weight `t` does.
@@ -311,65 +313,29 @@ Section 3.3 of White's thesis bounds the weight of unexamined words in another w
 <a name="sec-scanned-set"></a>
 #### Choosing the scanned set
 
-By the formula above, the certificate grows as the **largest share** of `I`, `max_O |I ∩ O| / |O|`, falls.
-qLDPC row reduces on the nonzero columns in natural order, and then exchanges pivots to lower the largest share.
-An exchange pivots a row on another column with a one in that row, which gives another information set.
-Let `O` be the orbit of the largest share, the one with the least column if several tie.
-qLDPC looks for a row whose pivot lies in `O` and that has a one in a column of another orbit.
-It pivots that row on that column only if the share of the other orbit after the exchange would be less than the current share of `O`.
-After each exchange, it finds `O` again, and it repeats until no such exchange is possible.
-For two orbits, the exchanges end at an information set whose largest share is the least of any information set.
-Call the other orbit `E`, whose share is at most that of `O`.
-The exchanges end in one of two cases, and in each no information set does better:
-
-1. The pivot columns in `E` span all of its columns.
-   Then no information set has more columns in `E`, so none has fewer in `O`.
-2. One more pivot in `E` would give it a share at least that of `O`.
-   Then any information set with fewer columns in `O` has more in `E`, whose share is then at least the largest share that the exchanges reached.
-
-With more orbits, the exchanges are a heuristic.
+The certificate holds for any information set `I`, but by the formula above it grows as the **largest share** `max_O |I ∩ O| / |O|` of `I` falls.
+So qLDPC row reduces on the nonzero columns, and then exchanges pivots between orbits to lower the largest share.
+For two orbits, the exchanges reach the least largest share of any information set; with more orbits, they are a heuristic.
+[_information_sets/automorphism_families.py](_information_sets/automorphism_families.py) gives the rule of the exchanges, and why it is optimal for two orbits.
 
 <a name="sec-automorphism-gate"></a>
 #### When a search uses an automorphism family
 
 Finding automorphisms, verifying them, and building their family can cost more than a whole easy search, and before a light witness turns up, the work estimate ([Work estimates](brouwer_zimmermann_code.md#sec-work-estimates) in `brouwer_zimmermann_code.md`) cannot tell whether a search is easy.
-So the search of each sector starts with the families of [Search bases and rank-deficient blocks](#sec-search-bases) and [Overlapping search bases](#sec-overlapping-bases), and asks for automorphisms at most once:
+So a distance search:
 
-- before matroid partitioning, if the search would try it ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics));
-- otherwise, before the first layer that would cost at least `automorphism_minimum_layer_work` evaluations.
+- starts with the families of [Search bases and rank-deficient blocks](#sec-search-bases) and [Overlapping search bases](#sec-overlapping-bases);
+- asks for automorphisms at most once for each sector: before matroid partitioning, if it would partition, since a switch would discard the partitioned family, and otherwise before its first costly layer;
+- switches to the automorphism family only if its estimated work is less than the work that the current family has left.
 
-A search asks before partitioning because switching would discard the partitioned family.
-It then skips partitioning if the automorphism family would do no more work than any partitioned family could, and considers switching at the end of setup.
-When it considers switching, it first weighs the rows of `G_I`, its layer one, which may lower `U`.
-It switches if the work estimate of the automorphism family is less than the work that its current family has left from its next layer, and then scans `G_I` from layer two.
-Both estimates depend on `U`.
-At the same `U`, the work left in the current family only falls, so a search that declines would decline again.
-So a search that declines reconsiders only before a later layer of at least `automorphism_minimum_layer_work` evaluations, and only if `U` has dropped since it declined.
-The switch keeps the bound that the first family has reached.
-An eligible word lighter than `U` is unexamined by both families, so both bounds hold for it, and the search takes the larger.
-The witnesses that the first family found still count in `U`.
-On threads, this decision must keep the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements).
+A switch keeps the answer exact.
+An eligible word lighter than `U` is unexamined by both families, so both of their bounds hold for it, and the search keeps the larger; the witnesses that the first family found still count in `U`.
+[_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) gives the steps of this decision, which on threads keeps the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements).
 
 <a name="sec-automorphism-sources"></a>
 #### Where automorphisms come from
 
-With the optional `pybliss` package, the graph-automorphism tool bliss of Junttila and Kaski ([References](#sec-references)) searches the parity checks of a binary classical or quantum code for automorphisms.
-For a quantum code, the class of the code can also supply other sets of checks that span the same space, through a method of `QuditCode` in [codes/common.py](../common.py) that its subclasses override.
-Bliss can then find automorphisms that do not map parity checks to parity checks.
-`QTCode`, for example, supplies its canonical local checks where they are few enough.
-Bliss finds the automorphisms of the Tanner graph of each set, whose edges are colored by the Pauli operators of the checks.
-These Tanner-graph automorphisms permute the checks and leave their Paulis unchanged, so they preserve the stabilizers, gauge operators, and logical operators, and for a CSS code those of each sector.
-They form a subgroup of the automorphisms of the code, which suffices, since any group of automorphisms gives a sound certificate.
-For a classical code, bliss searches only the parity check matrix, whose automorphisms permute checks and bits.
-
-With or without `pybliss`, the class of the code can supply generators of automorphisms that its construction provides.
-Quantum code classes supply them through a method of `QuditCode` that they override, such as the translations of the group of an `MBCode`, and classical code classes through a method of `ClassicalCode`, both in [codes/common.py](../common.py).
-Bliss finds only automorphisms of the Tanner graphs of the sets of checks that it searches, so it can miss these generators.
-A cyclic code, for example, supplies its cyclic shift, which bliss misses for a `BCHCode`, whose parity checks hold only some shifts of one check.
-Searches use these generators together with those that bliss finds.
-
-A wrong generator would make the certificate unsound, so a search first checks that each maps `V` and `S` onto themselves, and raises an error if one does not.
-For a general Pauli problem, a permutation of qubits moves the three thirds of the coordinates of `T` ([Pauli weight as Hamming weight](#sec-pauli-weight)) alike, and `T` commutes with it, so verifying the lifted permutation checks the original one.
+The method `get_distance_exact` of a code passes its searches the automorphisms that the class of the code knows: those that the construction of the code provides, such as the cyclic shifts of a cyclic code, and, with the optional `pybliss` package, those that the tool bliss of Junttila and Kaski ([References](#sec-references)) finds in the Tanner graphs of the code's checks, as the docstrings of `get_known_permutation_automorphism_group` in [codes/common.py](../common.py) say.
 
 <a name="sec-worked-example"></a>
 ### Worked example
@@ -397,7 +363,7 @@ The layers that a search scans last dominate its cost, and most of their words w
 For example, the X sector of the [[288, 12, 18]] code of [arXiv:2308.07915](https://arxiv.org/abs/2308.07915v2) has dimension `r = 150`.
 So in each of its search bases, the layer of eight rows has `binom(150, 8)` supports, about `5 × 10^12`.
 qLDPC skips whole groups of supports when a lower bound read from **completion tables** proves that none of their words is lighter than `U`.
-A distance search can build tables for each search basis whose block is an information set, such as the one set of an automorphism family, if they pay (see [When a search uses the tables](#sec-completion-gate) below).
+A distance search or count can build tables only for a search basis whose block is an information set, such as the one set of an automorphism family, and builds them where they pay (see [When a search uses the tables](#sec-completion-gate) below).
 Coset searches by Hamming weight use them too, in the queries that they predict to examine many words ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)), even in search bases whose blocks are not information sets.
 
 <a name="sec-completion-bound"></a>
@@ -477,26 +443,11 @@ It therefore weighs no more words, at the price of the heavier word and smaller 
 <a name="sec-completion-gate"></a>
 #### When a search uses the tables
 
-Distance searches and counts use completion tables only on search bases whose blocks are information sets.
-A distance search scans each search basis of a layer by itself with the compiled scans of [_brouwer_zimmermann/affine_search.py](_brouwer_zimmermann/affine_search.py), on one thread or, for a costly layer, on several ([Behavior spanning files](brouwer_zimmermann_code.md#sec-cross-file-behavior)).
-A count scans with its own kernels in [_counting/scan.py](_counting/scan.py), and chooses tables for each of its steps `(t, j)` with `t ≥ 2`, by the same four rules as a distance search (below).
-
-Tables cost memory, a build, and lookups, and save only the supports that they skip, so they pay on large layers where they skip many supports, but not on small layers or in easy searches.
-The share that they skip depends on the code, the scanned search basis, and the order of its rows, so tables can pay on one layer and not on a layer of the same size of another code.
-They save at most a constant factor in a layer, since the scan still looks up a bound for each prefix, and prefixes grow like supports for fixed `w/r`; nor do they reduce the number of layers.
-So, just before scanning a search basis in a layer, a search:
-
-1. considers tables only for a layer of at least `completion_bound_minimum_layer_work` supports ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics));
-2. bounds at most `completion_bound_samples` random supports directly from the rows, and takes a conservative lower bound on the share that tables would skip;
-3. predicts the cost of the layer from this share, the lookups, and any build, with rough coefficients of `SearchTuning`: a lookup costs a few scans of a support for each block, and more for larger tables, which miss the caches more often;
-4. uses tables if the predicted cost is at most `completion_bound_max_cost_percent` percent of the cost without them.
-
-On threads, this choice must keep the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements).
-
-Tables use blocks of `completion_bound_block_bits` columns, and a basis whose tables would exceed `completion_bound_max_table_bytes` gets none.
-A distance search keeps the tables of one basis at a time, for its later layers, and drops them before another basis chooses tables or when its family changes, so a search whose layers scan several bases rebuilds their tables in each layer, which the prediction counts.
-A joint search can hold twice `completion_bound_max_table_bytes`, half for each sector, until it finishes.
-Within `completion_bound_max_table_bytes`, a count keeps the tables of the search bases that it has used, besides those that it is building, and rebuilds them in each layer when they do not all fit.
+Tables cost memory, a build, and lookups, and save only the supports that they skip.
+The share of supports that they skip depends on the code, the scanned search basis, and the order of its rows, and tables save at most a constant factor of a layer, since the scan still looks up a bound for each prefix.
+So, just before it scans a search basis in a large layer, a distance search or count predicts from a sample of supports whether tables would make the layer cheaper, and uses them only then.
+The choice changes only work, since every skip rests on a computed bound ([Certificates and contracts](#sec-completion-contracts)).
+[_information_sets/completion_bounds.py](_information_sets/completion_bounds.py) gives the steps of the choice and its cost model; on threads, the choice keeps the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements).
 
 <a name="sec-coset-min-weights"></a>
 ### Minimum weights of cosets

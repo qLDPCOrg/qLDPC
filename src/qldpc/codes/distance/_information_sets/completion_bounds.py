@@ -108,8 +108,23 @@ def select_completion_tables(
 
     A search is about to scan layer ``weight`` of a systematic basis whose packed tails are
     ``rows``.  ``upper_bound`` is its best weight, or ``t + 1`` in a count of the words of weight
-    ``t``, and ``current``, if given, are its tables of ``rows``, which need no build.  The choice
-    follows the steps of ``brouwer_zimmermann.md#sec-completion-gate``.
+    ``t``, and ``current``, if given, are its tables of ``rows``, which need no build.  How much
+    tables save depends on the code, the basis, and the order of its rows, so the choice predicts it
+    for each layer (``brouwer_zimmermann.md#sec-completion-gate``):
+
+    1. It considers tables only for a layer that ``considers_tables`` accepts, and only if the
+       tables fit in ``tuning.completion_bound_max_table_bytes``.
+    2. It bounds up to ``tuning.completion_bound_samples`` random supports of the layer directly
+       from the rows, within the budget ``tuning.completion_bound_sampling_work``.  It takes the
+       share of supports that tables would skip at the lower end of a Wilson score interval of
+       ``tuning.completion_bound_confidence_z`` standard errors, or as zero with fewer than
+       ``tuning.completion_bound_min_samples`` samples.  These conventions keep sampling error from
+       choosing tables that cost more than they save.
+    3. It predicts the cost of the layer with tables, from this share, the lookups, and any build,
+       by ``predict_completion_cost``.
+    4. It uses tables if that cost is within ``is_within_cost_limit``.
+
+    Sampling only predicts the value of tables; every skip rests on a computed bound.
 
     Returns:
         Tables, possibly ``current``, if the predicted cost of the layer with them is at most
