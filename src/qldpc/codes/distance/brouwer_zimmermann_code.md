@@ -183,20 +183,24 @@ A change may use other representations, certificates, and search strategies, but
 - **Keep weights in one unit.**
   Candidate weights, certificates, cutoffs, and results must agree, which includes restoring the pivot ones ([Packed enumeration with pivot-column deletion](brouwer_zimmermann.md#sec-packed-enumeration)) and converting between Pauli and Hamming weights ([Behavior spanning files](#sec-cross-file-behavior)).
 - **Use only justified certificates.**
-  A certificate `L` must hold for every eligible word lighter than `U`, all of which are unexamined, and need not hold for heavier words, such as skipped ones, so a search reports the bound `min(L, U)`, not `L`.
+  A certificate `L` must hold for every eligible word lighter than `U`, and need not hold for heavier ones, so a search reports the bound `min(L, U)`, not `L` ([Certificates and contracts](brouwer_zimmermann.md#sec-completion-contracts)).
   It relies on block ranks, coverage, and completed layers ([Search bases and rank-deficient blocks](brouwer_zimmermann.md#sec-search-bases), [The stopping certificate](brouwer_zimmermann.md#sec-stopping-certificate), and [Overlapping search bases](brouwer_zimmermann.md#sec-overlapping-bases)), and may overestimate coverage but never underestimate it; a coset search may use any family of its code, with that family's ranks and coverage.
   Rounding needs a congruence of every eligible weight: a common divisor, or, only in a coset search, where every word is eligible, the parity of a coset of an even code ([Rounding the certificate to a proven weight multiple](brouwer_zimmermann.md#sec-weight-multiples)).
   A certificate from another CSS sector needs a justification in the sector where it is applied, and a certificate from the images of an information set, as of an automorphism family, needs verified automorphisms and every examined eligible word to lower `U` ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)).
 - **Skip only words that a bound proves heavy enough:** at least `U` in a distance search ([Skipping completions by completion tables](brouwer_zimmermann.md#sec-completion-tables)).
-  Completion bounds need a minimum over every remaining pair of rows; disjoint blocks; exactly `w` pivot ones, as only in an information set, or the coset scans' bound on pivot ones; and the rows of their own search basis in scan order ([Skipping completions by completion tables](brouwer_zimmermann.md#sec-completion-tables)).
   Coset tails must keep every column but the pivots ([Packed enumeration with pivot-column deletion](brouwer_zimmermann.md#sec-packed-enumeration)).
   A coset query of maximum weight `ω` skips at `h(ω)`, never `h(ω) - 1`, and reports `R` only if it skipped a word.
+  Completion bounds need:
+  - a minimum over every remaining pair of rows;
+  - disjoint blocks;
+  - exactly `w` pivot ones, as only in an information set, or the coset scans' bound on pivot ones;
+  - the rows of their own search basis, in scan order.
 - **Find minimum weights of cosets exactly up to `ω`.**
   A search may stop only at a step whose bound reaches `U`, or within a step once `U` is at most the bound of the step before or the floor of the search: `w_x` in the search of the Z part for the CSS weight ([Minimum weights of cosets](brouwer_zimmermann.md#sec-coset-min-weights)), and zero otherwise.
   Its scans may keep only words lighter than its incumbent, and its tables may skip only at the incumbent or at the weight of a lighter word that the scan has found ([Minimum weights of cosets](brouwer_zimmermann.md#sec-coset-min-weights)).
 - **Keep the strict stop of counting.**
   A count of the words of weight `t` must also exhaust the words of weight exactly `t`, so it stops only at a step whose bound exceeds `t`, never at equality, and skips only completions heavier than `t` ([Skipping completions by completion tables](brouwer_zimmermann.md#sec-completion-tables)).
-  A word of weight `t` is counted at the first step that visits it, and steps run in order, so a count that stops within a layer counts each such word once.
+  It counts each word only at the first step that visits it ([Counting logical operators](brouwer_zimmermann.md#sec-counting)), so a count that stops within a layer counts each word once.
   The certificate of a count uses the ranks and actual coverage of its family, and the target `t+1` at which it aims the stages of basis families only aims them.
 - **Keep coset queries reproducible.**
   The family and tables that answer a query must depend only on the code, the maximum weight, and the tuning, not on earlier queries, since the certifier's counterexamples report a query's word and bound.
