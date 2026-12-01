@@ -46,7 +46,7 @@ The coordinator gives each reviewer:
     * an interface or design problem;
     * claimed behavior that no test verifies, other than an implementation choice that the testing standard says not to pin;
     * documentation that states something false, or something that could mislead a reader about what the code does or guarantees;
-    * documentation that leaves out a behavior or limitation without which a reader could get a wrong or materially misleading result without an error.
+    * documentation that leaves out a behavior or limitation without which a reader could get a wrong or materially misleading result without an error;
     * documentation that the change makes materially harder for its intended readers to use, such as by cutting a useful example, convention, or step, or by compressing a list into a dense paragraph.
 
     Mark every other finding minor.
