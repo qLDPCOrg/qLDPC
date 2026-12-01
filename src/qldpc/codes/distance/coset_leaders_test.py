@@ -674,7 +674,8 @@ def test_connected_cluster_searches_get_the_stabilizers_in_their_kernel(
 
     A Pauli search gets its own sparser stabilizers, and the search of X parts the X parts of the
     pure-X stabilizers, which the search of Z parts checks with, and vice versa
-    (``connected_cluster.md#sec-syndromes``).
+    (``_get_cluster_pauli_search`` and ``_get_cluster_part_searches`` in ``coset_leaders.py``, and
+    ``connected_cluster.md#sec-syndromes``).
     """
     # Record the overlap words that each search gets.
     received: dict[int, tuple[coset_leaders.ConnectedClusterCosetSearch, set[bytes]]] = {}

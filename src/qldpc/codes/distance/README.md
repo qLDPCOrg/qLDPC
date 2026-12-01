@@ -59,7 +59,7 @@ These terms have specific meanings in the guides and the code:
 
 - **Sector:** a space of words that a search or count examines separately for nontrivial words.
   For example, the X sector of a CSS stabilizer code holds the X-type operators that commute with the Z stabilizers, and the trivial words of this sector are the X stabilizers.
-  [The problem](connected_cluster.md#sec-problem) in `connected_cluster.md` gives the sectors of a CSS subsystem code.
+  [The distance problem](connected_cluster.md#sec-problem) in `connected_cluster.md` gives the sectors of a CSS subsystem code.
   A search of a classical code, of a qubit code that is not CSS, or of a circuit examines one sector.
 - **Search basis** and **information set:** a search basis is a basis that a BZ search or count scans, row reduced on a block of its columns.
   It spans a sector, or, in a coset search, the binary code whose cosets the search examines ([Families for coset searches](brouwer_zimmermann.md#sec-coset-families) in `brouwer_zimmermann.md`).

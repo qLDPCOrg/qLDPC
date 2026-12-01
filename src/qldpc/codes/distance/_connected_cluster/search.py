@@ -434,9 +434,8 @@ class SupportSearch:
     ``Z``, and ``Y``, in that order.
 
     The checks need not be independent.  The search grows supports through unsatisfied checks, so it
-    is fast only if ``checks`` is sparse (``connected_cluster.md#sec-cost`` and
-    ``connected_cluster.md#sec-depth-first-search``).  It also finds light vectors with a given
-    syndrome (see ``find_vector_with_syndrome``).
+    is fast only if ``checks`` is sparse (``connected_cluster.md#sec-depth-first-search``).  It
+    also finds light vectors with a given syndrome (see ``find_vector_with_syndrome``).
 
     Threads share a search and only read it (``connected_cluster.md#sec-threads``).  Four calls
     write the overlap cuts of syndrome queries (see ``stabilizer_overlap_cuts``) to the search:
@@ -599,9 +598,20 @@ class SupportSearch:
         """Search for a witness of weight at most ``max_weight``, a weight limit of at least one.
 
         The search is exhaustive: it returns None only if every witness is heavier than the limit.
-        A limit that is predicted to visit more than ``split_minimum_states`` states runs on
-        ``num_threads`` threads, which give the same witness and count of states as a search on one
-        thread (``connected_cluster.md#sec-threads``).
+        Given ``get_automorphisms``, the search calls it once, before the first limit for which the
+        states that it has visited, plus those that ``_predict_states`` predicts for that limit,
+        number at least ``automorphism_minimum_states``.  A limit that is predicted to visit more
+        than ``split_minimum_states`` states runs on ``num_threads`` threads, which give the same
+        witness and count of states as a search on one thread
+        (``connected_cluster.md#sec-threads``).  So:
+
+        - a first limit at most the weight divisor is predicted to visit no states, so the search
+          asks for automorphisms before it only if ``automorphism_minimum_states`` is zero, and runs
+          it on the calling thread;
+        - a first limit above the divisor, as a ``cutoff`` can set, has no prediction, so the search
+          asks for automorphisms before it unless ``automorphism_minimum_states`` is ``MAX_VALUE``,
+          and, on several threads, splits it unless ``split_minimum_states`` is at least
+          ``MAX_VALUE - 1``.
 
         Returns:
             The sorted symbols of a witness within the limit, one for each variable of its
@@ -805,11 +815,13 @@ class SupportSearch:
         Let ``last`` and ``previous`` be the numbers of states that the last limit and the limit
         before it visited, with ``previous`` zero when predicting the second limit.  The prediction
         is ``last * last // previous``, or ``last`` if ``previous`` is zero.  A first limit at most
-        the weight divisor is expected to visit no states.  A first limit above the divisor has no
-        earlier limits to predict from, so it gets ``MAX_VALUE - 1``, which stands for no
-        prediction.  ``connected_cluster.md#sec-symmetries`` explains the prediction and how that
-        value affects asking for symmetries, and ``connected_cluster.md#sec-threads`` how it affects
-        splitting a limit across threads.
+        the weight divisor is expected to visit no states.  A first limit above the divisor, which a
+        ``cutoff`` can set, has no earlier limits to predict from, so it gets ``MAX_VALUE - 1``,
+        which stands for no prediction.  ``find_witness`` says how the prediction decides when the
+        search asks for automorphisms (``connected_cluster.md#sec-symmetries``) and whether a limit
+        splits across threads (``connected_cluster.md#sec-threads``).  The search predicts rather
+        than counts because it can ask for automorphisms only between limits, and the limit in which
+        it would reach ``automorphism_minimum_states`` can be a large part of the search.
         """
         if self._last_two_num_states is None:
             return MAX_VALUE - 1 if max_weight > self.weight_divisor else 0
@@ -1020,13 +1032,18 @@ def _search_on_threads(
 ) -> tuple[npt.NDArray[np.int64], int]:
     """Search a weight limit on threads, which split it into the subtrees of a frontier.
 
-    The frontier deepens from the roots, one depth at a time, until it has about as many states as
-    the limit is predicted to visit chunks of ``chunk_states`` states, but at least
-    ``_threads.ITEMS_PER_THREAD`` for each thread and at most ``_MAX_ITEMS``, or it reaches
-    ``max_weight`` or a witness, or no state is that deep.  The threads claim its states, the work
-    items, one at a time in DFS order, and search each in chunks of at most ``chunk_states`` states.
-    Each item before the first with a witness runs in full, and once that witness is found, no item
-    after it starts and a running one stops after its chunk (``connected_cluster.md#sec-threads``).
+    The states of the frontier are the work items.  The frontier deepens from the roots, one depth
+    at a time, until it has at least a target number of items, or it reaches ``max_weight`` or a
+    witness, or no state is that deep, when the passes have searched the whole limit, and the
+    function returns its count without threads.  The target is the number of chunks of
+    ``chunk_states`` states that the limit is predicted to visit, but at least
+    ``_threads.ITEMS_PER_THREAD`` items for each thread and at most ``_MAX_ITEMS``, and the lower
+    bound wins if the two conflict.  The threads search the frontier with the most items, or, if a
+    pass enters a witness, the items that this pass lists, which all come before the witness in DFS
+    order.  They claim the items one at a time in DFS order, and search each in chunks of at most
+    ``chunk_states`` states.  Each item before the first with a witness runs in full, and once that
+    witness is found, no item after it starts and a running one stops after its chunk
+    (``connected_cluster.md#sec-threads``).
 
     Returns:
         The witness and the number of states of a search of the limit on one thread.
@@ -1192,8 +1209,11 @@ def _search_supports(
             ``check_tables.symbol_masks``, as ``_get_fixed_words`` makes it.  Numba compiles a
             version for each length of ``fixed_words`` (see ``_MAX_FIXED_WORDS``).
         memoize: Whether a state that does not take the overlaps of all symbols in one pass
-            memoizes the overlap of each symbol, so that it computes it at most once.  Repairs are
-            never memoized (see ``_BranchWorkspace``).
+            memoizes the overlap of each symbol, so that it computes it at most once.  Syndrome
+            queries memoize, since their checks can stay dense, even after a coset search makes
+            them sparser, and a symbol can then flip many unsatisfied checks.  Distance searches,
+            whose checks are usually sparse, do not, since the bookkeeping would cost more than it
+            saves.  Repairs are never memoized (see ``_BranchWorkspace``).
         restrict_viable_symbols: As for ``_get_branches``.
         cuts: The tables of the overlap cuts.
 
@@ -1639,9 +1659,9 @@ def _weigh_unsatisfied_checks(
 
     The state visits each entry of its unsatisfied checks in passes that select rather than branch
     where they can, since the processor would often mispredict a branch on whether a symbol is
-    available (``connected_cluster.md#sec-cost``).  It estimates the entries of its unsatisfied
-    checks as their number times the average number of entries of a check.  If the estimate exceeds
-    the number of symbols, it first takes the overlaps of all symbols in one pass over the rows of
+    available.  It estimates the entries of its unsatisfied checks as their number times the
+    average number of entries of a check.  If the estimate exceeds the number of symbols, as with
+    dense checks, it first takes the overlaps of all symbols in one pass over the rows of
     ``symbol_masks``, into ``workspace.symbol_overlaps``.  Otherwise it computes the overlap of each
     entry, once per symbol if ``workspace.memos`` has a column for each symbol.  A memo is reused
     only by the call that stamped it.
@@ -1816,8 +1836,9 @@ def _allow_viable_symbols(
                 symbol_repairs[check_symbols[position]] += weight
 
     # Allow each available viable symbol, once, by writing every symbol to the next entry of
-    # allowances and keeping only those allowed, which selects rather than branches
-    # (connected_cluster.md#sec-cost).  Count the allowed symbols of each check.
+    # allowances and keeping only those allowed, which selects rather than branches, since the
+    # processor would often mispredict a branch on whether a symbol is viable.  Count the allowed
+    # symbols of each check.
     allowance_end = allowance_starts[depth]
     branch_check = -1
     fewest = check_starts[-1] + 1
