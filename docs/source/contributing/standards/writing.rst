@@ -23,6 +23,8 @@ Prose style
 * Prefer short sentences with one idea each.
   Split a sentence with stacked clauses, parenthetical asides, or chains of semicolons rather than compressing it.
   Lay out structure, cases, conventions, and steps point by point, as in a list, rather than in a dense paragraph.
+* Phrase each sentence as a fluent technical writer would, in common words and idioms.
+  Rewrite a phrase that is exact but unusual, as ``terms used in senses of their own`` becomes ``terms with specific meanings``.
 * Describe what code does, not how it used to work.
   Mention a rejected approach only where a reader needs it to make a choice or interpret a result.
   Give readers a sense of what happens, and point to where details live rather than repeating or counting them.
@@ -43,6 +45,7 @@ Prose style
 
 * Use the serial (Oxford) comma before the conjunction in a list of three or more items, as in ``X, Y, and Z``.
 * Docstrings use the section format of the Google convention, such as ``Args:`` and ``Returns:``.
+* ``help()`` shows the docstring of a package's ``__init__.py`` as raw text, so write it in plain text: lists marked by hyphens, names and paths in double backticks, and no roles, directives, or tables.
 * Python comments and docstrings use ordinary paragraphs: separate sentences with two spaces and fill lines to the 100-column limit.
 * Keep one prose sentence per physical source line in repository ``.rst`` and ``.md`` files and notebook Markdown cells.
   Put ``First sentence.`` and ``Second sentence.`` on separate source lines; leave code blocks, equations, and table syntax intact.
@@ -58,12 +61,14 @@ Where documentation belongs
 * ``AGENTS.md`` holds how agents behave, such as when they act on their own and which changes need approval, and may remind agents of a rule elsewhere in one sentence that links to it.
   Put anything that people need in a guide or a standard, never only in ``AGENTS.md``.
 * Keep each page focused on one topic or task, and small enough to read whole; split a page that outgrows that.
-  Open each document by saying what it is for.
+  Open each document by saying what it is for, in plain statements of what it holds or does, rather than as answers to "why" questions or in defensive terms, such as "why each answer stays exact".
+  Title each section briefly by what it holds, so that its heading makes sense without context; a subsection's heading may refer to the central concept of its section.
 * Put explanations that span packages in the `library map <../../library_map.rst>`__, exact API behavior in docstrings, and executable workflows in ``examples/``.
   A package's README helps a reader find their way in the package, without repeating its guides.
   An experiment's README says what the experiment does, what it outputs, and how to run it, including a cheap trial run that works.
   It warns only of pitfalls that would make its results wrong, misleading, or irreproducible.
 * Write each statement next to what it describes, and point references from the specific to the general, so that a change stays local.
+  Where code or a test states and enforces a fact, such as the order of a package's import layers, point to it rather than restating it.
   A docstring, comment, or guide explains its object without relying on the code or documents that extend or use that object.
   It may name one of them as an example, but only the library map and the guides to workarounds may list them.
   A hand-written map of code, such as the library map or a README's map of modules, is selective, and no check requires it to be complete.
@@ -73,7 +78,7 @@ Where documentation belongs
   Pages written under ``docs/source/`` are reStructuredText, which Sphinx renders; documents elsewhere, such as package guides and READMEs, are Markdown.
   Code and documents cite a section of a Markdown document by its label, as in ``brouwer_zimmermann.md#sec-completion-tables``.
   The label is an anchor ``<a name="sec-…"></a>`` alone on the line above the section's heading, and a change that cites an unlabeled section adds one.
-  A page under ``docs/source/`` links to the label by a relative link, and a public docstring through the ``:guide:`` role with the path of a document under ``src/qldpc/``, or through the ``:repo:`` role with the path from the repository root of a document outside it.
+  A page under ``docs/source/`` links to the label by a relative link, and a public docstring other than a package's through the ``:guide:`` role with the path of a document under ``src/qldpc/``, or through the ``:repo:`` role with the path from the repository root of a document outside it.
   Markdown links to it by a relative link or a GitHub URL, and comments and other docstrings cite it as in the example above.
   A section of an ``.rst`` document keeps its Sphinx label.
   A docstring cites it with ``:ref:``, and a page under ``docs/source/`` or Markdown by a relative link with the label as fragment, as in ``reviewing.rst#review-rounds``; a page under ``docs/source/`` may also link to a label within itself, as in ```rounds <review-rounds_>`__``.
