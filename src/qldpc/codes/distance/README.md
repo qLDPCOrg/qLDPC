@@ -4,7 +4,7 @@ This directory is the package `qldpc.codes.distance`.
 It computes exact distances of binary codes, counts the logical operators of a given weight in binary CSS codes, and finds light Pauli errors with given syndromes on stabilizer states.
 Users start from the docstring of [`__init__.py`](__init__.py), which names the public function or class for each task; this page helps contributors find their way in the code.
 
-Four guides explain the code, each answering one question:
+Four guides explain the code, each answering the questions below:
 
 - Why does each answer stay exact when the package reduces a problem to searches, chooses a method, or counts by the MacWilliams identity? [problems.md](problems.md)
 - Why are the bounds of the Brouwer-Zimmermann (BZ) search correct? [brouwer_zimmermann.md](brouwer_zimmermann.md)
