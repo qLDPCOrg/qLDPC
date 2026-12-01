@@ -4,17 +4,17 @@ This directory is the package `qldpc.codes.distance`.
 It computes exact distances of binary codes, counts the logical operators of a given weight in binary CSS codes, and finds light Pauli errors with given syndromes on stabilizer states.
 Users start from the docstring of [`__init__.py`](__init__.py), which names the public function or class for each task; this page helps contributors find their way in the code.
 
-Four guides explain the code, each answering the questions below:
+Four guides explain the code:
 
-- Why does each answer stay exact when the package reduces a problem to searches, chooses a method, or counts by the MacWilliams identity? [problems.md](problems.md)
-- Why are the bounds by which Brouwer-Zimmermann (BZ) searches and counts stop and skip words correct, and how do they recognize and count the words that they weigh? [brouwer_zimmermann.md](brouwer_zimmermann.md)
-- How does the code run the BZ searches, why do its heuristics choose as they do, and what must a change keep? [brouwer_zimmermann_code.md](brouwer_zimmermann_code.md)
-- Why is the connected-cluster search exact, and what must a change to it keep? [connected_cluster.md](connected_cluster.md)
+- [problems.md](problems.md): how the package reduces each of its problems to searches, chooses a method for each, and counts by the MacWilliams identity.
+- [brouwer_zimmermann.md](brouwer_zimmermann.md): the Brouwer-Zimmermann (BZ) algorithm, the bounds by which qLDPC's BZ searches and counts stop and skip words, and how they recognize and count the words that they weigh.
+- [brouwer_zimmermann_code.md](brouwer_zimmermann_code.md): how the code runs BZ searches, including their work estimates, heuristics, threads, and coset searches, and what a change must keep.
+- [connected_cluster.md](connected_cluster.md): the connected-cluster search, including its pruning, symmetries, syndrome queries, and threads, and what a change must keep.
 
 To find the code that a section of a guide explains, grep for the section's label, such as `sec-coset-leader-search`.
 
 <a name="sec-grid"></a>
-## The grid
+## Which methods each problem takes, and how they run
 
 The package solves a few problems, each by several methods, on one thread or several.
 The `method` argument of its functions and classes names the method.

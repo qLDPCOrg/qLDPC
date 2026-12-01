@@ -48,9 +48,9 @@ _MODES = {"threads": ("one thread", "threads"), "one thread": ("one thread",)}
 
 
 def _read_grid() -> dict[str, dict[str, str]]:
-    """The table of "The grid" in the README: the cell of each problem and method."""
+    """The table of ``README.md#sec-grid``: the cell of each problem and method."""
     text = (Path(__file__).parent / "README.md").read_text(encoding="utf-8")
-    section = text.split("\n## The grid\n", 1)[1].split("\n## ", 1)[0]
+    section = text.split('<a name="sec-grid"></a>\n', 1)[1].split("\n## ", 1)[0]
     table = section.split("\n| ", 1)[1].split("\n\n", 1)[0]
     rows = [
         [cell.strip(" `") for cell in line.strip("| ").split("|")] for line in table.split("\n")
