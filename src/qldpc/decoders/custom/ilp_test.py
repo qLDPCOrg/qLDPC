@@ -115,6 +115,14 @@ def test_ilp_decoder_without_columns() -> None:
     assert detailed.error.dtype == int
 
 
+def test_ilp_decoder_syndrome_shape() -> None:
+    """A syndrome without one entry per check is rejected, even by a decoder with an erasure bit."""
+    decoder = decoders.custom.ILPDecoder(np.eye(2, dtype=int), add_erasure_bit=True)
+    for syndrome in [[1], [1, 0, 0]]:
+        with pytest.raises(ValueError, match="Expected a syndrome of shape"):
+            decoder.decode(np.array(syndrome))
+
+
 def test_ilp_decoder_near_integral_values() -> None:
     """A mixed integer solver's near-integral values are rounded, not truncated."""
     import cvxpy

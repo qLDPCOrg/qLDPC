@@ -140,6 +140,14 @@ class ILPDecoder(ErrorDecoder):
         """
         import cvxpy
 
+        # a syndrome without one entry per check would otherwise be erased, or rejected with a
+        # message about the solver's result rather than the syndrome's shape
+        if np.shape(syndrome) != (self.matrix.shape[0],):
+            raise ValueError(
+                f"Expected a syndrome of shape ({self.matrix.shape[0]},), but got"
+                f" {np.shape(syndrome)}"
+            )
+
         syndrome_mod_q = np.asarray(syndrome, dtype=int) % self.modulus
 
         # solve the program with cvxpy, except for a matrix without columns: that program has no
