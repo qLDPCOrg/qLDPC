@@ -23,11 +23,12 @@ Prose style
 * Prefer short sentences with one idea each.
   Split a sentence with stacked clauses, parenthetical asides, or chains of semicolons rather than compressing it.
   Lay out structure, cases, conventions, and steps point by point, as in a list, rather than in a dense paragraph.
-* Phrase each sentence as a fluent technical writer would, in common words and idioms alongside the standard terms of the subject.
+* Phrase each sentence as a fluent technical writer would, in common words and idioms, keeping the standard terms of the subject.
   Rewrite a phrase that is exact but unusual: write ``terms with specific meanings``, not ``terms used in senses of their own``.
 * Describe what code does, not how it used to work.
   Mention a rejected approach only where a reader needs it to make a choice or interpret a result.
-  Give readers a sense of what happens, and point to where details live rather than repeating or counting them, as a package's README points to the ``_layering_test.py`` that lists its import layers rather than listing them again.
+  Give readers a sense of what happens, and point to where details live rather than repeating or counting them.
+  For example, a package's README points to the package's ``_layering_test.py`` for its import layers instead of listing them.
   Enumerate cases, options, or modules only when readers can use the enumeration, whether it is a list or prose.
   Check that what prose states or implies matches what the code does, and update the prose when the code changes.
 * In substantial scientific exposition, introduce a problem and explain why it matters before describing implementation details, and include background only where it helps intended readers.
@@ -46,8 +47,9 @@ Prose style
 * Use the serial (Oxford) comma before the conjunction in a list of three or more items, as in ``X, Y, and Z``.
 * Docstrings use the section format of the Google convention, such as ``Args:`` and ``Returns:``.
 * Python comments and docstrings use ordinary paragraphs: separate sentences with two spaces and fill lines to the 100-column limit.
-* Write the docstring of a package's ``__init__.py`` in plain text, since readers often first meet a package through ``help()``, which shows that docstring unrendered.
-  Mark lists with hyphens, put names and paths in double backticks, write URLs out, and use no roles, directives, tables, or link markup.
+* Write the docstring of a package's ``__init__.py`` in plain text.
+  Readers often first meet a package through ``help()``, which shows that docstring unrendered.
+  Mark lists with hyphens, put names and paths in double backticks, write URLs in full, and use no roles, directives, tables, or link markup.
 * Keep one prose sentence per physical source line in repository ``.rst`` and ``.md`` files and notebook Markdown cells.
   Put ``First sentence.`` and ``Second sentence.`` on separate source lines; leave code blocks, equations, and table syntax intact.
   For a pull request description, use the paragraph formatting in the `pull request standard <pull_requests.rst>`__ instead.
@@ -61,11 +63,12 @@ Where documentation belongs
   In guides, which explain how qLDPC works and how to make a change, link to the relevant standard rather than restating its rules.
 * ``AGENTS.md`` holds how agents behave, such as when they act on their own and which changes need approval, and may remind agents of a rule elsewhere in one sentence that links to it.
   Put anything that people need in a guide or a standard, never only in ``AGENTS.md``.
-* Keep each page focused on one topic or task, and small enough to read whole; split a page that outgrows that.
-  Open each document by saying what it is for, in plain statements of what it holds or does.
-  Introduce each section the same way, not as the answer to a question or a rebuttal of a doubt that the reader may not have: write ``proves that the search finds exact minimum weights``, not ``explains why each answer stays exact``.
-  Give each section a short heading that says what the section holds and makes sense to a reader who knows only the document's title and the headings above it, as in a table of contents.
-  A subsection's heading may use the central concept of its section.
+* Keep each page focused on one topic or task, and small enough to read whole; split a page that grows beyond that.
+* Open each document by saying plainly what it is for: what it holds or what it helps a reader do.
+  Where a section opens by saying what it holds, say it the same plain way.
+  Do not frame a document or section as the answer to a question that the reader may not have asked, or as a defense against an objection that they may not have raised: write ``proves that the search finds exact minimum weights``, not ``explains why each answer stays exact``.
+  Give each section a short heading that says what the section holds.
+  A heading makes sense to a reader who knows only the document's title and the headings of the sections that contain it, as in a table of contents.
 * Put explanations that span packages in the `library map <../../library_map.rst>`__, exact API behavior in docstrings, and executable workflows in ``examples/``.
   A package's README helps a reader find their way in the package, without repeating its guides.
   An experiment's README says what the experiment does, what it outputs, and how to run it, including a cheap trial run that works.
@@ -81,10 +84,12 @@ Where documentation belongs
   Code and documents cite a section of a Markdown document by its label, as in ``brouwer_zimmermann.md#sec-completion-tables``.
   The label is an anchor ``<a name="sec-…"></a>`` alone on the line above the section's heading, and a change that cites an unlabeled section adds one.
   A page under ``docs/source/`` links to the label by a relative link.
-  A public docstring other than a package's links to it through the ``:guide:`` role with the path of a document under ``src/qldpc/``, or through the ``:repo:`` role with the path from the repository root of a document outside it.
-  Markdown links to it by a relative link or a GitHub URL, and comments and other docstrings cite it as in the example above.
+  A public docstring other than a package's links to it through the ``:guide:`` role with the path of a document under ``src/qldpc/``, or, for a document outside ``src/qldpc/``, through the ``:repo:`` role with its path from the repository root.
+  Markdown links to it by a relative link or a GitHub URL, a package's docstring by its GitHub URL, and comments and other docstrings cite it as in the example above.
   A section of an ``.rst`` document keeps its Sphinx label.
-  A docstring other than a package's cites it with ``:ref:``, a package's docstring by its URL on Read the Docs, and a page under ``docs/source/`` or Markdown by a relative link with the label as fragment, as in ``reviewing.rst#review-rounds``; a page under ``docs/source/`` may also link to a label within itself, as in ```rounds <review-rounds_>`__``.
+  A docstring cites it with ``:ref:``, but a package's docstring gives the section's URL on Read the Docs.
+  A page under ``docs/source/`` or Markdown links to it by a relative link with the label as fragment, as in ``reviewing.rst#review-rounds``.
+  A page under ``docs/source/`` may also link to a label within itself, as in ```rounds <review-rounds_>`__``.
 * Pages under ``docs/source/`` use no roles or directives that only Sphinx knows, apart from ``toctree``, ``currentmodule``, and directives that document code, such as ``autofunction``, so that GitHub renders them too.
   They link to the site's pages and to the repository's files and directories by anonymous relative links, as in ```library map <library_map.rst>`__``.
   They name a Python object by its shortest public path in single backticks, as in ```qldpc.codes.CSSCode```, or after ``.. currentmodule::`` by its path in that module.
