@@ -447,6 +447,19 @@ def test_code_compiled_in_different_processes_has_distinct_names(fork: bool) -> 
     assert first and second and not first & second
 
 
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_compiled_versions_are_used_in_forked_processes_but_not_in_fresh_ones() -> None:
+    """A process forked after the switch to compiled versions uses them, and a fresh one does not.
+
+    So ``compile_search_setup`` reaches the workers of a pool that forks them after the call, but
+    not those of a pool that spawns them.
+    """
+    environment = {"NUMBA_DISABLE_JIT": "0"}
+    child_output = run_python(_SWITCH_THEN_PRINT_IN_FORKED_CHILD, env=environment)
+    assert child_output.strip() == "CPUDispatcher"
+    assert run_python(_PRINT_TYPE_OF_ON_REQUEST_FUNCTION, env=environment).strip() == "function"
+
+
 # TEMPORARY until numba fixes numba/numba#11016: see numba_workarounds.md#sec-name-clashes.
 def test_compiled_code_is_not_cached_without_the_workaround_for_a_numba_bug(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -732,6 +745,23 @@ if os.fork() == 0:
     os._exit(0)
 assert os.wait()[1] == 0
 print_names()
+"""
+
+# Programs that print the type of a compiled-on-request function: in a fresh interpreter, and in a
+# process forked after the switch to compiled versions.
+_PRINT_TYPE_OF_ON_REQUEST_FUNCTION = """
+from qldpc.codes.distance._information_sets import basis_families
+print(type(basis_families.prune_family).__name__)
+"""
+_SWITCH_THEN_PRINT_IN_FORKED_CHILD = """
+import os
+from qldpc import _compilation
+from qldpc.codes.distance._information_sets import basis_families
+_compilation.set_on_request_functions_compiled(True)
+if os.fork() == 0:
+    print(type(basis_families.prune_family).__name__, flush=True)
+    os._exit(0)
+assert os.wait()[1] == 0
 """
 
 

@@ -83,8 +83,8 @@ If ``"auto"`` is slow:
   ``"brouwer_zimmermann"`` to such a search.
 
 Searches of coset leaders take a :data:`~qldpc.codes.distance.CosetMethod`, and counts of logical
-operators a :data:`~qldpc.codes.distance.LogicalCountMethod`.  The Brouwer-Zimmermann and
-connected-cluster methods run on several threads (see ``help(qldpc)``).
+operators a :data:`~qldpc.codes.distance.LogicalCountMethod`.  The costly parts of
+Brouwer-Zimmermann and connected-cluster searches run on several threads (see ``help(qldpc)``).
 """
 
 

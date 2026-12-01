@@ -13,12 +13,13 @@ matrices, and a single vector is one row.  A Pauli string on ``n`` qubits is a r
 ``LogicalCountMethod`` in counts.  Each type lists only the methods of its problem, and its
 ``"auto"`` chooses one of them.
 
-Brouwer-Zimmermann and connected-cluster distance searches, and batches of coset queries, run on
-several threads, and the compiled code of searches is cached on disk (see ``help(qldpc)``).
-Programs that count the logical operators of very many similar codes can call
-``compile_search_setup`` first, so that each count runs faster.
+The costly parts of Brouwer-Zimmermann and connected-cluster distance searches, and of the batch
+queries of ``CosetLeaderSearch``, run on several threads, and the compiled code of searches is
+cached on disk (see ``help(qldpc)``).  Programs that count the logical operators of very many
+similar codes can call ``compile_search_setup`` first, so that each count runs faster.
 
-Contributors: see README.md in this package's directory, which maps its modules.
+Contributors: see https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/codes/distance/README.md,
+which maps the package's modules.
 """
 
 from typing import TYPE_CHECKING
