@@ -178,12 +178,15 @@ def test_single_ppm_decoding_corrects_errors(pytestconfig: pytest.Config) -> Non
     from qldpc.experimental.surgery import build_gadget
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
 
+    # Sample a noisy X̄ measurement of the Steane code.
     code = codes.SteaneCode()
     logical = np.asarray(code.get_logical_ops(Pauli.X)[0], dtype=np.uint8)
     gadget = build_gadget(code, logical, basis=Pauli.X)
     circuit = build_single_ppm_circuit(gadget, rounds=3, noise_model=DepolarizingNoiseModel(1e-3))
     sampler = circuit.compile_detector_sampler(seed=pytestconfig.getoption("randomly_seed"))
     detectors, observables = sampler.sample(2000, separate_observables=True)
+
+    # Compare the logical error rates with and without decoding.
     decoder = decoders.bp_osd().build_observable_decoder(circuit.detector_error_model())
     assert isinstance(decoder, decoders.BatchObservableDecoder)
     predictions = np.asarray(decoder.decode_observables_batch(detectors))
@@ -201,6 +204,7 @@ def test_stitch_intercode_both_bases_commute_and_singletons_excluded(basis: Paul
     from qldpc.experimental.surgery.circuit import _stitch_intercode
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Stitch two Steane codes along the same logical.
     GF2 = galois.GF2
     code = codes.SteaneCode()
     if basis is Pauli.X:
@@ -211,11 +215,14 @@ def test_stitch_intercode_both_bases_commute_and_singletons_excluded(basis: Paul
     g_r = build_gadget(codes.SteaneCode(), x, basis=basis)
     bridge = build_bridge(g_l, g_r)
     merged = _stitch_intercode(g_l, g_r, bridge)
+
+    # The merged checks commute, and the merged code has dimension k_l + k_r - 1.
     HX = np.asarray(merged.matrix_x).astype(np.int_)
     HZ = np.asarray(merged.matrix_z).astype(np.int_)
     product = (HX @ HZ.T) % 2
     assert np.array_equal(product, np.zeros_like(product))
     assert merged.dimension == 2 * code.dimension - 1
+
     # The joint stabilizer (x_l, x_r, 0, ...) is in the rowspan of the check matrix that contains it
     # (HX for basis=X, HZ for Z), whereas the singletons (x_l, 0, ...) and (0, x_r, ...) are not.
     H_joint = HX if basis is Pauli.X else HZ
@@ -270,6 +277,7 @@ def test_stitch_intracode_both_bases_commute(basis: PauliXZ) -> None:
         build_gadget,
     )
 
+    # Stitch a Webster code along two distinct logicals.
     data = load_webster_seed_set(0)
     code = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
     if basis is Pauli.X:
@@ -284,6 +292,8 @@ def test_stitch_intracode_both_bases_commute(basis: PauliXZ) -> None:
     g_r = build_gadget(code, x2, basis=basis)
     bridge = build_bridge(g_l, g_r)
     merged = _stitch_intracode(g_l, g_r, bridge)
+
+    # The merged checks commute, and the merged code has one logical qubit fewer.
     HX = np.asarray(merged.matrix_x).astype(np.int_)
     HZ = np.asarray(merged.matrix_z).astype(np.int_)
     product = (HX @ HZ.T) % 2
@@ -371,6 +381,7 @@ def test_joint_xx_in_stabilizer_on_webster_intracode(code_index: int) -> None:
         build_gadget,
     )
 
+    # Stitch a Webster code along two distinct X-logicals.
     GF2 = galois.GF2
     data = load_webster_seed_set(code_index)
     code = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
@@ -380,6 +391,8 @@ def test_joint_xx_in_stabilizer_on_webster_intracode(code_index: int) -> None:
     g_r = build_gadget(code, x2, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
     merged = _stitch_intracode(g_l, g_r, bridge)
+
+    # The joint operator X̄_1 X̄_2 lies in the row space of the merged H_X.
     HX = np.asarray(merged.matrix_x).astype(np.int_)
     joint = np.zeros(HX.shape[1], dtype=np.int_)
     n = code.num_qudits
@@ -399,6 +412,7 @@ def test_build_joint_ppm_circuit_intracode_noiseless_observables_zero() -> None:
         build_gadget,
     )
 
+    # Bridge two distinct X-logicals of a Webster code.
     data = load_webster_seed_set(0)
     code = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
     x1 = _webster_x_bar_operator(data, "X_bar_1")
@@ -406,6 +420,8 @@ def test_build_joint_ppm_circuit_intracode_noiseless_observables_zero() -> None:
     g_l = build_gadget(code, x1, basis=Pauli.X)
     g_r = build_gadget(code, x2, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
+
+    # Without noise, the joint PPM circuit fires no detector and flips no observable.
     circuit, _ = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=2)
     sampler = circuit.compile_detector_sampler()
     dets, obs = sampler.sample(8, separate_observables=True)
@@ -431,10 +447,13 @@ def test_single_ppm_data_init_zero_random_outcome(pytestconfig: pytest.Config) -
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Measure X̄ of the Steane code on logical |0⟩, without noise.
     code = codes.SteaneCode()
     x = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
     g = build_gadget(code, x, basis=Pauli.X)
     circuit = build_single_ppm_circuit(g, rounds=3, noise_model=None, data_init="0")
+
+    # The observables are random but agree, and no detector fires.
     sampler = circuit.compile_detector_sampler(seed=pytestconfig.getoption("randomly_seed"))
     detectors, observables = sampler.sample(shots=4000, separate_observables=True)
     obs0, obs1 = observables[:, 0], observables[:, 1]
@@ -444,6 +463,8 @@ def test_single_ppm_data_init_zero_random_outcome(pytestconfig: pytest.Config) -
     assert 0.40 < rate1 < 0.60, f"obs1 flip rate {rate1:.2%} not in (40%, 60%)"
     assert agree == 1.0, f"obs0 vs obs1 disagree on {int((1 - agree) * 4000)} of 4000 shots"
     assert not detectors.any(), "complementary-basis init must not create random detectors"
+
+    # Random observables have no detector error model.
     with pytest.raises(ValueError, match="non-deterministic observables"):
         circuit.detector_error_model()
 
@@ -495,6 +516,7 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Measure Z̄ ⊗ Z̄ on |0⟩ of one Steane code and |+⟩ of another, without noise.
     seed = pytestconfig.getoption("randomly_seed")
     c1, c2 = codes.SteaneCode(), codes.SteaneCode()
     z1 = np.asarray(c1.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
@@ -511,6 +533,8 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
         noise_model=None,
         data_init="0" * n + "+" * n,
     )
+
+    # No detector fires, and the observables are random.
     detectors, _ = circuit.compile_detector_sampler(seed=seed).sample(
         shots=100,
         separate_observables=True,
@@ -518,6 +542,8 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
     assert not detectors.any(), "superposition init must not create random detectors"
     with pytest.raises(ValueError, match="non-deterministic observables"):
         circuit.detector_error_model()
+
+    # Read the observables from the measurement records.
     sampler = circuit.compile_sampler(seed=seed)
     raw = sampler.sample(shots=1000).astype(np.uint8)
     n_meas = raw.shape[1]
@@ -528,6 +554,8 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
         meas_idx = [n_meas + off for off in offsets]
         cols.append(np.bitwise_xor.reduce(raw[:, meas_idx], axis=1))
     obs = np.stack(cols, axis=1)
+
+    # The observables are random and agree on every shot.
     rate0 = float(obs[:, 0].mean())
     rate1 = float(obs[:, 1].mean())
     agree = float((obs[:, 0] == obs[:, 1]).mean())
@@ -542,6 +570,7 @@ def test_joint_ppm_data_init_tuple_per_qubit_entry() -> None:
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Bridge the Z-logicals of two Steane codes.
     c1, c2 = codes.SteaneCode(), codes.SteaneCode()
     z1 = np.asarray(c1.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     z2 = np.asarray(c2.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
@@ -549,6 +578,8 @@ def test_joint_ppm_data_init_tuple_per_qubit_entry() -> None:
     g2 = build_gadget(c2, z2, basis=Pauli.Z)
     bridge = build_bridge(g1, g2)
     n = c1.num_qudits
+
+    # A tuple of a per-qubit and a broadcast specification matches the equivalent string.
     spec_l = "0011010"
     spec_r = "+"
     c_tuple, _ = build_joint_ppm_circuit(
@@ -1001,6 +1032,7 @@ def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0:
     )
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Measure Z̄_0 of the BBCode after preparing the logical state.
     xs, ys = sympy.symbols("x y")
     code = codes.BBCode({xs: 3, ys: 6}, xs**3 + ys + ys**2, ys**3 + xs + xs**2)
     z_bar = np.asarray(code.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
@@ -1012,6 +1044,8 @@ def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0:
         noise_model=None,
         data_init=logical_state_init(code, state, log_idx=0),
     )
+
+    # Observable 0 reads the prepared state on every shot.
     raw = circuit.compile_sampler().sample(shots=200).astype(np.uint8)
     n_meas = raw.shape[1]
     obs0_recs = []
@@ -1047,6 +1081,7 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
     )
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Measure Z̄ of the Steane code after preparing the logical state.
     code = codes.SteaneCode()
     z_bar = np.asarray(code.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     g = build_gadget(code, z_bar, basis=Pauli.Z)
@@ -1056,6 +1091,8 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
         noise_model=None,
         data_init=logical_state_init(code, state, log_idx=0),
     )
+
+    # Observable 0 reads the prepared state on every shot.
     raw = circuit.compile_sampler().sample(shots=200).astype(np.uint8)
     n_meas = raw.shape[1]
     obs0_recs = []

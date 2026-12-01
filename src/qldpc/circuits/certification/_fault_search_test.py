@@ -822,24 +822,27 @@ def test_listing_on_threads_checks_the_faults_of_one_thread(
         assert {"another pass on a thread", "paused within a pass"} <= events
     assert ("listed alone" in events) == (split_probes == 1)
 
-    # The classes of every nonzero flag of four bits, of one member each, make 35 class codewords
-    # of fault weight three, seven of them of the first root.  Check each fault on its own, and stop
-    # at the tenth, a class codeword of the second root, so that the calling thread closes the
-    # listing while threads list.  They cannot finish: the 25 class codewords after it are batches
-    # of their own, more than the at most eight batches that the threads may hold while the calling
-    # thread takes no more (see ``iterate_in_order``).
+    # List the classes of every nonzero flag of four bits, of one member each, which make 35 class
+    # codewords of fault weight three, seven of them of the first root.
     flags = list(range(1, 16))
     errors = [0b1111111 << (7 * jj) for jj in range(15)]
     args = (flags, [1 << jj for jj in range(15)], errors, 105, False, 15, 0)
     listers = [_fault_search.FaultLister(*args), _fault_search.FaultLister(*args, num_threads)]
     checked = check_listing(listers, 3, ())
     assert len(checked) == 35
+
+    # Check each fault on its own, and stop at the tenth, a class codeword of the second root, so
+    # that the calling thread closes the listing while threads list.  They cannot finish: the 25
+    # class codewords after it are batches of their own, more than the at most eight batches that
+    # the threads may hold while the calling thread takes no more (see ``iterate_in_order``).
     monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
     monkeypatch.setattr(_fault_search, "_BATCH_SIZE", 1)
     events.clear()
     pair = [_fault_search.FaultLister(*args), _fault_search.FaultLister(*args, num_threads)]
     assert len(check_listing(pair, 3, {checked[9]}, same_work=False)) == 10
     assert "closed while threads list" in events
+
+    # Each call on a thread saw read-only class rows and did at most about one probe of work.
     assert thread_calls == [(False, True)] * len(thread_calls)
 
 

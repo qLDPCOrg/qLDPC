@@ -665,6 +665,7 @@ def test_stepped_searches_advance_one_unfinished_search_at_a_time_in_turn(
         return advance(search)
 
     monkeypatch.setattr(bz._SectorSearch, "advance", recording_advance)
+
     # This code has distance 5, as the connected-cluster method finds.  Setup builds overlapping
     # families and does not partition, so that one sector's search finishes while the other's goes
     # on, and the turns skip it.
@@ -674,6 +675,8 @@ def test_stepped_searches_advance_one_unfinished_search_at_a_time_in_turn(
     search = bz.BrouwerZimmermannSearch(sectors, cutoff=0)
     num_searches = len(prepared)
     assert num_searches == 2 and not search.finished
+
+    # Advance the search until it finishes, and check its best weights.
     lightest_rows = [basis[np.any(labels, axis=1)].sum(axis=1).min() for basis, labels in sectors]
     assert search.best <= min(lightest_rows)
     bests = [search.best]
@@ -1764,6 +1767,7 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
     It checks "Keep the scans of a layer splittable across threads" of
     ``brouwer_zimmermann_code.md#sec-requirements``.
     """
+    # Build the work items of layer four of the X sector of a bivariate bicycle code.
     code = qldpc.codes.BBCode({x: 12, y: 3}, 1 + x + x**4 * y, 1 + y + x**2)
     sector = get_sector(code, Pauli.X)
     dimension, weight = 38, 4
@@ -1790,6 +1794,7 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
     witness_index = item_rows.index(witness_item)
     prepared.clear()
 
+    # On threads, hold the ranges after the witness until the stop event, and record their scans.
     tune(num_threads=num_threads)
     gated = False
     ranges: list[tuple[int, int, int]] = []
@@ -1829,6 +1834,8 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
         run_work_items(num_items, threads, gated_start, **kwargs)
 
     monkeypatch.setattr(bz._threads, "run_work_items", gated_run)
+
+    # Search on threads, gating the ranges of layer four.
     search = bz.BrouwerZimmermannSearch(
         [sector], cutoff=cutoff, get_automorphisms=code._get_permutation_automorphisms
     )
@@ -1838,6 +1845,8 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
         gated = bounds[1] == 4
         ranges.clear()
         search.advance()
+
+    # Check that the stop within layer four left the bounds as before the layer.
     assert 8 <= search.best <= cutoff
     assert sector_search.uses_automorphism_family and bounds[1] == 4
     assert (sector_search.lower_bound, sector_search.next_weight) == bounds

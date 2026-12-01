@@ -236,6 +236,8 @@ def get_overlapping_family(
                 break
         if duplicate:
             continue
+
+        # Add the set, growing the arrays when they are full, and update the load of each column.
         if num_sets == capacity:
             capacity = min(2 * capacity, max_sets)
             generators = _copy_with_capacity(generators, capacity)

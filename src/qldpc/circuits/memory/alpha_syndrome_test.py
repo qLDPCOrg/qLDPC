@@ -96,6 +96,8 @@ def test_alpha_syndrome_qldpc_decoder() -> None:
 
 def test_alpha_reproducibility_and_tree_edges() -> None:
     """Seeded searches are reproducible and cover the empty-search tree edges."""
+    # Check the number of iterations per step, the reproducibility of seeded searches, and verbose
+    # scheduling.
     with pytest.warns(UserWarning, match="no fresh rollout"):
         circuits.AlphaSyndrome(circuits.DepolarizingNoiseModel(0.001), iters_per_step=1)
     with pytest.raises(ValueError, match="iters_per_step"):
@@ -121,6 +123,8 @@ def test_alpha_reproducibility_and_tree_edges() -> None:
     )
     verbose._build_schedule(code, Pauli.X)
 
+    # Cover a tree state and an evaluation circuit with no gates, and scheduling from a root that
+    # has used up its iterations.
     code = codes.SteaneCode()
     strategy = circuits.AlphaSyndrome(
         circuits.DepolarizingNoiseModel(0.001), iters_per_step=2, verbose=False
@@ -138,6 +142,8 @@ def test_alpha_reproducibility_and_tree_edges() -> None:
         step=0,
         evaluation_data=(stim.Circuit(), 0, 0),
     )
+
+    # A node's best child is a child with no visits, if it has one.
     child = _TreeNode(_TreeState.head(gates))
     child.expand()
     assert child.best_child(1).value == 0

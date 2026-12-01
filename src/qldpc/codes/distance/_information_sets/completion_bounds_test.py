@@ -366,6 +366,7 @@ def test_estimates_need_enough_affordable_samples(monkeypatch: pytest.MonkeyPatc
     rows = pack_bits(np.eye(6, dtype=np.uint8))
     num_samples = DEFAULT_TUNING.completion_bound_samples
     assert cb._estimate_skipped_share(rows, 2, 4, 8, 6, DEFAULT_TUNING) == (1.0, num_samples)
+
     # The tuning sets the number of samples, the fewest that suffice, and the budget.
     fewer = dataclasses.replace(DEFAULT_TUNING, completion_bound_samples=100)
     assert cb._estimate_skipped_share(rows, 2, 4, 8, 6, fewer) == (1.0, 100)
@@ -373,6 +374,7 @@ def test_estimates_need_enough_affordable_samples(monkeypatch: pytest.MonkeyPatc
     assert cb._estimate_skipped_share(rows, 2, 4, 8, 6, too_few) == (0.0, 0)
     no_budget = dataclasses.replace(DEFAULT_TUNING, completion_bound_sampling_work=0)
     assert cb._estimate_skipped_share(rows, 2, 4, 8, 6, no_budget) == (0.0, 0)
+
     # The budget bounds the samples drawn, not only those bounded, so without a budget, even the
     # most samples that a tuning allows draw no random supports.
     most = dataclasses.replace(no_budget, completion_bound_samples=MAX_SAMPLES)

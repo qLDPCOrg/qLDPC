@@ -24,6 +24,7 @@ def test_ring() -> None:
     """Construct, invert, and evaluate members of group algebras."""
     group: abstract.Group
 
+    # the zero and one of a group algebra of the trivial group
     group = abstract.TrivialGroup()
     ring = abstract.GroupRing(group, field=3)
     zero = ring.zero
@@ -34,10 +35,13 @@ def test_ring() -> None:
     assert group.identity * one == one * group.identity == one**2 == one
     assert np.array_equal(zero.lift(), np.array(0, ndmin=2))
     assert np.array_equal(one.lift(), np.array(1, ndmin=2))
+
+    # the ring names its field, and is commutative and semisimple
     assert "GF(3)" in str(ring)
     assert ring.is_commutative
     assert ring.is_semisimple
 
+    # powers must be nonnegative integers
     with pytest.raises(ValueError, match="integer power >= 0"):
         one ** (-1)
 

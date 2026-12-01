@@ -265,6 +265,7 @@ def test_every_field_reaches_the_code_that_reads_it(monkeypatch: pytest.MonkeyPa
     ``max_distance_sparsifying_rounds`` and ``sparsifying_rounds_without_improvement`` reach
     ``get_sparser_rows``.
     """
+    # Record the named arguments of each reader that this test follows.
     seen: dict[str, list[Any]] = collections.defaultdict(list)
 
     def record(owner: Any, name: str, *parameters: str, prefix: str = "") -> None:
@@ -297,6 +298,8 @@ def test_every_field_reaches_the_code_that_reads_it(monkeypatch: pytest.MonkeyPa
     record(distances, "get_sparser_rows", "max_rounds", "rounds_without_improvement")
     record(distances, "is_cheap_to_enumerate", "tuning", prefix="auto ")
     record(distances, "search_by_cost", "tuning", prefix="auto ")
+
+    # Record the batch size, threads, and tuning of each prepared sector search.
     original_prepare = bz._prepare_sector_search
 
     def prepare(*args: Any, **kwargs: Any) -> Any:
@@ -307,6 +310,7 @@ def test_every_field_reaches_the_code_that_reads_it(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(bz, "_prepare_sector_search", prepare)
 
+    # Run the searches and counts under a tuning that changes each field that this test follows.
     code = get_random_css_code(np.random.default_rng(2), 24, 8, 8)
     bb_code = codes.BBCode({x: 6, y: 6}, x**3 + y + y**2, y**3 + x + x**2)
     with _tuning.use_tuning(
@@ -345,6 +349,7 @@ def test_every_field_reaches_the_code_that_reads_it(monkeypatch: pytest.MonkeyPa
         # choices of completion tables.
         bz.get_distance_brouwer_zimmermann([get_sector(bb_code, Pauli.X)], cutoff=0)
 
+    # Check that each reader received the values of the tuning.
     expected = {
         "random_column_orders": {5},
         "overlapping tuning": {tuning},

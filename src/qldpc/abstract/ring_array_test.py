@@ -266,6 +266,7 @@ def test_build_edge_cases() -> None:
 
 def test_matmul_fallbacks() -> None:
     """Numpy multiplies RingArrays given keyword arguments, or with an unknown ring."""
+    # a product is written into an output given by keyword
     ring = abstract.GroupRing(abstract.CyclicGroup(7), field=4)
     matrix = abstract.RingArray.build(np.eye(4, dtype=int), ring)
     expected = np.asarray(matrix) @ np.asarray(matrix)
@@ -274,6 +275,8 @@ def test_matmul_fallbacks() -> None:
     assert type(product) is abstract.RingArray and product.ring is ring
     assert np.shares_memory(product, output)
     assert np.array_equal(product, expected)
+
+    # a RingArray without a base ring multiplies its entries, and holds the entries set in it
     unknown_ring = np.asarray(matrix).view(abstract.RingArray)
     assert np.array_equal(unknown_ring @ unknown_ring, expected)
     unknown_ring[0, 0] = matrix[0, 1]
@@ -414,7 +417,7 @@ def test_entries_of_ring_arrays() -> None:
     assert np.array_equal(matrix, before)
     assert type(matrix.real) is abstract.RingArray and np.array_equal(matrix.real, matrix)
 
-    # empty sums and products are ring members, also when written into an output
+    # empty sums and products written into an output are ring members
     empty = abstract.RingArray.build(np.zeros((2, 0), dtype=int), ring)
     zeros = abstract.RingArray.build(np.zeros((2, 2), dtype=int), ring)
     output = abstract.RingArray.build(np.ones((2, 2), dtype=int), ring)
@@ -427,9 +430,12 @@ def test_entries_of_ring_arrays() -> None:
     result = np.sum(empty, axis=1, out=plain)
     assert type(result) is abstract.RingArray and result.ring is ring
     assert np.shares_memory(result, plain) and all(entry == ring.zero for entry in plain)
+
     # a field array as an output raises an error from galois
     with pytest.raises(TypeError):
         np.sum(empty, axis=1, out=ring.field([1, 1]))
+
+    # empty sums, products, and reductions without an output are ring members, too
     assert np.sum(empty) == ring.zero
     assert np.prod(empty) == ring.one
     assert np.trace(empty[:, :0]) == ring.zero
@@ -437,6 +443,8 @@ def test_entries_of_ring_arrays() -> None:
     assert np.einsum("i,i", empty[0], empty[0]) == np.nansum(empty) == ring.zero
     assert np.nanprod(empty) == ring.one
     assert np.sum(empty, dtype=int) == np.add.reduce(empty[0], dtype=int) == ring.zero
+
+    # count_nonzero counts the nonzero ring members
     assert np.count_nonzero(matrix) == 2
 
     # functions that return several arrays return RingArrays

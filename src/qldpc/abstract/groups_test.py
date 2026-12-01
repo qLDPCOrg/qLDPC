@@ -448,6 +448,7 @@ def test_member_order() -> None:
 
 def test_group_product() -> None:
     """Direct product of groups."""
+    # the product of a cyclic group of order 2 with itself, built in several ways
     cycle = abstract.CyclicGroup(2)
     identity, shift = cycle.generate()
     table = [
@@ -463,6 +464,8 @@ def test_group_product() -> None:
     assert np.array_equal(table, abstract.Group.from_table(table).table)
     assert abstract.Group.product(cycle, repeat=2).equiv(group)
     assert (cycle**2).equiv(group)
+
+    # a product needs a positive power and at least one factor
     with pytest.raises(ValueError, match="positive power"):
         cycle**0
     with pytest.raises(ValueError, match="at least one factor"):
@@ -838,12 +841,15 @@ def test_PGL(dimension: int, field: int, linear_rep: bool | None) -> None:
     ``GL`` is trivial only for ``q == 2``, as in ``PGL(2, 2)`` and ``PGL(3, 2)``), and otherwise the
     representation by conjugation (as in ``PGL(2, 3)``).
     """
+    # the group has one member for each matrix of iter_mats
     group = abstract.PGL(dimension, field, linear_rep=linear_rep)
     order_GL = np.prod([field**dimension - field**jj for jj in range(dimension)])
     order = order_GL // (field - 1)
     mats = tuple(abstract.PGL.iter_mats(dimension, field))
     assert group.order == len(mats) == order
     assert all(mat.shape == (dimension, dimension) for mat in mats)
+
+    # the lift is a homomorphism that sends generators to the transposes of their matrices
     assert_lift_is_homomorphism(group)
     assert_lift_dim(group, dimension, linear_rep, has_linear_rep=field == 2)
     uses_linear_rep = field == 2 if linear_rep is None else linear_rep
@@ -851,6 +857,8 @@ def test_PGL(dimension: int, field: int, linear_rep: bool | None) -> None:
         abstract.GL.get_generating_mats if uses_linear_rep else abstract.PGL.get_generating_mats
     )
     assert_lifts_generating_mats(group, get_mats(dimension, field))
+
+    # iter_mats yields the first matrix of each orbit under scalar multiplication
     assert_orbit_representatives(mats, [scalar for scalar in group.field.elements if scalar])
 
 

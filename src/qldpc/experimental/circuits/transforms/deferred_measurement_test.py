@@ -68,13 +68,18 @@ def _assert_same_errors(
     models.  The detectors of both circuits must also have the same coordinates.  Returns the number
     of detectors on deterministic parities.
     """
+    # compare detector coordinates, and append checks of the final state to both circuits
     assert rewritten.get_detector_coordinates() == circuit.get_detector_coordinates()
     checks = _get_final_state_checks(circuit, keep_measured=keep_measured)
     circuit, rewritten = circuit + checks, rewritten + checks
     assert rewritten.num_measurements == circuit.num_measurements
+
+    # both circuits must have the same deterministic parities of records
     parities = _get_deterministic_parities(circuit)
     both = np.vstack([parities, _get_deterministic_parities(rewritten)]).view(galois.GF2)
     assert np.linalg.matrix_rank(both) == np.linalg.matrix_rank(parities) == len(parities)
+
+    # put detectors on these parities, and compare the errors and noiseless signs of the circuits
     detectors = stim.Circuit()
     for parity in parities:
         records = np.flatnonzero(parity) - circuit.num_measurements
@@ -93,6 +98,7 @@ def _get_final_state_checks(circuit: stim.Circuit, *, keep_measured: bool) -> st
     Unless keep_measured is True, the stabilizers are restricted to qubits that the circuit never
     measures.
     """
+    # find the qubits that the circuit measures
     noiseless = circuit.without_noise()
     measured = sorted(
         {
@@ -103,6 +109,8 @@ def _get_final_state_checks(circuit: stim.Circuit, *, keep_measured: bool) -> st
             if not target.is_combiner
         }
     )
+
+    # get the stabilizers of the final state as the rows of a binary symplectic matrix
     simulator = stim.TableauSimulator()
     simulator.set_num_qubits(circuit.num_qubits)
     simulator.do_circuit(noiseless)
@@ -114,6 +122,8 @@ def _get_final_state_checks(circuit: stim.Circuit, *, keep_measured: bool) -> st
     if measured and not keep_measured:  # keep products of stabilizers trivial on measured qubits
         columns = measured + [qubit + num_qubits for qubit in measured]
         matrix = galois.GF2(matrix[:, columns].T).null_space() @ matrix
+
+    # measure each stabilizer
     checks = stim.Circuit()
     for row in matrix:
         pauli = stim.PauliString.from_numpy(

@@ -207,6 +207,7 @@ def test_plans_follow_their_definition(pytestconfig: pytest.Config) -> None:
             range(num_rows), binomials_choices, (False, True)
         ):
             for last_layer, limit in itertools.product(range(first_layer, num_rows), limits):
+                # Find the stopping step and the work of the plan from their definitions.
                 steps = [
                     (layer, count)
                     for layer in range(first_layer, last_layer + 1)
@@ -232,10 +233,14 @@ def test_plans_follow_their_definition(pytestconfig: pytest.Config) -> None:
                     ):
                         work = work_cap
                 expected = (layer, num_completed, work)
+
+                # Check the plan against them.
                 plan = certificates.plan_steps(
                     bounds, limit, first_layer, last_layer, ranks, binomials, skip_unused
                 )
                 assert plan == expected
+
+                # For plans of all layers, check each set's last layer and whether it is unused.
                 dimension = num_rows - 1
                 if first_layer or last_layer < dimension or skip_unused or len(binomials):
                     continue

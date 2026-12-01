@@ -50,6 +50,7 @@ def test_calibration_matches_brute_force() -> None:
     paired changes vanish exactly, but their standard errors stay positive.  No Z-type error on
     logical |0> has residual weight above one, so that row is unsampled.
     """
+    # calibrate the consumer at every fault weight
     error_rate, max_residual_weight, num_samples = 0.05, 2, 2_000
     consumer = _get_readout_consumer(error_rate)
     calibration = consumer.calibrate(
@@ -60,12 +61,15 @@ def test_calibration_matches_brute_force() -> None:
     assert calibration.excess_num_samples is not None
     assert calibration.baseline_standard_errors is not None
 
+    # find the failures by brute force, and how often the calibration samples each X-type error
     failures, residual_weights = _get_readout_failures()
     weights = _VECTORS.sum(axis=1)
     # each error weight w contributes num_samples uniformly random errors of weight w
     frequencies = (weights <= max_residual_weight + 1) / np.array(
         [math.comb(_NUM_QUBITS, w) for w in weights]
     )
+
+    # read the tables, and check the standard errors of the baselines
     excesses = np.asarray(calibration.excess_failure_probabilities[Pauli.X])
     errors = np.asarray(calibration.excess_standard_errors[Pauli.X])
     baseline = np.asarray(calibration.baseline_failure_probabilities)
@@ -75,6 +79,8 @@ def test_calibration_matches_brute_force() -> None:
     baseline_failures = np.round(baseline * num_baseline_samples)
     beta = scipy.stats.beta(baseline_failures + 0.5, num_baseline_samples - baseline_failures + 0.5)
     assert np.allclose(baseline_errors, beta.std())
+
+    # compare the baselines and the X-type excesses at each fault weight with brute force
     for fault_weight in range(_NUM_QUBITS + 1):
         consumer_faults = weights == fault_weight
         # the failure rate of each X-type block error with g random consumer faults
@@ -107,6 +113,7 @@ def test_calibration_matches_brute_force() -> None:
         excess, error = calibration.get_excess_failure_probability(x_histogram, z_histogram)
         assert abs(excess - expected) < 5 * error
 
+    # Z-type errors never change failure, and none has residual weight two
     excesses = np.asarray(calibration.excess_failure_probabilities[Pauli.Z])
     errors = np.asarray(calibration.excess_standard_errors[Pauli.Z])
     counts = np.asarray(calibration.excess_num_samples[Pauli.Z])
@@ -128,6 +135,7 @@ def test_certain_failures() -> None:
     fault, A occurs with probability odds(A) / (odds(A) + odds(B)).  Every sample of fault weight
     zero changes, and none of fault weight two does, but their standard errors stay positive.
     """
+    # calibrate the consumer for X-type block errors
     probability_a, probability_b = 0.05, 0.2
     circuit = stim.Circuit(
         f"""
@@ -144,6 +152,8 @@ def test_certain_failures() -> None:
     calibration = consumer.calibrate(2, 200, max_fault_weight=2, paulis=["X"], seed=0)
     assert calibration.excess_standard_errors is not None
     assert calibration.excess_num_samples is not None
+
+    # every sample of fault weight zero changes, and none of fault weight two does
     excesses = np.asarray(calibration.excess_failure_probabilities[Pauli.X])[1]
     errors = np.asarray(calibration.excess_standard_errors[Pauli.X])[1]
     counts = np.asarray(calibration.excess_num_samples[Pauli.X])[1]
@@ -151,6 +161,7 @@ def test_certain_failures() -> None:
     assert errors[0] == pytest.approx(_get_dirichlet_deviation(counts[0], 0, 0))
     assert errors[2] == pytest.approx(_get_dirichlet_deviation(0, counts[2], 0))
 
+    # given one fault, the excess is the probability that A does not occur
     odds_a, odds_b = (p / (1 - p) for p in (probability_a, probability_b))
     mean = excesses[1]
     increases = round(mean * counts[1])
@@ -740,6 +751,7 @@ def test_steane_swap_decoders() -> None:
     step on its own, so whole-window decoding needs a specification.  The descriptions of consumers
     differ by code, decoder, decoding mode, type of noise model, and slot.
     """
+    # the consumer keeps its decoder specification, and describes the decoder and decoding mode
     model = circuits.DepolarizingNoiseModel(0)
     spec = decoders.lookup(max_weight=1)
     with_spec = get_steane_swap_consumer(_CODE, model, decoder=spec, decoding="window")
@@ -748,12 +760,16 @@ def test_steane_swap_decoders() -> None:
     assert with_spec.description != default.description
     per_step = get_steane_swap_consumer(_CODE, model, decoder=spec)
     assert len({per_step.description, with_spec.description, default.description}) == 3
+
+    # the description also names the code, the type of noise model, and the slot
     # this copy of the Steane code has the same [[n,k]] but another name
     renamed = get_steane_swap_consumer(codes.CSSCode(_CODE.matrix_x, _CODE.matrix_z), model)
     assert renamed.description != default.description
     other_noise = get_steane_swap_consumer(_CODE, circuits.NoiseModel())
     assert other_noise.description != default.description
     assert get_steane_swap_consumer(_CODE, model, basis="X").description != default.description
+
+    # reject a decoder built for the other slot, and invalid decoders and decoding modes
     prebuilt: Any = default.decoder
     with pytest.raises(ValueError, match="prebuilt decoder"):
         get_steane_swap_consumer(_CODE, model, basis="X", decoder=prebuilt)

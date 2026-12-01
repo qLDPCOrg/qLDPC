@@ -318,12 +318,15 @@ def test_css_weight_queries_on_blocks_stop_below_their_representatives(
     On the GHZ block, whose codes of X and Z parts are even, the bound also rounds up to the parity
     of the X parts of the syndrome, which are even, and so exceeds ``max_weight + 1``.
     """
+    # Query a syndrome on three blocks, and find its minimum weight block by block.
     tune(coset_route_minimum_work=MAX_VALUE, disjoint_random_column_orders=0)
     syndrome, max_weight = 2635, 2
     matrix = get_stabilizer_matrix(_block_generators(block, 3))
     bound = CosetLeaderSearch(matrix, css_weight=True).get_min_weight_bound(syndrome, max_weight)
     local = [[(syndrome >> (4 * index + jj)) & 1 for jj in range(4)] for index in range(3)]
     minimum = _block_minimum(block, local, True)
+
+    # Check that the bound exceeds ``max_weight`` but stays below the weight of the representative.
     weight = get_pauli_weight(bound.representative, len(matrix), True)
     assert get_syndrome(matrix, bound.representative) == syndrome
     assert not bound.within_max_weight
@@ -450,6 +453,8 @@ def test_packed_syndromes_unpack_to_their_bits(pytestconfig: pytest.Config) -> N
     )
     search = CosetLeaderSearch(matrix, css_weight=True)
     bits = rng.integers(2, size=(5, num_qubits), dtype=np.uint8)
+
+    # Check the packing of a batch, of a single syndrome, and of a sparse batch.
     batch = search.pack_syndromes(bits)
     packed = [sum(int(bit) << jj for jj, bit in enumerate(row)) for row in bits]
     np.testing.assert_array_equal(batch, split_syndromes_into_words(packed, num_qubits))
@@ -457,6 +462,8 @@ def test_packed_syndromes_unpack_to_their_bits(pytestconfig: pytest.Config) -> N
     np.testing.assert_array_equal(unpack_bits(batch, num_qubits), bits)
     np.testing.assert_array_equal(search.pack_syndromes(bits[0]), batch[:1])
     np.testing.assert_array_equal(search.pack_syndromes(scipy.sparse.csr_array(bits)), batch)
+
+    # Reject syndromes of the wrong length, with entries other than bits, or of no qubits.
     for invalid in (bits[:, 1:], np.full((1, num_qubits), 2), np.zeros((3, 0))):
         with pytest.raises(ValueError, match="syndromes"):
             search.pack_syndromes(invalid)
@@ -541,16 +548,19 @@ def test_min_weights_match_exhaustive_minima(
         graph_state = get_graph_state(num_qubits, edges, phase=True)
         css_state = get_random_css_state(num_qubits, int(rng.integers(num_qubits + 1)), rng)
         cases += [(graph_state, False, True), (graph_state, True, False), (css_state, True, True)]
+
     # The searches of this state on eight qubits also stop early within steps, and scan with
     # completion tables.
     edges = [(0, 1), (0, 2), (0, 3), (1, 4), (1, 5), (1, 6), (1, 7), (2, 3), (2, 4), (2, 5)]
     edges += [(2, 6), (2, 7), (3, 4), (3, 5), (3, 7), (4, 5), (5, 6), (5, 7)]
     graph_state = get_graph_state(8, edges, phase=True)
     cases += [(graph_state, False, False), (graph_state, True, False)]
+
     # The stabilizers of this cycle state are even as words [x|z] too, but CSS weights have no
     # parity, so its searches by CSS weight do not lower their incumbents.
     cycle_state = get_graph_state(5, [(0, 1), (1, 2), (2, 3), (3, 4), (0, 4)], phase=True)
     cases.append((cycle_state, True, False))
+
     # The CSS weight splits the searches of CSS states, and the search of a Z part ends at a word
     # within the weight of its X part.  The code of X parts of the Steane state is even, and that of
     # Z parts is not.  Both codes of a GHZ block beside its conjugate by Hadamards are even.  Some
@@ -563,6 +573,8 @@ def test_min_weights_match_exhaustive_minima(
     ghz_block = ("XXXX____", "ZZ______", "_ZZ_____", "__ZZ____")
     conjugate_block = ("____ZZZZ", "____XX__", "_____XX_", "______XX")
     cases.append((get_stabilizer_matrix(ghz_block + conjugate_block), True, True))
+
+    # Compare the searches of each case with the exhaustive minima, at each maximum weight.
     for matrix, css_weight, by_cluster in cases:
         num_qubits = len(matrix)
         minima = get_exhaustive_minima(matrix, css_weight)
@@ -1042,6 +1054,7 @@ def test_connected_cluster_batches_by_css_weight_count_the_work_of_z_parts(
     The errors of the batch have only Z parts, so the queries look up their X parts, whose
     syndromes are zero.
     """
+    # Record the number of threads of each run of work items.
     calls: list[int] = []
     run_work_items = _threads.run_work_items
 
@@ -1051,6 +1064,8 @@ def test_connected_cluster_batches_by_css_weight_count_the_work_of_z_parts(
         run_work_items(num_items, num_threads, *args, **kwargs)
 
     monkeypatch.setattr(_threads, "run_work_items", record)
+
+    # Pack the syndromes of random errors with only Z parts.
     matrix = get_random_css_state(8, 4, np.random.default_rng(0))
     num_qubits = len(matrix)
     rng = np.random.default_rng(1)
@@ -1059,6 +1074,8 @@ def test_connected_cluster_batches_by_css_weight_count_the_work_of_z_parts(
     ]
     syndromes = [get_syndrome(matrix, z_error << num_qubits) for z_error in z_errors]
     batch = split_syndromes_into_words(syndromes, num_qubits)
+
+    # Query the batch on two threads, and check that its searches of Z parts use them.
     with use_tuning(num_threads=2, search_chunk_exponent=0):
         search = CosetLeaderSearch(matrix, css_weight=True, method="connected_cluster")
     assert search.find_first_not_within_max_weight(batch, num_qubits) == (len(batch), None)

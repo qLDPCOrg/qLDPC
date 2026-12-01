@@ -655,10 +655,13 @@ def _count_chunk_skipping(
     """
     # Read the fields of the record once, since Numba counts references to its arrays at each read.
     table_bytes, offsets, block_bits = tables.tables, tables.offsets, tables.block_bits
+
+    # Measure the layer, and allocate the buffers that the visits of last rows reuse.
     num_rows, total_width = step_rows.shape
     layer = len(support)
     word = np.empty(width, dtype=np.uint64)
     pivots = np.empty((len(rank_rows), width), dtype=np.uint64)
+
     # Step through the heads of the supports, their first ``layer - 1`` rows, and visit the rows
     # that complete each head in a loop of their own.  A head ends with the first of the last two
     # rows.  The pair steps of ``_scan`` in ``_brouwer_zimmermann/affine_search.py`` skip the same

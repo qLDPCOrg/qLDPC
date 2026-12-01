@@ -644,6 +644,7 @@ def test_queries_cut_under_the_current_ranks_and_only_read_the_search(
     {3} rather than {2, 4} for the syndrome 0010.  After ``use_query_overlap_words``, and after the
     symmetry, queries tabulate no cuts.
     """
+    # Record each tabulation of overlap cuts.
     tabulated: list[object] = []
     get_overlap_cuts = cs._get_overlap_cuts
 
@@ -652,6 +653,8 @@ def test_queries_cut_under_the_current_ranks_and_only_read_the_search(
         return get_overlap_cuts(*args)
 
     monkeypatch.setattr(cs, "_get_overlap_cuts", record)
+
+    # Build a search that learns the symmetry after its query words, and one that learns it first.
     code = codes.SurfaceCode(3)
     checks = code.matrix_z.view(np.ndarray).astype(np.uint8)
     words = code.matrix_x.view(np.ndarray).astype(np.uint8)
@@ -664,6 +667,7 @@ def test_queries_cut_under_the_current_ranks_and_only_read_the_search(
     late.use_query_overlap_words(words)
     num_tabulated = len(tabulated)
 
+    # Check that both answer each query alike and correctly, and tabulate no cuts.
     vectors = np.array(list(itertools.product([0, 1], repeat=9)), dtype=np.uint8)
     for syndrome in itertools.product([0, 1], repeat=len(checks)):
         weights = vectors[np.all(vectors @ checks.T % 2 == syndrome, axis=1)].sum(axis=1)
@@ -2621,15 +2625,20 @@ def test_memoized_weights_of_unsatisfied_checks_give_the_bound_y(
     The states share their memos, with a new stamp for each call, so a memo reused across calls
     would likely fail the test.
     """
+    # Draw random checks on the first few symbols, each with at least one symbol.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     num_checks, num_symbols, num_unpadded = 12, 60, 10
     checks = np.zeros((num_checks, num_symbols), dtype=np.uint8)
     checks[:, :num_unpadded] = rng.random((num_checks, num_unpadded)) < 0.3
     checks[np.arange(num_checks), rng.integers(num_unpadded, size=num_checks)] = 1
+
+    # Lay out the symbols of each check, and the checks of each symbol, as the search reads them.
     positions = [np.flatnonzero(row) for row in checks]
     check_starts = np.cumsum([0] + [len(row) for row in positions], dtype=np.int64)
     check_symbols = np.concatenate(positions).astype(np.int64)
     symbol_masks = pack_bits(checks.T.copy())
+
+    # Scale the weights ``1 / m`` to integers, and share one workspace among the states.
     scale = math.lcm(*range(1, num_checks + 1))
     inverse_overlaps = np.array(
         [0] + [scale // k for k in range(1, num_checks + 1)], dtype=np.int64
@@ -2641,6 +2650,8 @@ def test_memoized_weights_of_unsatisfied_checks_give_the_bound_y(
         symbol_repairs=np.zeros(num_symbols, dtype=np.int64),
         memos=np.zeros((2, num_symbols), dtype=np.int64),
     )
+
+    # Weigh random states with the slacks on either side of their bound, and expect both outcomes.
     stamp = 0
     outcomes = set()
     for _ in range(40):

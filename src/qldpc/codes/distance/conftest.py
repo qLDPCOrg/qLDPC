@@ -296,6 +296,8 @@ def enumerate_logical_ops(code: codes.CSSCode) -> tuple[list[int], list[int], in
     num_qubits = len(code)
     normal_x = {word for word in range(1 << num_qubits) if commute(word, stabilizers_z)}
     normal_z = {word for word in range(1 << num_qubits) if commute(word, stabilizers_x)}
+
+    # Count the logical operators of each type by weight, and those of any type at the distance.
     counts_x, counts_z = [0] * (num_qubits + 1), [0] * (num_qubits + 1)
     for word in normal_x - gauge_x:
         counts_x[word.bit_count()] += 1

@@ -1324,6 +1324,7 @@ class QuditCode(AbstractCode):
     @functools.cached_property
     def canonicalized(self) -> QuditCode:
         """The same code with its parity matrix in reduced row echelon form."""
+        # Row-reduce the parity matrix, unless it is already reduced.
         if self._is_canonicalized:
             return self
         is_subsystem_code = self.is_subsystem_code
@@ -1332,6 +1333,8 @@ class QuditCode(AbstractCode):
         code._is_subsystem_code = is_subsystem_code  # known, so not re-verified
         if not is_subsystem_code:
             code._dimension = len(code) - len(matrix)
+
+        # Keep the known distances and operators, which row reduction leaves unchanged.
         code._distance = self._distance
         code._distance_bound = self._distance_bound
         code._stabilizer_ops = self._stabilizer_ops
@@ -3338,6 +3341,7 @@ class CSSCode(QuditCode):
     @functools.cached_property
     def canonicalized(self) -> CSSCode:
         """The same code with its parity matrices in reduced row echelon form."""
+        # Row-reduce the parity matrices, unless they are already reduced.
         if self._is_canonicalized:
             return self
         is_subsystem_code = self.is_subsystem_code
@@ -3345,6 +3349,8 @@ class CSSCode(QuditCode):
         code._is_subsystem_code = is_subsystem_code  # known, so not re-verified
         if not is_subsystem_code:
             code._dimension = len(self) - code.num_checks
+
+        # Keep the known distances and operators, which row reduction leaves unchanged.
         code._distance = self._distance
         code._distance_x = self._distance_x
         code._distance_z = self._distance_z

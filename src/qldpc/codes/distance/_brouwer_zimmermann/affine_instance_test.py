@@ -21,6 +21,7 @@ def test_coset_bounds_hold_for_every_unvisited_word(pytestconfig: pytest.Config)
     """Every word of a coset that a step leaves unvisited weighs at least the bound of that step."""
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     for _ in range(40):
+        # Draw a random code, even half of the time, and a family of its information sets.
         num_rows = int(rng.integers(1, 6))
         generators = get_random_full_rank_matrix(rng, num_rows, int(rng.integers(num_rows, 11)))
         if rng.integers(2):
@@ -40,6 +41,8 @@ def test_coset_bounds_hold_for_every_unvisited_word(pytestconfig: pytest.Config)
             1,
             int(np.bincount(pivots.ravel()).max()),
         )
+
+        # Check the bounds of a coset instance and a coset family instance on a random coset.
         instances = [
             affine_instance.get_coset_instance(
                 generators, random_column_orders=0, weight_factor=factor
@@ -72,12 +75,15 @@ def test_coset_bounds_round_up_to_the_parity_of_each_coset() -> None:
 
 def test_distance_instances_delete_pivot_columns(pytestconfig: pytest.Config) -> None:
     """A distance instance packs each set without its pivot columns, and keeps the certificate."""
+    # Build a distance instance from the disjoint family of a random basis.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     basis = get_random_full_rank_matrix(rng, 4, 70)
     labels = np.eye(4, dtype=np.uint8)
     family = basis_families.get_disjoint_family(basis, labels, random_column_orders=0)
     certificate = family.certificate
     instance = affine_instance.get_distance_instance(family, certificate)
+
+    # Check its fields, and each set packed without its pivot columns.
     assert instance.certificate is certificate
     assert instance.weight_factor == 1
     assert np.array_equal(instance.ranks, family.ranks)

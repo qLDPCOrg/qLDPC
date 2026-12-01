@@ -336,16 +336,17 @@ class FaultLister:
             [position for members in member_lists for position in members], dtype=np.int64
         )
 
-        # Build the rows of the classes and of the primitive faults, as the class docstring
-        # describes, and the walk's index from each flag bit to its classes and map of classes by
-        # hash.
+        # Build the rows of the classes, as the class docstring describes, and the walk's index from
+        # each flag bit to its classes and map of classes by hash.
         class_flags = [flags[members[0]] for members in member_lists]
         flag_words = _to_words(class_flags, _get_num_words_for_values(class_flags))
         self._class_rows = np.hstack([_hash_words(flag_words)[:, None], flag_words])
         self._bit_index = _get_bit_index(flag_words)
         self._class_map = _get_class_map(self._class_rows[:, 0])
-        # The syndromes, and the X and Z parts of the representatives, take a word for every 64
-        # output qubits, as the batches of ``CosetLeaderSearch`` need.
+
+        # Build the rows of the primitive faults, as the class docstring describes.  The syndromes,
+        # and the X and Z parts of the representatives, take a word for every 64 output qubits, as
+        # the batches of ``CosetLeaderSearch`` need.
         mask = (1 << num_qubits) - 1
         num_qubit_words = _get_num_words_for_values([mask])
         syndrome_words = _to_words(syndromes, num_qubit_words)
@@ -360,6 +361,8 @@ class FaultLister:
             ]
         )
         self._num_syndrome_words = syndrome_words.shape[1]
+
+        # Keep the other arguments that the expansion into faults and the listing need.
         self._css_weight = css_weight
         self._num_starts = num_starts
         self._num_threads = num_threads

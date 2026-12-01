@@ -235,6 +235,7 @@ class BoundedFaultPropagationCertificate:
         counts within the block, and the printout names the iteration, from 0, and the block's own
         index.
         """
+        # Describe the settings, and summarize a certificate without a counterexample.
         limit = "any fault weight" if self.max_weight is None else f"fault weight {self.max_weight}"
         metric = "CSS weight" if self.css_weight else "physical weight"
         num_selected = len(self.post_selection_detectors)
@@ -248,6 +249,7 @@ class BoundedFaultPropagationCertificate:
         if counterexample is None:
             return f"Bounded fault propagation certified up to {limit} {settings}"
 
+        # Otherwise state the violation, and locate each error mechanism of the fault.
         weight = counterexample.fault_weight
         lines = [f"Bounded fault propagation violated at fault weight {weight} {settings}"]
         passes = ", which passes post-selection" if num_selected else ""
@@ -255,6 +257,8 @@ class BoundedFaultPropagationCertificate:
         errors = [inst for inst in self.detector_error_model if inst.type == "error"]
         for index in counterexample.fault_indices:
             lines.append(f"    {_describe_error_mechanism(self.diagnostic_circuit, errors[index])}")
+
+        # Describe the output error and the residual weight that violates the bound.
         pauli = counterexample.output_pauli
         x_support = [self.output_qubits[qq] for qq in pauli.pauli_indices("XY")]
         z_support = [self.output_qubits[qq] for qq in pauli.pauli_indices("YZ")]

@@ -67,6 +67,7 @@ def test_partial_sets_are_the_largest_that_information_sets_leave_room_for(
     """With coverage one, a partial set is as large as any that disjoint sets leave room for."""
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     for _ in range(25):
+        # Find disjoint sets of the columns of a random basis, keeping a partial set.
         dimension = int(rng.integers(1, 4))
         num_columns = int(rng.integers(dimension, 8))
         basis = get_random_full_rank_matrix(rng, dimension, num_columns)
@@ -74,6 +75,8 @@ def test_partial_sets_are_the_largest_that_information_sets_leave_room_for(
             basis, 1, num_columns // dimension + 1, keep_partial=True
         )
         num_full = _get_max_num_sets(basis, 1, num_columns)
+
+        # Check the full sets, and that all sets are disjoint and the partial one is largest.
         assert all(_is_information_set(basis, columns) for columns in sets[:num_full])
         partial = sets[num_full:]
         assert len(partial) <= 1 and all(partial)

@@ -77,6 +77,8 @@ def _assert_valid_counterexample(
     circuit: stim.Circuit,
 ) -> None:
     """Check a counterexample against the returned DEM and a brute-force minimum, not the search."""
+    # Recompute the detection events of the fault from the DEM, and check that the fault passes
+    # post-selection and has the reported output syndrome.
     failure = certificate.counterexample
     assert failure is not None and not certificate.certified
     detectors = _primitive_fault_detectors(certificate)
@@ -89,9 +91,13 @@ def _assert_valid_counterexample(
         for jj in range(len(certificate.state_stabilizers))
     )
     assert syndrome == failure.output_syndrome
+
+    # Check that the output error has this syndrome.
     pauli = failure.output_pauli
     stabilizers = certificate.state_stabilizers
     assert tuple(int(not pauli.commutes(ss)) for ss in stabilizers) == failure.output_syndrome
+
+    # Check that the residual weight bound exceeds the fault weight and is at most the true minimum.
     assert failure.residual_weight_lower_bound > failure.fault_weight
     minimum = _true_minimum(certificate.state_stabilizers, syndrome, certificate.css_weight)
     assert failure.residual_weight_lower_bound <= minimum
@@ -535,6 +541,8 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
 def test_flagged_circuit_with_permuted_signed_outputs() -> None:
     """With many flags, a signed Y stabilizer, and permuted outputs, only a damaging fault fails."""
     for damaging in (False, True):
+        # Build a circuit whose errors each flip outputs and a nonzero set of the flag qubits 5 to
+        # 8, and add the damaging fault if asked.
         circuit = stim.Circuit()
         circuit.append("I", range(9))
         for flag in range(1, 16):
@@ -548,6 +556,8 @@ def test_flagged_circuit_with_permuted_signed_outputs() -> None:
         circuit.append("M", range(5, 9))
         for jj in range(4):
             circuit.append("DETECTOR", [stim.target_rec(jj - 4)])
+
+        # Certify the circuit, post-selecting on every flag.
         result = circuits.certify_bounded_fault_propagation(
             circuit, output_qubits=[2, 0, 4, 1, 3], post_select=range(4), max_weight=3
         )
@@ -579,17 +589,21 @@ def test_steane_preparation_meets_css_weight_but_not_physical_weight() -> None:
             circuit, output_qubits=range(7), post_select=[0], css_weight=css_weight
         )
 
+    # By default, this CSS state preparation is certified for CSS weight, and meets the bound.
     css = certify(None)
     _assert_matches_brute_force(css)
     assert css.certified and css.css_weight is True
     # The default outputs are qubits 0-6: the flag qubit 7 is measured.
     assert circuits.certify_bounded_fault_propagation(circuit, post_select=[0]) == css
+
+    # For physical weight, it violates the bound.
     physical = certify(False)
     _assert_matches_brute_force(physical)
     assert physical.css_weight is False
     _assert_valid_counterexample(physical, circuit)
     failure = physical.counterexample
     assert failure is not None
+
     # Every Pauli of Pauli weight at most one has a different syndrome, so every error with this
     # syndrome has Pauli weight above one.
     stabilizers = physical.state_stabilizers

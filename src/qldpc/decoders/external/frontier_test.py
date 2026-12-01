@@ -78,6 +78,8 @@ def test_frontier_decoding(calls: list[_Call]) -> None:
     syndromes = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1]])
     expected = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 1]]
     assert [decoder.decode_observables(syndrome).tolist() for syndrome in syndromes] == expected
+
+    # Frontier decodes forward with the given search settings and the defaults of the others
     assert calls[0][0] == "forward"
     assert calls[0][3] == {
         "K": 11,
@@ -86,6 +88,8 @@ def test_frontier_decoding(calls: list[_Call]) -> None:
         "metric_mode": "logsumexp_float",
         "int_metric_scale": 1024,
     }
+
+    # a detailed prediction reports the diagnostics of Frontier
     detailed = decoder.decode_observables_detailed(syndromes[0])
     assert detailed.observable_flips.tolist() == [0, 0, 0]
     assert not detailed.erasure

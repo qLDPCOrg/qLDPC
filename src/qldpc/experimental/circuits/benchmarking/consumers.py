@@ -216,6 +216,7 @@ class Consumer:
                 leave the block in a definite CSS stabilizer state, an error mechanism has
                 probability one, or the decoder predicts observable flips of the wrong shape.
         """
+        # check the arguments
         if max_residual_weight is None:
             if self.correctable_weight is None:
                 raise ValueError(
@@ -227,6 +228,8 @@ class Consumer:
         pauli_types = [Pauli.coerce_xz(pauli) for pauli in paulis]
         if not pauli_types or len(set(pauli_types)) != len(pauli_types):
             raise ValueError(f"paulis must have distinct Pauli types, at least one, not {paulis}")
+
+        # get the probabilities of the error mechanisms and of the fault weights of the consumer
         rng = np.random.default_rng(seed)
         simulation = _ConsumerSimulation(self, rng)
         probabilities = simulation.probabilities
@@ -239,16 +242,21 @@ class Consumer:
         distribution, _ = _get_fault_weight_probabilities(
             probabilities, max_fault_weight, max_residual_weight, _FAULT_WEIGHT_TOLERANCE
         )
+
+        # sample the paired changes in failure for each Pauli type
         statistics = {
             pauli: _sample_failure_changes(
                 simulation, pauli, max_residual_weight, len(distribution) - 1, num_samples, rng
             )
             for pauli in pauli_types
         }
+
         # pool the baseline samples across all requested Pauli types
         failures = np.sum([stats[3] for stats in statistics.values()], axis=0)
         shots = np.sum([stats[4] for stats in statistics.values()], axis=0)
         baseline = failures / shots
+
+        # estimate the cells of each table and their standard errors
         excesses: dict[PauliXZLike, npt.NDArray[np.float64]] = {}
         errors: dict[PauliXZLike, npt.NDArray[np.float64]] = {}
         for pauli, (increases, decreases, counts, _, _) in statistics.items():
@@ -346,6 +354,7 @@ class Consumer:
         # the paired changes in failure are -1, 0, or 1, so their counts determine the estimate
         num_accepted = num_increases = num_decreases = 0
         for num_shots in _get_chunks(num_samples):
+            # simulate the circuit, and keep the errors on the block of the accepted shots
             simulator = stim.FlipSimulator(
                 batch_size=num_shots,
                 num_qubits=full_circuit.num_qubits,
@@ -364,12 +373,16 @@ class Consumer:
                 ],
                 axis=1,
             ).astype(np.uint8)
+
+            # sample faults of the consumer, and decode it with and without each block error
             detectors, observables = simulation.sampler.sample(
                 len(errors), separate_observables=True
             )
             detectors, observables = detectors.astype(np.uint8), observables.astype(np.uint8)
             baseline = simulation.get_failures(detectors, observables).astype(int)
             changes = simulation.get_failures(detectors, observables, errors) - baseline
+
+            # count the paired changes in failure
             num_accepted += len(changes)
             num_increases += int(np.count_nonzero(changes > 0))
             num_decreases += int(np.count_nonzero(changes < 0))
@@ -484,6 +497,7 @@ class ConsumerCalibration:
 
     def __post_init__(self) -> None:
         """Store the tables as arrays keyed by Pauli type, X first, and check them."""
+        # check the baselines
         baseline = np.array(self.baseline_failure_probabilities, dtype=float).reshape(-1)
         if not len(baseline) or not np.all((baseline >= 0) & (baseline <= 1)):
             raise ValueError(
@@ -492,12 +506,16 @@ class ConsumerCalibration:
             )
         object.__setattr__(self, "baseline_failure_probabilities", baseline)
         num_columns = len(baseline)
+
+        # check the tables of excesses
         tables = _get_tables(
             self.excess_failure_probabilities, "excess_failure_probabilities", num_columns
         )
         if not all(np.all(np.abs(table) <= 1) for table in tables.values()):
             raise ValueError("Excess failure probabilities must lie in [-1, 1]")
         object.__setattr__(self, "excess_failure_probabilities", tables)
+
+        # check the standard errors and sample counts of the excesses
         shapes = {pauli: table.shape for pauli, table in tables.items()}
         values: dict[str, dict[PauliXZ, npt.NDArray[Any]]] = {}
         for name, integer in (("excess_standard_errors", False), ("excess_num_samples", True)):
@@ -508,6 +526,8 @@ class ConsumerCalibration:
                 ):
                     raise ValueError(f"{name} must be nonnegative, in the layout of the tables")
                 object.__setattr__(self, name, values[name])
+
+        # check the cells with a sample count of zero
         for pauli, counts in values.get("excess_num_samples", {}).items():
             unsampled = counts == 0
             errors = values.get("excess_standard_errors", {}).get(pauli, np.zeros(counts.shape))
@@ -518,6 +538,8 @@ class ConsumerCalibration:
                     "Cells with a sample count of zero count as certain failure, so their excess"
                     " must be one minus the baseline, with a standard error of zero"
                 )
+
+        # check the standard errors of the baselines
         baseline_errors = np.zeros(num_columns)
         if self.baseline_standard_errors is not None:
             baseline_errors = np.array(self.baseline_standard_errors, dtype=float).reshape(-1)
@@ -528,6 +550,7 @@ class ConsumerCalibration:
                     "baseline_standard_errors must have one nonnegative number per fault weight"
                 )
             object.__setattr__(self, "baseline_standard_errors", baseline_errors)
+
         # exact cells must be probabilities
         # statistical noise may move estimated cells outside [0, 1]
         for pauli, table in tables.items():
@@ -539,10 +562,14 @@ class ConsumerCalibration:
                     "Exact cells, whose excess and baseline have no standard errors, must have"
                     " failure probabilities f(0, g) + Δ_s(m, g) in [0, 1]"
                 )
+
+        # check the probabilities of the error mechanisms
         probabilities = np.array(self.mechanism_probabilities, dtype=float).reshape(-1)
         if not np.all((probabilities >= 0) & (probabilities <= 1)):
             raise ValueError("Mechanism probabilities must lie in [0, 1]")
         object.__setattr__(self, "mechanism_probabilities", probabilities)
+
+        # check the stabilizers of the ideal state
         if self.state_stabilizers is not None:
             stabilizers = tuple(stim.PauliString(op) for op in self.state_stabilizers)
             try:
@@ -893,6 +920,7 @@ class ConsumerCalibration:
         # the derivative of the score with respect to each f(0, g) is -Pr[g] times this weight
         baseline_weights = np.zeros(len(distribution))
         for histogram in histograms:
+            # check that the histogram resolves the residual weights of the table
             pauli = cast(PauliXZ, histogram.pauli)
             table = tables[pauli]
             num_rows = len(table)
@@ -901,6 +929,8 @@ class ConsumerCalibration:
                     f"The calibration resolves residual weights of Pauli type {pauli} up to"
                     f" {num_rows}, but the histogram only up to {histogram.max_residual_weight}"
                 )
+
+            # add the mean excess of this Pauli type to the score
             # outcomes: discarded, residual weights 0, ..., max_residual_weight, and overflow
             num_heavier = histogram.max_residual_weight + 1 - num_rows
             outcome_values = np.concatenate(
@@ -909,6 +939,8 @@ class ConsumerCalibration:
             mean, error = histogram._get_conditional_mean(outcome_values)
             value += mean
             histogram_variance += error**2
+
+            # collect the derivatives with respect to the cells and the baselines
             probabilities = histogram.get_residual_weight_distribution()
             row_probabilities = probabilities[1 : num_rows + 1]
             baseline_weights += probabilities[num_rows + 1 :].sum()
@@ -1652,16 +1684,21 @@ def _sample_failure_changes(
     for fault_weight in range(max_fault_weight + 1):
         for error_weight in range(1, min(max_residual_weight + 1, num_qubits) + 1):
             for num_shots in _get_chunks(num_samples):
+                # sample fault sets, and block errors of weight error_weight
                 members = _sample_fault_sets(simulation.probabilities, fault_weight, num_shots, rng)
                 detectors, observables = simulation.get_flips(members)
                 supports = np.argsort(rng.random((num_shots, num_qubits)), axis=1)[:, :error_weight]
                 errors = np.zeros((num_shots, 2 * num_qubits), dtype=np.uint8)
                 np.put_along_axis(errors, supports + offset, 1, axis=1)
                 residual_weights = setup.get_error_weights(errors)
+
+                # decode each sample with and without its block error
                 baseline = simulation.get_failures(detectors, observables).astype(int)
                 changes = simulation.get_failures(detectors, observables, errors) - baseline
                 failures[fault_weight] += baseline.sum()
                 shots[fault_weight] += num_shots
+
+                # count the paired changes by residual weight
                 kept = (residual_weights >= 1) & (residual_weights <= max_residual_weight)
                 rows = residual_weights[kept] - 1
                 np.add.at(increases[:, fault_weight], rows, changes[kept] > 0)

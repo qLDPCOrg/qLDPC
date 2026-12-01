@@ -267,19 +267,24 @@ def test_symplectic_gram_schmidt() -> None:
     conj = qldpc.math.symplectic_conjugate
 
     def check(vectors: galois.FieldArray, *, promise_full_rank: bool = False) -> tuple[int, int]:
+        # reduce the vectors to hyperbolic pairs and a radical
         field = type(vectors)
         hyp, rad = qldpc.math.symplectic_gram_schmidt(vectors, promise_full_rank=promise_full_rank)
         num_pairs = len(hyp) // 2
+
         # the hyperbolic Gram matrix is the block anti-diagonal [[0, I], [-I, 0]]
         expected_gram = field.Zeros((2 * num_pairs, 2 * num_pairs))
         expected_gram[:num_pairs, num_pairs:] = field.Identity(num_pairs)
         expected_gram[num_pairs:, :num_pairs] = -field.Identity(num_pairs)
         assert np.array_equal(hyp @ conj(hyp).T, expected_gram)
+
         # the radical is isotropic and orthogonal to the entire space
         combined = field(np.vstack([hyp, rad]))
         assert not np.any(rad @ conj(combined).T)
+
         # the hyperbolic pairs and the radical together span the input row space
         assert np.array_equal(combined.row_space(), vectors.row_space())
+
         # the reduction is deterministic
         again = qldpc.math.symplectic_gram_schmidt(vectors, promise_full_rank=promise_full_rank)
         assert np.array_equal(again[0], hyp) and np.array_equal(again[1], rad)

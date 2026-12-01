@@ -112,6 +112,7 @@ def test_candidates_are_verified(monkeypatch: pytest.MonkeyPatch) -> None:
     identity does not.  A permutation that maps one row space onto the other, but not the other
     way around, is also rejected, in either order of the two matrices.
     """
+    # Check the quarter turn, the identity, and the quarter turn with two qubits swapped.
     checks_x, checks_z = _get_checks(codes.SurfaceCode(3))
     rows, cols = np.indices((3, 3)).reshape(2, 9)
     turn = 3 * (2 - cols) + rows
@@ -122,6 +123,8 @@ def test_candidates_are_verified(monkeypatch: pytest.MonkeyPatch) -> None:
     swapped[[0, 4]] = swapped[[4, 0]]
     assert not _sector_maps.maps_sectors(checks_x, checks_z, swapped)
     assert not _swaps_row_spaces(checks_x, checks_z, swapped)
+
+    # Check a permutation that maps one row space onto the other but not back, in either order.
     one_way = np.array([2, 3, 4, 5, 0, 1])
     gauge_x = np.array([[1, 1, 0, 0, 0, 0]], dtype=np.uint8)
     gauge_z = np.array([[0, 0, 1, 1, 0, 0]], dtype=np.uint8)
@@ -167,9 +170,12 @@ def test_fixed_candidates_map_the_checks_of_common_codes(monkeypatch: pytest.Mon
     the lists of checks onto each other.  Their weights differ, so the lookup rejects them without
     bliss.
     """
+    # Stand in for bliss with a function that records its calls.
     calls: list[object] = []
     monkeypatch.setattr(_bliss, "is_installed", lambda: True)
     monkeypatch.setattr(_bliss, "get_matrix_isomorphism", lambda *args: calls.append(args))
+
+    # Map the checks of each code onto each other without bliss.
     x, y = sympy.symbols("x y")
     bivariate_bicycle = codes.BBCode({x: 3, y: 3}, 1 + x + y, 1 + x * y + y**2)
     generalized_bicycle = codes.MBCode([7], 1 + x + x**3, 1 + x**2 + x**3 + x**4)
@@ -184,8 +190,12 @@ def test_fixed_candidates_map_the_checks_of_common_codes(monkeypatch: pytest.Mon
         assert permutation is not None
         assert _swaps_row_spaces(checks_x, checks_z, permutation)
     assert not calls
+
+    # Check that the identity does not map the row spaces of the generalized bicycle code.
     generalized_x, generalized_z = _get_checks(generalized_bicycle)
     assert get_span(generalized_x) != get_span(generalized_z)
+
+    # Reject the last pair without bliss.
     gauge_x = np.array([[1, 0, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0], [0, 1, 0, 0]], dtype=np.uint8)
     gauge_z = np.array(
         [[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 1, 1], [0, 0, 1, 0], [0, 0, 1, 0]], dtype=np.uint8
