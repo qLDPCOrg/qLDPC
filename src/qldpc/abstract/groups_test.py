@@ -841,7 +841,7 @@ def test_PGL(dimension: int, field: int, linear_rep: bool | None) -> None:
     ``GL`` is trivial only for ``q == 2``, as in ``PGL(2, 2)`` and ``PGL(3, 2)``), and otherwise the
     representation by conjugation (as in ``PGL(2, 3)``).
     """
-    # the group has one member for each matrix of iter_mats
+    # the group has one member for each matrix from iter_mats, as many as its order formula gives
     group = abstract.PGL(dimension, field, linear_rep=linear_rep)
     order_GL = np.prod([field**dimension - field**jj for jj in range(dimension)])
     order = order_GL // (field - 1)
@@ -849,7 +849,8 @@ def test_PGL(dimension: int, field: int, linear_rep: bool | None) -> None:
     assert group.order == len(mats) == order
     assert all(mat.shape == (dimension, dimension) for mat in mats)
 
-    # the lift is a homomorphism that sends generators to the transposes of their matrices
+    # the lift is a homomorphism of the expected dimension, and sends each generator to the
+    # transpose of its generating matrix
     assert_lift_is_homomorphism(group)
     assert_lift_dim(group, dimension, linear_rep, has_linear_rep=field == 2)
     uses_linear_rep = field == 2 if linear_rep is None else linear_rep
@@ -858,7 +859,8 @@ def test_PGL(dimension: int, field: int, linear_rep: bool | None) -> None:
     )
     assert_lifts_generating_mats(group, get_mats(dimension, field))
 
-    # iter_mats yields the first matrix of each orbit under scalar multiplication
+    # the matrices are sorted by bytes, and each comes first by bytes in its orbit under nonzero
+    # scalars
     assert_orbit_representatives(mats, [scalar for scalar in group.field.elements if scalar])
 
 

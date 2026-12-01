@@ -229,7 +229,7 @@ class Consumer:
         if not pauli_types or len(set(pauli_types)) != len(pauli_types):
             raise ValueError(f"paulis must have distinct Pauli types, at least one, not {paulis}")
 
-        # get the probabilities of the error mechanisms and of the fault weights of the consumer
+        # get the probabilities of the consumer's error mechanisms and fault weights
         rng = np.random.default_rng(seed)
         simulation = _ConsumerSimulation(self, rng)
         probabilities = simulation.probabilities
@@ -354,7 +354,8 @@ class Consumer:
         # the paired changes in failure are -1, 0, or 1, so their counts determine the estimate
         num_accepted = num_increases = num_decreases = 0
         for num_shots in _get_chunks(num_samples):
-            # simulate the circuit, and keep the errors on the block of the accepted shots
+            # simulate the preparation circuit, and keep the errors that its accepted shots leave on
+            # the output qubits
             simulator = stim.FlipSimulator(
                 batch_size=num_shots,
                 num_qubits=full_circuit.num_qubits,
@@ -374,7 +375,7 @@ class Consumer:
                 axis=1,
             ).astype(np.uint8)
 
-            # sample faults of the consumer, and decode it with and without each block error
+            # sample noisy shots of the consumer, and decode each with and without its block error
             detectors, observables = simulation.sampler.sample(
                 len(errors), separate_observables=True
             )
@@ -1684,7 +1685,8 @@ def _sample_failure_changes(
     for fault_weight in range(max_fault_weight + 1):
         for error_weight in range(1, min(max_residual_weight + 1, num_qubits) + 1):
             for num_shots in _get_chunks(num_samples):
-                # sample fault sets, and block errors of weight error_weight
+                # sample fault sets, and random block errors of weight error_weight with their
+                # residual weights
                 members = _sample_fault_sets(simulation.probabilities, fault_weight, num_shots, rng)
                 detectors, observables = simulation.get_flips(members)
                 supports = np.argsort(rng.random((num_shots, num_qubits)), axis=1)[:, :error_weight]

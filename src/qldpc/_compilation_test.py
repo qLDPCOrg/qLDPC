@@ -234,7 +234,8 @@ def test_cache_directories_are_scanned_at_most_once_a_day(tmp_path: Path) -> Non
     first.mkdir(parents=True)
     second.mkdir()
 
-    # a package directory is scanned again only a day later, while another one is scanned at once
+    # a package directory is scanned at most once a day, even from a new cache directory, but
+    # another package directory is scanned right away
     assert _scan_deletes_outdated_directory(first, package, "a")
     assert not _scan_deletes_outdated_directory(second, package, "b")
     assert _scan_deletes_outdated_directory(second, other_package, "c")

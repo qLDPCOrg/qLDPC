@@ -140,6 +140,8 @@ def test_installed_libgap_import_contract() -> None:
         'Print("!");;',
     )  # pragma: no cover - optional dependency
     assert output == "12!"  # pragma: no cover - optional dependency
+
+    # an error from libgap reports only the current failure, not what an earlier program left behind
     external.gap._get_output_libgap(  # pragma: no cover - optional dependency
         ("stale_warning_source := [1, 2, 3];;",), libgap
     )
@@ -513,6 +515,7 @@ def test_require_package(capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     """Check GAP packages through the direct libgap binding."""
+    # a repository URL is a PackageManager source as is, and a package that libgap has is available
     assert (
         external.gap._get_package_manager_source("Example", "https://example.com/gap-package.git")
         == "https://example.com/gap-package.git"
@@ -521,6 +524,7 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     with unittest.mock.patch("qldpc.external.gap._get_libgap", return_value=libgap):
         assert external.gap.require_package("Example")
 
+    # the user may decline to install a missing package
     libgap.package_available = False
     external.gap.require_package.cache_clear()
     with (
@@ -530,6 +534,7 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     ):
         external.gap.require_package("Example")
 
+    # a failed availability check raises an error
     external.gap.require_package.cache_clear()
     broken = MockLibGap()
     broken.output = RuntimeError("bad package check")
@@ -539,6 +544,7 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     ):
         external.gap.require_package("Example")
 
+    # libgap installs a missing package when the user agrees
     external.gap.require_package.cache_clear()
     with (
         unittest.mock.patch("qldpc.external.gap._get_libgap", return_value=libgap),
@@ -549,35 +555,42 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     assert libgap.package_install_sources == ["Example"]
     assert external.gap._subprocess_packages == set()
 
+    # without a package manager, libgap cannot install a package
     libgap.package_available = False
     libgap.package_manager_available = False
     with pytest.raises(ModuleNotFoundError, match="sage -gap"):
         external.gap._install_package_libgap("Example", None, libgap)
 
+    # a package manager that fails to load raises an error
     libgap.package_manager_available = RuntimeError("bad package manager")
     with pytest.raises(ModuleNotFoundError, match="Could not load"):
         external.gap._install_package_libgap("Example", None, libgap)
 
+    # so does an install that raises an error
     libgap.package_manager_available = True
     libgap.package_install_result = RuntimeError("bad install")
     with pytest.raises(ValueError, match="Failed to install"):
         external.gap._install_package_libgap("Example", None, libgap)
 
+    # so does an install that fails
     libgap.package_install_result = False
     with pytest.raises(ValueError, match="Failed to install"):
         external.gap._install_package_libgap("Example", None, libgap)
 
+    # so does an install that cannot be verified
     libgap.package_install_result = True
     libgap.output = RuntimeError("bad package verification")
     with pytest.raises(ValueError, match="Could not verify"):
         external.gap._install_package_libgap("Example", None, libgap)
 
+    # so does an install after which the package is still unavailable
     libgap.output = "_TEST_"
     libgap.package_available = False
     libgap.package_install_makes_available = False
     with pytest.raises(ValueError, match="still unavailable"):
         external.gap._install_package_libgap("Example", None, libgap)
 
+    # without a package manager or a GAP executable, require_package raises an error
     external.gap.require_package.cache_clear()
     libgap.package_manager_available = False
     with (
@@ -588,6 +601,7 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     ):
         external.gap.require_package("Example")
 
+    # if libgap and the GAP executable both fail to install a package, the error is raised
     external.gap.require_package.cache_clear()
     libgap.package_manager_available = True
     libgap.package_install_result = False
@@ -623,7 +637,8 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     ):
         assert external.gap.require_package("QDistRnd", "https://example.com/qdist")
 
-    # the fallback checks for the package, and asks before installing it from the given source
+    # the fallback checks for the package, asks before installing it from the given source, says
+    # that it runs GAP as a separate program, and records the package
     get_executable_output.assert_called_once_with(('Print(TestPackageAvailability("qdistrnd"));;',))
     confirm.assert_called_once()
     assert "https://example.com/qdist" in confirm.call_args.args[0]
@@ -650,12 +665,15 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     assert "https://github.com/gap-packages/Example" in prompts[1]
     capsys.readouterr()
 
+    # a package that libgap has is available, and qLDPC records it
     external.gap.require_package.cache_clear()
     external.gap._subprocess_packages.clear()
     libgap.package_available = True
     with unittest.mock.patch("qldpc.external.gap._get_libgap", return_value=libgap):
         assert external.gap.require_package("Example")
 
+    # on falling back, the GAP executable checks the recorded packages and the new one, and installs
+    # none that it has
     libgap.package_available = False
     with (
         unittest.mock.patch("qldpc.external.gap._get_libgap", return_value=libgap),
@@ -679,6 +697,7 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     assert external.gap._libgap_packages == {}
     assert external.gap._subprocess_packages == {"example", "qdistrnd"}
 
+    # after falling back, require_package checks packages with the GAP executable
     with (
         unittest.mock.patch("qldpc.external.gap._get_libgap", return_value=libgap),
         unittest.mock.patch(

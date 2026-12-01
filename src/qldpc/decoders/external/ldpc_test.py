@@ -108,10 +108,13 @@ def test_ldpc_backend_options(
 
 def test_ldpc_protocol_adapters() -> None:
     """The integration classes are ldpc decoders that satisfy qLDPC's error protocol."""
+    # the module gives each adapter class by name, and no other attribute
     assert ldpc_integration.__getattr__("BpOsdDecoder") is ldpc_integration.BpOsdDecoder
     with pytest.raises(AttributeError, match="has no attribute"):
         ldpc_integration.__getattr__("NotAnLdpcDecoder")
 
+    # each adapted decoder is an ldpc decoder and a detailed error decoder, and its class pickles by
+    # reference
     matrix = np.array([[1, 1, 0], [0, 1, 1]], dtype=int)
     adapted_decoders = [
         (

@@ -110,7 +110,8 @@ def _get_final_state_checks(circuit: stim.Circuit, *, keep_measured: bool) -> st
         }
     )
 
-    # get the stabilizers of the final state as the rows of a binary symplectic matrix
+    # get the stabilizers of the final state as a binary symplectic matrix, keeping only products
+    # trivial on measured qubits unless keep_measured is True
     simulator = stim.TableauSimulator()
     simulator.set_num_qubits(circuit.num_qubits)
     simulator.do_circuit(noiseless)

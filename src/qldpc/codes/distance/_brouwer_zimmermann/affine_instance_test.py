@@ -21,7 +21,8 @@ def test_coset_bounds_hold_for_every_unvisited_word(pytestconfig: pytest.Config)
     """Every word of a coset that a step leaves unvisited weighs at least the bound of that step."""
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     for _ in range(40):
-        # Draw a random code, even half of the time, and a family of its information sets.
+        # Draw a random code, extended to an even code half of the time, a weight factor, and a
+        # family of its information sets.
         num_rows = int(rng.integers(1, 6))
         generators = get_random_full_rank_matrix(rng, num_rows, int(rng.integers(num_rows, 11)))
         if rng.integers(2):

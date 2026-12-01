@@ -145,6 +145,7 @@ def test_cached_searches_answer_only_for_their_stabilizer_group(
 
 def test_searches_use_the_tuning_with_which_they_are_built(monkeypatch: pytest.MonkeyPatch) -> None:
     """A coset-leader search builds its coset searches with the tuning in force when it is built."""
+    # Record the column orders of each disjoint family that a search builds.
     orders: list[int] = []
     get_disjoint_family = basis_families.get_disjoint_family
 
@@ -153,6 +154,8 @@ def test_searches_use_the_tuning_with_which_they_are_built(monkeypatch: pytest.M
         return get_disjoint_family(*args, random_column_orders=random_column_orders)
 
     monkeypatch.setattr(basis_families, "get_disjoint_family", record)
+
+    # Check that a search takes its tuning's column orders, and that a second builds no families.
     eye, zeros = np.eye(3, dtype=np.uint8), np.zeros((3, 3), dtype=np.uint8)
     zero_plus = np.block([[zeros, eye, zeros, zeros], [zeros, zeros, eye, zeros]])
     phased = get_graph_state(2, [(0, 1)], phase=True)
@@ -168,6 +171,8 @@ def test_searches_use_the_tuning_with_which_they_are_built(monkeypatch: pytest.M
             assert not orders
         for search in (first, second):
             assert_exact_answers(search, matrix, True)
+
+    # Only the fields that a search reads key its cache.
     for matrix, css_weight in ((zero_plus, True), (phased, False), (phased, True)):
         CosetLeaderSearch(matrix, css_weight=css_weight)
         paulis_by_css_weight = matrix is phased and css_weight
@@ -179,7 +184,6 @@ def test_searches_use_the_tuning_with_which_they_are_built(monkeypatch: pytest.M
             ({"overlapping_minimum_work": 0}, False),
             ({"completion_bound_max_table_bytes": 4}, False),
         ]
-        # Only the fields that a search reads key its cache.
         for change, reads in changes:
             orders.clear()
             with use_tuning(**change):
@@ -675,7 +679,7 @@ def test_min_weights_of_cosets_match_brute_force(
             minima = _coset_minima(generators, checks, syndromes)
             _assert_min_weights_match_brute_force(search, syndromes, minima, len(checks), rng)
 
-    # Check searches by tails that stop early within steps.
+    # Check cosets whose searches by tails stop early within steps.
     checks = get_kernel(_HEAVY_COSETS_CODE)
     search = coset._get_classical_search(_HEAVY_COSETS_CODE, checks, tuning_fields)
     early_stop_syndromes = [1126, 4578, 6129]
@@ -1349,10 +1353,10 @@ def _assert_searches_by_tails_match_searches_of_words(
     packed_syndromes = split_syndromes_into_words(syndromes, len(inverse))
     total_skipped = 0
     for max_weight in max_weights:
-        # With single searches, check each coset without and with tails.
+        # Search each coset on its own, without and with tails.
         answers = {}
         for syndrome, packed_syndrome in zip(syndromes, packed_syndromes, strict=True):
-            # Find the representative of the coset, and skip the coset if it is light enough.
+            # Find the representative of the coset, and skip the coset if that word is light enough.
             words = np.empty((2, tables.inverse.shape[1]), dtype=np.uint64)
             best_weight, parity = coset._get_syndrome_word(
                 packed_syndrome, words[0], tables.inverse, tables.x_mask, scale

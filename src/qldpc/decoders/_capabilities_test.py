@@ -51,8 +51,8 @@ def test_is_prebuilt_decoder() -> None:
 
 def test_is_prebuilt_observable_decoder() -> None:
     """Classify decoder inputs by explicit capabilities."""
-    # decoders of observables are prebuilt observable decoders, while error decoders,
-    # specifications, and classes are not
+    # objects that decode observables are prebuilt observable decoders, while error decoders,
+    # specifications, and decoder classes are not
     matrix = galois.GF2([[1, 1]])
     assert _capabilities.is_prebuilt_observable_decoder(_OBSERVABLE_DECODER)
     assert _capabilities.is_prebuilt_observable_decoder(_BIT_PACKED_COMPILED_DECODER)
@@ -60,14 +60,15 @@ def test_is_prebuilt_observable_decoder() -> None:
     assert not _capabilities.is_prebuilt_observable_decoder(decoders.lookup(max_weight=1))
     assert not _capabilities.is_prebuilt_observable_decoder(decoders.custom.ObservableLookupDecoder)
 
-    # a sinter decoder is one only once it is compiled for a detector error model
+    # a sinter decoder is a prebuilt observable decoder only once it is compiled for a detector
+    # error model
     sinter_decoder = decoders.TrivialDecoder()
     assert not isinstance(sinter_decoder, decoders.ObservableDecoder)
     assert not _capabilities.is_prebuilt_observable_decoder(sinter_decoder)
     compiled_sinter_decoder = sinter_decoder.compile_decoder_for_dem(stim.DetectorErrorModel())
     assert _capabilities.is_prebuilt_observable_decoder(compiled_sinter_decoder)
 
-    # an error decoder built from a specification is not one
+    # an error decoder built from a specification is not a prebuilt observable decoder
     assert not _capabilities.is_prebuilt_observable_decoder(decoders.relay_bp().build(matrix))
 
     # a sinter decoder compiles for a detector error model, while its class does not

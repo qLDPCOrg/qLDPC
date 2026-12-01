@@ -54,6 +54,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[_Call]:
 
 def test_frontier_decoding(calls: list[_Call]) -> None:
     """Frontier receives every error mechanism of a model, and its predictions are converted."""
+    # the model of the decoder has a column for each error mechanism, with its prior probabilities
+    # and the detectors and observables that it flips
     dem = stim.DetectorErrorModel("""
         error(0.1) D0 L0
         error(0.2) D0 D1
@@ -79,7 +81,8 @@ def test_frontier_decoding(calls: list[_Call]) -> None:
     expected = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 1]]
     assert [decoder.decode_observables(syndrome).tolist() for syndrome in syndromes] == expected
 
-    # Frontier decodes forward with the given search settings and the defaults of the others
+    # Frontier runs a forward search with the given K and Delta, and default values for its other
+    # settings
     assert calls[0][0] == "forward"
     assert calls[0][3] == {
         "K": 11,
@@ -98,9 +101,11 @@ def test_frontier_decoding(calls: list[_Call]) -> None:
     assert detailed.diagnostics["frontier.terminal_log_masses"] == {0: 1.0}
     assert decoder.decode_observables(syndromes[0]).tolist() == [0, 0, 0]
 
+    # a syndrome of the wrong shape raises an error
     with pytest.raises(ValueError, match="Expected a syndrome of shape"):
         decoder.decode_observables(np.zeros(2, dtype=int))
 
+    # a plain prediction ignores the diagnostics of Frontier, even ones that do not convert
     decoder.decode_func = lambda *_args, **_kwargs: types.SimpleNamespace(
         status="ok", logical_hat=0, terminal_log_masses=object()
     )

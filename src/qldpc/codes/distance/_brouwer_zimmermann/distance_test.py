@@ -1767,7 +1767,7 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
     It checks "Keep the scans of a layer splittable across threads" of
     ``brouwer_zimmermann_code.md#sec-requirements``.
     """
-    # Build the work items of layer four of the X sector of a bivariate bicycle code.
+    # Build the work items of layer four, in the X sector of a bivariate bicycle code.
     code = qldpc.codes.BBCode({x: 12, y: 3}, 1 + x + x**4 * y, 1 + y + x**2)
     sector = get_sector(code, Pauli.X)
     dimension, weight = 38, 4

@@ -344,9 +344,9 @@ class FaultLister:
         self._bit_index = _get_bit_index(flag_words)
         self._class_map = _get_class_map(self._class_rows[:, 0])
 
-        # Build the rows of the primitive faults, as the class docstring describes.  The syndromes,
-        # and the X and Z parts of the representatives, take a word for every 64 output qubits, as
-        # the batches of ``CosetLeaderSearch`` need.
+        # Build the rows of the primitive faults.  The syndromes, and the X and Z parts of the
+        # representatives, take a word for every 64 output qubits, as the batches of
+        # ``CosetLeaderSearch`` need.
         mask = (1 << num_qubits) - 1
         num_qubit_words = _get_num_words_for_values([mask])
         syndrome_words = _to_words(syndromes, num_qubit_words)
@@ -362,7 +362,7 @@ class FaultLister:
         )
         self._num_syndrome_words = syndrome_words.shape[1]
 
-        # Keep the other arguments that the expansion into faults and the listing need.
+        # Keep the remaining arguments.
         self._css_weight = css_weight
         self._num_starts = num_starts
         self._num_threads = num_threads

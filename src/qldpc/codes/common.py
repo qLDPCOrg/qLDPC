@@ -1334,7 +1334,8 @@ class QuditCode(AbstractCode):
         if not is_subsystem_code:
             code._dimension = len(code) - len(matrix)
 
-        # Keep the known distances and operators, which row reduction leaves unchanged.
+        # Keep the known distance, distance bound, and operators, which row reduction leaves
+        # unchanged, and mark the code as reduced.
         code._distance = self._distance
         code._distance_bound = self._distance_bound
         code._stabilizer_ops = self._stabilizer_ops
@@ -1353,6 +1354,7 @@ class QuditCode(AbstractCode):
 
         Return self if we fail.
         """
+        # Split the checks into X and Z checks, unless some check has both.
         matrix_x = self.matrix[:, : len(self)]
         matrix_z = self.matrix[:, len(self) :]
         xs = np.any(matrix_x, axis=1)
@@ -1360,6 +1362,8 @@ class QuditCode(AbstractCode):
         if np.any(xs & zs):
             return self
         code = CSSCode(matrix_x[xs], matrix_z[zs])
+
+        # Keep what is known of the code, such as its dimension and distance.
         code._is_subsystem_code = self._is_subsystem_code  # known, so not re-verified
         code._dimension = self._dimension
         code._distance = self._distance
@@ -3350,7 +3354,8 @@ class CSSCode(QuditCode):
         if not is_subsystem_code:
             code._dimension = len(self) - code.num_checks
 
-        # Keep the known distances and operators, which row reduction leaves unchanged.
+        # Keep the known distances, distance bounds, and operators, which row reduction leaves
+        # unchanged, and mark the code as reduced.
         code._distance = self._distance
         code._distance_x = self._distance_x
         code._distance_z = self._distance_z

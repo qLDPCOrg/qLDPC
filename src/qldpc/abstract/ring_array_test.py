@@ -276,7 +276,8 @@ def test_matmul_fallbacks() -> None:
     assert np.shares_memory(product, output)
     assert np.array_equal(product, expected)
 
-    # a RingArray without a base ring multiplies its entries, and holds the entries set in it
+    # a RingArray without a base ring still multiplies as a matrix, and stores assigned members as
+    # they are
     unknown_ring = np.asarray(matrix).view(abstract.RingArray)
     assert np.array_equal(unknown_ring @ unknown_ring, expected)
     unknown_ring[0, 0] = matrix[0, 1]
@@ -444,7 +445,7 @@ def test_entries_of_ring_arrays() -> None:
     assert np.nanprod(empty) == ring.one
     assert np.sum(empty, dtype=int) == np.add.reduce(empty[0], dtype=int) == ring.zero
 
-    # count_nonzero counts the nonzero ring members
+    # numpy counts nonzero ring members by their truth values
     assert np.count_nonzero(matrix) == 2
 
     # functions that return several arrays return RingArrays

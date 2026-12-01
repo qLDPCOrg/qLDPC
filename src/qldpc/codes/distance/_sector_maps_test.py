@@ -132,7 +132,7 @@ def test_candidates_are_verified(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not _sector_maps.maps_sectors(gauge_z, gauge_x, one_way)
 
     # bliss stands in with no isomorphism, and then with one that fixes every row and qubit, on
-    # qubits relabeled so that no fixed candidate of get_sector_map maps the checks
+    # qubits relabeled so that no fixed candidate of get_sector_map maps the checks.
     relabeling = np.array([3, 7, 0, 5, 1, 8, 2, 6, 4])
     checks_x, checks_z = checks_x[:, relabeling], checks_z[:, relabeling]
     turn = np.argsort(relabeling)[turn[relabeling]]
@@ -191,11 +191,11 @@ def test_fixed_candidates_map_the_checks_of_common_codes(monkeypatch: pytest.Mon
         assert _swaps_row_spaces(checks_x, checks_z, permutation)
     assert not calls
 
-    # Check that the identity does not map the row spaces of the generalized bicycle code.
+    # The row spaces of the generalized bicycle code differ, so the identity does not swap them.
     generalized_x, generalized_z = _get_checks(generalized_bicycle)
     assert get_span(generalized_x) != get_span(generalized_z)
 
-    # Reject the last pair without bliss.
+    # Reject without bliss a pair of checks that no permutation maps onto each other.
     gauge_x = np.array([[1, 0, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0], [0, 1, 0, 0]], dtype=np.uint8)
     gauge_z = np.array(
         [[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 1, 1], [0, 0, 1, 0], [0, 0, 1, 0]], dtype=np.uint8

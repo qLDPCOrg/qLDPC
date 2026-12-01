@@ -464,7 +464,7 @@ def test_single_ppm_data_init_zero_random_outcome(pytestconfig: pytest.Config) -
     assert agree == 1.0, f"obs0 vs obs1 disagree on {int((1 - agree) * 4000)} of 4000 shots"
     assert not detectors.any(), "complementary-basis init must not create random detectors"
 
-    # Random observables have no detector error model.
+    # Stim builds no detector error model for a circuit with random observables.
     with pytest.raises(ValueError, match="non-deterministic observables"):
         circuit.detector_error_model()
 
@@ -534,7 +534,7 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
         data_init="0" * n + "+" * n,
     )
 
-    # No detector fires, and the observables are random.
+    # No detector fires, and stim rejects the random observables in a detector error model.
     detectors, _ = circuit.compile_detector_sampler(seed=seed).sample(
         shots=100,
         separate_observables=True,

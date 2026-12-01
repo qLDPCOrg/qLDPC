@@ -76,7 +76,8 @@ def test_partial_sets_are_the_largest_that_information_sets_leave_room_for(
         )
         num_full = _get_max_num_sets(basis, 1, num_columns)
 
-        # Check the full sets, and that all sets are disjoint and the partial one is largest.
+        # Check that the full sets are information sets, that all sets are disjoint, and that the
+        # partial set is largest.
         assert all(_is_information_set(basis, columns) for columns in sets[:num_full])
         partial = sets[num_full:]
         assert len(partial) <= 1 and all(partial)

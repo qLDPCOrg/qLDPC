@@ -26,6 +26,7 @@ def test_certificate_follows_its_definition(pytestconfig: pytest.Config) -> None
         weight_divisor, max_coverage = int(rng.integers(1, 5)), int(rng.integers(1, 5))
         certificate = certificates.Certificate(dimension, ranks, weight_divisor, max_coverage)
 
+        # Check the lower bounds of layers and of steps against their definition.
         oracle = [
             _get_lower_bound_from_definition(dimension, ranks, weight_divisor, max_coverage, weight)
             for weight in range(dimension + 1)
@@ -43,6 +44,8 @@ def test_certificate_follows_its_definition(pytestconfig: pytest.Config) -> None
             for step in steps
         }
         assert {step: certificate.step_lower_bound(*step) for step in steps} == step_oracle
+
+        # Check the work, the certifying steps, and the numbers of sets needed for each upper bound.
         ranks_array = np.array(ranks, dtype=np.int64)
         binomials = certificates.get_capped_binomials(dimension)
         for upper_bound in range(1, 2 * dimension + 2):

@@ -145,7 +145,7 @@ def test_broken_citations_are_found(
         "https://github.com/qLDPCOrg/qLDPC#-goals and https://github.com/qLDPCOrg/qLDPC#sec-goals\n"
     )
 
-    # find the broken citations in these files alone
+    # check the labels, and find the broken citations, in these files alone
     monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
     monkeypatch.setattr(sys.modules[__name__], "_SOURCE", source)
     _files.cache_clear()

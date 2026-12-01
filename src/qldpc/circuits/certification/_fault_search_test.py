@@ -822,8 +822,8 @@ def test_listing_on_threads_checks_the_faults_of_one_thread(
         assert {"another pass on a thread", "paused within a pass"} <= events
     assert ("listed alone" in events) == (split_probes == 1)
 
-    # List the classes of every nonzero flag of four bits, of one member each, which make 35 class
-    # codewords of fault weight three, seven of them of the first root.
+    # List another fixed instance: the classes of every nonzero flag of four bits, of one member
+    # each, which make 35 class codewords of fault weight three, seven of them of the first root.
     flags = list(range(1, 16))
     errors = [0b1111111 << (7 * jj) for jj in range(15)]
     args = (flags, [1 << jj for jj in range(15)], errors, 105, False, 15, 0)
@@ -842,7 +842,8 @@ def test_listing_on_threads_checks_the_faults_of_one_thread(
     assert len(check_listing(pair, 3, {checked[9]}, same_work=False)) == 10
     assert "closed while threads list" in events
 
-    # Each call on a thread saw read-only class rows and did at most about one probe of work.
+    # Every call on a thread, in every listing above, saw read-only class rows and did at most about
+    # one probe of work.
     assert thread_calls == [(False, True)] * len(thread_calls)
 
 

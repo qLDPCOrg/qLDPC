@@ -1336,7 +1336,7 @@ def test_bit_automorphisms_from_bliss_and_construction(monkeypatch: pytest.Monke
     assert generic_code._known_permutation_automorphisms is None
     assert generic_code.get_known_permutation_automorphism_group().order == 1
 
-    # so do they if bliss finds nothing
+    # codes also return the automorphisms of their class if bliss finds nothing
     monkeypatch.setattr(common._bliss, "is_installed", lambda: True)
     monkeypatch.setattr(common._bliss, "get_matrix_automorphism_generators", lambda *_: [])
     assert (found := codes.BCHCode(15, 7)._known_permutation_automorphisms) is not None

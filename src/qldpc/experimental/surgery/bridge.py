@@ -445,7 +445,7 @@ def _run_skiptree_on_port_subgraph(
     tree_edges = sorted(tuple(sorted(e)) for e in sub_tree.edges())
     edge_idx_tree = {e: i for i, e in enumerate(tree_edges)}
 
-    # Run SkipTree on the tree from its root.
+    # Run SkipTree on the tree, rooted at the port vertex that root_port_idx selects.
     root_orig = port[root_port_idx]
     root_relab = new_of_orig[root_orig]
     T_relab, P_relab = _skip_tree_fullrank(

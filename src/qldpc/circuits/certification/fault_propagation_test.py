@@ -92,12 +92,13 @@ def _assert_valid_counterexample(
     )
     assert syndrome == failure.output_syndrome
 
-    # Check that the output error has this syndrome.
+    # Check that ``output_pauli`` has this syndrome.
     pauli = failure.output_pauli
     stabilizers = certificate.state_stabilizers
     assert tuple(int(not pauli.commutes(ss)) for ss in stabilizers) == failure.output_syndrome
 
-    # Check that the residual weight bound exceeds the fault weight and is at most the true minimum.
+    # Check that the lower bound on the residual weight exceeds the fault weight, and is at most the
+    # residual weight that brute force finds.
     assert failure.residual_weight_lower_bound > failure.fault_weight
     minimum = _true_minimum(certificate.state_stabilizers, syndrome, certificate.css_weight)
     assert failure.residual_weight_lower_bound <= minimum
@@ -150,13 +151,14 @@ def test_ghz_preparation_matches_brute_force_over_primitive_faults(
     num_qubits: int, css_weight: bool
 ) -> None:
     """A fanned-out GHZ state certifies for three qubits but not four, for any ``max_weight``."""
-    # Nothing is post-selected, so ``max_weight`` does not matter.  X on a set of GHZ qubits is
-    # equivalent to X on the complement, so only a two-qubit X error on four qubits has residual
-    # weight two.
+    # Prepare a GHZ state by fanning out CX gates, each followed by two-qubit depolarizing noise.
     circuit = stim.Circuit("H 0")
     for target in range(1, num_qubits):
         circuit.append("CX", [0, target])
         circuit.append("DEPOLARIZE2", [0, target], 0.01)
+
+    # Certify the circuit with and without a limit on the fault weight.  Nothing is post-selected,
+    # so ``max_weight`` does not matter.
     max_weights = (1, None)
     results = [
         circuits.certify_bounded_fault_propagation(
@@ -164,9 +166,15 @@ def test_ghz_preparation_matches_brute_force_over_primitive_faults(
         )
         for max_weight in max_weights
     ]
+
+    # Find the residual weight of each primitive fault by brute force.  X on a set of GHZ qubits is
+    # equivalent to X on the complement, so only a two-qubit X error on four qubits has residual
+    # weight two.
     syndromes = _primitive_fault_syndromes(results[0], circuit)
     minima = [_true_minimum(results[0].state_stabilizers, ss, css_weight) for ss in syndromes]
     heavy = any(minimum > 1 for minimum in minima)
+
+    # Check that the certificates agree with each other and with brute force.
     assert [result.max_weight for result in results] == list(max_weights)
     assert all(result.certified == (not heavy) == (num_qubits == 3) for result in results)
     assert all(result.counterexample == results[0].counterexample for result in results)
@@ -541,8 +549,8 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
 def test_flagged_circuit_with_permuted_signed_outputs() -> None:
     """With many flags, a signed Y stabilizer, and permuted outputs, only a damaging fault fails."""
     for damaging in (False, True):
-        # Build a circuit whose errors each flip outputs and a nonzero set of the flag qubits 5 to
-        # 8, and add the damaging fault if asked.
+        # Build a circuit whose errors each flip two of the outputs 0 to 2 and a nonempty set of the
+        # flag qubits 5 to 8, and add the damaging fault in the damaging case.
         circuit = stim.Circuit()
         circuit.append("I", range(9))
         for flag in range(1, 16):
@@ -589,7 +597,8 @@ def test_steane_preparation_meets_css_weight_but_not_physical_weight() -> None:
             circuit, output_qubits=range(7), post_select=[0], css_weight=css_weight
         )
 
-    # By default, this CSS state preparation is certified for CSS weight, and meets the bound.
+    # By default, the certificate of this CSS state preparation uses CSS weight, for which the
+    # preparation meets the bound.
     css = certify(None)
     _assert_matches_brute_force(css)
     assert css.certified and css.css_weight is True

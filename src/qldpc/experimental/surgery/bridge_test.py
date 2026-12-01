@@ -232,7 +232,7 @@ def test_build_bridge_bb18_hyperedge_and_long_cycle() -> None:
     g_l = build_gadget(code, z0, basis=Pauli.Z)
     g_r = build_gadget(code, z1, basis=Pauli.Z)
 
-    # Confirm the left gadget really does carry a hyperedge:
+    # The left gadget carries a hyperedge.
     row_weights = np.asarray(g_l.incidence.sum(axis=1)).ravel().astype(int).tolist()
     assert max(row_weights) >= 4, "fixture must carry a hyperedge (F row of weight >= 4)"
 
