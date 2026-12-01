@@ -4,7 +4,7 @@
 ## Purpose and scope
 
 This guide is for contributors about to change how qLDPC runs its Brouwer-Zimmermann searches, estimates their work, or uses heuristics to decide how much work they do.
-It describes how the searches run and estimate their work, maps their heuristics, and lists the correctness requirements that a change must keep.
+It describes how the searches run and estimate their work, maps their heuristics, and lists the correctness requirements that a change must meet.
 It takes as given the bounds of the algorithm, which [brouwer_zimmermann.md](brouwer_zimmermann.md) proves, and leaves the step-by-step procedures of the heuristics to the docstrings of their modules.
 It uses the [terms of the package README](README.md#sec-terms), and, like code comments, calls a search basis a **set** for short.
 
