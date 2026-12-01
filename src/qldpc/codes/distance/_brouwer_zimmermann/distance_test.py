@@ -1952,16 +1952,27 @@ def test_layers_of_a_set_of_deficient_rank_are_exact_on_threads(
 
 
 @pytest.mark.usefixtures("small_batches")
+def test_a_distance_search_scans_on_the_default_number_of_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without QLDPC_NUM_THREADS, a distance search scans on numba's number of threads.
+
+    With QLDPC_NUM_THREADS, it scans on its value.
+    """
+    thread_counts = _record_scan_threads(monkeypatch)
+    sector = get_sector(qldpc.codes.SurfaceCode(5), Pauli.X)
+    monkeypatch.setattr(bz._threads.numba.config, "NUMBA_NUM_THREADS", 3)
+    for qldpc_num_threads, expected_threads in [(None, 3), (2, 2)]:
+        thread_counts.clear()
+        monkeypatch.setattr(bz._threads._num_threads, "NUM_THREADS", qldpc_num_threads)
+        assert bz.get_distance_brouwer_zimmermann([sector], cutoff=0) == 5
+        assert thread_counts and set(thread_counts) == {expected_threads}
+
+
+@pytest.mark.usefixtures("small_batches")
 def test_searches_resolve_their_number_of_threads_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """A search under the default tuning keeps the thread count that numba had when it started."""
-    thread_counts: list[int] = []
-    run_work_items = bz._threads.run_work_items
-
-    def recording_run(num_items: int, num_threads: int, *args: Any, **kwargs: Any) -> None:
-        thread_counts.append(num_threads)
-        run_work_items(num_items, num_threads, *args, **kwargs)
-
-    monkeypatch.setattr(bz._threads, "run_work_items", recording_run)
+    thread_counts = _record_scan_threads(monkeypatch)
     monkeypatch.setattr(bz._threads._num_threads, "NUM_THREADS", None)
     monkeypatch.setattr(bz._threads.numba.config, "NUMBA_NUM_THREADS", 3)
     code = qldpc.codes.SurfaceCode(5)
@@ -1970,6 +1981,19 @@ def test_searches_resolve_their_number_of_threads_once(monkeypatch: pytest.Monke
     while not search.finished:
         search.advance()
     assert thread_counts and set(thread_counts) == {3}
+
+
+def _record_scan_threads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The numbers of threads on which searches scan their work items, recorded as they run."""
+    thread_counts: list[int] = []
+    run_work_items = bz._threads.run_work_items
+
+    def recording_run(num_items: int, num_threads: int, *args: Any, **kwargs: Any) -> None:
+        thread_counts.append(num_threads)
+        run_work_items(num_items, num_threads, *args, **kwargs)
+
+    monkeypatch.setattr(bz._threads, "run_work_items", recording_run)
+    return thread_counts
 
 
 def _get_arguments(

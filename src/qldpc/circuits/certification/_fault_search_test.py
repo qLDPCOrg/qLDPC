@@ -1081,9 +1081,8 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
 ) -> None:
     """A certification lists faults on the number of threads of the search tuning, or the default.
 
-    The circuit of ``test_flagged_circuit_with_permuted_signed_outputs`` in
-    ``fault_propagation_test.py``, without its damaging fault, lists faults up to fault weight
-    three, with every listing moved to threads.  The test checks that:
+    The circuit of ``_flagged_circuit`` lists faults up to fault weight three, with every listing
+    moved to threads.  The test checks that:
 
     - the certificate on three threads, set by the tuning or by default, equals that on one;
     - without QLDPC_NUM_THREADS, the default is numba's count, here three;
@@ -1094,6 +1093,8 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
     monkeypatch.setattr(_fault_search, "_SPLIT_PROBES_PER_THREAD", 0)
     monkeypatch.setattr(_num_threads, "NUM_THREADS", None)
     monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", 3)
+
+    # Record the threads of each fault lister, and of each iteration over listed faults.
     thread_counts: list[int] = []
     iterator_thread_counts: list[int] = []
     fault_lister = _fault_search.FaultLister
@@ -1109,17 +1110,9 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
 
     monkeypatch.setattr(_fault_search, "FaultLister", record_lister)
     monkeypatch.setattr(_fault_search, "iterate_in_order", record_iterator_threads)
-    circuit = stim.Circuit()
-    circuit.append("I", range(9))
-    for flag in range(1, 16):
-        for syndrome in (3, 5, 6):
-            targets = [stim.target_x(jj) for jj in range(3) if (syndrome >> jj) & 1]
-            targets += [stim.target_x(5 + jj) for jj in range(4) if (flag >> jj) & 1]
-            circuit.append("CORRELATED_ERROR", targets, 0.001)
-    circuit += stim.Circuit("H 0 1 2\nS 0 2\nX 0")
-    circuit.append("M", range(5, 9))
-    for jj in range(4):
-        circuit.append("DETECTOR", [stim.target_rec(jj - 4)])
+
+    # Certify the circuit once under each tuned number of threads, where None takes the default.
+    circuit = _flagged_circuit()
 
     def certify(
         *tuned_num_threads: int | None,
@@ -1134,6 +1127,7 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
                 )
         return certificates
 
+    # Without QLDPC_NUM_THREADS, the default is numba's count, and threads change no certificate.
     one, three, default = distance_conftest.run_on_a_thread(
         lambda: certify(1, 3, None), timeout=_COMPILE_TIMEOUT
     )
@@ -1145,6 +1139,27 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
     monkeypatch.setattr(_num_threads, "NUM_THREADS", 2)
     distance_conftest.run_on_a_thread(lambda: certify(None), timeout=_COMPILE_TIMEOUT)
     assert thread_counts[3:] == [2]
+
+
+def _flagged_circuit() -> stim.Circuit:
+    """The flagged circuit of ``fault_propagation_test.py``, without its damaging fault.
+
+    It is the circuit of ``test_flagged_circuit_with_permuted_signed_outputs`` in that file.  Each
+    of its faults flips two of the qubits 0 to 2, and one of the 15 nonzero patterns of the flag
+    qubits 5 to 8, which are measured as detectors.
+    """
+    circuit = stim.Circuit()
+    circuit.append("I", range(9))
+    for flag in range(1, 16):
+        for syndrome in (3, 5, 6):
+            targets = [stim.target_x(jj) for jj in range(3) if (syndrome >> jj) & 1]
+            targets += [stim.target_x(5 + jj) for jj in range(4) if (flag >> jj) & 1]
+            circuit.append("CORRELATED_ERROR", targets, 0.001)
+    circuit += stim.Circuit("H 0 1 2\nS 0 2\nX 0")
+    circuit.append("M", range(5, 9))
+    for jj in range(4):
+        circuit.append("DETECTOR", [stim.target_rec(jj - 4)])
+    return circuit
 
 
 def _listing_lister(memory_limit: int) -> _fault_search.FaultLister:
