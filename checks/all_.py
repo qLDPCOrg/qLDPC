@@ -4,8 +4,9 @@
 """Run the Ruff formatting, lint, mypy, and coverage checks, and on a full run, build the docs.
 
 A full run, one given no files and no -i, builds the docs as ``build_docs.py`` does: it deletes
-``docs/build``, builds the docs strictly from scratch, and checks the rendered API pages for
-malformed docstrings.  Under -F, it does all of this even if an earlier check failed.
+``docs/build``, builds strictly from scratch, and checks the rendered API pages for malformed
+docstrings.  Under -F, or under -f after a failing format or lint check, it does all of this even if
+that check failed.
 """
 
 import sys
@@ -37,8 +38,8 @@ if __name__ == "__main__":
     build_docs.ensure_sphinx_on_path()
     build_docs.ensure_pandoc_on_path()
 
-    # run the coverage and docs steps as CI does; give checks_superstaq.all_ this build_docs module
-    # in place of its own, whose run function build_docs.run calls in turn
+    # Run the coverage and docs steps as CI does.  Swap in this build_docs module whole: its run
+    # calls checks_superstaq.build_docs.run, so patching that function would make it call itself.
     skip_files = ["--sysmon", "--skip=configs", "--skip=requirements"]
     with (
         mock.patch.object(checks_superstaq.coverage_, "run", run_coverage),
