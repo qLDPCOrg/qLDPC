@@ -51,9 +51,10 @@ def ensure_pandoc_on_path() -> None:
 
 
 def validate_rendered_docstrings() -> int:
-    """Return 1 if the API pages are missing or show docstrings that Sphinx rendered wrongly.
+    """Return 1 if the API pages are missing or show malformed docstrings.
 
-    Sphinx warns of none of these, such as lists rendered as plain text.  This prints each problem.
+    Sphinx renders these without warning, such as a malformed list or note as plain text.  This
+    prints each problem.
     """
     api_docs = pathlib.Path(__file__).parents[1] / "docs" / "build" / "html" / "autoapi"
     problems: list[str] = []

@@ -3,7 +3,7 @@
 
 """Run the Ruff formatting, lint, mypy, and coverage checks, and on a full run, build the docs.
 
-A full run then also checks the docstrings in the rendered docs.
+A full run, one given no files and no -i, then also checks the docstrings in the rendered docs.
 """
 
 import sys
@@ -19,9 +19,12 @@ def run_coverage(*args: str, exit_on_failure: bool = False, silent: bool = False
     """Run ``checks/coverage_.py`` as the coverage step of the combined check of checks-superstaq.
 
     The combined check passes ``exit_on_failure`` and ``silent``, which ``checks/coverage_.py`` does
-    not take, so a coverage failure does not stop the combined check early, a run with -i lists the
-    files that it checks once more, and a run on files or with -i warns of each file that has no
-    test file.
+    not take, so this drops them.  As a result:
+
+    - a coverage failure does not stop the combined check early;
+    - a run with -i lists again the files that it checks, after the combined check has listed them;
+      and
+    - a run on files or with -i warns of each file that has no test file.
     """
     return coverage_.run(*args)
 
