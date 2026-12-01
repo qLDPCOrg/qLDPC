@@ -354,7 +354,7 @@ class _CosetTuning(NamedTuple):
     standard requires (``docs/source/contributing/standards/code.rst``,
     "Code style and organization").  The search builds its other families, its tails, and its
     completion tables after the cache stores it, so the fields that configure them key the cache too
-    (``brouwer_zimmermann_code.md#sec-heuristics``).
+    (see ``coset_routes.CosetRoutes``, whose arguments include these fields).
     """
 
     disjoint_random_column_orders: int
@@ -673,8 +673,8 @@ def _search_coset(
     may update the cached stopping steps of ``tables.planning``.  A word weighs its CSS weight if
     ``scale`` is zero, and otherwise the Hamming weight of its embedded word divided by ``scale``:
     two for the physical weight of a Pauli error, and one for an X or Z part.  ``tails`` is None, or
-    the record of tails of a route by tails (``brouwer_zimmermann_code.md#sec-heuristics``); with
-    tails, ``scale`` is one or two.
+    the record of tails of a route by tails (see ``coset_routes``); with tails, ``scale`` is one or
+    two.
 
     The search starts from the word of the syndrome, and visits layer zero of the sets that it uses,
     then layer one, and so on, up to its stopping step, until it finds a word within ``max_weight``
@@ -733,10 +733,10 @@ def _search_from_syndrome_word(
     ``get_stopping_step``.  ``parity`` is the parity of the Hamming weights of the coset if the
     search weighs Hamming weights and rounds to it (see ``get_search_tables``), and otherwise -1.
     The search skips the unused sets of ``certificates.plan_steps``, which add nothing to the bound
-    of the stopping step (``brouwer_zimmermann.md#sec-work-estimates``).  By tails, it weighs words
-    as ``affine_search.scan_coset_layer_by_tails`` does, and skips completions at the skip bound
-    that ``_get_skip_bound`` gives for the cutoff ``max(1, scale) * max_weight``.  The search writes
-    its lightest word into ``best`` before it returns.
+    of the stopping step (``brouwer_zimmermann_code.md#sec-work-estimates``).  By tails, it weighs
+    words as ``affine_search.scan_coset_layer_by_tails`` does, and skips completions at the skip
+    bound that ``_get_skip_bound`` gives for the cutoff ``max(1, scale) * max_weight``.  The search
+    writes its lightest word into ``best`` before it returns.
 
     Returns:
         A lower bound on the weight of every word in the coset

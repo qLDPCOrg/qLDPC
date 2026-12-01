@@ -108,8 +108,23 @@ def select_completion_tables(
 
     A search is about to scan layer ``weight`` of a systematic basis whose packed tails are
     ``rows``.  ``upper_bound`` is its best weight, or ``t + 1`` in a count of the words of weight
-    ``t``, and ``current``, if given, are its tables of ``rows``, which need no build.  The choice
-    follows the steps of ``brouwer_zimmermann.md#sec-completion-gate``.
+    ``t``, and ``current``, if given, are its tables of ``rows``, which need no build.  How much
+    tables save depends on the code, the basis, and the order of its rows, so the choice predicts it
+    for each layer (``brouwer_zimmermann.md#sec-completion-gate``):
+
+    1. It considers tables only for a layer that ``considers_tables`` accepts, and only if the
+       tables fit in ``tuning.completion_bound_max_table_bytes``.
+    2. It bounds up to ``tuning.completion_bound_samples`` random supports of the layer directly
+       from the rows, within the budget ``tuning.completion_bound_sampling_work``.  It takes the
+       share of supports that tables would skip at the lower end of a Wilson score interval of
+       ``tuning.completion_bound_confidence_z`` standard errors, or as zero with fewer than
+       ``tuning.completion_bound_min_samples`` samples.  These conventions keep sampling error from
+       choosing tables that cost more than they save.
+    3. It predicts the cost of the layer with tables, from this share, the lookups, and any build,
+       by ``predict_completion_cost``.
+    4. It uses tables if that cost is within ``is_within_cost_limit``.
+
+    Sampling only predicts the value of tables; every skip rests on a computed bound.
 
     Returns:
         Tables, possibly ``current``, if the predicted cost of the layer with them is at most
@@ -142,8 +157,24 @@ def predict_completion_cost(
     """Predict the cost of a scan of a layer with completion tables, and the width of their blocks.
 
     The arguments are those of ``select_completion_tables``, and ``reuse`` means that the tables
-    exist already, so that the prediction leaves out their build.  The cost model and its rough
-    coefficients are those of ``brouwer_zimmermann_code.md#sec-heuristics``.
+    exist already, so that the prediction leaves out their build.  Costs are in scans of one support
+    of a distance search without tables, and the coefficients are rough ones of ``tuning``:
+
+    - In a layer of ``w`` rows of a basis of ``r`` rows, the tables skip a predicted share ``q`` of
+      the ``binom(r, w)`` supports, and the scan still costs one for each support that they do not
+      skip.
+    - The model predicts ``k (1 - q) binom(r, w - 1) + binom(r, w - 2)`` lookups, for the multiplier
+      ``k = tuning.completion_bound_kept_first_row_ratio``.
+    - A lookup costs ``tuning.completion_bound_lookup_block_cost`` for each block of the tables, and
+      ``tuning.completion_bound_lookup_block_cost_per_mib`` more for each block and each MiB of
+      tables, since larger tables miss the caches more often.
+    - A build costs ``tuning.completion_bound_table_byte_cost`` for each byte of the tables, and
+      ``tuning.completion_bound_build_step_cost`` for each step that ``_estimate_build_cost``
+      counts.
+
+    The prediction is the sum of these costs, divided by the number of supports of the layer.  A
+    count scans full rows and labels, which cost more than the supports of a distance search, so the
+    model is conservative for it.
 
     Returns:
         The predicted cost of the layer with tables, as a share of its cost without them, and the

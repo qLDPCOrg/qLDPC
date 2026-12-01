@@ -101,7 +101,7 @@ class Certificate:
     def work(self, upper_bound: int, first_layer: int = 1) -> int:
         """Estimate the candidate/set evaluations that certify ``upper_bound``.
 
-        The estimate is that of ``brouwer_zimmermann.md#sec-work-estimates``.  From a later
+        The estimate is that of ``brouwer_zimmermann_code.md#sec-work-estimates``.  From a later
         ``first_layer``, it is the work left once every set has completed the layers before
         ``first_layer``.
         """
@@ -246,7 +246,7 @@ def plan_steps(
     ``WORK_CAP // num_sets``, or the sum reaches the cap.  From layer one, for a limit one below the
     best weight, the work is the estimate of a distance search.  From layer zero, for a maximum
     weight, and skipping unused sets, it is that of a coset query
-    (``brouwer_zimmermann.md#sec-work-estimates``).
+    (``brouwer_zimmermann_code.md#sec-work-estimates``).
 
     Returns:
         The stopping step ``(w*, j*)``, and the work.

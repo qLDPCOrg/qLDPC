@@ -6,7 +6,7 @@ The section [Heuristics and cost models](../../src/qldpc/codes/distance/brouwer_
 These scripts check the tuning, and none of them sets or justifies a default:
 
 - [`workloads.py`](workloads.py) names the codes and the workloads that the other scripts run.
-- [`constants.py`](constants.py) checks that the orders of magnitude that the heuristics assume still hold on a machine, and measures the coefficients of the cost model of completion tables ([Skipping completions by completion tables](../../src/qldpc/codes/distance/brouwer_zimmermann.md#sec-completion-tables); [Heuristics and cost models](../../src/qldpc/codes/distance/brouwer_zimmermann_code.md#sec-heuristics) names them and gives the model).
+- [`constants.py`](constants.py) checks that the orders of magnitude that the heuristics assume still hold on a machine, and measures the coefficients of the cost model of completion tables ([Skipping completions by completion tables](../../src/qldpc/codes/distance/brouwer_zimmermann.md#sec-completion-tables); `predict_completion_cost` in [`completion_bounds.py`](../../src/qldpc/codes/distance/_information_sets/completion_bounds.py) names them and gives the model).
 - [`trace.py`](trace.py) shows which decisions the searches of one workload make and what each of their stages costs, and compares the decisions of two traces.
 - [`sweep.py`](sweep.py) times two arms in paired trials, either the current tuning against a proposed one or the defaults of two checkouts, to catch gross regressions or bugs when the tuning or the search code changes.
 - [`trial.py`](trial.py) times one workload under one tuning in one process; `sweep.py` runs it for each trial.

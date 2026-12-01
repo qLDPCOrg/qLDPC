@@ -4,7 +4,8 @@
 
 A BZ search can scan the search basis of one information set ``I`` and certify with all of the
 images of ``I`` under a group ``Γ`` of automorphisms.  ``brouwer_zimmermann.md#sec-automorphisms``
-derives the certificate and the choice of ``I``.  The connected-cluster search also uses
+derives the certificate, and says why the choice of ``I`` matters.  ``get_automorphism_family`` and
+``_balance_orbit_shares`` give the choice.  The connected-cluster search also uses
 ``verify_automorphisms`` and ``get_orbits``, and ranks its variables by the orbit numbers of
 ``get_orbits`` (``connected_cluster.md#sec-symmetries``).  Here ``num_columns`` counts every column
 of a basis, all-zero ones too, as ``N_stored`` of ``brouwer_zimmermann.md#sec-packed-enumeration``
@@ -161,12 +162,25 @@ def _balance_orbit_shares(
     """Exchange pivots, in place, from orbits of the largest share to emptier ones while possible.
 
     ``rows`` is a packed basis row reduced on the information set ``I``, whose columns are
-    ``pivots``, and ``labels`` its packed quotient labels.  Each exchange takes a row whose pivot
-    lies in an orbit ``O`` of the largest share ``|I ∩ O| / |O|``, and pivots it on a column of
-    another orbit where it has a one, if that orbit's share with the new pivot stays below that of
-    ``O``.  For two orbits, the exchanges stop once the emptier orbit's own pivot columns span its
-    columns, or once one more pivot would make it at least as full as ``O``, so they reach the least
-    largest share of any information set (``brouwer_zimmermann.md#sec-scanned-set``).
+    ``pivots``, and ``labels`` its packed quotient labels.  An exchange pivots a row on another
+    column with a one in that row, which gives another information set.  Let ``O`` be the orbit of
+    the largest share ``|I ∩ O| / |O|``, the one with the least column if several tie.  An exchange
+    takes a row whose pivot lies in ``O``, and pivots it on a column of another orbit where it has a
+    one, if that orbit's share with the new pivot stays below that of ``O``.  After each exchange,
+    ``O`` is found again, until no exchange is possible.
+
+    For two orbits, the exchanges reach the least largest share of any information set
+    (``brouwer_zimmermann.md#sec-scanned-set``).  Call the other orbit ``E``, whose share is at most
+    that of ``O``.  The exchanges end in one of two cases, and in each no information set does
+    better:
+
+    1. The pivot columns in ``E`` span all of its columns.  Then no information set has more columns
+       in ``E``, so none has fewer in ``O``.
+    2. One more pivot in ``E`` would give it a share at least that of ``O``.  Then any information
+       set with fewer columns in ``O`` has more in ``E``, whose share is then at least the largest
+       share that the exchanges reached.
+
+    With more orbits, the exchanges are a heuristic.
     """
     sizes = np.bincount(orbits)
     counts = np.zeros(len(sizes), dtype=np.int64)

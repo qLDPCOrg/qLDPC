@@ -6,10 +6,40 @@ For a BZ coset search of ``CosetLeaderSearch``, ``CosetRoutes`` chooses the rout
 weight once: its family of information sets, and whether its queries weigh words by their tails and
 skip completions by completion tables.  Every route answers within the contract of
 ``MinWeightBound``, and depends only on the code, the maximum weight, and the tuning.
-``brouwer_zimmermann_code.md#sec-heuristics`` gives the rules of the routes and their reasons,
-``brouwer_zimmermann_code.md#sec-coset-searches`` says how the routes keep tails and tables, and
 ``brouwer_zimmermann.md#sec-coset-families`` and ``brouwer_zimmermann.md#sec-completion-cosets`` say
-why every route answers correctly.
+why every route answers correctly, ``brouwer_zimmermann_code.md#sec-heuristics`` what the choice of
+a route decides, and ``brouwer_zimmermann_code.md#sec-coset-searches`` how the routes keep tails and
+tables.
+
+The predicted examinations of a query at a maximum weight ``ω`` with a family, without completion
+tables, are one more than the largest work at ``ω`` over the tables of the family's planning buffer.
+They bound the words that the query examines or skips
+(``brouwer_zimmermann_code.md#sec-work-estimates``).  With the threshold ``minimum_work`` of
+``CosetRoutes``, the routes choose as follows:
+
+1. If the predicted examinations with the disjoint family are below the threshold, the route is the
+   disjoint family.
+2. Otherwise, the routes try once to build two families for ``ω_T``, the least weight from two at
+   which the predicted examinations with the disjoint family reach the threshold, so that the
+   families do not depend on the order of queries.  The first is the maximum disjoint family of
+   ``basis_families.get_maximum_disjoint_family``, if it improves on the disjoint family.  The
+   second is a family of the overlapping stage of ``basis_families``, aimed at the Hamming weight
+   ``η ω_T + 1`` for the weight factor ``η`` of the search.  It starts from the first family if that
+   was kept, and otherwise from the disjoint family, and is kept if it does less work than the
+   family that it starts from.
+3. The route is the family of least work at ``ω``, summed over the tables of its planning buffer,
+   and on ties the disjoint family, then the maximum disjoint one.
+4. In a search by Hamming weight, the route is a route by tails if its own predicted examinations
+   also reach the threshold.  Its queries then weigh words by their tails, and skip completions by
+   tables on blocks of ``block_bits`` columns, for every set that they scan in layers of two or more
+   rows, if the tables fit in ``max_table_bytes``.  The threshold and this limit replace the minimum
+   layer work and the cost model of the completion tables of distance searches.
+
+Building the two families costs a matroid partitioning and the row reductions of an overlapping
+family.  Weighing by tails adds a fixed cost to each query, for the tail of its offset in each set
+that it reaches and the rebuild of its lightest word, and tables cost memory and a build.  Only
+queries that examine many words repay these costs.  The threshold also sets the aim ``ω_T``, which
+no break-even rule covers, so the default of ``coset_route_minimum_work`` is chosen by hand.
 
 ``CosetRoutes`` builds the tails of a family, and the tables of each set, once, for the first route
 that needs them, with ``coset_tables.get_coset_tails``.  Threads can ask for routes at once, and
@@ -55,8 +85,8 @@ class CosetRoutes:
         inverse: The embedded words whose syndromes have one bit set, with every column, which the
             tables and records of tails of every family hold.
         num_x_columns: The number of leading columns of an embedded word that form its X part.
-        minimum_work: The field ``coset_route_minimum_work`` of the tuning
-            (``brouwer_zimmermann_code.md#sec-heuristics``).
+        minimum_work: The field ``coset_route_minimum_work`` of the tuning, the threshold of the
+            module docstring.
         max_sets: The field ``max_information_sets`` of the tuning.
         attempts_per_set: The field ``overlapping_attempts_per_set`` of the tuning.
         by_tails: Whether the search has routes by tails, which only searches that weigh Hamming
@@ -130,7 +160,7 @@ class CosetRoutes:
 
         It is the work of ``certificates.plan_steps`` from layer zero, without unused sets: the
         words that a query of a coset without a light enough word weighs or skips after the word of
-        its syndrome (``brouwer_zimmermann.md#sec-work-estimates``).
+        its syndrome (``brouwer_zimmermann_code.md#sec-work-estimates``).
         """
         return [
             certificates.plan_steps(
@@ -156,9 +186,8 @@ class CosetRoutes:
             return self.disjoint_tables, None
 
         # Build the other families once, at the least weight from two at which the predicted
-        # examinations reach the threshold (``brouwer_zimmermann_code.md#sec-heuristics``).  They
-        # reach it at ``max_weight`` and never decrease with the weight, so this weight is at most
-        # ``max(2, max_weight)``.
+        # examinations reach the threshold.  They reach it at ``max_weight`` and never decrease with
+        # the weight, so this weight is at most ``max(2, max_weight)``.
         if self._candidates is None:
             target_weight = next(
                 weight
@@ -232,8 +261,8 @@ class CosetRoutes:
         """Try to build the maximum disjoint and the overlapping families, and their tables.
 
         The overlapping family starts from the maximum disjoint family, or from the disjoint one if
-        the maximum disjoint family is not kept (``brouwer_zimmermann_code.md#sec-heuristics``).
-        Returns those of the two families that have sets, each with its tables.
+        the maximum disjoint family is not kept (see the module docstring).  Returns those of the
+        two families that have sets, each with its tables.
         """
         weight_factor = self._disjoint.weight_factor
         disjoint = _get_basis_family(self._disjoint, self._basis.shape[1])

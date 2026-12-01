@@ -6,8 +6,10 @@ A basis family holds the search bases that a search scans and certifies together
 and counts build families in stages, with their own exits between them: ``get_disjoint_family``,
 ``prune_family``, ``get_overlapping_family``, and ``get_partitioned_family``.  Stages two to four
 aim at a target ``upper_bound``: the best weight ``U`` of a distance search, or ``t + 1`` for a
-count of the words of weight ``t``.  ``brouwer_zimmermann_code.md#sec-heuristics`` gives the rules
-of the stages and of the families of the coset searches.
+count of the words of weight ``t``.  ``brouwer_zimmermann_code.md#sec-heuristics`` says what each
+stage decides and why none can make a certificate unsound, and so none can change an exact distance
+or a count, though with a cutoff above one a stage can change which witness at or below the cutoff a
+search returns.  The docstrings below give the rules of the stages.
 
 In the functions here, ``num_columns`` counts the nonzero columns of a basis, the coordinates ``N``
 of ``brouwer_zimmermann.md#sec-bounds-and-certificates``.  In the shape of ``BasisFamily``, it
@@ -98,8 +100,8 @@ def get_disjoint_family(
     """Stage one: pack disjoint information sets, and certify them with any inferred parity.
 
     ``labels`` are the quotient labels of ``basis``, and None stands for labels with no columns.
-    The packing may try up to ``random_column_orders`` random column orders
-    (``brouwer_zimmermann_code.md#sec-heuristics``).
+    The packing may try up to ``random_column_orders`` random column orders (see
+    ``_get_disjoint_sets``).
     """
     dimension = len(basis)
     set_labels = np.empty((dimension, 0), dtype=np.uint8) if labels is None else labels
@@ -118,7 +120,12 @@ def get_disjoint_family(
 
 @compiled_on_request
 def prune_family(basis_family: BasisFamily, upper_bound: int) -> BasisFamily:
-    """Stage two: keep the full sets and the partial sets that can help certify ``upper_bound``."""
+    """Stage two: keep the full sets and the partial sets that can help certify ``upper_bound``.
+
+    A partial set of rank deficiency ``d`` adds nothing to the certificate before layer ``d``
+    (``brouwer_zimmermann.md#sec-search-bases``).  So dropping it once the full sets alone certify
+    ``upper_bound`` by layer ``d`` saves its scans and loses nothing.
+    """
     retained = np.flatnonzero(
         get_retained_set_mask(
             basis_family.generators.shape[1],
@@ -170,8 +177,15 @@ def get_overlapping_family(
     ``basis_family`` holds the sets of the independent binary ``basis``, whose quotient labels
     ``labels`` have no columns if it has none.  The replacement holds only full sets, with labels
     that follow their row operations, and is certified with its maximum coverage.  It has no sets if
-    the construction does not run or finds no family that does less work
-    (``brouwer_zimmermann_code.md#sec-heuristics``).
+    the construction does not run or finds no family that does less work (see
+    ``_check_overlapping_family``).
+
+    The construction starts from the full sets of ``basis_family``.  Each attempt row reduces
+    ``basis`` on its nonzero columns, in order of how many sets so far pivot on them, fewest first,
+    with ties in random order, and adds the set if it is new.  The construction makes up to
+    ``attempts_per_set`` attempts for each set that it may add, repeated sets included, and keeps
+    the family of least work that it builds.  It stops early at ``max_sets`` sets, or once its best
+    family does no more work than any family of at most ``max_sets`` full sets could.
     """
     max_sets, _, attempts_per_set, binomials, rng = policy
     dimension = basis.shape[0]
@@ -290,8 +304,8 @@ def build_overlapping_family_policy(
     """The policy of stage three with given settings, for a basis of ``dimension`` rows.
 
     Its generator is new, with a fixed seed, so that every search chooses the same replacement for
-    the same basis family and settings (``brouwer_zimmermann_code.md#sec-heuristics``).
-    ``get_overlapping_family_policy``, for example, calls it with the settings of the tuning.
+    the same basis family and settings.  ``get_overlapping_family_policy``, for example, calls it
+    with the settings of the tuning.
     """
     return OverlappingFamilyPolicy(
         max_sets,
@@ -319,9 +333,12 @@ def get_partitioned_family(
     ``tuning.partition_max_coverage`` is one, the stage instead builds the maximum disjoint family
     of ``get_maximum_disjoint_family``, but with ``labels``, and prunes it as stage two does.  The
     stage skips the maximum disjoint family if ``basis_family`` is disjoint and has the pruned
-    disjoint rank bound (see ``_has_pruned_disjoint_rank_bound``), since the maximum disjoint family
-    could then not replace ``basis_family`` (``brouwer_zimmermann_code.md#sec-heuristics``).
-    ``basis``, ``labels``, and ``basis_family`` are as in ``get_overlapping_family``.
+    disjoint rank bound, since the maximum disjoint family could then not replace ``basis_family``
+    (see ``_has_pruned_disjoint_rank_bound``).  It skips each coverage ``b`` of two or more at which
+    no family could do less work than the best family so far, by the bound of
+    ``_PartitionPlan.estimate_optimistic_coverage_work``.  So it returns the family that it would
+    return if it tried every coverage.  ``basis``, ``labels``, and ``basis_family`` are as in
+    ``get_overlapping_family``.
 
     ``get_competing_work``, if given, returns the work of a family, such as an automorphism family,
     to which the caller would switch instead, discarding this stage's family.  The stage calls it
@@ -390,8 +407,8 @@ def get_maximum_disjoint_family(
 
     ``basis_family`` is a disjoint family of the independent binary ``basis``, such as the greedy
     packing of ``get_disjoint_family``.  Matroid partitioning with coverage one finds the new
-    family, which has no labels and at most as many information sets as a packing keeps
-    (``brouwer_zimmermann_code.md#sec-heuristics``).
+    family, which has no labels and at most as many information sets as a packing keeps (see
+    ``_get_maximum_disjoint_sets``).
 
     Returns:
         The new family, if its tuple of ranks is lexicographically larger than that of
@@ -437,8 +454,7 @@ def _get_no_replacement(
 ) -> BasisFamily:
     """A family of no sets, for when no better family is found.
 
-    A caller that gets a family of no sets keeps the family that it already has
-    (``brouwer_zimmermann_code.md#sec-heuristics``).
+    A caller that gets a family of no sets keeps the family that it already has.
     """
     dimension = basis.shape[0]
     return BasisFamily(
@@ -458,7 +474,7 @@ def _get_disjoint_sets(
 
     The natural column order comes first, and then up to ``random_column_orders`` random orders,
     until one packs ``min(N // r, 2**r - 1)`` full sets, which no order exceeds, for ``r`` rows and
-    ``N`` nonzero columns (``brouwer_zimmermann_code.md#sec-heuristics``).
+    ``N`` nonzero columns (see ``_get_full_set_limit``).
     """
     # Only columns that are nonzero in the basis can be pivots.  Pack them in their natural order.
     nonzero_columns = get_nonzero_columns(basis)
@@ -501,7 +517,9 @@ def _count_full_sets(information_sets: list[_DisjointSet], dimension: int) -> in
 def _get_full_set_limit(dimension: int) -> int:
     """The most full sets that a packing of ``dimension`` rows keeps.
 
-    ``brouwer_zimmermann_code.md#sec-heuristics`` gives this limit of the disjoint packing.
+    The layers of one full set already reach every nonzero combination of rows, so a layer of more
+    than ``2**dimension - 1`` sets would examine more candidates than there are nonzero words.  The
+    limit also keeps the memory of a packing from growing with the square of the number of columns.
     """
     return (1 << dimension) - 1
 
@@ -612,8 +630,11 @@ class _PartitionPlan(NamedTuple):
         num_columns: The number ``N`` of nonzero columns of the basis.
         coverages: The coverages that partitioning may try, possibly none.
         max_sets: The largest number of information sets in a family of coverage two or more.
-        unit: The sum of ``b**2 * r**2 * N`` over the coverages ``b``.  The gate multiplies it by
-            ``partition_work_ratio`` (``brouwer_zimmermann_code.md#sec-heuristics``).
+        unit: The sum of ``b**2 * r**2 * N`` over the coverages ``b``.  The cost of trying every
+            coverage is roughly proportional to it, and for coverages from two it grows roughly with
+            the cube of ``max_sets``.  The gate multiplies it by ``partition_work_ratio``
+            (``brouwer_zimmermann_code.md#sec-heuristics``), and charges all of it, though
+            partitioning may skip some coverages.
     """
 
     dimension: int
@@ -640,7 +661,7 @@ class _PartitionPlan(NamedTuple):
 
         ``coverage`` is two or more.  The bound is over families of at most
         ``min(max_sets, coverage * num_columns // dimension)`` sets, a cap that counts pivots as
-        ``_get_partition_plan`` does (``brouwer_zimmermann_code.md#sec-heuristics``).
+        ``_get_partition_plan`` does.
         """
         most_sets = min(self.max_sets, coverage * self.num_columns // self.dimension)
         return _estimate_optimistic_work(
@@ -655,8 +676,7 @@ class _PartitionPlan(NamedTuple):
 
 def _get_partition_plan(basis: npt.NDArray[np.uint8], tuning: SearchTuning) -> _PartitionPlan:
     """The plan of ``get_partitioned_family`` for a basis under a tuning."""
-    # Choose the coverages to try and the unit of the gate
-    # (``brouwer_zimmermann_code.md#sec-heuristics``).  A coverage limit of one tries only the
+    # Choose the coverages to try and the unit of the gate.  A coverage limit of one tries only the
     # maximum disjoint family.  Above one, cap the number of sets by counting pivots: each set has
     # ``dimension`` of them, and no nonzero column may be a pivot of more than ``coverage_limit``
     # sets.  Then try coverages from two.  Coverage one is left to the disjoint packing of stage
@@ -702,8 +722,20 @@ def _has_pruned_disjoint_rank_bound(
     The disjoint rank bound is ``f = min(N // r, 2**r - 1)`` information sets, for ``r`` rows and
     the ``N = num_columns`` nonzero columns of the basis, and below the limit of a packing a partial
     set of rank ``N - f*r``, if that is positive.  It is pruned as ``prune_family`` prunes a family.
-    If the family is disjoint and has these ranks, so does every pruned maximum disjoint family
-    (``brouwer_zimmermann_code.md#sec-heuristics``).
+    If the family is disjoint and has these ranks, so does every pruned maximum disjoint family:
+
+    - By counting pivots, and by the limit of a packing, which ``_get_maximum_disjoint_sets`` keeps,
+      a maximum disjoint family has at most ``f`` information sets, and with ``f`` of them a partial
+      set of rank at most ``N - f*r``.  It has as many information sets as the given family, ``f``,
+      and a partial set at least as large in rank as any partial set of the given family, since
+      matroid partitioning maximizes both (see
+      ``matroid_partition.get_information_sets_with_coverage``).
+    - Pruning drops a partial set of lower rank if it drops one of rank ``N - f*r``, since the lower
+      rank gives a larger deficiency, and full sets that certify ``upper_bound`` by one layer also
+      certify it by every later one.
+
+    So once pruned, a maximum disjoint family has the ranks of the given family, does the same
+    work, and cannot replace it.
     """
     # Bound the ranks of a maximum disjoint family: the most information sets that fit, up to the
     # limit of a packing, and below that limit a partial set of rank N - f*r, the number of other
@@ -814,7 +846,9 @@ def _estimate_optimistic_work(
     The family is of a basis of ``dimension`` rows and ``num_columns`` nonzero columns, and
     ``binomials`` are ``get_capped_binomials(dimension)``.  No family of ``m`` full sets has a
     maximum coverage below ``_get_least_coverage(m, dimension, num_columns)``, which the bound
-    assumes for each ``m`` (``brouwer_zimmermann_code.md#sec-heuristics``).
+    assumes for each ``m``.  A smaller coverage gives a larger certificate at each step, and the
+    work up to a step depends only on the step and the number of sets, so no family of ``m`` sets
+    does less work than this.
     """
     optimistic_work = WORK_CAP
     for num_sets in range(1, max_sets + 1):
@@ -839,7 +873,8 @@ def _estimate_optimistic_disjoint_work(
     Such a family, like a packing, holds at most ``k`` sets, counting a partial set, where
     ``k = min(ceil(num_columns / dimension), 2**dimension - 1)``.  The arguments are as for
     ``_estimate_optimistic_work``.  The bound is the least work of 1 to ``k`` full sets of coverage
-    one (``brouwer_zimmermann_code.md#sec-heuristics``).
+    one, whose certificate is at least that of any such family at each step, since a partial set
+    adds at most what a full set adds.
     """
     max_sets = min((num_columns + dimension - 1) // dimension, _get_full_set_limit(dimension))
     return min(
@@ -860,8 +895,7 @@ def _get_least_coverage(num_sets: int, dimension: int, num_columns: int) -> int:
     """A lower bound on the maximum coverage of ``num_sets`` full information sets of a basis.
 
     The basis has ``dimension`` rows and ``num_columns`` nonzero columns, so the sets' pivots put
-    some column in at least ``ceil(num_sets * dimension / num_columns)`` of them
-    (``brouwer_zimmermann_code.md#sec-heuristics``).  A light word can force more, since every
-    information set meets its support.
+    some column in at least ``ceil(num_sets * dimension / num_columns)`` of them.  A light word can
+    force more, since every information set meets its support.
     """
     return (num_sets * dimension + num_columns - 1) // num_columns

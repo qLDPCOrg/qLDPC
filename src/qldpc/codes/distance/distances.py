@@ -938,7 +938,7 @@ def _get_lifted_automorphisms(
 
     The coordinates are ``(x | z | x + z)``, as in ``symplectic_to_hamming``
     (``brouwer_zimmermann.md#sec-pauli-weight``).  Verifying a lifted permutation checks the
-    original one (``brouwer_zimmermann.md#sec-automorphism-sources``).  The result is None if
+    original one (``brouwer_zimmermann.md#sec-automorphism-certificate``).  The result is None if
     ``get_automorphisms`` returns None.
     """
     automorphisms = get_automorphisms()
