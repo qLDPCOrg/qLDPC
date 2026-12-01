@@ -7,21 +7,27 @@ The `code standard <code.rst#simplicity-and-clarity>`__ covers names and the com
 Prose style
 -----------
 
-* Write and review prose by purpose.
+* Write and review prose by purpose: it says what its reader needs, not everything that is true.
   For each paragraph, docstring section, or comment, ask what its reader needs from it, and whether that reader would miss it if it were gone.
   If not, delete it, or point to where the information lives.
   If so, state its message in one line, then write the simplest text that gets that message across, without tangents or restated implementation details.
+  If unsure, keep it only if a standard may call for it, such as a contract, a limitation, or a correctness argument, or if it saves its reader effort.
+  Judge text by its reader's effort, not its length.
 * Fix unclear text by cutting or restructuring it before adding words.
 * A docstring says what its object does, and what its arguments and results mean where the signature and summary line leave that unclear.
-  Beyond that, state a behavior when, and only when, a reader who knows the subject's standard terms could reasonably expect something else, and so get a wrong or materially misleading result without an error.
+  Beyond that, state a detail of its contract only when a reader who knows the subject's standard terms could reasonably expect something else, and so get a wrong or materially misleading result without an error.
   An expectation is reasonable if it has a source, such as the literature, a similar function, or a name.
   Also state limitations and security risks, and what other standards call for, such as assumptions and side effects.
   For example, say that the distance of a subsystem code is dressed, since the literature also defines a bare distance, but not that an empty batch of syndromes decodes to an empty batch of errors.
+  Include examples, conventions, notes, or steps where they materially reduce the effort to understand or use the object.
 * Prefer short sentences with one idea each.
   Split a sentence with stacked clauses, parenthetical asides, or chains of semicolons rather than compressing it.
+  Lay out structure, cases, conventions, and steps point by point, as in a list, rather than in a dense paragraph.
 * Describe what code does, not how it used to work.
+  Mention a rejected approach only where a reader needs it to make a choice or interpret a result.
   Give readers a sense of what happens, and point to where details live rather than repeating or counting them.
-  Check that comments and docstrings match what the code does, and update them when the code changes.
+  Enumerate cases, options, or modules only when readers can use the enumeration, whether it is a list or prose.
+  Check that what prose states or implies matches what the code does, and update the prose when the code changes.
 * In substantial scientific exposition, introduce a problem and explain why it matters before describing implementation details, and include background only where it helps intended readers.
 * Introduce or explicitly identify an object, quantity, or concept before using a definite reference or pronoun, and check that each such reference can mean only the one intended.
   A clear name or defining description is sufficient; identical wording need not appear earlier.
@@ -52,7 +58,11 @@ Where documentation belongs
 * ``AGENTS.md`` holds how agents behave, such as when they act on their own and which changes need approval, and may remind agents of a rule elsewhere in one sentence that links to it.
   Put anything that people need in a guide or a standard, never only in ``AGENTS.md``.
 * Keep each page focused on one topic or task, and small enough to read whole; split a page that outgrows that.
+  Open each document by saying what it is for.
 * Put explanations that span packages in the `library map <../../library_map.rst>`__, exact API behavior in docstrings, and executable workflows in ``examples/``.
+  A package's README helps a reader find their way in the package, without repeating its guides.
+  An experiment's README says what the experiment does, what it outputs, and how to run it, including a cheap trial run that works.
+  It warns only of pitfalls that would make its results wrong, misleading, or irreproducible.
 * Write each statement next to what it describes, and point references from the specific to the general, so that a change stays local.
   A docstring, comment, or guide explains its object without relying on the code or documents that extend or use that object.
   It may name one of them as an example, but only the library map and the guides to workarounds may list them.
@@ -70,6 +80,7 @@ Where documentation belongs
 * Pages under ``docs/source/`` use no roles or directives that only Sphinx knows, apart from ``toctree``, ``currentmodule``, and directives that document code, such as ``autofunction``, so that GitHub renders them too.
   They link to the site's pages and to the repository's files and directories by anonymous relative links, as in ```library map <library_map.rst>`__``.
   They name a Python object by its shortest public path in single backticks, as in ```qldpc.codes.CSSCode```, or after ``.. currentmodule::`` by its path in that module.
+  A page may instead link a package or module to its source by a relative link, as in ```qldpc.codes <../../src/qldpc/codes>`__``, so that GitHub readers can open it.
   An index page links each of its subpages in its prose, and hides a ``toctree`` that repeats those links.
   Each ``toctree`` stays at the end of the section whose navigation it defines.
   Wrap every directive that only Sphinx knows between ``.. github display off`` and ``.. github display on`` to hide it on GitHub.

@@ -173,11 +173,15 @@ def rings_to_test(request: pytest.FixtureRequest) -> abstract.GroupRing:
 def wedderburn_artin_rings_to_test(request: pytest.FixtureRequest) -> abstract.GroupRing:
     """Retrieve a ring for exercising the Wedderburn-Artin machinery.
 
-    dihedral3_gf5 and alternating4_gf5 have matrix components of size 2 and 3.  alternating4_gf5,
-    dihedral7_gf9, and cyclic5_gf2 have components that are field extensions of degree 2, 3, and 4.
-    cyclic5_gf2 is commutative.  The field of dihedral7_gf9 is not prime, and its irreducible
-    polynomial is not the default one.  dihedral7_gf9 also has a matrix component over a field
-    extension, of 2x2 matrices over GF(9^3).
+    Between them, the rings have:
+
+    - matrix components of sizes 2 and 3: dihedral3_gf5 and alternating4_gf5;
+    - components that are field extensions of degrees 2, 3, and 4: alternating4_gf5, dihedral7_gf9,
+      and cyclic5_gf2;
+    - a commutative ring: cyclic5_gf2;
+    - a field that is not prime, with an irreducible polynomial that is not the default one:
+      dihedral7_gf9;
+    - a matrix component over a field extension, of 2x2 matrices over GF(9^3): dihedral7_gf9.
     """
     return _build_ring(request.param)
 

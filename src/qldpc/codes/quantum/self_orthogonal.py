@@ -28,10 +28,10 @@ from ..distance import DistanceMethod, NoDistance
 class QuantumHammingCode(CSSCode):
     """Quantum Hamming code, whose parity check matrices are classical Hamming codes.
 
-    A quantum Hamming code of rank m = ``size`` over GF(q) has checks that commute only over GF(2)
-    with m >= 3 and over GF(3), where it is an [[n, n - 2m, 3]] code, with n = (q**m - 1) / (q - 1),
-    if n > 2m.  Other fields, and GF(2) with m = 2, give checks that do not commute, without an
-    error.
+    The checks of a quantum Hamming code of rank m = ``size`` over GF(q) commute only over GF(2)
+    with m >= 3 and over GF(3), so the constructor raises a ValueError for other fields and ranks.
+    With n = (q**m - 1) / (q - 1), the code is an [[n, n - 2m, 3]] code.  The one exception is GF(3)
+    with m = 2, where n = 2m, so the code has no logical qudits and no distance.
 
     References:
 
@@ -53,6 +53,11 @@ class QuantumHammingCode(CSSCode):
         set_logicals: bool = True,
     ) -> None:
         code = HammingCode(size, field)
+        if not ((code.field.order == 2 and size >= 3) or code.field.order == 3):
+            raise ValueError(
+                "Quantum Hamming codes require GF(2) with a rank of at least 3, or GF(3)"
+                f" (provided: {code.field.name} with rank {size})"
+            )
         super().__init__(code, code)
         self._is_subsystem_code = False  # known by construction
         self._distance_x = self._distance_z = 3

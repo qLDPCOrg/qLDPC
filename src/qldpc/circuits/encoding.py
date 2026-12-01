@@ -140,10 +140,28 @@ def get_logical_tableau(
     """Identify the logical tableau implemented by the physical circuit or tableau.
 
     If ``deform_code is True``, then the physical circuit is required to have two effects, namely
-    (a) transforming a logical state of the QuditCode by a corresponding logical Clifford gate, and
+
+    (a) transforming a logical state of the code by a corresponding logical Clifford gate, and
     (b) changing the code that encodes the logical state to::
 
-        code.deformed(physical_circuit, preserve_logicals=True)
+            code.deformed(physical_circuit, preserve_logicals=True)
+
+    where ``physical_circuit`` is ``physical_circuit_or_tableau``, converted to a circuit if it is
+    a tableau.
+
+    Args:
+        code: The qubit code that encodes the logical state.
+        physical_circuit_or_tableau: A unitary Clifford circuit on the data qubits
+            ``0, 1, ..., len(code) - 1`` of the code, or its tableau.
+        deform_code: If True, the physical circuit may also change the code that encodes the logical
+            state, as described above.  Default: False.
+
+    Returns:
+        stim.Tableau: The logical tableau on ``code.dimension`` qubits.
+
+    Raises:
+        ValueError: If the code is not a qubit code, or if the physical circuit does not implement
+            a logical operation.
     """
     physical_circuit = (
         physical_circuit_or_tableau
@@ -160,9 +178,8 @@ def restrict_tableau(tableau: stim.Tableau, qubits: Sequence[int]) -> stim.Table
     """Restrict the given stabilizer tableau to the sub-tableau at the specified qubits.
 
     The selected qubits must be a closed subsystem: the tableau must not map a selected Pauli to
-    support outside ``qubits``.  This function does not check that precondition; if it is violated,
-    the result is simply the submatrices restricted to ``qubits``, silently discarding any support
-    that spilled outside the selection.
+    support outside ``qubits``.  This is not checked: any such support is silently dropped, and if
+    what remains is not a valid tableau, a ValueError is raised.
     """
     x2x, x2z, z2x, z2z, x_signs, z_signs = tableau.to_numpy()
     return stim.Tableau.from_numpy(
@@ -236,14 +253,9 @@ def get_state_stabilizers(
     else:
         _do_with_cheap_resets(simulator, circuit)
 
-    # Find the parities that the circuit fixes: the pairs (D, P) of a set D of detectors and a Pauli
-    # string P on the requested qubits for which the outcome of measuring P after the circuit,
-    # combined with the outcomes of the detectors in D, is deterministic.  Simulation finds them
-    # about 15 times faster than stim.Circuit.flow_generators on a circuit of about 8000 qubits and
-    # measurements, since flows track every measurement.  _get_fixed_parities_by_simulation returns
-    # some detectors, and the reduced row echelon form of the fixed parities whose D is among them,
-    # in the column order [D | X part of P | Z part of P].  Each detector that it leaves out is
-    # deterministic on its own, so leaving it out changes no row with a Pauli string.
+    # Find the parities that the circuit fixes, as _get_fixed_parities_by_simulation defines them.
+    # Simulation finds them about 15 times faster than stim.Circuit.flow_generators on a circuit of
+    # about 8000 qubits and measurements, since flows track every measurement.
     detectors, rows = _get_fixed_parities_by_simulation(circuit, simulator, state_qubits)
     num_detectors = len(detectors)
     on_detectors = np.any(rows[:, :num_detectors], axis=1)
@@ -297,21 +309,22 @@ def get_logical_state_stabilizers(
 ) -> list[stim.PauliString]:
     """Identify pure logical operators that stabilize the state prepared by the provided circuit.
 
-    The data qubits of the code are those specified by qubit_ids, and the circuit may address other
-    qubits as well.
-
     Args:
         code: The code whose logical state is prepared by the provided state_prep_circuit.
-        state_prep_circuit: A circuit that prepares a logical state of the provided code.  The
-            argument order (state_prep_circuit, code) is deprecated; pass the code first.
-        qubit_ids: A QubitIDs object specifying the indices of the data qubits of the code.  If
-            None, the data qubits of the code are assumed to be range(len(code)).
+        state_prep_circuit: A circuit that prepares a logical state of the provided code, and may
+            address qubits other than the code's data qubits.  The argument order
+            (state_prep_circuit, code) is deprecated; pass the code first.
+        qubit_ids: The qubits of the code in the circuit.  Default: ``QubitIDs.from_code(code)``,
+            whose data qubits are ``range(len(code))``.
 
     Returns:
         A list of Pauli strings on len(code) qubits, whose j-th qubit is the data qubit
         qubit_ids.data[j] of the provided code.
 
     Raises:
+        ValueError: If the code is not a qubit code.
+        ValueError: If qubit_ids does not have one data qubit for each qubit of the code and one
+            check qubit for each of its checks.
         ValueError: If the sign of a logical stabilizer depends on detectors whose combined outcome
             is random, as ``get_state_stabilizers`` describes.
     """
@@ -433,13 +446,21 @@ def _do_with_cheap_resets(simulator: stim.TableauSimulator, circuit: stim.Circui
 def _get_fixed_parities_by_simulation(
     circuit: stim.Circuit, simulator: stim.TableauSimulator, state_qubits: npt.NDArray[np.int_]
 ) -> tuple[npt.NDArray[np.int_], npt.NDArray[np.uint8]]:
-    """Find the fixed parities of a circuit by simulation.
+    """Find the parities that a circuit fixes, by simulation.
 
-    Fixed parities are as the comment in get_state_stabilizers defines them.  The circuit must be
-    noiseless and reset every qubit first, and the simulator must have run it.  The requested
-    qubits, state_qubits, must be distinct qubits of the circuit.  get_state_stabilizers ensures all
-    of this.  Returns the circuit's detectors that some random outcome flips, and the reduced row
-    echelon form of the fixed parities whose detectors are among them.
+    A fixed parity is a pair (D, P) of a set D of detectors and a Pauli string P on state_qubits for
+    which the outcome of measuring P after the circuit, combined with the outcomes of the detectors
+    in D, is deterministic.
+
+    The circuit must be noiseless and reset every qubit first, the simulator must have run it, and
+    state_qubits must be distinct qubits of the circuit.
+
+    Returns:
+        npt.NDArray[np.int_]: The circuit's detectors that some random outcome flips.  Each other
+            detector is deterministic on its own, so removing it from the D of a fixed parity
+            (D, P) leaves a fixed parity with the same P.
+        npt.NDArray[np.uint8]: The reduced row echelon form of the fixed parities whose D is among
+            these detectors, in the column order [D | X part of P | Z part of P].
     """
     num_qubits = circuit.num_qubits
     num_state_qubits = len(state_qubits)

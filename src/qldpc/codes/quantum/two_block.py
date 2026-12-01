@@ -50,8 +50,10 @@ class TBCode(CSSCode):
     Args:
         matrix_a: The matrix A.
         matrix_b: The matrix B.
-        field: The finite field of the matrices, which applies even if they are
-            ``galois.FieldArray`` objects.  Default: GF(2).
+        field: The finite field of the matrices.  Default: the field of the matrices if they are
+            finite-field arrays, and GF(2) if not.  Matrices whose fields differ under this rule,
+            such as a GF(3) array and a list of integers, raise a ValueError unless ``field`` is
+            given.
         promise_equal_distance_xz: A promise, which is not verified, that the X-distance and
             Z-distance of this code are equal.  Default: False.
         skip_validation: If True, skip the check that A and B commute.  Default: False.
@@ -67,8 +69,17 @@ class TBCode(CSSCode):
         skip_validation: bool = False,
     ) -> None:
         """Construct a two-block quantum code."""
-        matrix_a = ClassicalCode(matrix_a, field).matrix
-        matrix_b = ClassicalCode(matrix_b, field).matrix
+        code_a = ClassicalCode(matrix_a, field)
+        code_b = ClassicalCode(matrix_b, field)
+        if code_a.field is not code_b.field:
+            raise ValueError(
+                "The matrices provided for this TBCode are over different fields"
+                f" ({code_a.field.name} and {code_b.field.name}); pass both as arrays over one"
+                " field, or pass the field argument"
+            )
+        field = code_a.field
+        matrix_a = code_a.matrix
+        matrix_b = code_b.matrix
         if not skip_validation and not np.array_equal(matrix_a @ matrix_b, matrix_b @ matrix_a):
             raise ValueError("The matrices provided for this TBCode do not commute")
 

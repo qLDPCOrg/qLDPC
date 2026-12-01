@@ -59,9 +59,9 @@ class QubitIDs:
             raise ValueError("Qubit IDs must be distinct")
 
     def __iter__(self) -> Iterator[tuple[int, ...]]:
-        """Iterate over the data, check, and ordinary ancilla qubits.
+        """Iterate over the tuples of data, check, and ancilla qubits, but not of reference qubits.
 
-        Reference qubits are omitted to preserve the historical three-value unpacking interface.
+        This supports the three-value unpacking ``data, check, ancilla = qubit_ids``.
         """
         yield from (self.data, self.check, self.ancilla)
 
@@ -78,7 +78,12 @@ class QubitIDs:
         num_references: int = 0,
         shift: int = 0,
     ) -> QubitIDs:
-        """Initialize from an error-correcting code with specific parity checks."""
+        """Initialize from an error-correcting code with specific parity checks.
+
+        Data qubits are numbered from ``shift``, followed in turn by check, ancilla, and reference
+        qubits.  For a :class:`~qldpc.codes.CSSCode`, the first ``code.num_checks_x`` check qubits
+        form ``checks_x``, and the rest ``checks_z``; for any other code, both are empty.
+        """
         data = tuple(range(len(code)))
         check = tuple(range(len(code), len(code) + code.num_checks))
         ancilla_start = max(check, default=len(code) - 1) + 1
@@ -154,8 +159,8 @@ class Record(Mapping[Hashable, list[int]]):
     """An organized record of events in a Stim circuit.
 
     A record is essentially a dictionary that maps some key (such as a qubit index) to an ordered
-    list of the events (such as measurements or detectors) associated with that key.  The events
-    that a Record keeps track of are assumed to be indexed from zero.
+    list of the events (such as measurements or detectors) associated with that key.  A record
+    assumes that its n events are numbered 0, 1, ..., n - 1.
 
     Record is subclassed by MeasurementRecord to keep track of measurements in a circuit, and by
     DetectorRecord to keep track of the detectors in a circuit.
@@ -208,12 +213,15 @@ class Record(Mapping[Hashable, list[int]]):
         )
 
     def append(self, record: Mapping[Hashable, Iterable[int] | int], repeat: int = 1) -> None:
-        """Append the given record to this one.
+        """Append the given record to this one, ``repeat`` times.
 
         All event numbers in the appended record are increased by the number of events in the
         current record.  That is, if the current record holds n events numbered from 0 to ``n - 1``,
         then events (0, 1, ...) in the appended record are added to the current record as
-        ``(n, n+1, ...)``.
+        ``(n, n+1, ...)``.  Each repetition's events follow those of the previous one.
+
+        Raises:
+            ValueError: If repeat is negative.
         """
         if repeat < 0:
             raise ValueError("repeat must be non-negative")
@@ -277,6 +285,9 @@ class MeasurementRecord(Record):
 
         Returns:
             stim.target_rec: A Stim measurement record target.
+
+        Raises:
+            ValueError: If the qubit has no measurement at measurement_index.
         """
         measurements = self.get_events(qubit)
         if not -len(measurements) <= measurement_index < len(measurements):
@@ -301,6 +312,9 @@ class DetectorRecord(Record):
 
         Returns:
             int: The index of a detector.
+
+        Raises:
+            ValueError: If the key has no detector at detection_index.
         """
         detectors = self.get_events(key)
         if not -len(detectors) <= detection_index < len(detectors):
@@ -313,16 +327,15 @@ class DetectorRecord(Record):
     def after_post_selection(self, key: Hashable) -> DetectorRecord:
         """A record of the detectors remaining after post-selecting on the detectors of a key.
 
-        If "detector_record" is the record of the detectors in circuit whose detector error model is
-        represented by the qldpc.decoders.DetectorErrorModelArrays object "dem_arrays", the record::
+        If ``detector_record`` is the record of the detectors of a circuit, and ``dem_arrays`` is
+        the :class:`~qldpc.decoders.DetectorErrorModelArrays` of its detector error model, then the
+        record::
 
             new_detector_record = detector_record.after_post_selection(key)
 
-        is the record of the detectors in::
+        is the record of the detectors of::
 
             new_dem_arrays = dem_arrays.post_selected_on(detector_record.get_events(key))
-
-        See help(qldpc.decoders.DetectorErrorModelArrays).
         """
         # identify the indices of all detectors, and the detectors to remove
         last_detector = max(

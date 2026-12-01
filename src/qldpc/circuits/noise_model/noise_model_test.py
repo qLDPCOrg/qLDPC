@@ -118,10 +118,16 @@ def test_idle_errors() -> None:
     """A qubit gets the idle noise of the moments between its operations before the next one.
 
     A qubit also waits in each moment in which another qubit is measured or reset, including while
-    it undergoes a gate.  Single-qubit gates take no time by default, idle errors may be custom
-    rules, whose two Paulis are applied as independent errors over a run, tagged coordinate
-    annotations make qubits immune, annotations and noise channels join the moment of a gate,
-    classically controlled gates take no time, and zero errors are no noise.
+    it undergoes a gate.  The test also checks the following:
+
+    - Single-qubit gates take no time by default.
+    - Idle errors may be custom rules, whose two Paulis are applied as independent errors over a
+      run.
+    - Tagged coordinate annotations make qubits immune.
+    - Annotations and noise channels join the moment of a gate.
+    - Classically controlled gates take no time.
+    - Zero errors are no noise.
+    - A Pauli product with a repeated qubit, as in ``MPP X0*Z0``, is one operation.
     """
     ticks = circuits.TickScheduler()
 
@@ -596,6 +602,12 @@ def test_immunity() -> None:
     )
     dem = noise_model.noisy_circuit(circuit).detector_error_model()
     assert dem == stim.DetectorErrorModel("error(0.1) D0")
+
+    # in a noiseless REPEAT block, the qubits of its gates get no idle noise, even after their last
+    # gate
+    circuit = circuits.as_noiseless_circuit(stim.Circuit("H 0\nTICK\nH 1\nTICK\nH 1"))
+    noise_model = circuits.NoiseModel(idle_error=0.1, scheduler=circuits.TickScheduler())
+    assert noise_model.noisy_circuit(circuit) == circuit
 
     # circuits can be made immune to errors
     circuit = stim.Circuit("H 0\nCX 0 1\nS 2\nCZ 2 3\nSQRT_X 4")

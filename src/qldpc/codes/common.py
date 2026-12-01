@@ -120,7 +120,18 @@ class AbstractCode(abc.ABC):
     over a finite field that are given in a list or tuple, possibly nested, follow the same rule,
     with their field read from the first row.  Unlike finite-field arrays, such rows need an
     explicit field unless they are over ``F_2``.  The code keeps a copy of an array that it is
-    given, so later changes to the array do not change the code.
+    given, so later changes to the array do not change the code.  Over a field whose order is not
+    prime, such as ``F_4``, an integer entry names a field element by its ``galois`` integer
+    representation.  Arithmetic is that of the field, not of integers modulo the field order: in
+    ``F_4``, ``galois.GF(4)(2) * galois.GF(4)(2) == 3``.  So transform a code's matrix as an array
+    of its ``galois`` field, not as an integer array.  Make each scalar an element of that field
+    too: over ``F_4``, ``matrix * 2`` adds ``matrix`` to itself, which gives zero.
+
+    Some built-in families and online lookups, such as :meth:`QuditCode.from_qecdb_id
+    <qldpc.codes.common.QuditCode.from_qecdb_id>`, record a distance known from their construction
+    or source.  A code-distance calculation returns a recorded distance without verifying it.  To
+    compute a distance afresh, first call ``forget_distance``, which discards recorded distances and
+    bounds.
     """
 
     _name: str
@@ -846,9 +857,9 @@ class ClassicalCode(AbstractCode):
         the code.  For a nonbinary code, it is a subgroup of the automorphism group, which also
         contains maps that multiply bits by nonzero field elements.
 
-        This computation may run GAP, install GAP packages, access GroupNames.org, or prompt on
-        standard input, or with ``with_magma=True`` prompt for MAGMA output on standard input; see
-        help(qldpc.abstract.Group.from_name).
+        This computation may take a long time.  It may run GAP, install GAP packages, access
+        GroupNames.org, or prompt on standard input, or with ``with_magma=True`` prompt for MAGMA
+        output on standard input; see help(qldpc.abstract.Group.from_name).
         """
         matrix = self.canonicalized.matrix.view(np.ndarray)
 

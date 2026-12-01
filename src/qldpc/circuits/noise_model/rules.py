@@ -42,8 +42,7 @@ class NoiseRule:
         after: Noise applied after each gate of a matching operation, on the qubits of that gate.
             It may be any of the following:
 
-            - ``PauliChannel``: a Pauli channel on ``k`` qubits, which
-              :meth:`qldpc.circuits.PauliChannel.to_circuit` emits after each block of ``k``
+            - ``PauliChannel``: a Pauli channel on ``k`` qubits, applied to each block of ``k``
               targets.
             - ``PauliChannelSequence``: a sequence of independent Pauli-string error mechanisms.
             - ``Mapping[str, float]``: a ``PauliChannel``, given by its probabilities.  A Mapping

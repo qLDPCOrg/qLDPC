@@ -15,9 +15,8 @@ def test_import_in_fresh_interpreter() -> None:
     access, and the scipy modules special and sparse.csgraph to the functions that use them.  If a
     dependency starts importing one of these scipy modules itself, deferring that module saves
     nothing, so drop it from ``deferred`` and import it at the top of the modules that use it.  Each
-    decoder
-    integration, including those in the deferred subpackages, imports its optional backend only when
-    a decoder is built.
+    decoder integration, including those in the deferred subpackages, imports its optional backend
+    only when a decoder is built.
     """
     code = """
 import sys

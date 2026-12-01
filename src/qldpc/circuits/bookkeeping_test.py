@@ -50,6 +50,21 @@ def test_qubit_ids() -> None:
     assert circuits.QubitIDs([5, 2], 2).check == (6, 7)
     assert circuits.QubitIDs.from_code(codes.TrivialCode(3), num_ancillas=1).ancilla == (3,)
 
+    # from_code numbers data, check, ancilla, and reference qubits in turn, from the shift, and
+    # splits the check qubits of a CSS code into X and Z checks; this code has 4 qubits, 1 X check,
+    # and 2 Z checks
+    qubit_ids = circuits.QubitIDs.from_code(
+        codes.SurfaceCode(2), num_ancillas=1, num_references=1, shift=5
+    )
+    assert qubit_ids.data == (5, 6, 7, 8)
+    assert qubit_ids.check == (9, 10, 11)
+    assert qubit_ids.checks_x == (9,)
+    assert qubit_ids.checks_z == (10, 11)
+    assert qubit_ids.ancilla == (12,)
+    assert qubit_ids.reference == (13,)
+    qubit_ids = circuits.QubitIDs.from_code(codes.FiveQubitCode())
+    assert qubit_ids.checks_x == qubit_ids.checks_z == ()
+
 
 def test_records() -> None:
     """Measurement and detector records."""

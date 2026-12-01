@@ -113,9 +113,9 @@ def test_closed_forms_search_seed_codes_with_the_given_method(
 ) -> None:
     """The closed-form distances of product codes search their seed codes with the given method.
 
-    Both products of the ring code of length 4 have distance 4 in every sector.  The joint distance
-    of a CSS code searches its sectors together with the connected-cluster method, unless a subclass
-    has a closed form, which this case guards.
+    Both products of the ring code of length 4 have distance 4 in every sector.  The joint case with
+    the connected-cluster method checks that the closed form runs rather than the joint search of
+    CSSCode.
     """
     for product in (codes.HGPCode, codes.SHPCode):
         # A generic copy of a ring code records no distance, and its dependent checks give its

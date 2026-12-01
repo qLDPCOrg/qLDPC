@@ -12,7 +12,6 @@ import pytest
 from qldpc import external
 from qldpc.external import _groups
 
-# define global testing variables
 ORDER, INDEX = 2, 1
 GENERATORS = [[(0, 1)]]
 GROUP = f"SmallGroup({ORDER},{INDEX})"

@@ -89,6 +89,15 @@ def test_erasure_bit_support_decorator() -> None:
         unsupported_builder(np.eye(1, dtype=int), add_erasure_bit=True)
 
 
+def test_reject_nonbinary_matrix() -> None:
+    """Field arrays over fields other than GF(2) are rejected, and GF(2) arrays pass."""
+    matrix = [[1, 1, 0], [0, 1, 1]]
+    for field in [galois.GF(3), galois.GF(4)]:
+        with pytest.raises(ValueError, match="binary"):
+            common._reject_nonbinary_matrix(field(matrix), "test")
+    common._reject_nonbinary_matrix(galois.GF(2)(matrix), "test")
+
+
 def test_to_pcm() -> None:
     """Matrices pass through unchanged and DEM detector matrices are densified."""
     matrix = np.array([[1, 1, 0], [0, 1, 1]], dtype=np.int32)

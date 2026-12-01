@@ -25,7 +25,7 @@ from qldpc.decoders.custom.lookup import (
 
 
 def test_lookup(toy_problem: ToyProblem) -> None:
-    """Lookup decoding should be straightforward."""
+    """A lookup decoder recovers the toy error from its syndrome, given a matrix or a DEM."""
     matrix, error, syndrome = toy_problem
 
     decoder = _get_decoder_lookup(matrix, max_weight=2)
@@ -328,15 +328,14 @@ def test_observable_lookup_decoding() -> None:
     )
     assert np.array_equal(observable_decoder.decode_observables(syndrome), [1])
 
-    # The above example is "trivial" in the sense that simplifying the DEM is sufficient to predict
-    # the correct observable flips....
+    # here, simplifying the DEM suffices to predict the observable flip
     dem_arrays = decoders.DetectorErrorModelArrays(dem, simplify=True)
     pcm, obs_matrix, error_probs = dem_arrays.get_arrays()
     decoder = decoders.custom.ErrorLookupDecoder(pcm, max_weight=1, error_channel=error_probs)
     assert np.array_equal(obs_matrix @ decoder.decode(syndrome), [1])
 
-    # However, sometimes simplifying is not enough.  Consider the following DEM, in which each error
-    # has a unique (detector, observable) pattern, so simplifying changes nothing:
+    # simplifying is not always enough: in this DEM, each error has a unique (detector, observable)
+    # pattern, so simplifying changes nothing
     dem = stim.DetectorErrorModel("""
         error(0.04) D0 D1  # E0: syndrome (1, 1), obs_flip=0
         error(0.25) D0     # E1: syndrome (1, 0), obs_flip=0
@@ -766,11 +765,13 @@ def test_observable_flip_matrix_arithmetic() -> None:
     """An observable flip matrix is read over the field of the parity check matrix.
 
     A plain integer matrix names the same operators as the galois.FieldArray holding them, and so
-    predicts the same flips.  galois stores a small field in a narrow dtype, whose wrap-around at
-    256 does not commute with reducing modulo an odd order, so the product needs a wider one.  And
-    an extension field is not the integers modulo its order -- over GF(4), 2 * 2 is 3 rather than 0
-    -- so the product there has to be taken with field arithmetic, which reports flips that an
-    integer product does not.
+    predicts the same flips.  Two cases need care:
+
+    - galois stores a small field in a narrow dtype, whose wrap-around at 256 does not commute with
+      reducing modulo an odd order, so the product needs a wider one.
+    - An extension field is not the integers modulo its order (over GF(4), 2 * 2 is 3 rather than
+      0), so the product there has to be taken with field arithmetic, which reports flips that an
+      integer product does not.
     """
     # A syndrome of (16, 0) over GF(17) is induced by the single error [16, 0, 0], so the flip that
     # the observable [16, 0, 0] takes from it is 16 * 16 = 1.  Every entry is in the field, and the
