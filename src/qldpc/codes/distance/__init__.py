@@ -13,10 +13,11 @@ matrices, and a single vector is one row.  A Pauli string on ``n`` qubits is a r
 ``LogicalCountMethod`` in counts.  Each type lists only the methods of its problem, and its
 ``"auto"`` chooses one of them.
 
-Distance searches, except those by brute force, and the batch queries of ``CosetLeaderSearch`` run
-their costly parts on several threads, and qLDPC caches the compiled code of searches on disk (see
-``help(qldpc)``).  Programs that count the logical operators of very many similar codes can call
-``compile_search_setup`` first, so that each count runs faster.
+Distance searches other than those by brute force, and the batch queries of
+``CosetLeaderSearch``, run their costly parts on several threads.  qLDPC caches the compiled code
+of its searches on disk.  For both, see ``help(qldpc)``.  Programs that count the logical
+operators of very many similar codes can call ``compile_search_setup`` first, so that each count
+runs faster.
 
 Contributors: see https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/codes/distance/README.md,
 which maps the package's modules.

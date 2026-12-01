@@ -11,15 +11,15 @@ compiled code.
 Threads.  The costly parts of the following work run on several threads:
 
 - exact distances of classical binary codes and qubit codes, from a code's ``get_distance`` method
-  or the distance functions of ``qldpc.codes.distance``, and fault distances of circuits, from
-  ``qldpc.circuits.get_fault_distance``, except searches by brute force;
+  or the distance functions of ``qldpc.codes.distance``;
+- fault distances of circuits, from ``qldpc.circuits.get_fault_distance``;
 - the batch queries ``find_first_not_within_max_weight`` and ``get_min_weights`` of
   ``qldpc.codes.distance.CosetLeaderSearch``;
 - ``qldpc.circuits.certify_bounded_fault_propagation`` and
   ``qldpc.experimental.circuits.estimate_residual_weight_histogram``.
 
-Functions that compute these distances along the way, such as those of
-``qldpc.experimental.logical_bases``, use threads too.
+Searches by brute force run on one thread.  Functions that call these distance searches, such as
+those of ``qldpc.experimental.logical_bases``, use threads too.
 
 By default, all of this work uses ``numba.config.NUMBA_NUM_THREADS`` threads: one for each CPU that
 numba counts, unless the environment variable ``NUMBA_NUM_THREADS`` sets another number.  To change
