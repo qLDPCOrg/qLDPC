@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import types
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar, cast
 
 import galois
 import numpy as np
@@ -24,24 +24,39 @@ from ..protocols import ErrorDecoder, ErrorDecodeResult
 if TYPE_CHECKING:
     import cvxpy
 
+_Value = TypeVar("_Value")
+
 
 class ILPDecoder(ErrorDecoder):
     """Decoder based on solving an integer linear program (ILP).
 
-    An integer program that is allowed to run to completion either finds an error of minimum weight
-    that reproduces the syndrome or proves that no error reproduces it, so an inferred error that
-    does not reproduce the syndrome means the solver stopped early, at a point it never proved
-    feasible.  ``time_limit`` and ``mip_max_nodes`` are the arguments that ask it to stop early.
+    An integer program that is allowed to run to completion either finds an error that reproduces
+    the syndrome, of minimum weight up to the optimality gap that the solver tolerates, or proves
+    that no error reproduces it.  So an inferred error that does not reproduce the syndrome means
+    that the solver stopped early, at a point it never proved feasible.
 
-    If initialized with ``add_erasure_bit=True``, this decoder appends a bit to all decoded errors,
-    set to 1 for a syndrome that it cannot explain and to 0 otherwise.  Without that bit there is no
-    way to report such a syndrome, so it is rejected instead.
+    A solver that stops early, or that tolerates a loose optimality gap, may also return an error
+    that reproduces the syndrome but does not have minimum weight, and the decoder accepts such an
+    error.  When the solver stops at a limit, such as the HiGHS options ``time_limit`` and
+    ``mip_max_nodes``, cvxpy warns that the solution may be inaccurate, and
+    ``decode_errors_detailed`` reports the solver status, such as ``user_limit``.  When it stops
+    within a loose gap tolerance, set by the HiGHS options ``mip_rel_gap`` and ``mip_abs_gap``, the
+    status is ``optimal`` and nothing warns.
 
-    A syndrome goes unexplained either because the inferred error does not reproduce it, or because
-    the program reports no solution for it at all.  The second case also warns, since a program
-    reports no solution both when it proves that no error reproduces the syndrome and when it fails.
+    If initialized with ``add_erasure_bit=True``, this decoder appends a bit to all decoded errors:
+    1 to erase a syndrome that the decoder cannot explain, and 0 otherwise.  Without that bit,
+    ``decode`` cannot report such a syndrome, so it raises an error instead.
+    ``decode_errors_detailed`` always reports it in its erasure flag.
 
-    All remaining keyword arguments are passed to `cvxpy.Problem.solve`.
+    A syndrome goes unexplained in two cases:
+
+    - The inferred error does not reproduce it.
+    - The program reports no solution.  When the decoder erases such a syndrome, it warns, since a
+      program reports no solution both when it proves that no error reproduces the syndrome and
+      when it fails.
+
+    All remaining keyword arguments are passed to `cvxpy.Problem.solve`, with fresh copies of any
+    dicts, lists, and tuples among them for each solve, since some solvers modify their options.
     """
 
     def __init__(
@@ -86,7 +101,7 @@ class ILPDecoder(ErrorDecoder):
         """Decode one syndrome and report the solver status and objective value.
 
         The erasure flag is set if the inferred error does not reproduce the syndrome, or (with a
-        warning) if no optimal solution is found.
+        warning) if the solver reports no solution.
         """
         error, erased, status, objective_value = self._solve(syndrome, signal_erasure=True)
         if self.has_erasure_bit:
@@ -157,7 +172,7 @@ class ILPDecoder(ErrorDecoder):
                 syndrome
             )
             problem = cvxpy.Problem(self._objective, constraints)
-            objective_value = problem.solve(**self._decoder_args)
+            objective_value = problem.solve(**_copy_containers(self._decoder_args))
             status, solution = str(problem.status), self._variables.value
         else:
             # the only candidate error is empty, which reproduces only a trivial syndrome
@@ -209,9 +224,13 @@ ilp = decoder_spec(
     doc="""Configure integer-linear-program (ILP) decoding.
 
 Args:
-    add_erasure_bit: Append a flag when the solver cannot find an error reproducing the syndrome.
-        Without it, an unexplained syndrome raises an error.
-    **decoder_args: Options passed to ``cvxpy.Problem.solve``.
+    add_erasure_bit: Append to each decoded error a flag that is set when the solver cannot find
+        an error reproducing the syndrome.  Without the flag, ``decode`` raises an error for such a
+        syndrome.
+    **decoder_args: Options passed to ``cvxpy.Problem.solve``, such as a solver and its limits.  A
+        solver stopped early by a limit, or one that tolerates a loose optimality gap, may return
+        an error that reproduces the syndrome but does not have minimum weight, which the decoder
+        accepts, as :class:`~qldpc.decoders.custom.ilp.ILPDecoder` describes.
 
 Returns:
     A decoder specification.  ``build(pcm_or_dem)`` returns an
@@ -233,3 +252,18 @@ def _get_cvxpy() -> types.ModuleType:
             " `pip install 'qldpc[ilp]'`"
         ) from error
     return cvxpy
+
+
+def _copy_containers(value: _Value) -> _Value:
+    """Copy the dicts, lists, and tuples in a nested value, sharing every other object.
+
+    Solvers may modify the option dicts that they are given, but other options, such as a solver
+    license environment, may not support copying.
+    """
+    if isinstance(value, dict):
+        return cast(_Value, {key: _copy_containers(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return cast(_Value, [_copy_containers(item) for item in value])
+    if isinstance(value, tuple):
+        return cast(_Value, tuple(_copy_containers(item) for item in value))
+    return value

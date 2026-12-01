@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 import unittest.mock
+from typing import cast
 
 import galois
 import numpy as np
@@ -123,6 +124,65 @@ def test_ilp_decoder_syndrome_shape() -> None:
             decoder.decode(np.array(syndrome))
 
 
+def test_ilp_decoder_solver_options() -> None:
+    """Every solve gets all solver options, although scipy's MILP solver removes some of them."""
+    import cvxpy
+
+    solve = cvxpy.Problem.solve
+    options_of_solves: list[dict[str, object]] = []
+
+    def record_options_then_solve(problem: cvxpy.Problem, **kwargs: object) -> object:
+        """Record the options of a solve, then solve."""
+        scipy_options = cast(dict[str, object], kwargs["scipy_options"])
+        assert scipy_options["node_limit"] is node_limit
+        options_of_solves.append(dict(scipy_options))
+        return solve(problem, **kwargs)
+
+    class Limit(int):
+        """An int whose copies are distinct objects, unlike those of an int."""
+
+    # a limit that a copy would duplicate, since options such as a solver license environment must
+    # be shared
+    node_limit = Limit(100)
+    options = {"node_limit": node_limit}
+    decoder = decoders.custom.ILPDecoder(
+        np.eye(2, dtype=int), solver="SCIPY", scipy_options=options
+    )
+    with unittest.mock.patch.object(cvxpy.Problem, "solve", record_options_then_solve):
+        for _ in range(2):
+            decoder.decode(np.array([1, 0]))
+    assert options_of_solves == [options, options]
+
+    # option containers are copied even when nested, as in cvxpy's solver_path option
+    solver_path = [("SCIPY", {"scipy_options": {"node_limit": 1}})]
+    copied_path = ilp._copy_containers(solver_path)
+    assert copied_path == solver_path
+    assert copied_path[0][1]["scipy_options"] is not solver_path[0][1]["scipy_options"]
+
+
+def test_ilp_decoder_early_stop_with_solution() -> None:
+    """A heavier error that reproduces the syndrome, from a solver stopped early, is not erased."""
+    import cvxpy
+
+    matrix = np.array([[1, 1, 0], [0, 1, 1]])
+    syndrome = np.array([1, 1])
+    decoder = decoders.custom.ILPDecoder(matrix)
+    solve = cvxpy.Problem.solve
+
+    def solve_then_stop_early(problem: cvxpy.Problem, **kwargs: object) -> object:
+        """Solve, then report a heavier solution the way a solver stopped by a limit might."""
+        result = solve(problem, **kwargs)
+        decoder._variables.value = np.array([1.0, 0.0, 1.0])
+        problem._status = cvxpy.USER_LIMIT
+        return result
+
+    with unittest.mock.patch.object(cvxpy.Problem, "solve", solve_then_stop_early):
+        assert np.array_equal(decoder.decode(syndrome), [1, 0, 1])
+        detailed = decoder.decode_errors_detailed(syndrome)
+    assert not detailed.erasure
+    assert detailed.diagnostics["ilp.status"] == "user_limit"
+
+
 def test_ilp_decoder_near_integral_values() -> None:
     """A mixed integer solver's near-integral values are rounded, not truncated."""
     import cvxpy
@@ -134,11 +194,11 @@ def test_ilp_decoder_near_integral_values() -> None:
 
     solve = cvxpy.Problem.solve
 
-    def solve_then_perturb(problem: cvxpy.Problem, **kwargs: object) -> float:
+    def solve_then_perturb(problem: cvxpy.Problem, **kwargs: object) -> object:
         """Solve, then report the solution the way a solver at its tolerance would."""
         result = solve(problem, **kwargs)
         decoder._variables.value = np.asarray(decoder._variables.value) - 4e-16
-        return float(result)
+        return result
 
     with unittest.mock.patch.object(cvxpy.Problem, "solve", solve_then_perturb):
         assert np.array_equal(expected, decoder.decode(syndrome))
