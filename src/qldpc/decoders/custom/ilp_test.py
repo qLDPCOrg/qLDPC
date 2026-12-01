@@ -124,6 +124,27 @@ def test_ilp_decoder_syndrome_shape() -> None:
             decoder.decode(np.array(syndrome))
 
 
+def test_ilp_decoder_solver_error() -> None:
+    """A SolverError erases the syndrome with a warning where erasure can be reported."""
+    import cvxpy
+
+    matrix = np.array([[1, 1]])
+    syndrome = np.array([True])
+
+    decoder = decoders.custom.ILPDecoder(matrix, solver="NOT_A_SOLVER")
+    with pytest.raises(cvxpy.error.SolverError):
+        decoder.decode(syndrome)
+    with pytest.warns(UserWarning, match="could not be found"):
+        detailed = decoder.decode_errors_detailed(syndrome)
+    assert detailed.erasure
+    assert detailed.diagnostics == {"ilp.status": "solver_error"}
+    assert detailed.error.dtype == int
+
+    decoder = decoders.custom.ILPDecoder(matrix, add_erasure_bit=True, solver="NOT_A_SOLVER")
+    with pytest.warns(UserWarning, match="could not be found"):
+        assert np.array_equal(decoder.decode(syndrome), [0, 0, 1])
+
+
 def test_ilp_decoder_solver_options() -> None:
     """Every solve gets all solver options, although scipy's MILP solver removes some of them."""
     import cvxpy

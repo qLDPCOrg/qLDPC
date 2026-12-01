@@ -48,12 +48,19 @@ class ILPDecoder(ErrorDecoder):
     ``decode`` cannot report such a syndrome, so it raises an error instead.
     ``decode_errors_detailed`` always reports it in its erasure flag.
 
-    A syndrome goes unexplained in two cases:
+    A syndrome goes unexplained in three cases:
 
     - The inferred error does not reproduce it.
     - The program reports no solution.  When the decoder erases such a syndrome, it warns, since a
       program reports no solution both when it proves that no error reproduces the syndrome and
       when it fails.
+    - cvxpy raises a ``SolverError``.  It does so for a solver that is not installed or cannot solve
+      integer programs.  Some solvers, such as scipy's, also make cvxpy raise one when they fail,
+      even on reaching a limit.  ``decode_errors_detailed``, and ``decode`` with an erasure bit,
+      then warn and erase the syndrome, while ``decode`` without one lets the ``SolverError``
+      propagate.  So with a solver that is not installed or cannot solve integer programs,
+      ``decode_errors_detailed`` and ``decode`` with an erasure bit erase every syndrome that the
+      decoder passes to the solver.
 
     All remaining keyword arguments are passed to `cvxpy.Problem.solve`, with fresh copies of any
     dicts, lists, and tuples among them for each solve, since some solvers modify their options.
@@ -101,7 +108,7 @@ class ILPDecoder(ErrorDecoder):
         """Decode one syndrome and report the solver status and objective value.
 
         The erasure flag is set if the inferred error does not reproduce the syndrome, or (with a
-        warning) if the solver reports no solution.
+        warning) if the solver reports no solution or cvxpy raises a ``SolverError``.
         """
         error, erased, status, objective_value = self._solve(syndrome, signal_erasure=True)
         if self.has_erasure_bit:
@@ -172,7 +179,19 @@ class ILPDecoder(ErrorDecoder):
                 syndrome
             )
             problem = cvxpy.Problem(self._objective, constraints)
-            objective_value = problem.solve(**_copy_containers(self._decoder_args))
+            try:
+                objective_value = problem.solve(**_copy_containers(self._decoder_args))
+            except cvxpy.error.SolverError as solver_error:
+                # a solver error leaves no solution, so erase the syndrome if signaling erasure, and
+                # otherwise re-raise the error
+                if not signal_erasure:
+                    raise
+                warnings.warn(
+                    "Optimal solution to integer linear program could not be found!"
+                    f"\nSolver error: {solver_error}",
+                    stacklevel=get_external_caller_stacklevel(),
+                )
+                return np.zeros(self.matrix.shape[1], dtype=int), True, cvxpy.SOLVER_ERROR, None
             status, solution = str(problem.status), self._variables.value
         else:
             # the only candidate error is empty, which reproduces only a trivial syndrome
@@ -225,8 +244,9 @@ ilp = decoder_spec(
 
 Args:
     add_erasure_bit: Append to each decoded error a flag that is set when the solver cannot find
-        an error reproducing the syndrome.  Without the flag, ``decode`` raises an error for such a
-        syndrome.
+        an error reproducing the syndrome, including when cvxpy raises a ``SolverError``, as it
+        does for a solver that is not installed.  Without the flag, ``decode`` raises an error for
+        such a syndrome.
     **decoder_args: Options passed to ``cvxpy.Problem.solve``, such as a solver and its limits.  A
         solver stopped early by a limit, or one that tolerates a loose optimality gap, may return
         an error that reproduces the syndrome but does not have minimum weight, which the decoder
