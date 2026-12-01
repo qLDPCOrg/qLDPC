@@ -250,8 +250,8 @@ class CSSLogicalCounter:
         """Count the nontrivial logical operators of a given weight.
 
         Without a ``weight``, a count by ``"auto"`` or ``"brouwer_zimmermann"`` first searches for
-        the distance.  That search runs its costly parts on several threads (see
-        :mod:`qldpc.codes.distance`).
+        the distance.  That search runs its costly parts on several threads, as many as
+        ``help(qldpc)`` says.
 
         A program that makes very many counts can call
         :func:`~qldpc.codes.distance.compile_search_setup` first.
@@ -726,10 +726,11 @@ def compile_search_setup() -> None:
     MacWilliams and connected-cluster methods.
 
     Call it once, at the start of a program that makes very many counts of similar codes, such as a
-    search over many deformed codes.  The compiled code is cached on disk, so a later process that
-    calls this function loads it rather than compiling it again, unless qLDPC's source files have
-    changed.  The first compilation takes long, so it does not pay off for a few counts.  Counters
-    may be created before or after the call.
+    search over many deformed codes.  The compiled code is cached on disk with the inner loops, as
+    ``help(qldpc)`` says, so a later process that calls this function loads it rather than compiling
+    it again, unless qLDPC's source files have changed.  This function switches to the compiled code
+    only in the process that calls it.  The first compilation takes long, so it does not pay off for
+    a few counts.  Counters may be created before or after the call.
     """
     set_on_request_functions_compiled(True)
     try:

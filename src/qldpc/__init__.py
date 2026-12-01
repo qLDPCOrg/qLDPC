@@ -2,7 +2,43 @@
 
 """Tools for constructing and analyzing quantum low density parity check (qLDPC) codes.
 
-Importing qLDPC can delete outdated compiled code from disk (see :mod:`qldpc.codes.distance`).
+Environment variables set how many threads qLDPC's searches use, and where qLDPC caches its
+compiled code.
+
+Threads.  The costly parts of the following work run on several threads:
+
+- distance searches by the Brouwer-Zimmermann and connected-cluster methods, and the
+  Brouwer-Zimmermann search by which a count of logical operators given no ``weight`` finds the
+  distance;
+- batches of queries of ``qldpc.codes.distance.CosetLeaderSearch``;
+- ``qldpc.circuits.certify_bounded_fault_propagation`` and
+  ``qldpc.experimental.circuits.estimate_residual_weight_histogram``.
+
+By default, they use ``numba.config.NUMBA_NUM_THREADS`` threads: one for each CPU that numba
+counts, unless the environment variable ``NUMBA_NUM_THREADS`` sets another number.  To change that
+number, set the environment variable ``QLDPC_NUM_THREADS`` to a positive integer:
+
+- Set it before Python starts, so that it reaches every process, including workers.  qLDPC reads it
+  only when it is imported, so setting it later, such as in a worker's initializer, does not change
+  the count of a process that has already imported qLDPC or inherited it from its parent.
+- Set it to 1 when several processes or threads run searches at once, as in a pool of workers.
+- In a container, set it to the container's CPU quota, rounded down but at least 1, since numba
+  does not read the quota.
+- If qLDPC is imported before numba and galois, which imports numba, ``QLDPC_NUM_THREADS`` also
+  sets the thread count of numba's parallel code, such as some of galois's.
+
+Compiled code.  Numba compiles the inner loops of the searches on first use, and caches them on
+disk, in a ``qldpc-<hash>`` directory named by a hash of qLDPC's source files.  This directory lies
+inside the directory that the environment variable ``NUMBA_CACHE_DIR`` names, if that is set, and
+otherwise inside the ``numba`` directory of qLDPC's user cache directory, which
+``help(qldpc.cache)`` names.
+
+- Importing qLDPC deletes outdated directories of this kind, at most once a day.  A directory is
+  outdated if it has gone unused for 7 days and holds code compiled from other versions of the
+  importing installation, or from installations that qLDPC cannot find.  Nothing is deleted if
+  ``QLDPC_DISABLE_COMPILATION=1`` or numba's ``NUMBA_DISABLE_JIT`` disables compilation.
+- If the cache cannot be used, qLDPC warns, and compiles again in every process.  To avoid this,
+  set ``NUMBA_CACHE_DIR`` to a writable directory, such as one that many jobs share.
 """
 
 import importlib

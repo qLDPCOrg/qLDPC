@@ -51,8 +51,8 @@ DistanceMethod = Literal["auto", "brouwer_zimmermann", "connected_cluster", "bru
   probe may give the result first, or cap the connected-cluster search (:guide:`Choosing a method
   <codes/distance/problems.md#sec-choosing-a-method>` in ``problems.md`` of the distance
   package).  Functions that take generators choose between ``"brute_force"`` and
-  ``"brouwer_zimmermann"``.  Which method ``"auto"`` takes can depend on the tuning of searches (see
-  :mod:`qldpc.codes.distance`) and on the version of qLDPC.  Every method gives the same result,
+  ``"brouwer_zimmermann"``.  Which method ``"auto"`` takes can depend on the tuning of searches and
+  on the version of qLDPC.  Every method gives the same result,
   unless the search exits early at a ``cutoff`` (see :func:`get_distance_from_generators`).
 - ``"brouwer_zimmermann"``: the :guide:`Brouwer-Zimmermann algorithm
   <codes/distance/brouwer_zimmermann.md>`,
@@ -83,8 +83,8 @@ If ``"auto"`` is slow:
   ``"brouwer_zimmermann"`` to such a search.
 
 Searches of coset leaders take a :data:`~qldpc.codes.distance.CosetMethod`, and counts of logical
-operators a :data:`~qldpc.codes.distance.LogicalCountMethod`.  :mod:`qldpc.codes.distance` says how
-many threads costly searches use.
+operators a :data:`~qldpc.codes.distance.LogicalCountMethod`.  ``help(qldpc)`` says how many
+threads costly searches use.
 """
 
 
