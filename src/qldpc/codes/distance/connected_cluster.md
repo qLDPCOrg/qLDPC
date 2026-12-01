@@ -605,7 +605,7 @@ A coset search tabulates the overlap cuts of its queries when it is built or giv
 <a name="sec-source-code"></a>
 ## Guide to the source code
 
-[README.md](README.md) says which modules to start from for common kinds of change, in "[Where to start](README.md#sec-layout)", and in which levels the modules import each other, in "[How the modules depend on each other](README.md#sec-layers)".
+[README.md](README.md) says which modules to start from for common kinds of change, in "[Where to make a change](README.md#sec-layout)".
 The docstrings of the modules and of their functions say which code does what, and cite the sections of this guide that explain it.
 A flow that spans modules is described in the docstring of the module that coordinates it.
 For example, [_connected_cluster/search.py](_connected_cluster/search.py) says how a distance search advances through its weight limits and runs each limit in chunks or on threads, and [_connected_cluster/coset.py](_connected_cluster/coset.py) says how a coset search answers its queries.

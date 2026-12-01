@@ -6,8 +6,7 @@ from __future__ import annotations
 
 from qldpc.conftest import check_import_layering
 
-# These layers, from lowest to highest, are the complete order of the modules;
-# ``README.md#sec-layers`` of qldpc.codes.distance gives only the main levels.  Add each new module
+# These layers, from lowest to highest, order the modules of this subpackage.  Add each new module
 # to one.
 _LAYERS = (("sparse_checks",), ("search",), ("coset",))
 
