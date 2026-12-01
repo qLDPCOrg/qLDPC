@@ -249,6 +249,10 @@ class CSSLogicalCounter:
     ) -> CSSLogicalCounts:
         """Count the nontrivial logical operators of a given weight.
 
+        Without a ``weight``, a count by ``"auto"`` or ``"brouwer_zimmermann"`` first searches for
+        the distance.  That search runs its costly parts on several threads (see
+        :mod:`qldpc.codes.distance`).
+
         A program that makes very many counts can call
         :func:`~qldpc.codes.distance.compile_search_setup` first.
 

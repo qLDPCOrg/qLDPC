@@ -606,7 +606,8 @@ def _use_block_size(block_size: int | None) -> contextlib.AbstractContextManager
 
     warn_deprecated(
         "The block_size argument of exact distance searches is deprecated and will be removed in a"
-        " future release.  It changes only the speed and memory use of a search.",
+        " future release.  It changes only the speed and memory use of a search.  The docstrings of"
+        " qldpc.codes.distance and of its DistanceMethod say what to try when a search is slow.",
         stacklevel=get_external_caller_stacklevel(),
     )
     exponent = max(0, min(operator.index(block_size), 62))

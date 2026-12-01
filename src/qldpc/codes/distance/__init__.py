@@ -59,16 +59,19 @@ If the cache cannot be used, qLDPC warns, and compiles again in every process; s
 and caches it in the same way, for programs that count the logical operators of very many similar
 codes.  It switches to that code only in the process that calls it.
 
-Private settings, the tuning of searches, control how exact searches choose their routes by cost
-models, and how they bound their batches, memory, and caches; their defaults suit typical searches.
+Private settings, the tuning of searches, set the cost models by which exact searches choose their
+routes, and the bounds on their batches, memory, and caches.  Their defaults suit typical searches.
 
-Costly distance searches by the Brouwer-Zimmermann and connected-cluster methods, and costly batches
-of queries of :class:`~qldpc.codes.distance.CosetLeaderSearch`, run on several threads: by default,
-one for each CPU that numba counts (``numba.config.NUMBA_NUM_THREADS``).  To change that number, set
-the environment variable ``QLDPC_NUM_THREADS`` to a positive integer before importing qLDPC.  Set it
-to 1 when several processes or threads run searches at once, as in a pool of workers.  In a
-container, set it to the container's CPU quota, rounded down but at least 1, since numba does not
-read the quota.
+The costly parts of three kinds of work run on several threads: distance searches by the
+Brouwer-Zimmermann and connected-cluster methods, the Brouwer-Zimmermann search by which a count of
+logical operators given no ``weight`` finds the distance, and batches of queries of
+:class:`~qldpc.codes.distance.CosetLeaderSearch`.  By default, they use one thread for each CPU that
+numba counts, unless the environment variable ``NUMBA_NUM_THREADS`` sets another number
+(``numba.config.NUMBA_NUM_THREADS``).  To change that number, set the environment variable
+``QLDPC_NUM_THREADS`` to a positive integer before importing qLDPC.  If numba is not yet imported,
+``QLDPC_NUM_THREADS`` also sets numba's own count.  Set it to 1 when several processes or threads
+run searches at once, as in a pool of workers.  In a container, set it to the container's CPU quota,
+rounded down but at least 1, since numba does not read the quota.
 
 Contributors can find a selective map of the modules in the :guide:`README
 <codes/distance/README.md>` of the package.

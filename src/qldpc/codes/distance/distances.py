@@ -54,9 +54,11 @@ DistanceMethod = Literal["auto", "brouwer_zimmermann", "connected_cluster", "bru
   ``"brouwer_zimmermann"``.  Which method ``"auto"`` takes can depend on the tuning of searches (see
   :mod:`qldpc.codes.distance`) and on the version of qLDPC.  Every method gives the same result,
   unless the search exits early at a ``cutoff`` (see :func:`get_distance_from_generators`).  If
-  ``"auto"`` is slow, time ``"brouwer_zimmermann"`` and ``"connected_cluster"``, and pass the
-  faster.  ``"auto"`` switches only once it has measured how the connected-cluster search grows with
-  weight, so a search with a ``cutoff`` near or above the distance may never switch; pass
+  ``"auto"`` is slow in a search that can run ``"connected_cluster"``, time ``"brouwer_zimmermann"``
+  and ``"connected_cluster"``, and pass the faster.  When ``"auto"`` runs ``"connected_cluster"``,
+  it searches every weight up to the ``cutoff`` in one step.  It switches only once it has measured
+  how that search grows with weight beyond the ``cutoff``.  So with a large ``cutoff`` it switches
+  late, and with one near or above the distance it may never switch.  Pass
   ``"brouwer_zimmermann"`` to such a search if it is slow.
 - ``"brouwer_zimmermann"``: the :guide:`Brouwer-Zimmermann algorithm
   <codes/distance/brouwer_zimmermann.md>`,
@@ -174,12 +176,13 @@ def get_distance_from_generators(
         The minimum weight of a nontrivial word.  Once the lightest nontrivial word found weighs at
         most ``cutoff``, the search stops early and returns its weight, an upper bound on the
         distance in ``[distance, cutoff]``.  Which such word it finds can depend on the method, the
-        tuning, and, for a Brouwer-Zimmermann search on several threads, the timing of the threads.
-        With the default ``cutoff=1``, the result is always exact, since a nontrivial word weighs at
-        least one; pass ``cutoff=0`` to make that explicit.  If ``max_weight`` is given, the result
-        is the smaller of this value and ``max_weight + 1``, so ``max_weight + 1`` means that every
-        nontrivial word is heavier than ``max_weight``.  Inputs without nontrivial words give
-        ``NO_DISTANCE`` (see :class:`NoDistance`), whatever ``cutoff`` and ``max_weight`` are.
+        tuning of searches, and, for a Brouwer-Zimmermann search on several threads, the timing of
+        the threads.  With the default ``cutoff=1``, the result is always exact, since a nontrivial
+        word weighs at least one; pass ``cutoff=0`` to make that explicit.  If ``max_weight`` is
+        given, the result is the smaller of this value and ``max_weight + 1``, so ``max_weight + 1``
+        means that every nontrivial word is heavier than ``max_weight``.  Inputs without nontrivial
+        words give ``NO_DISTANCE`` (see :class:`NoDistance`), whatever ``cutoff`` and ``max_weight``
+        are.
 
     Raises:
         TypeError: If ``cutoff`` or ``max_weight`` is not an integer, or is a bool, or if

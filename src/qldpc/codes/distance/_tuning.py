@@ -4,7 +4,8 @@
 
 :class:`SearchTuning` collects the values with which a search for an exact distance, a count of
 logical operators, or a ``CosetLeaderSearch`` chooses its route and limits its batches and memory.
-``README.md#sec-tuning`` says which values belong here, and how contributors document and test them.
+``README.md#sec-tuning`` of the distance package says which values belong here, and how contributors
+document and test them.
 
 This module is private: its names, fields, defaults, and constants can change in any release without
 warning, so code that uses it should pin the exact version of qLDPC.  It is meant for contributors,
@@ -129,9 +130,9 @@ _BLOCK_WIDTHS = {"choices": (1, 2, 4, 8, 16)}
 class SearchTuning:
     """Settings of exact searches and counts, such as thresholds, limits, batch sizes, and switches.
 
-    The descriptions of the fields use the following terms.  The section ``README.md#sec-terms``
-    defines sectors, search bases, and searches by Hamming weight more fully, and also defines other
-    terms, such as information set and automorphism.
+    The descriptions of the fields use the following terms.  The section ``README.md#sec-terms`` of
+    the distance package defines sectors, search bases, and searches by Hamming weight more fully,
+    and also defines other terms, such as information set and automorphism.
 
     - Sector: a space of words that a search or count examines separately for nontrivial words,
       such as the X sector of a CSS stabilizer code: the X-type operators that commute with the Z
@@ -505,13 +506,13 @@ class SearchTuning:
     search_chunk_exponent: int = dataclasses.field(default=15, metadata={"maximum": 62})
 
     #: A connected-cluster distance search splits a weight limit across threads only if it predicts
-    #: that the limit visits more than ``(num_threads << search_chunk_exponent) >>
-    #: connected_cluster_split_shift`` states; each step of the shift halves that gate.  Unlike
-    #: lowering ``search_chunk_exponent``, a larger shift lets smaller limits split without changing
-    #: the size of chunks or the time before an interrupt takes effect
-    #: (``connected_cluster.md#sec-threads``).  At most
-    #: 62.  Defaults to 2, chosen by hand.  At the default exponent and this shift, a limit that
-    #: splits is predicted to cost at least about as much as the work of splitting it among threads.
+    #: that the limit visits more than
+    #: ``(num_threads << search_chunk_exponent) >> connected_cluster_split_shift`` states; each step
+    #: of the shift halves that gate.  Unlike lowering ``search_chunk_exponent``, a larger shift
+    #: lets smaller limits split without changing the size of chunks or the time before an interrupt
+    #: takes effect (``connected_cluster.md#sec-threads``).  At most 62.  Defaults to 2, chosen by
+    #: hand.  At the default exponent and this shift, a limit that splits is predicted to cost at
+    #: least about as much as the work of splitting it among threads.
     #: A small search on eight threads ran about 1.6 times faster at a shift of 2 than at 0.
     connected_cluster_split_shift: int = dataclasses.field(default=2, metadata={"maximum": 62})
 
