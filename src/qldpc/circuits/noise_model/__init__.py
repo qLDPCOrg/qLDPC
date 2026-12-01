@@ -4,13 +4,15 @@
 
 The main components of this package are:
 
-- PauliChannel: A sparse Pauli channel on one or more qubits.
-- NoiseRule: Defines how to add noise to individual operations.
-- NoiseModel: Defines how to add noise to circuits.
-- Built-in noise models: DepolarizingNoiseModel and the superconducting-inspired SI1000NoiseModel.
-- Scheduler: Places the operations of circuits in moments, which set idle noise.
-- Schedule: The moments of the operations of a circuit.
-- Built-in schedulers: TickScheduler, ASAPScheduler, ALAPScheduler, and MinIdleScheduler.
+- ``PauliChannel``: A sparse Pauli channel on one or more qubits.
+- ``NoiseRule``: Defines how to add noise to individual operations.
+- ``NoiseModel``: Defines how to add noise to circuits.
+- Built-in noise models: ``DepolarizingNoiseModel`` and the superconducting-inspired
+  ``SI1000NoiseModel``.
+- ``Scheduler``: Places the operations of circuits in moments, which set idle noise.
+- ``Schedule``: The moments of the operations of a circuit.
+- Built-in schedulers: ``TickScheduler``, ``ASAPScheduler``, ``ALAPScheduler``, and
+  ``MinIdleScheduler``.
 
 Examples of basic usage with a predefined noise model::
 
@@ -40,8 +42,8 @@ Examples of basic usage with a predefined noise model::
 
 
 ``clifford_nq_error`` sets the noise of unitary Clifford gates by their number of qubits.  Each
-Pauli product of an SPP or SPP_DAG gate counts as a gate on its qubits.
-``NoiseModel`` lists the forms that this noise can take::
+Pauli product of an SPP or SPP_DAG gate counts as a gate on its qubits.  ``NoiseModel`` lists the
+forms that this noise can take::
 
     from qldpc.circuits.noise_model import NoiseModel, PauliChannel
 
@@ -126,19 +128,12 @@ For a channel with several Paulis, the axis may change from one idle run to the 
 a compiler changes the frame of a qubit.  The channel then sets the mean squared components of the
 axis.  The model treats idle runs as independent, and all moments as equally long.
 
-Attribution and license.  This package was originally taken and modified from::
-
-    https://github.com/tqec/tqec/blob/main/src/tqec/utils/noise_model.py
-
-which itself was taken from::
-
-    https://zenodo.org/records/7487893
-
-and licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/legalcode).
-
-The original code was written for the paper at "Inplace Access to the Surface Code Y Basis", at::
-
-    https://quantum-journal.org/papers/q-2024-04-08-1310.
+Attribution and license.  This package was originally taken and modified from
+https://github.com/tqec/tqec/blob/main/src/tqec/utils/noise_model.py, which itself was taken from
+https://zenodo.org/records/7487893 and licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/legalcode).  The original code was written for the
+paper of Craig Gidney, "Inplace Access to the Surface Code Y Basis", Quantum 8, 1310 (2024),
+https://quantum-journal.org/papers/q-2024-04-08-1310.
 
 Portions copyright the original authors, licensed under CC BY 4.0 — see above.
 """
