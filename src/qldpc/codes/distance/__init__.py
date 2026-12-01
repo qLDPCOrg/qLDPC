@@ -1,23 +1,22 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Exact distances of binary codes, counts of their logical operators, and searches of cosets.
+"""Exact distances of binary codes, counts of their logical operators, and coset-leader searches.
 
 The functions and classes of this package take plain binary arrays rather than code objects.  Most
 users instead call the ``get_distance`` method of a code in ``qldpc.codes``, which calls these
 functions for binary codes.
 
 Matrices are binary: NumPy arrays, nested lists, ``galois`` arrays over GF(2), or SciPy sparse
-matrices, and a single vector is one row.  A Pauli string on ``n`` qubits is a row ``[P_x|P_z]`` of
-``2 n`` entries, the supports of its X and Z parts.  The ``method`` argument takes a
-``DistanceMethod`` in the distance searches, a ``CosetMethod`` in the coset-leader search, and a
-``LogicalCountMethod`` in counts.  Each type lists only the methods of its problem, and its
-``"auto"`` chooses one of them.
+matrices.  A single vector is treated as one row.  A Pauli string on ``n`` qubits is a row
+``[P_x|P_z]`` of ``2 n`` entries, the supports of its X and Z parts.  The ``method`` argument takes
+a ``DistanceMethod`` for distance searches, a ``CosetMethod`` for the coset-leader search, and a
+``LogicalCountMethod`` for counts.  Each type lists only the methods that its problem supports, and
+its ``"auto"`` value chooses among them.
 
-Distance searches other than those by brute force, and the batch queries of
-``CosetLeaderSearch``, run their costly parts on several threads.  qLDPC caches the compiled code
-of its searches on disk.  For both, see ``help(qldpc)``.  Programs that count the logical
-operators of very many similar codes can call ``compile_search_setup`` first, so that each count
-runs faster.
+Distance searches other than brute force, and the batch queries of ``CosetLeaderSearch``, run their
+costly parts on several threads.  qLDPC caches the compiled code of its searches on disk.  For
+both, see ``help(qldpc)``.  Programs that count the logical operators of very many similar codes
+can call ``compile_search_setup`` first, so that each count runs faster.
 
 Contributors: see https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/codes/distance/README.md,
 which maps the package's modules.
