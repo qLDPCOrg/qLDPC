@@ -407,16 +407,16 @@ Such tables are additive pattern databases, as Felner, Korf, and Hanan call them
 The scan looks up the bound each time it tries a new first row `s` for the pair that completes a prefix, and if `w + B ≥ U`, skips every completion of the prefix from row `s` on.
 Until it skips, the scan looks up the bounds of one prefix for consecutive `s`, so the tables store the entries of every `s` for one value on a block next to each other, where these lookups share cache lines.
 A bound for a larger `s` is stronger, so a support is skipped exactly if the bound of its own `s` reaches `U - w`.
-The threads of a split layer ([Behavior spanning files](brouwer_zimmermann_code.md#sec-cross-file-behavior)), and coset queries that run at once, each read shared tables, so a table must be complete before any scan reads it, and unchanged while scans do ([Correctness requirements](brouwer_zimmermann_code.md#sec-requirements)).
+The threads of a split layer ([Behavior that spans modules](brouwer_zimmermann_code.md#sec-cross-file-behavior)), and coset queries that run at once, each read shared tables, so a table must be complete before any scan reads it, and unchanged while scans do ([Correctness requirements](brouwer_zimmermann_code.md#sec-requirements)).
 
 <a name="sec-completion-contracts"></a>
 #### Certificates and contracts
 
 A skipped word weighs at least the `U` of the moment it was skipped, and hence any later `U`, so an eligible word lighter than `U` has been neither skipped nor examined, and the arguments of [The stopping certificate](#sec-stopping-certificate) hold for it.
 The certificate `L` bounds only such words, and can exceed the weights of skipped words, as it can those of words examined through their images ([Images of an information set under automorphisms](#sec-automorphisms)), so the distance is at least `min(L, U)`, not `L`.
-Since no skipped word is lighter than `U` at any later time, a scan with tables on one thread finds the same witnesses in the same order as one without, an early exit ([Behavior spanning files](brouwer_zimmermann_code.md#sec-cross-file-behavior)) returns the same weight, and the search stops when it would without skipping.
+Since no skipped word is lighter than `U` at any later time, a scan with tables on one thread finds the same witnesses in the same order as one without, an early exit ([Behavior that spans modules](brouwer_zimmermann_code.md#sec-cross-file-behavior)) returns the same weight, and the search stops when it would without skipping.
 On several threads, the witnesses and their order can differ, and so can the result of an early exit, which still lies between the distance and the cutoff.
-`U` after each layer, and so where the search stops, is the same as on one thread ([Behavior spanning files](brouwer_zimmermann_code.md#sec-cross-file-behavior)).
+`U` after each layer, and so where the search stops, is the same as on one thread ([Behavior that spans modules](brouwer_zimmermann_code.md#sec-cross-file-behavior)).
 These arguments hold for each search basis, with its own tables, so a search can skip in each basis of a layer that it scans one at a time, and stop after any basis whose step `(t, j)` certifies `U` by the certificate of its family.
 
 Words that weigh exactly `U` can be skipped, since they cannot lower `U`.
