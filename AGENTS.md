@@ -5,8 +5,8 @@ Apply them to the requested work, not to justify unrelated changes; a change nee
 
 The [contributing guide](docs/source/contributing/index.rst) explains how to set up, validate, and review a change.
 Before editing, read the [standards](docs/source/contributing/standards/index.rst) that its [kinds-of-change table](docs/source/contributing/index.rst#kinds-of-change) lists for the change.
-Write prose that says what its reader needs, not everything that is true, and judge it by its reader's effort, not its length, as the [writing standard](docs/source/contributing/standards/writing.rst) asks.
 For how the packages relate, start with the [library map](docs/source/library_map.rst); for exact signatures and per-object literature, use the docstrings or the [API reference](https://qldpc.readthedocs.io/autoapi/index.html).
+Write prose as the [writing standard](docs/source/contributing/standards/writing.rst) asks: say what its reader needs, not everything that is true, and judge it by its reader's effort, not its length.
 
 ## What to trust when documents disagree
 
