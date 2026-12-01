@@ -70,7 +70,9 @@ A review covers each of these angles that the change can affect, and each angle 
 * **Code standard:** the rest of the `code standard <standards/code.rst>`__.
 * **Testing standard:** the `testing standard <standards/testing.rst>`__.
 * **Writing standard:** the `writing standard <standards/writing.rst>`__, for every changed comment, docstring, document, and notebook.
-  Read the changed prose cold first, as a reader who has not seen the code, and note each reference without an antecedent, each sentence that such a reader would have to reread, and each phrase that a fluent technical writer would not use; then check the prose against the code.
+  Read the changed prose cold first, as a reader who has not seen the code.
+  Note each reference without an antecedent, each sentence that such a reader would have to reread, and each phrase that a fluent technical writer would not use.
+  Next, check the prose against the code.
   Then read each changed document whole, and check that the change keeps it focused on its purpose and in a coherent order.
 * **Deprecations:** the `deprecation standard <standards/deprecations.rst>`__, for a change to a public name, argument, mode, or default.
 
