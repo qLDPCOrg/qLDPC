@@ -12,7 +12,10 @@ from qldpc.objects import Pauli
 
 
 def test_trivial_code() -> None:
-    """The trivial code is, well, trivial."""
+    """Trivial codes have the requested checks and gauge qubits, and distance 1.
+
+    Their qubits follow the documented layout, and impossible sizes are rejected.
+    """
     code = codes.TrivialCode(3, num_stabs_z=2)
     assert code.num_checks_x == 0
     assert code.num_checks_z == 2
@@ -42,3 +45,15 @@ def test_trivial_code() -> None:
 
     with pytest.raises(ValueError, match="too small"):
         codes.TrivialCode(1, num_stabs_z=2)
+
+
+def test_self_dual_trivial_code_fields() -> None:
+    """Paired XX and ZZ stabilizers commute only in characteristic 2."""
+    code = codes.TrivialCode(4, 1, self_dual=True, field=4)
+    assert not np.any(code.matrix_x @ code.matrix_z.T)
+
+    # a self-dual code without stabilizers has no checks that could fail to commute
+    assert codes.TrivialCode(2, self_dual=True, field=3).num_checks == 0
+
+    with pytest.raises(ValueError, match="characteristic 2"):
+        codes.TrivialCode(4, 1, self_dual=True, field=3)

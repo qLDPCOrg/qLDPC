@@ -23,7 +23,7 @@ import stim
 
 from qldpc.math import IntegerArray
 
-from ..common import _erasure_bit_support
+from ..common import _erasure_bit_support, _reject_nonbinary_matrix
 from ..construction.specs import _is_default_value, decoder_spec
 from ..dems import DetectorErrorModelArrays
 from ..protocols import (
@@ -296,6 +296,9 @@ for a discussion of the matching options, the `PyMatching README
 <https://github.com/oscarhiggott/PyMatching#correlated-matching>`_ for correlated matching, and
 `arXiv:2105.13082 <https://arxiv.org/abs/2105.13082>`_.
 
+This decoder is only for binary matrices.  It raises a ValueError for a ``galois.FieldArray`` over
+another field.
+
 Args:
     enable_correlations: Use correlated matching for native observable prediction.  This mode
         cannot ``build`` an error decoder, and does not support other non-default options.
@@ -336,6 +339,7 @@ def _build_matching(
     **decoder_args: object,
 ) -> Any:
     """Build a Matching that predicts errors or, from a DEM, observable flips."""
+    _reject_nonbinary_matrix(pcm_or_dem, "MWPM")
     pymatching = _get_pymatching()
 
     backend_options = dict(backend_options or {})

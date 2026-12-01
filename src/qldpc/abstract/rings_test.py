@@ -513,10 +513,7 @@ def test_precomputed_primitive_central_idempotents() -> None:
 
 
 def test_member_equality_inverses_and_powers() -> None:
-    """Members compare by their rings and all of their terms, and have inverses and powers.
-
-    A multiple of a group member has an inverse, and powers may be numpy integers.
-    """
+    """Members compare by their rings and all of their terms, and have inverses and powers."""
     ring = abstract.GroupRing(abstract.DihedralGroup(3), field=5)
     x, y = ring.generators
     assert ring.zero != ring.one != ring.zero

@@ -54,6 +54,11 @@ Pauli product of an SPP or SPP_DAG gate counts as a gate on its qubits.
         }
     )
 
+Stim needs ``approximate_disjoint_errors=True`` to turn some Pauli channels into a detector error
+model, such as the ``E`` / ``ELSE_CORRELATED_ERROR`` chains that encode channels on three or more
+qubits (see :meth:`~qldpc.circuits.PauliChannel.to_circuit`).  qLDPC passes this option where it
+makes detector error models, and callers who make their own may need to pass it too.
+
 A rule can target one Pauli product of an MPP, SPP, or SPP_DAG gate.  Its key names the product,
 as in ``"MXYZ"`` for ``MPP X*Y*Z`` and ``"SXY_DAG"`` for ``SPP_DAG X*Y``::
 
@@ -66,11 +71,6 @@ as in ``"MXYZ"`` for ``MPP X*Y*Z`` and ``"SXY_DAG"`` for ``SPP_DAG X*Y``::
             "SXYZ": NoiseRule(after=PauliChannel.depolarizing(3, 1e-2)),  # for SPP X*Y*Z
         },
     )
-
-Stim needs ``approximate_disjoint_errors=True`` to turn some Pauli channels into a detector error
-model, such as the ``E`` / ``ELSE_CORRELATED_ERROR`` chains that encode channels on three or more
-qubits.  qLDPC passes this option where it makes detector error models, and callers who make their
-own may need to pass it too.
 
 ``rule_func`` sets noise that depends on the qubits of each gate.  It takes precedence over all
 other rules, and returns None to fall back on them::

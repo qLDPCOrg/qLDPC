@@ -2,7 +2,7 @@ Implementation standard
 =======================
 
 This standard lists requirements for changing qLDPC's code constructions, algebra, circuits, and external integrations.
-Use the `library map <../../library_map.rst>`__ and source docstrings for the data model and scientific conventions.
+Use the source docstrings for the data model and scientific conventions, and the `library map <../../library_map.rst>`__ for how the packages fit together.
 The `decoder standard <decoders.rst>`__ covers decoders.
 
 .. _implementation-code-constructions:

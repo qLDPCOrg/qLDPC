@@ -55,8 +55,9 @@ class EdgeColoring(SyndromeMeasurementStrategy):
         strategy: The graph coloration strategy passed to nx.greedy_color when coloring edges.
             Defaults to "smallest_last".
         subgraph_kwargs: Keyword arguments to pass to custom ``code.get_syndrome_subgraphs``
-            overrides.  Built-in code families accept only their own ``strategy`` argument; this
-            extension point is intentionally not used by them.
+            overrides.  The ``strategy`` above is not passed to that method, and cannot be passed
+            through ``subgraph_kwargs``.  Built-in code families, whose method takes only a
+            ``strategy`` argument, therefore use that method's default strategy.
     """
 
     def __init__(self, strategy: str = "smallest_last", **subgraph_kwargs: object) -> None:
@@ -88,7 +89,7 @@ class EdgeColoring(SyndromeMeasurementStrategy):
     def graph_to_circuit(graph: nx.DiGraph, qubit_ids: QubitIDs, strategy: str) -> stim.Circuit:
         """Convert a Tanner (sub)graph into a syndrome extraction circuit.
 
-        Edges of the graph correspond to two-qubit controlled-pauli (i.e., CX, CY, or CZ) gates.
+        Edges of the graph correspond to two-qubit controlled-Pauli (i.e., CX, CY, or CZ) gates.
         This method colors all edges to identify subsets of qubit-disjoint gates, and then applies
         the corresponding gates one color at a time.
 

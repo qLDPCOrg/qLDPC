@@ -466,7 +466,7 @@ def test_boost_combinatorial_stops_when_every_cut_edge_is_already_a_row() -> Non
 
     Steane's F is the weight-2 complement of the identity on 3 columns, so all three cut pairs are
     already present.  The budget is left generous to pin that the pair supply, not the budget, is
-    what stops the search: h is reported unchanged at its bare value of 2.0.
+    what stops the search.
     """
     from qldpc.experimental.surgery import build_gadget
     from qldpc.experimental.surgery.cheeger import _boost_gadget_cheeger_combinatorial

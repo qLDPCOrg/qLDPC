@@ -45,6 +45,8 @@ def test_mwpm_error_builders() -> None:
         assert np.array_equal(matrix @ decoded % 2, syndrome)
 
     assert _get_decoder_mwpm(matrix).decode(syndrome).shape == (3,)
+    with pytest.raises(ValueError, match="binary"):
+        _get_decoder_mwpm(galois.GF(3)(matrix))
     with pytest.raises(ValueError, match="cannot infer errors"):
         _get_decoder_mwpm(matrix, enable_correlations=True)
     # the erasure-bit guard of every builder accepts add_erasure_bit, and rejects a True value

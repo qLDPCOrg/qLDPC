@@ -46,7 +46,8 @@ The coordinator gives each reviewer:
     * an interface or design problem;
     * claimed behavior that no test verifies, other than an implementation choice that the testing standard says not to pin;
     * documentation that states something false, or something that could mislead a reader about what the code does or guarantees;
-    * documentation that leaves out a behavior or limitation without which a reader could get a wrong or materially misleading result without an error.
+    * documentation that leaves out a behavior or limitation without which a reader could get a wrong or materially misleading result without an error;
+    * documentation that the change makes materially harder for its intended readers to use, such as by cutting a useful example, convention, or step, or by compressing a list into a dense paragraph.
 
     Mark every other finding minor.
     For a change to the rules for working on qLDPC, a gap or ambiguity in the rules is significant exactly when a contributor who follows them in good faith would plausibly do something that a maintainer would have to correct.
@@ -70,6 +71,7 @@ A review covers each of these angles that the change can affect, and each angle 
 * **Testing standard:** the `testing standard <standards/testing.rst>`__.
 * **Writing standard:** the `writing standard <standards/writing.rst>`__, for every changed comment, docstring, document, and notebook.
   Read the changed prose cold first, as a reader who has not seen the code, and note each reference without an antecedent and each sentence that such a reader would have to reread; then check the prose against the code.
+  Then read each changed document whole, and check that the change keeps it focused on its purpose and in a coherent order.
 * **Deprecations:** the `deprecation standard <standards/deprecations.rst>`__, for a change to a public name, argument, mode, or default.
 
 .. _review-grouping:
