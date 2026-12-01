@@ -173,7 +173,7 @@ The table then holds, by induction on the listing order, the syndrome of every e
 Exactness needs less: the first fault with a given syndrome is never skipped, and the first violation is such a fault.
 
 <a name="sec-first-violation"></a>
-### Why the first violation has the smallest fault weight
+### The first violation has the smallest fault weight
 
 The search checks the kept primitive faults with zero flags, then the [listed faults](#sec-listing-once) of fault weight 2, 3, and so on, up to `min(K, rank(P) + 1)`, and reports the first violation, which is accepted.
 A violating accepted fault of the smallest fault weight is [irreducible](#sec-irreducible-faults), stays such a fault when each primitive fault is replaced by the [kept primitive fault](#sec-dropped-signatures) of its signature, and is a primitive fault with zero flags or [contains a heavy one](#sec-heavy-primitive-fault), with [fault weight at most `rank(P) + 1`](#sec-fault-weight-bound).

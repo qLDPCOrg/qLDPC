@@ -3,7 +3,7 @@
 """The parts of ``method="auto"`` that compare the costs of exact distance searches.
 
 ``DistanceMethod`` in ``distances.py`` states when ``"auto"`` takes each method, and
-``problems.md#sec-choosing-a-method`` explains why the choice keeps results exact.  The rule of
+``problems.md#sec-choosing-a-method`` proves that the choice keeps results exact.  The rule of
 ``search_by_cost`` aims to avoid a very slow method, not to find the fastest, and uses no fitted
 thresholds.
 

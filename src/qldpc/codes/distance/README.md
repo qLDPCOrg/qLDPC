@@ -36,7 +36,7 @@ Each cell of the table below says whether a problem supports a method, and if so
   It is computed by the functions of `distances.py` and by the public functions and methods elsewhere in qLDPC that take a `DistanceMethod`, such as `get_distance` and `get_distance_exact` of the code classes.
   `connected_cluster` needs parity checks, so `get_distance_from_generators` does not take it.
 - **Coset weight of a vector** is the minimum distance between a vector and a word of a binary classical code, which `ClassicalCode.get_distance_exact(vector=...)` finds by a distance search of `distances.py`.
-  [The distance of a vector from a classical code](problems.md#sec-vector-distance) in `problems.md` explains why that search finds it.
+  [The distance of a vector from a classical code](problems.md#sec-vector-distance) in `problems.md` proves that the search finds it.
   For how `connected_cluster` runs it, see "The distance of a vector from a classical code" under [Vectors with a given syndrome](connected_cluster.md#sec-syndromes) in `connected_cluster.md`.
 - **Coset leaders** are the lightest Pauli errors with a given syndrome on a stabilizer state; `CosetLeaderSearch` in `coset_leaders.py` finds them.
 - **Logical counts** are the numbers of logical operators of a given weight in a CSS code; `CSSLogicalCounter` in `logical_counts.py` computes them.

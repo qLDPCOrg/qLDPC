@@ -3,7 +3,7 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-This guide defines the consumer-calibrated figure of merit `Φ` of a state-preparation circuit, argues why the built-in consumer's window suffices, and explains how qLDPC estimates `Φ` and how far the estimate can be trusted.
+This guide defines the consumer-calibrated figure of merit `Φ` of a state-preparation circuit, argues that the built-in consumer's window suffices, and explains how qLDPC estimates `Φ` and how far the estimate can be trusted.
 It is for users who interpret `Φ` and for contributors who change the estimator.
 It does not explain how to run a calibration.
 
