@@ -412,7 +412,7 @@ def test_deprecated_distance_functions(monkeypatch: pytest.MonkeyPatch) -> None:
             (-3, (0, 0)),
             (True, (1, 1)),
         ):
-            with pytest.warns(DeprecationWarning, match="Exact-search performance and tuning"):
+            with pytest.warns(DeprecationWarning, match="block_size argument of exact distance"):
                 context = _deprecations.core._use_block_size(block_size)
             with context:
                 tuning = _tuning.get_tuning()

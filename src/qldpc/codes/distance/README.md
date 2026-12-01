@@ -184,18 +184,13 @@ They are not arguments of public functions, whose arguments say what to compute 
   The exception is the largest value of an integer field of `SearchTuning`, a constant of `_tuning.py`.
   The seeds make results reproducible rather than tune anything.
   Speed-only constants whose best value does not depend materially on the user, the code, or the machine also stay in their modules, such as the numbers of work items, blocks, and ranges for each thread in `_threads.py`, which only balance the threads.
-- Each field and constant has its own `#:` comment directly above it, for Sphinx to render.
-  The first line of a comment has no colon, since Sphinx reads text before such a colon as a type.
+- Each field and constant has its own `#:` comment directly above it.
   A field's comment says what the field controls, with its unit, its special values, and its range if its metadata narrows it.
   The comment also names the kind of the default and how the value was found, or says why the default was chosen by hand, as the "Retuning" section of the module docstring requires.
   Where a guide section or a cost model explains the field's heuristic, the comment points there.
   A constant's comment says what it controls; the "Retuning" section says how the sizes of caches were chosen.
   Comments, docstrings, and guides in this package follow the [writing standard's rule on measurements](../../../../docs/source/contributing/standards/writing.rst#writing-documentation).
 - Change a default only as the "Retuning" section allows; [experiments/distance_tuning](../../../../experiments/distance_tuning/README.md) says how to check one.
-- [Exact-search performance and tuning](../../../../docs/source/exact_search_tuning.rst) renders the module's values from these comments, after hand-written tables that lead from symptoms and routes to the values.
-  The tables are selective; add a value to them when it is how a reader would fix a symptom or control a route.
-  `_tuning_test.py` checks that each value has its own comment.
-  The documentation build fails on a broken reference into `_tuning`.
 - The module docstring of `_tuning.py` says which results a tuning can change.
 - To force a route or exercise a value in a test, change fields of `SearchTuning` through the fixture of `src/qldpc/codes/conftest.py` that changes the active tuning until the test ends, rather than patching module attributes.
 - If the implementation cannot safely support a field's full range, narrow it in the field's metadata, and in the table of narrowed fields in `_tuning_test.py`, rather than adding code for unsupported values.
@@ -216,7 +211,6 @@ So `QLDPC_NUM_THREADS` sets numba's count too only if qLDPC is imported before n
 If numba was imported first with another count, qLDPC warns that numba keeps it; to avoid that, also set `NUMBA_NUM_THREADS` to the same value before Python starts.
 The docstring of `src/qldpc/_num_threads.py` gives the other warnings.
 `numba.set_num_threads` changes only the count of the calling thread's numba parallel code, not `QLDPC_NUM_THREADS` or `numba.config.NUMBA_NUM_THREADS`, nor the threads of searches.
-Programs that run searches in several processes or threads at once should keep each search on one thread, since each search would otherwise start a thread for each CPU; the row on cores of [Exact-search performance and tuning](../../../../docs/source/exact_search_tuning.rst) says how, in pools of workers and in containers.
 Neither `QLDPC_NUM_THREADS` nor `num_threads` limits BLAS threads, which follow the BLAS library's own variables, such as `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS` (Accelerate on macOS), or `OMP_NUM_THREADS`.
 Exhaustive enumeration, single coset queries, and counts run on one thread, except the BZ distance search with which a count may find its default weight.
 [Working here](#sec-working-here) gives the rules for code that threads run, and the tests that check them.

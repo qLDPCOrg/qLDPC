@@ -4,9 +4,8 @@
 
 :class:`SearchTuning` collects the values with which a search for an exact distance, a count of
 logical operators, or a ``CosetLeaderSearch`` chooses its route and limits its batches and memory.
-The page :doc:`/exact_search_tuning` renders this docstring after tables that lead from symptoms and
-routes to these values.  :guide:`Tuning <codes/distance/README.md#sec-tuning>` in the README of the
-distance package says which values belong here, and how contributors document and test them.
+:guide:`Tuning <codes/distance/README.md#sec-tuning>` in the README of the distance package says
+which values belong here, and how contributors document and test them.
 
 This module is private: its names, fields, defaults, and constants can change in any release without
 warning, so code that uses it should pin the exact version of qLDPC.  It is meant for contributors,
@@ -557,10 +556,9 @@ class SearchTuning:
     #: <circuits/certification/fault_propagation.md#sec-threads>`).  At least 1, and 1 runs on the
     #: calling thread alone.  ``None`` takes the value of the environment variable
     #: ``QLDPC_NUM_THREADS`` when qLDPC was imported, if it was set, and otherwise
-    #: ``numba.config.NUMBA_NUM_THREADS``.  The row on cores in "Start from a symptom" of
-    #: :doc:`/exact_search_tuning` says how to set and cap it, and :guide:`Threads
-    #: <codes/distance/README.md#sec-threads>` in the README of the distance package says when
-    #: ``QLDPC_NUM_THREADS`` also sets numba's own count.  The description of
+    #: ``numba.config.NUMBA_NUM_THREADS``.  The docstring of the distance package says when to set
+    #: ``QLDPC_NUM_THREADS``, and :guide:`Threads <codes/distance/README.md#sec-threads>` in the
+    #: README of the distance package says when it also sets numba's own count.  The description of
     #: ``search_chunk_exponent`` says when work moves to threads (:guide:`Behavior spanning files
     #: <codes/distance/brouwer_zimmermann_code.md#sec-cross-file-behavior>` and :guide:`Threads
     #: <codes/distance/connected_cluster.md#sec-threads>`).  Defaults to ``None``, chosen by hand: a
