@@ -82,9 +82,10 @@ If ``"auto"`` is slow:
   late, and with one near or above the distance it may never switch.  Pass
   ``"brouwer_zimmermann"`` to such a search.
 
-Searches of coset leaders take a :data:`~qldpc.codes.distance.CosetMethod`, and counts of logical
-operators a :data:`~qldpc.codes.distance.LogicalCountMethod`.  The costly parts of
-Brouwer-Zimmermann and connected-cluster searches run on several threads (see ``help(qldpc)``).
+Distance searches by ``"brouwer_zimmermann"`` and ``"connected_cluster"`` run their costly parts on
+several threads (see ``help(qldpc)``).  Searches of coset leaders take a
+:data:`~qldpc.codes.distance.CosetMethod`, and counts of logical operators a
+:data:`~qldpc.codes.distance.LogicalCountMethod`.
 """
 
 

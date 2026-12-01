@@ -2,28 +2,28 @@
 
 """Tools for constructing and analyzing quantum low density parity check (qLDPC) codes.
 
-Documentation: https://qldpc.readthedocs.io.
+Documentation: https://qldpc.readthedocs.io
 
-Two environment variables configure qLDPC's costly searches: ``QLDPC_NUM_THREADS`` sets how many
-threads the work listed below uses, and ``NUMBA_CACHE_DIR`` sets where qLDPC caches its compiled
-code.
+Two environment variables configure how qLDPC runs its costly work: ``QLDPC_NUM_THREADS`` sets how
+many threads the work listed below uses, and ``NUMBA_CACHE_DIR`` sets where qLDPC caches its
+compiled code.
 
 Threads.  The costly parts of the following work run on several threads:
 
-- exact distances of binary codes and fault distances of circuits, as from a binary code's
-  ``get_distance`` method, the distance functions of ``qldpc.codes.distance``, or
+- exact distances of classical binary codes and qubit codes, from a code's ``get_distance`` method
+  or the distance functions of ``qldpc.codes.distance``, and fault distances of circuits, from
   ``qldpc.circuits.get_fault_distance``, except searches by brute force;
 - the batch queries ``find_first_not_within_max_weight`` and ``get_min_weights`` of
   ``qldpc.codes.distance.CosetLeaderSearch``;
 - ``qldpc.circuits.certify_bounded_fault_propagation`` and
   ``qldpc.experimental.circuits.estimate_residual_weight_histogram``.
 
-Other functions that compute such distances, such as those of ``qldpc.experimental.logical_bases``,
-use threads too.
+Functions that compute these distances along the way, such as those of
+``qldpc.experimental.logical_bases``, use threads too.
 
-By default, they use ``numba.config.NUMBA_NUM_THREADS`` threads: one for each CPU that numba counts,
-unless the environment variable ``NUMBA_NUM_THREADS`` sets another number.  To change that number,
-set the environment variable ``QLDPC_NUM_THREADS`` to a positive integer:
+By default, all of this work uses ``numba.config.NUMBA_NUM_THREADS`` threads: one for each CPU that
+numba counts, unless the environment variable ``NUMBA_NUM_THREADS`` sets another number.  To change
+that number, set the environment variable ``QLDPC_NUM_THREADS`` to a positive integer:
 
 - Set it before Python starts, as in ``QLDPC_NUM_THREADS=1 python my_script.py``, so that every
   process, including each worker, sees it.  qLDPC reads it once, when qLDPC is imported.  Setting it
@@ -43,9 +43,9 @@ and otherwise inside ``qldpc/numba`` in your user cache directory,
 ``platformdirs.user_cache_dir()``.
 
 - Importing qLDPC deletes outdated directories of this kind, at most once a day.  A directory is
-  outdated if no import has used it for 7 days, and it holds code compiled from other source files
-  of this qLDPC installation, as before an upgrade, or from an installation that qLDPC cannot find,
-  such as a deleted checkout.
+  outdated if no import has used it for 7 days and it holds code compiled either from another
+  version of this installation's source files, as before an upgrade, or from an installation that
+  qLDPC cannot find, such as a deleted checkout.
 - If the cache cannot be used, qLDPC warns, and compiles again in every process.  To avoid this,
   follow the warning's advice, such as setting ``NUMBA_CACHE_DIR`` to a writable directory that many
   jobs share.
