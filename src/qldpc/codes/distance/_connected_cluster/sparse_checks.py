@@ -44,6 +44,13 @@ def get_sparser_rows(
     ``max_rounds``, or at the end of a round once ``rounds_without_improvement`` rounds in a row
     have left the total weight unchanged, and ``_sparsify`` makes a last pass.
 
+    The rounds need not find a lightest basis: a word of the span is a row of a reduction exactly if
+    its support holds just one pivot, since each row is zero on the other pivots, and a heavier word
+    is less likely to hold just one.  Even a lightest basis can be heavier than the checks of a
+    code: on the state ``|0⟩`` of an ``[[n, k]]`` code, the span of the stabilizers of the state
+    holds at most ``n - k`` independent stabilizers of the code, so every basis holds at least ``k``
+    logical operators, each at least as heavy as the distance.
+
     Returns:
         The rows, and the invertible transform ``T`` for which the rows are ``T @ matrix % 2``.
     """
