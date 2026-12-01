@@ -65,7 +65,7 @@ Some distance bounds run GAP or ``sqetch`` through it.
 To read more:
 
 * `qLDPC basics <examples/basics.ipynb>`__ builds classical, CSS, and subsystem codes from matrices.
-* `Exact-search performance and tuning <exact_search_tuning.rst>`__ says how many threads exact searches use, and what to try when they are slow or memory-hungry.
+* The reference of `qldpc.codes.distance` says how many threads exact searches use, and `qldpc.codes.distance.DistanceMethod` says which method to try when a search is slow.
 * The `decoder guide <decoders/index.rst>`__ explains how to choose and use decoders.
 * The `logical-error-rate examples <examples/index.rst#examples-logical-error-rates>`__ show code-capacity and circuit-level workflows.
 * The other `examples <examples/index.rst>`__ cover noise models, transversal gates, lattice surgery, and more.

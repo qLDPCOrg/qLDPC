@@ -72,12 +72,12 @@ def certify_bounded_fault_propagation(
     counts toward the residual weight.  The certificate is therefore conservative: a fault that
     leaves only such an error can fail the bound.
 
-    Costly parts of the search run on several threads, as many as the ``num_threads`` field of the
-    search tuning says, and the result does not depend on their number.  With ``T`` threads, up to
-    ``2 T - 1`` can be busy for a time, since a costly batch of residual-weight searches can start
-    threads of its own while other threads list faults.  :doc:`/exact_search_tuning` says how many
-    threads a search uses by default, and how to cap them, as programs that run certifications in
-    several processes or threads at once should.
+    Costly parts of the search run on several threads, as many as :mod:`qldpc.codes.distance` says,
+    and the result does not depend on their number.  With ``T`` threads, up to ``2 T - 1`` can be
+    busy for a time, since a costly batch of residual-weight searches can start threads of its own
+    while other threads list faults.  :mod:`qldpc.codes.distance` also says how to change the number
+    of threads.  Programs that run certifications in several processes or threads at once should set
+    it to 1.
 
     Args:
         state_prep_circuit: Noisy Stim Clifford circuit starting in Stim's all-zero state.

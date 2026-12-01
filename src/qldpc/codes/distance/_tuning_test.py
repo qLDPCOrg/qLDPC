@@ -4,14 +4,11 @@
 
 from __future__ import annotations
 
-import ast
 import collections
 import contextvars
 import dataclasses
 import inspect
 import math
-import pathlib
-import re
 import sys
 import threading
 from fractions import Fraction
@@ -254,65 +251,6 @@ def test_limits_on_partitioned_coverage_change_routes_but_not_results(
         )
     assert results[0] == results[1] == results[2]
     assert max_coverages == [3, 2, 1]
-
-
-def test_each_field_and_constant_has_its_own_comment() -> None:
-    """Each field and constant of the tuning module has its own ``#:`` comment.
-
-    The tuning page renders the module's members from these comments.  Sphinx gives a comment above
-    several names only to the first of them, and renders the docstring of ``int`` or ``float`` for
-    the others.
-    """
-    fields = {field.name for field in dataclasses.fields(_tuning.SearchTuning)}
-    constants = {name for name in vars(_tuning) if re.fullmatch(r"[A-Z][A-Z0-9_]*", name)}
-    constants -= {"DEFAULT_TUNING"}
-
-    source = pathlib.Path(_tuning.__file__).read_text()
-    lines = source.splitlines()
-    # The statements of the module, outside functions and classes, including nested ones.
-    tree = ast.parse(source)
-    scoped = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-    inner = {
-        id(node)
-        for scope in ast.walk(tree)
-        if isinstance(scope, scoped)
-        for node in ast.walk(scope)
-    }
-    statements = [
-        node for node in ast.walk(tree) if isinstance(node, ast.stmt) and id(node) not in inner
-    ]
-    lines_of_statements = collections.Counter(node.lineno for node in statements)
-
-    # Each constant has one assignment, a statement of the module itself on a line of its own,
-    # directly below its own comment.
-    documented = []
-    for node in statements:
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
-            targets = [node.target]
-        else:
-            continue
-        names = [
-            name.id for target in targets for name in ast.walk(target) if isinstance(name, ast.Name)
-        ]
-        if constants.intersection(names):
-            assert node in tree.body and len(names) == 1, names
-            assert lines_of_statements[node.lineno] == 1, names
-            assert lines[node.lineno - 2].startswith("#: "), names
-            documented.append(names[0])
-    assert sorted(documented) == sorted(constants)
-
-    # Each field has one declaration in the record, directly below its own comment.
-    (record,) = [
-        node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "SearchTuning"
-    ]
-    declared = []
-    for node in record.body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            assert lines[node.lineno - 2].lstrip().startswith("#: "), node.target.id
-            declared.append(node.target.id)
-    assert sorted(declared) == sorted(fields)
 
 
 @pytest.mark.usefixtures("plain_search_setup")

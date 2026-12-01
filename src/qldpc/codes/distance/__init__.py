@@ -59,10 +59,28 @@ If the cache cannot be used, qLDPC warns, and compiles again in every process; s
 and caches it in the same way, for programs that count the logical operators of very many similar
 codes.  It switches to that code only in the process that calls it.
 
-Settings, whose defaults suit typical searches, control how exact searches choose their routes by
-cost models, and how they bound their batches, memory, and caches.  For very costly searches,
-:doc:`/exact_search_tuning` leads from symptoms and routes to these private settings, and says how
-to change them and what that can and cannot affect.
+Private settings, called the tuning of searches, set the cost models by which exact searches choose
+their methods and optional steps, and the bounds on their batches, memory, and caches.  Their
+defaults suit typical searches.
+
+The costly parts of three kinds of work run on several threads: distance searches by the
+Brouwer-Zimmermann and connected-cluster methods, the Brouwer-Zimmermann search by which a count of
+logical operators given no ``weight`` finds the distance, and batches of queries of
+:class:`~qldpc.codes.distance.CosetLeaderSearch`.  By default, they use
+``numba.config.NUMBA_NUM_THREADS`` threads: one for each CPU that numba counts, unless the
+environment variable ``NUMBA_NUM_THREADS`` sets another number.  Two other functions of qLDPC,
+:func:`~qldpc.circuits.certify_bounded_fault_propagation` and
+:func:`~qldpc.experimental.circuits.estimate_residual_weight_histogram`, use the same setting, as
+their docstrings say.
+
+To change that number, set the environment variable ``QLDPC_NUM_THREADS`` to a positive integer
+before Python starts, so that it reaches every process, including workers.  qLDPC reads it only when
+it is imported, so setting it later, such as in a worker's initializer, does not change the count of
+a process that has already imported qLDPC or inherited it from its parent.  Set it to 1 when several
+processes or threads run searches at once, as in a pool of workers.  In a container, set it to the
+container's CPU quota, rounded down but at least 1, since numba does not read the quota.  If qLDPC
+is imported before numba and galois, which imports numba, ``QLDPC_NUM_THREADS`` also sets the thread
+count of numba's parallel code, such as some of galois's.
 
 Contributors can find a selective map of the modules in the :guide:`README
 <codes/distance/README.md>` of the package.
