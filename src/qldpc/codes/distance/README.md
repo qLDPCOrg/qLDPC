@@ -97,9 +97,9 @@ So grep `src/qldpc` for a problem's method type and its method names before you 
 <a name="sec-layers"></a>
 ## Module layers
 
-The top-level modules and subpackages import each other in layers, and each imports only from lower layers, as the [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) requires.
-`_layering_test.py` lists these layers, from lowest to highest, and checks the imports against them; the `_layering_test.py` of each subpackage does the same for its modules.
-`src/qldpc/codes/common.py` imports this package, so `logical_counts.py` imports the code classes of `qldpc.codes` inside the functions that use them.
+The top-level modules and subpackages import each other in layers, as the [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) requires: `_LAYERS` in `_layering_test.py` lists them from the lowest layer to the highest, and the test checks that each imports only from lower layers.
+The `_layering_test.py` of each subpackage does the same for its modules.
+`src/qldpc/codes/common.py` imports this package, so a module here that needs the code classes of `qldpc.codes` imports them inside the functions that use them, as `logical_counts.py` does.
 
 ## Search settings
 
