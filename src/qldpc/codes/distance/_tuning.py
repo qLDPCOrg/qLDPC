@@ -186,7 +186,7 @@ class SearchTuning:
     #: disjoint families.  More sets can stop a search before costly layers, but setup grows roughly
     #: with the square of this limit, or with its cube when partitioning, so it is at most
     #: ``2**10``.  Defaults to 16, a budget of setup effort
-    #: (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: (``_information_sets/basis_families.py``).
     max_information_sets: int = dataclasses.field(default=16, metadata={"maximum": 2**10})
 
     #: How many random column orders, in a fixed sequence, a search tries in order to pack more
@@ -194,7 +194,7 @@ class SearchTuning:
     #: the orders only while its packing has fewer than ``min(N // r, 2**r - 1)`` full sets, and it
     #: keeps the best packing.  Zero keeps the natural order.  Defaults to 8, a budget of setup
     #: effort, since each order costs a packing of the basis
-    #: (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: (``_information_sets/basis_families.py``).
     disjoint_random_column_orders: int = 8
 
     #: The estimated work of a distance search or count, in candidate/set evaluations, from which it
@@ -221,14 +221,14 @@ class SearchTuning:
     #:    ``coset_completion_max_table_bytes``).
     #:
     #: Zero always goes on to step 2 and always passes the test of step 3; ``MAX_VALUE`` always
-    #: skips steps 2 and 3.  Defaults to ``2 * 10**4``, chosen by hand (the item "The routes of
-    #: coset searches" of ``brouwer_zimmermann_code.md#sec-heuristics`` says why).
+    #: skips steps 2 and 3.  Defaults to ``2 * 10**4``, chosen by hand (the module docstring of
+    #: ``_brouwer_zimmermann/coset_routes.py`` says why).
     coset_route_minimum_work: int = 20_000
 
     #: How many column orders the construction of a family of overlapping information sets tries for
     #: each set that it may add, counting orders that give a set already in the family; zero builds
     #: no family.  Defaults to 2, a budget of setup effort
-    #: (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: (``_information_sets/basis_families.py``).
     overlapping_attempts_per_set: int = 2
 
     #: A distance search or count tries matroid partitioning only if its estimated work reaches
@@ -245,7 +245,7 @@ class SearchTuning:
     #: and counts.  At least 1.  At 1, partitioning builds the maximum disjoint family, which
     #: ``max_information_sets`` does not limit, instead of families of coverage two or more.  It
     #: skips the maximum disjoint family when a test shows that this family could not do less work
-    #: than the family that the search has so far (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: than the family that the search has so far (``_information_sets/basis_families.py``).
     #: Defaults to ``MAX_VALUE``, a limit for experiments.
     partition_max_coverage: int = dataclasses.field(default=MAX_VALUE, metadata={"minimum": 1})
 
@@ -382,7 +382,7 @@ class SearchTuning:
     #: their predicted cost, building included unless the search has them, is at most this
     #: percentage of the cost of scanning without them; zero never uses tables, and ``MAX_VALUE``
     #: uses them wherever they are considered.  Defaults to 100, a limit at equality
-    #: (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: (``_information_sets/completion_bounds.py``).
     completion_bound_max_cost_percent: int = 100
 
     #: The most bytes of completion tables kept by a distance search for each sector, and by a count
@@ -395,13 +395,13 @@ class SearchTuning:
 
     #: The number of tail columns in a block of the completion tables of distance searches and
     #: counts, a power of two up to 16.  The table of a block has ``2**width`` bytes for each row of
-    #: the basis, so 1 builds fastest and skips least.  Defaults to 16, the widest allowed
-    #: (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: the basis, so 1 builds fastest and skips least.  Defaults to 16, the widest allowed, since a
+    #: wider block never gives a weaker bound.
     completion_bound_block_bits: int = dataclasses.field(default=16, metadata=_BLOCK_WIDTHS)
 
     #: The number of tail columns in a block of the completion tables that the searches of
     #: ``CosetLeaderSearch`` by Hamming weight build for their costliest queries, a power of two up
-    #: to 16.  Defaults to 16, the widest allowed (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: to 16.  Defaults to 16, the widest allowed, since a wider block never gives a weaker bound.
     coset_completion_block_bits: int = dataclasses.field(default=16, metadata=_BLOCK_WIDTHS)
 
     #: The most bytes of completion tables, for each set of a family, that the searches of
@@ -409,7 +409,7 @@ class SearchTuning:
     #: do not fit gets none, and zero disables these tables.  Defaults to 256 MiB, a budget of
     #: memory and of setup effort.  These queries get the tables of every set that they scan in
     #: layers of two or more rows, if the tables fit.  They do not predict whether the tables pay
-    #: (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: (``_brouwer_zimmermann/coset_routes.py``).
     coset_completion_max_table_bytes: int = 256 * 2**20
 
     #: The number of random supports from which a distance search or count estimates the share of a
@@ -417,8 +417,7 @@ class SearchTuning:
     #: Drawing them takes about 16 bytes for each sample and each row of the basis.  Between 1 and
     #: ``2**12``.  Defaults to 1024, a convention: the standard error of the sampled share is at
     #: most 1/64, or ``1 / (2 * sqrt(n))`` when the budget allows only ``n`` samples
-    #: (``brouwer_zimmermann.md#sec-completion-gate`` and
-    #: ``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: (``_information_sets/completion_bounds.py``).
     completion_bound_samples: int = dataclasses.field(
         default=1024, metadata={"minimum": 1, "maximum": 2**12}
     )
@@ -427,7 +426,7 @@ class SearchTuning:
     #: that completion tables would skip; with fewer, it takes the share to be zero.  At least 1.
     #: Defaults to 64, a convention: when every sample skips, the lower end of the Wilson interval
     #: at the default ``completion_bound_confidence_z`` is 0.94
-    #: (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: (``_information_sets/completion_bounds.py``).
     completion_bound_min_samples: int = dataclasses.field(default=64, metadata={"minimum": 1})
 
     #: Each time that a distance search or count considers completion tables for a layer of a search
@@ -438,44 +437,44 @@ class SearchTuning:
     #: pair of the last ``m`` rows of the basis on each block.  Zero takes no samples, so the search
     #: predicts that tables skip nothing.  Defaults to ``5 * 10**7``, a budget of setup effort,
     #: which bounds the cost of sampling on large bases
-    #: (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: (``_information_sets/completion_bounds.py``).
     completion_bound_sampling_work: int = 50_000_000
 
     #: A distance search or count estimates the share of supports that completion tables would skip
     #: by the lower end of a one-sided Wilson score interval of the sampled share.  This field is
     #: the z-score of that interval.  At most 10.  Defaults to 2.0, a convention: the true share
     #: exceeds the estimate with a one-sided confidence of about 98%
-    #: (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: (``_information_sets/completion_bounds.py``).
     completion_bound_confidence_z: float = dataclasses.field(
         default=2.0, metadata={"maximum": 10.0}
     )
 
     #: The cost of one lookup of completion tables for each block of the tables, in scanned
     #: supports, the unit of their cost model: the cost of scanning one support without tables.
-    #: Defaults to 2.0, a rough coefficient (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: Defaults to 2.0, a rough coefficient (``_information_sets/completion_bounds.py``).
     completion_bound_lookup_block_cost: float = 2.0
 
     #: The additional cost of a lookup of completion tables, in scanned supports for each block and
     #: each MiB of tables, since larger tables miss the processor's caches more often.  Defaults to
-    #: 0.04, a rough coefficient (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: 0.04, a rough coefficient (``_information_sets/completion_bounds.py``).
     completion_bound_lookup_block_cost_per_mib: float = 0.04
 
     #: A multiplier in the number of lookups of completion tables that the cost model predicts.  A
     #: larger value predicts more lookups, so distance searches and counts may use tables in fewer
-    #: layers.  Defaults to 0.35, a rough coefficient (``brouwer_zimmermann_code.md#sec-heuristics``
-    #: gives the model).
+    #: layers.  Defaults to 0.35, a rough coefficient (``predict_completion_cost`` in
+    #: ``_information_sets/completion_bounds.py`` gives the model).
     completion_bound_kept_first_row_ratio: float = 0.35
 
     #: The cost of building completion tables, in scanned supports for each byte of tables; with
     #: ``completion_bound_build_step_cost``, it predicts the cost of a build.  Defaults to 0.1, a
     #: rough coefficient, set by hand to half of ``completion_bound_build_step_cost``
-    #: (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: (``_information_sets/completion_bounds.py``).
     completion_bound_table_byte_cost: float = 0.1
 
     #: The cost of building completion tables, in scanned supports for each step of the
     #: breadth-first searches that fill them, as ``_estimate_build_cost`` in
     #: ``_information_sets/completion_bounds.py`` counts steps.  Defaults to 0.2, a rough
-    #: coefficient on the high side (``brouwer_zimmermann_code.md#sec-heuristics``).
+    #: coefficient on the high side (``_information_sets/completion_bounds.py``).
     completion_bound_build_step_cost: float = 0.2
 
     # Fields of batches and memory limits.

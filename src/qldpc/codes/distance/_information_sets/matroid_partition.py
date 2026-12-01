@@ -30,8 +30,11 @@ def get_information_sets_with_coverage(
 
     With ``keep_partial``, a last set that partitioning cannot fill to the number of rows is kept as
     a partial set, unless it is empty, and counts toward ``max_sets``.  With coverage one, no other
-    choice of as many information sets leaves room for a larger partial set
-    (``brouwer_zimmermann_code.md#sec-heuristics``).
+    choice of as many information sets leaves room for a larger partial set: Edmonds' algorithm
+    maximizes the number of columns in its independent sets, and all but the last of them are
+    information sets.  A greedy packing can do worse: the columns ``e1 = (1, 0)``, ``e2 = (0, 1)``,
+    ``e1 + e2``, and ``e1 + e2`` hold two disjoint information sets, but a packing in natural order
+    takes ``e1`` and ``e2``, and leaves a partial set of rank one.
 
     Args:
         basis: A binary matrix with independent rows.

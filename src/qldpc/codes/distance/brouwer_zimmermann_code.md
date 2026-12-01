@@ -11,7 +11,7 @@ The docstrings of the modules and of their functions say which code does what, a
 A flow that spans modules is described in the docstring of the module that coordinates it.
 For example, [_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) says how a BZ distance search prepares, exits, and advances by layers.
 
-The thresholds, limits, and coefficients of the heuristics are fields of `SearchTuning` in [_tuning.py](_tuning.py): [Heuristics and cost models](#sec-heuristics) gives the reasons for those of BZ searches.
+The thresholds, limits, and coefficients of the heuristics are fields of `SearchTuning` in [_tuning.py](_tuning.py): [Heuristics and cost models](#sec-heuristics) says what those of BZ searches decide, and why they change only work.
 
 <a name="sec-coset-searches"></a>
 ### Coset searches
@@ -86,6 +86,7 @@ $$
   If the coset has no word within `ω`, the query examines or skips exactly that many words besides the word of its syndrome ([Coset searches](#sec-coset-searches)), and otherwise at most that many.
 
 An estimate is pessimistic, since it assumes that no lighter witness turns up, and it is not a runtime guarantee, since runtime also depends on building the bases and on the width of packed words.
+[_information_sets/certificates.py](_information_sets/certificates.py) computes these estimates from its plans of steps.
 A distance search on threads computes its estimates from `U` after whole layers, never from the measured counts of a layer split across threads ([Behavior spanning files](#sec-cross-file-behavior)).
 This keeps the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](#sec-requirements).
 
@@ -95,93 +96,31 @@ This keeps the requirement "Decide only from what a layer leaves the same on any
 Every family gets the certificate of its own verified ranks and maximum coverage, so the heuristics below change how much work a search does, not whether its certificate holds; with a cutoff above one, they can change which witness at or below the cutoff it returns ([Behavior spanning files](#sec-cross-file-behavior)).
 Searches read the heuristics' fields as the module docstring of [_tuning.py](_tuning.py) says.
 A heuristic must also keep the requirements on threads of [Correctness requirements](#sec-requirements), such as "Decide only from what a layer leaves the same on any number of threads".
+
 Some fields are thresholds of gates on optional steps, such as building a family of search bases, asking for automorphisms, or predicting the cost of completion tables.
-A step can save at most the work that it acts on, so its gate lets it run once an estimate of that work, in candidate/set evaluations, reaches the cost of the step, which the threshold need match only to an order of magnitude.
+A step can save at most the work that it acts on, so its gate lets it run once an estimate of that work ([Work estimates](#sec-work-estimates)) reaches the cost of the step, which the threshold need match only to an order of magnitude.
 The Retuning section of [_tuning.py](_tuning.py) defines the other classes of fields, such as budgets and rough coefficients, and says how the defaults are set.
 The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) says when to change them.
 
-Distance searches and counts build their families in the stages of [_information_sets/basis_families.py](_information_sets/basis_families.py): a disjoint packing, its pruning, an overlapping family, and a family of bounded coverage by matroid partitioning.
+The heuristics decide the following, and the docstrings of the modules named give their rules:
 
-- **The disjoint packing** packs at most `2^r - 1` information sets greedily in natural column order.
-  The layers of one set already reach every nonzero combination of rows, so a layer of more sets would examine more candidates than there are words, and the limit keeps the memory of the packing from growing with the square of the length.
-  If it packs fewer information sets than `min(2^r - 1, floor(N / r))`, it tries up to `disjoint_random_column_orders` random orders from a fixed seed, a budget of setup effort since each costs another packing, and keeps the family with the lexicographically largest tuple of ranks.
-  It also infers the divisor `D = 2` of [Rounding the certificate to a proven weight multiple](brouwer_zimmermann.md#sec-weight-multiples).
-- **Pruning** loses nothing: it removes a search basis of rank deficiency `d = r - r_i`, whose term `b_i(t)` is zero for `t < d`, when the information sets alone certify `U` by layer `d`.
-- **The overlapping stage** builds search bases on column orders that put the least-used columns first, with ties broken by a random number generator, and keeps the cheapest family built.
-  Each run of the stage gets its own generator with the same fixed seed, so every run builds the same family from the same input.
-  It makes up to `overlapping_attempts_per_set` attempts, each a row reduction, for each set that it may add, up to a family of `max_information_sets` sets.
-  A repeated pivot set still consumes an attempt.
-  Both fields are budgets of setup effort, since more sets can avoid costly layers but take more attempts.
-  It builds nothing if the family that it is given has no information set, or at least `max_information_sets` of them, or information sets that use every nonzero column, or if no family of at most `max_information_sets` sets could do less work.
-  Its gate, `overlapping_minimum_work` on the estimated work of the given family, breaks even with the cost of the attempts.
-  The routes of coset searches (below) gate the stage with `coset_route_minimum_work` instead, so they run it with a minimum work of zero.
-- **The partitioning stage** finds the largest number of information sets, up to `m = max_information_sets`, in which no column appears more than `b` times.
-  It uses the matroid partitioning of Section 5.1 of Lisoněk and Trummer ([References](brouwer_zimmermann.md#sec-references)) in [_information_sets/matroid_partition.py](_information_sets/matroid_partition.py).
-  It may try each coverage `b` from two up to `ceil(m*r/N)`, the least at which `m` sets could fit by counting their pivots.
-  A search takes the family of least work, if it does less work than the family of the earlier stages.
-  Partitioning at `b` finds at most `k_b = min(m, floor(b*N/r))` sets, since at most `floor(b*N/r)` fit within coverage `b` by counting their pivots.
-  A family of `j` information sets puts some column in at least `ceil(j*r/N)` of them, so at each step its coverage-divided certificate is at most that of `j` sets of that coverage.
-  The work up to a step depends only on the step and the number of sets, so the family does at least the work of those `j` sets.
-  Let `W(k)` be the least such work over `j` from one to `k`, which the stage computes.
-  Partitioning skips each `b` at which `W(k_b)` is at least the work of the best family so far, at first the family of the earlier stages.
-  No family that it finds at such a `b` could replace that family, so the search takes the same family as if partitioning tried every `b`.
-  The cost of trying every `b` from two up to `ceil(m*r/N)` is roughly proportional to `S`, the sum of `b^2*r^2*N` over them, which grows with the cube of `m`.
-  So a search tries partitioning only if some family of at most `m` sets could do less work, and the search's estimated work is at least `partition_work_ratio * S`.
-  `partition_work_ratio` stands for the cost of one unit of `S` in evaluations.
-  The gate charges all of `S`, though partitioning may skip some `b`.
-  This gate is one of the two known weak spots of the heuristics.
-  The actual cost of one unit of `S` varies widely, even between codes of the same size.
-  The estimated work of a search can also far exceed the work that it does ([Work estimates](#sec-work-estimates)), so a search can pay for partitioning and then need little work.
-  The limit for experiments `C_max = partition_max_coverage` caps `m` at `floor(C_max*N/r)`, the largest number of sets that fit within coverage `C_max` by counting their pivots.
-  So partitioning tries no coverage above `C_max`.
-  At `C_max = 1`, partitioning instead builds the maximum disjoint family of the routes of coset searches (below), but with quotient labels, which the routes omit.
-  It prunes that family as the pruning stage does.
-  `m` does not limit that family, and `S` is `r^2*N`.
-  The test of whether some family could do less work considers the disjoint families that partitioning can build.
-  At coverage one, partitioning, like a packing, keeps a rank-deficient block only below `2^r - 1` information sets, so such a family holds at most `min(ceil(N/r), 2^r - 1)` sets, counting that block.
-  It does no less work than as many information sets of coverage one, whose certificate is at least as large at each step, since the work up to a step depends only on the step and the number of sets.
-  Let `f = min(floor(N/r), 2^r - 1)`, the largest number of information sets that fit, up to the limit of a packing.
-  The **disjoint rank bound** is `f` information sets and, if `f < 2^r - 1` and `N > f*r`, a rank-deficient block of rank `N - f*r`.
-  By counting pivots, it bounds the ranks of every maximum disjoint family lexicographically.
-  Partitioning skips coverage one if the family `F` of the earlier stages is disjoint and has the ranks of this bound, pruned for `U` as the pruning stage prunes a family.
-  Every maximum disjoint family then has `f` information sets and a block of rank at most `N - f*r`, but at least that of any block of `F` (see the routes of coset searches below).
-  Pruning drops a block of lower rank if it drops one of rank `N - f*r`, since the lower rank gives a larger deficiency `d`, and information sets that certify `U` by one layer also certify it by every later one.
-  Once pruned, a maximum disjoint family therefore has the ranks of `F`, does the same work, and cannot replace `F`.
-- **Automorphism families** ([_information_sets/automorphism_families.py](_information_sets/automorphism_families.py)) row reduce in natural column order and balance the shares of the orbits ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)).
-  The gate `automorphism_minimum_layer_work` of [Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms) breaks even with the cost of finding automorphisms, verifying them, and building their family.
-- **The routes of coset searches** ([_brouwer_zimmermann/coset_routes.py](_brouwer_zimmermann/coset_routes.py)) choose the route of each maximum weight `ω` of a coset search ([Coset searches](#sec-coset-searches)).
-  The **predicted examinations** of a query at `ω` with a family, without completion tables, are one more than the largest work at `ω` over its planning buffer's tables, which bounds the words that the query examines or skips ([Work estimates](#sec-work-estimates)).
-  1. If the predicted examinations with the disjoint family are below `coset_route_minimum_work`, the route is the disjoint family.
-  2. Otherwise, the routes try once to build two families for `ω_T`, the least weight from two at which the predicted examinations with the disjoint family reach the threshold, so that they do not depend on the order of queries.
-     The first, the **maximum disjoint family**, which matroid partitioning with coverage one finds, holds the largest number of disjoint information sets, up to the limit of the disjoint packing.
-     If it holds fewer than that limit, it also holds a rank-deficient block of the largest rank on the other columns, if any are left ([Search bases and rank-deficient blocks](brouwer_zimmermann.md#sec-search-bases)).
-     It is kept if it has more information sets, or a rank-deficient block of larger rank, than the greedy packing.
-     Edmonds' matroid partitioning algorithm maximizes the number of columns in its independent column sets.
-     All but the last of these sets are information sets, so no other choice of as many information sets leaves a block of larger rank.
-     A greedy packing can miss information sets.
-     For example, the columns `e1 = (1, 0)`, `e2 = (0, 1)`, `e1 + e2`, and `e1 + e2` hold two disjoint information sets, but a greedy packing in natural order takes `e1` and `e2`, and leaves a rank-deficient block of rank one.
-     The second is a family of the overlapping stage, aimed at the Hamming weight `η ω_T + 1`.
-     It starts from the first family if that was kept, and otherwise from the disjoint family, and it is kept if it does less work than the family that it starts from.
-  3. The route is the family of least work at `ω`, summed over its planning buffer's tables, and on ties the disjoint family, then the maximum disjoint one.
-     A search for minimum weights up to `ω` takes the route of `ω`, or of the number of qubits if that is smaller, since no coset has a larger minimum weight.
-  4. In a search by Hamming weight ([Coset searches](#sec-coset-searches)), the route is a route by tails if its own predicted examinations also reach the threshold.
-     Its queries then weigh words by their tails, and skip completions by tables on blocks of `coset_completion_block_bits` columns, for every search basis that they scan in layers of two or more rows, if the tables fit in `coset_completion_max_table_bytes`.
-     The threshold and this limit replace the minimum layer work and the cost model of the completion tables of distance searches.
+- **Families of distance searches and counts** ([_information_sets/basis_families.py](_information_sets/basis_families.py)) come from stages, in this order:
+  1. The disjoint packing packs disjoint information sets greedily, and tries other column orders while it packs fewer than could fit.
+     It also infers the divisor `D = 2` of [Rounding the certificate to a proven weight multiple](brouwer_zimmermann.md#sec-weight-multiples).
+  2. Pruning drops the rank-deficient search bases that cannot raise the certificate before the information sets alone certify `U`, so it saves their scans and loses nothing.
+  3. The overlapping stage builds a family of up to `max_information_sets` overlapping information sets, once the search is costly enough to repay building it, and keeps the family only if it does less work.
+  4. The partitioning stage finds families of bounded coverage by the matroid partitioning of Section 5.1 of Lisoněk and Trummer ([References](brouwer_zimmermann.md#sec-references)), in [_information_sets/matroid_partition.py](_information_sets/matroid_partition.py), once the search is costly enough to repay partitioning.
+     It keeps the family of least work if that does less work, and skips the coverages at which no family could, which leaves its choice unchanged.
+- **Automorphism families** ([_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) and [_information_sets/automorphism_families.py](_information_sets/automorphism_families.py)): when a distance search switches to the images of one information set, and which set it scans, as [When a search uses an automorphism family](brouwer_zimmermann.md#sec-automorphism-gate) and [Choosing the scanned set](brouwer_zimmermann.md#sec-scanned-set) say.
+- **The routes of coset searches** ([_brouwer_zimmermann/coset_routes.py](_brouwer_zimmermann/coset_routes.py)) choose, for each maximum weight of a coset search ([Coset searches](#sec-coset-searches)), its family of search bases: the disjoint family, or, for queries predicted to examine many words, a maximum disjoint family, which matroid partitioning finds, or an overlapping one.
+  They also choose whether the queries weigh words by their tails and skip completions by completion tables, which only queries that examine many words repay.
+  A route depends only on the code, the maximum weight, and the tuning, as "Keep coset queries reproducible" of [Correctness requirements](#sec-requirements) requires.
+- **Completion tables** ([_information_sets/completion_bounds.py](_information_sets/completion_bounds.py)): whether a distance search or count uses tables on a layer of a search basis, as [When a search uses the tables](brouwer_zimmermann.md#sec-completion-gate) says.
 
-  Building the two families costs a matroid partitioning and the row reductions of an overlapping family; weighing by tails adds a fixed cost to each query, for the tail of its offset in each search basis that it reaches and the rebuild of its lightest word; and tables cost memory and a build.
-  Only queries that examine many words repay these costs.
-  The threshold also sets the aim `ω_T`, which no break-even rule covers, so its default is chosen by hand.
-- **The choice of completion tables** ([_information_sets/completion_bounds.py](_information_sets/completion_bounds.py)) decides, by the steps of [Skipping completions by completion tables](brouwer_zimmermann.md#sec-completion-tables), whether a distance search uses tables on a search basis in a layer, or a count on a step.
-  Its gate `completion_bound_minimum_layer_work` breaks even with the cost of the prediction, whose sampling stays within the budget of setup effort `completion_bound_sampling_work`.
-  The prediction takes the share that tables skip at the lower end of a Wilson score interval of `completion_bound_confidence_z` standard errors, or as zero with fewer than `completion_bound_min_samples` samples, conventions that keep sampling error from choosing tables that cost more than they save.
-  The limit `completion_bound_max_cost_percent` compares two estimates in one unit, so it breaks even at 100 percent.
-  The rough coefficients of its cost model are the costs `completion_bound_lookup_block_cost`, `completion_bound_lookup_block_cost_per_mib`, `completion_bound_table_byte_cost`, and `completion_bound_build_step_cost`, in scans of one support of a distance search, and the multiplier `completion_bound_kept_first_row_ratio`; a count scans full rows and labels, which cost more, so the model is conservative for it.
-  In a layer of `w` rows of a search basis of `r` rows, the model predicts `k (1 - q) binom(r, w - 1) + binom(r, w - 2)` lookups, where `k` is the multiplier and `q` is the predicted share of supports that the tables skip.
-  The script `experiments/distance_tuning/constants.py` measures `k` by solving this for `k`, with the lookups that it counts and the share `q` that the tables skipped: `(lookups - binom(r, w - 2)) / max(1, (1 - q) binom(r, w - 1))`.
-  The model's decisions near break-even rest on these rough coefficients and can go either way, which is the other known weak spot of the heuristics.
-  The widths `completion_bound_block_bits` and `coset_completion_block_bits` default to the widest that the tables accept, since a wider block never gives a weaker bound.
-  Sampling only predicts the value of tables; every skip rests on a computed bound.
-- **The estimates of work** of [Work estimates](#sec-work-estimates) and of an automorphism family ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)) both come from the plans of steps of [_information_sets/certificates.py](_information_sets/certificates.py).
+Two decisions rest on weak estimates, and are the known weak spots of the heuristics:
+
+- The gate of the partitioning stage charges a cost for each unit of its formula that varies widely, even between codes of the same size, and the estimated work of a search can far exceed the work that it does, so a search can pay for partitioning and then need little work.
+- The cost model of completion tables decides near break-even from rough coefficients, so its decisions there can go either way.
 
 <a name="sec-cross-file-behavior"></a>
 ### Behavior spanning files
