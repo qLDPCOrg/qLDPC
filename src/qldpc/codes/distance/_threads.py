@@ -9,7 +9,9 @@ a search, such as its completion tables, rather than copy them, as processes wou
 the requirements on threads that the guide of its package states, as
 ``brouwer_zimmermann_code.md#sec-requirements`` does for the Brouwer-Zimmermann method.  Workers
 read the tuning only from their search, never through ``get_tuning``, since new threads normally
-start with the default tuning (see the module docstring of ``_tuning.py``).
+start with the default tuning (see the module docstring of ``_tuning.py``).  New threads are
+daemons exactly when the thread that starts them is, so the process waits for them at exit unless
+the search runs on a daemon thread.
 """
 
 from __future__ import annotations

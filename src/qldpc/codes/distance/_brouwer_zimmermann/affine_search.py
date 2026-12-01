@@ -106,7 +106,8 @@ def start_set_items(
     ``first_item`` holds the ``k`` fixed rows of a work item of the layer ``len(support)``, with
     ``1 <= k <= len(support) - 2``, and ``prefixes[0]`` holds the offset of the words.  The support
     starts with the fixed rows and then the next row, and ``prefixes[1 : k + 1]`` get the XORs of
-    the offset and its leading rows.
+    the offset and its leading rows.  Later entries keep the values of an earlier range, so a scan
+    reads no entry beyond its depth.
 
     Returns:
         The depth at which ``scan_set_items`` starts.

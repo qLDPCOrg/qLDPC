@@ -590,7 +590,7 @@ It counts the states above the frontier before that witness in DFS order, the st
 
 **When to split.**
 A limit runs on threads only if `num_threads` exceeds one and the search predicts ([Symmetries](#sec-symmetries)) that the limit visits more than `(num_threads << search_chunk_exponent) >> connected_cluster_split_shift` states.
-By default, that is a quarter of the supports that each thread of a BZ scan on `num_threads` threads scans in one chunk ("[Behavior spanning files](brouwer_zimmermann_code.md#sec-cross-file-behavior)" in `brouwer_zimmermann_code.md`), since a state costs far more than a support.
+By default, that is a quarter of the supports that each thread of a BZ scan on `num_threads` threads scans in one chunk (the comment of `search_chunk_exponent` in [_tuning.py](_tuning.py)), since a state costs far more than a support.
 A split costs up to about a millisecond for each thread, in its frontier passes, the calls that search its items, and the start of the threads.
 At the default exponent and shift, the gate is 8192 states for each thread, about one to a dozen milliseconds of work, so a limit that splits is predicted to cost at least about as much as its split; a limit that finds its witness early can cost less.
 A first limit at the weight divisor is predicted to visit no states, so it runs on one thread.
