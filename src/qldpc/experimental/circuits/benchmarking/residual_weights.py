@@ -754,6 +754,7 @@ def _sample_faults(
     that depends only on the fault weight.  Only samples with a fault weight in
     ``fault_weight_range`` (inclusive) are kept.
     """
+    # get the proposal probabilities of the error mechanisms
     weight_sums, squared_weight_sums, sample_counts = accumulators
     num_columns = oracle.max_residual_weight + 3
     lowest, highest = fault_weight_range
@@ -762,6 +763,7 @@ def _sample_faults(
         mechanisms.odds * np.where(flagged, _FLAGGED_ODDS_FACTOR, 1.0), target_fault_weight
     )
     for start in range(0, num_shots, _CHUNK_SIZE):
+        # sample a chunk of faults, and get their importance weights
         chunk = min(_CHUNK_SIZE, num_shots - start)
         fault_weights, grouped_mechanisms = _sample_bernoulli_faults(probabilities, chunk, rng)
         shots_of_mechanisms = np.repeat(np.arange(chunk), fault_weights)

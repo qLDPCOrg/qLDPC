@@ -206,7 +206,7 @@ def get_overlapping_family(
         sorted_pivots[index] = np.sort(pivots[index])
         column_coverage[pivots[index]] += 1
 
-    # Count the full sets as found, with no better family yet, and pack the basis and its labels.
+    # Start from the full sets, with no replacement found yet, and pack the basis and its labels.
     num_sets = num_full
     best_num_sets = 0
     best_coverage = 1

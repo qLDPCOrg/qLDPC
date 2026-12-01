@@ -225,7 +225,7 @@ def test_importing_qldpc_deletes_outdated_cache_directories(tmp_path: Path) -> N
 
 def test_cache_directories_are_scanned_at_most_once_a_day(tmp_path: Path) -> None:
     """Even after a change to the source files, but separately for each package directory."""
-    # make two package directories and two cache directories of compiled code
+    # Make two package directories and two cache directories of compiled code.
     package, other_package = tmp_path / "package", tmp_path / "other_package"
     package.mkdir()
     other_package.mkdir()
@@ -234,8 +234,8 @@ def test_cache_directories_are_scanned_at_most_once_a_day(tmp_path: Path) -> Non
     first.mkdir(parents=True)
     second.mkdir()
 
-    # a package directory is scanned at most once a day, even from a new cache directory, but
-    # another package directory is scanned right away
+    # A package directory is scanned again only after a day, even from a new cache directory, but a
+    # different package directory is scanned right away.
     assert _scan_deletes_outdated_directory(first, package, "a")
     assert not _scan_deletes_outdated_directory(second, package, "b")
     assert _scan_deletes_outdated_directory(second, other_package, "c")

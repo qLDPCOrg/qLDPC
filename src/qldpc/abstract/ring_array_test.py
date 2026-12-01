@@ -436,7 +436,7 @@ def test_entries_of_ring_arrays() -> None:
     with pytest.raises(TypeError):
         np.sum(empty, axis=1, out=ring.field([1, 1]))
 
-    # empty sums, products, and reductions without an output are ring members, too
+    # empty sums, products, traces, and dot products without an output are ring members, too
     assert np.sum(empty) == ring.zero
     assert np.prod(empty) == ring.one
     assert np.trace(empty[:, :0]) == ring.zero

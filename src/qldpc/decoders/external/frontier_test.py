@@ -105,7 +105,7 @@ def test_frontier_decoding(calls: list[_Call]) -> None:
     with pytest.raises(ValueError, match="Expected a syndrome of shape"):
         decoder.decode_observables(np.zeros(2, dtype=int))
 
-    # a plain prediction ignores the diagnostics of Frontier, even ones that do not convert
+    # a plain prediction ignores the diagnostics of Frontier, even log masses that are not a mapping
     decoder.decode_func = lambda *_args, **_kwargs: types.SimpleNamespace(
         status="ok", logical_hat=0, terminal_log_masses=object()
     )

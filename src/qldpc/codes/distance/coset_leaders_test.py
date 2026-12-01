@@ -477,7 +477,7 @@ def test_packed_syndromes_unpack_to_their_bits(pytestconfig: pytest.Config) -> N
     np.testing.assert_array_equal(search.pack_syndromes(bits[0]), batch[:1])
     np.testing.assert_array_equal(search.pack_syndromes(scipy.sparse.csr_array(bits)), batch)
 
-    # Reject syndromes of the wrong length, with entries other than bits, or of no qubits.
+    # Reject syndromes of the wrong length, with entries other than bits, or with no entries.
     for invalid in (bits[:, 1:], np.full((1, num_qubits), 2), np.zeros((3, 0))):
         with pytest.raises(ValueError, match="syndromes"):
             search.pack_syndromes(invalid)
@@ -898,6 +898,7 @@ def test_connected_cluster_batches_on_threads_answer_as_on_one_thread(
     the weights that it writes: the syndromes of its block and their floors.  The test checks rules
     on threads of ``connected_cluster.md#sec-requirements``.
     """
+    # Draw two random CSS states, and a counter of the runs of work items on threads.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     cases = [(get_random_css_state(6, 3, rng), True), (get_random_css_state(6, 2, rng), False)]
     thread_runs = 0
@@ -927,6 +928,7 @@ def test_connected_cluster_batches_on_threads_answer_as_on_one_thread(
             _get_read_only(syndromes), max_weight, _get_read_only(floors), *args
         )
 
+    # Make the batch loop search with read-only views, and count the runs on threads.
     monkeypatch.setattr(cluster_coset, "_find_min_weights", search_read_only)
     monkeypatch.setattr(_threads, "run_work_items", run_counted)
 
@@ -943,8 +945,9 @@ def test_connected_cluster_batches_on_threads_answer_as_on_one_thread(
                     CosetLeaderSearch(matrix, css_weight=css_weight, method="connected_cluster")
                 )
 
-        # The arrays are marked before the queries start, so the slices that they take are
-        # read-only too.
+        # Check that the searches on 1, 3, and 8 threads answer alike, and as the exhaustive minima.
+        # The arrays are marked before the queries start, so the slices that they take are read-only
+        # too.
         with shared_arrays_read_only(*searches, batch) as arrays:
             for max_weight in range(num_qubits + 1):
                 found = _find_each_not_within_max_weight(searches[-1], matrix, batch, max_weight)

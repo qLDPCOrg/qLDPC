@@ -96,12 +96,13 @@ def test_alpha_syndrome_qldpc_decoder() -> None:
 
 def test_alpha_reproducibility_and_tree_edges() -> None:
     """Seeded searches are reproducible and cover the empty-search tree edges."""
-    # warn about one iteration per step and reject zero, check that seeded searches are
-    # reproducible, and run a verbose search
+    # warn about one iteration per step, and reject zero
     with pytest.warns(UserWarning, match="no fresh rollout"):
         circuits.AlphaSyndrome(circuits.DepolarizingNoiseModel(0.001), iters_per_step=1)
     with pytest.raises(ValueError, match="iters_per_step"):
         circuits.AlphaSyndrome(circuits.DepolarizingNoiseModel(0.001), iters_per_step=0)
+
+    # seeded searches are reproducible
     code = codes.CSSCode([[1, 1, 0]], [[1, 1, 0]])
     first = circuits.AlphaSyndrome(
         circuits.DepolarizingNoiseModel(0.001),
@@ -118,6 +119,8 @@ def test_alpha_reproducibility_and_tree_edges() -> None:
         seed=123,
     )
     assert first.get_circuit(code)[0] == second.get_circuit(code)[0]
+
+    # run a verbose search
     verbose = circuits.AlphaSyndrome(
         circuits.DepolarizingNoiseModel(0.001), iters_per_step=2, verbose=True
     )

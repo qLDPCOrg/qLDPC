@@ -21,6 +21,7 @@ def test_certificate_follows_its_definition(pytestconfig: pytest.Config) -> None
     """Bounds, work estimates, and numbers of sets that certify a bound follow their definitions."""
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     for _ in range(30):
+        # Draw a random certificate.
         dimension = int(rng.integers(1, 13))
         ranks = tuple(int(rank) for rank in rng.integers(0, dimension + 1, rng.integers(1, 6)))
         weight_divisor, max_coverage = int(rng.integers(1, 5)), int(rng.integers(1, 5))
@@ -178,6 +179,8 @@ def test_weight_bounds_divide_the_step_bounds(pytestconfig: pytest.Config) -> No
 def test_plans_follow_their_definition(pytestconfig: pytest.Config) -> None:
     """Stopping steps and work of plans, and the sets that they use, follow their definitions."""
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    # Collect tables of step bounds: a trivial one, those of random certificates, and one with
+    # thousands of sets.
     work_cap = certificates.WORK_CAP
     cases: list[tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]] = [
         (np.zeros((3, 1), dtype=np.int64), np.empty(0, dtype=np.int64))
@@ -250,7 +253,8 @@ def test_plans_follow_their_definition(pytestconfig: pytest.Config) -> None:
                 )
                 assert plan == expected
 
-                # For plans of all layers, check each set's last layer and whether it is unused.
+                # For plans of all layers, without binomials or skipping, check each set's last
+                # layer and whether it is unused.
                 dimension = num_rows - 1
                 if first_layer or last_layer < dimension or skip_unused or len(binomials):
                     continue

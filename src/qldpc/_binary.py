@@ -204,7 +204,7 @@ def row_reduce_packed(
         if rank == len(pivots):
             break
 
-        # Find the first row from the pivot row on that has a 1 in the column.
+        # Find the first row, from the pivot row down, that has a 1 in the column.
         word = column // 64
         bit = np.uint64(1) << np.uint64(column % 64)
         source = rank

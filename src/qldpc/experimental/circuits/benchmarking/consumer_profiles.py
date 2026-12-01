@@ -365,7 +365,7 @@ def _get_mean_error_rates(circuit: stim.Circuit) -> tuple[float | None, float | 
             if target.qubit_value is not None
         ]
 
-        # attribute single-qubit noise on a fresh reset to the reset
+        # attribute single-qubit noise on a fresh reset to the reset, and skip other such noise
         if name in _SINGLE_QUBIT_NOISE:
             for qubit in qubits:
                 if qubit in fresh_resets:
@@ -373,7 +373,8 @@ def _get_mean_error_rates(circuit: stim.Circuit) -> tuple[float | None, float | 
                     fresh_resets.discard(qubit)
             continue
 
-        # other operations end fresh resets on their qubits, and two-qubit noise adds to gate noise
+        # qubits that any other operation acts on are no longer fresh, and two-qubit noise adds to
+        # gate noise
         fresh_resets.difference_update(qubits)
         if name in _TWO_QUBIT_NOISE:
             gate_noise += sum(args) * (len(qubits) // 2)

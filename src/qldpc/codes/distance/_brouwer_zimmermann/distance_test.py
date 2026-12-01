@@ -1799,7 +1799,8 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
     witness_index = item_rows.index(witness_item)
     prepared.clear()
 
-    # On threads, hold the ranges after the witness until the stop event, and record their scans.
+    # On threads, make the ranges after the item of that word wait for the stop event, and record
+    # their scans.
     tune(num_threads=num_threads)
     gated = False
     ranges: list[tuple[int, int, int]] = []

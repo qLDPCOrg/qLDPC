@@ -336,8 +336,8 @@ class FaultLister:
             [position for members in member_lists for position in members], dtype=np.int64
         )
 
-        # Build the rows of the classes, as the class docstring describes, and the walk's index from
-        # each flag bit to its classes and map of classes by hash.
+        # Build the rows of the classes, as the class docstring describes, and, for the walk, the
+        # index from each flag bit to its classes and the map of classes by hash.
         class_flags = [flags[members[0]] for members in member_lists]
         flag_words = _to_words(class_flags, _get_num_words_for_values(class_flags))
         self._class_rows = np.hstack([_hash_words(flag_words)[:, None], flag_words])
@@ -882,7 +882,8 @@ def _list_by_shared_flags(
     key_rows = map_keys.reshape((len(map_keys), 1))
     no_words = map_keys[:0]
 
-    # Move the rows of an unfinished pass to the start of the array.
+    # Resume the walk from its state, and move the rows of an unfinished pass to the start of the
+    # array.
     root, end_root, depth, num_marks = walk_state[0], walk_state[1], walk_state[2], walk_state[3]
     work, max_work, num_pending = walk_state[4], walk_state[5], walk_state[7]
     has_floor, has_ceiling = walk_state[8], walk_state[9]
@@ -972,8 +973,8 @@ def _list_by_shared_flags(
                 if not closes:
                     continue
 
-                # The class completes a class codeword if the candidate keeps the chosen classes
-                # independent.
+                # Check that the candidate keeps the chosen classes independent, so that the class
+                # completes a class codeword.
                 work += reduction_cost
                 pivot = _reduce_flags(
                     class_rows[candidate, 1:], basis[: depth + 1], pivots, reduced
@@ -1165,7 +1166,8 @@ def _expand_class_tuples(
                     break
                 first_branching_level += 1
 
-        # Expand the class tuple, one level at a time, until it is done or the expansion pauses.
+        # Expand the class tuple into faults, choosing a member at each level and going back a
+        # level when a class has no member left, until its faults are done or the expansion pauses.
         while level >= 0:
             # Choose the next member of the class at this level, or go back a level if there is
             # none.

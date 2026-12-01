@@ -534,7 +534,7 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
         data_init="0" * n + "+" * n,
     )
 
-    # No detector fires, and stim rejects the random observables in a detector error model.
+    # No detector fires, and Stim rejects the random observables in a detector error model.
     detectors, _ = circuit.compile_detector_sampler(seed=seed).sample(
         shots=100,
         separate_observables=True,

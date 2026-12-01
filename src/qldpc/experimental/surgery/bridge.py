@@ -466,7 +466,7 @@ def _run_skiptree_on_port_subgraph(
         assert len(nz) == 1, f"vertex {orig_v} (relab {new_v}) has {len(nz)} labels"
         labels[orig_v] = int(nz[0])
 
-    # Embed the columns of T onto the rows of F_aug.
+    # Copy each column of T_relab to the column of T_full for the row of F_aug on the same edge.
     T_full = np.zeros((T_relab.shape[0], incidence_aug.shape[0]), dtype=np.int_)
     # Duplicate-edge guard: when two κ rows of F_aug share the same (u, v) support,
     # _build_aux_graph_strict dedups them to one G_aux edge.  Giving both rows the same T_relab

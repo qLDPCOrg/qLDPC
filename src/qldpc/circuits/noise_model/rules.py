@@ -298,7 +298,7 @@ def _normalize_clifford_nq_error(
                 continue
             rule = NoiseRule(after=PauliChannel.depolarizing(num_qubits, entry))
 
-        # check that the rule fits unitary gates on its qubits, and keep it if it adds noise
+        # check that the rule fits unitary gates on that many qubits, and keep it if it adds noise
         _validate_rule_for_arity(rule, num_qubits, f"clifford_nq_error[{num_qubits}]")
         if rule:
             result[num_qubits] = rule

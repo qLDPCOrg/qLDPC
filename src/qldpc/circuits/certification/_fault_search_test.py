@@ -187,9 +187,9 @@ def test_listing_matches_brute_force(
         syndromes = [1 << (13 * jj) for jj in range(num_primitives)]
         errors = [0b1111111 << (7 * jj) for jj in range(num_primitives)]
 
-        # List the faults with each number of start members, and check them against brute force,
-        # without a violation and then with one.  The order matters, since the first violation in
-        # it is the result.
+        # List the faults with each number of start members, and check them, in order, against
+        # brute force, without a violation and then with one.  The order matters, since the result
+        # is the first violation in it.
         for num_starts in (num_primitives, 2, 1):
             args = (flags, syndromes, errors, 70, False, num_starts, 0)
             lister = _fault_search.FaultLister(*args)
@@ -847,8 +847,8 @@ def test_listing_on_threads_checks_the_faults_of_one_thread(
     assert len(check_listing(pair, 3, {checked[9]}, same_work=False)) == 10
     assert "closed while threads list" in events
 
-    # Every call on a thread, in every listing above, saw read-only class rows and did at most about
-    # one probe of work.
+    # Every call of the walk on a thread, in every listing above, saw read-only class rows and did
+    # at most about one probe of work.
     assert thread_calls == [(False, True)] * len(thread_calls)
 
 

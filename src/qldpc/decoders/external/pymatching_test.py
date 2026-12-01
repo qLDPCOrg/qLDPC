@@ -65,7 +65,8 @@ def test_mwpm_observable_builders() -> None:
     assert np.array_equal(observable_decoder.decode_observables(syndromes[0]), syndromes[0])
     assert isinstance(observable_decoder, decoders.BatchDetailedObservableDecoder)
 
-    # detailed predictions report the weights of the matchings, and an empty batch gives none
+    # detailed predictions report the weights of the matchings, and an empty batch gives no
+    # predictions
     detailed = observable_decoder.decode_observables_detailed_batch(syndromes)
     assert [result.observable_flips.tolist() for result in detailed] == [[1, 0], [0, 1]]
     weights = [result.diagnostics["pymatching.objective_weight"] for result in detailed]
@@ -174,7 +175,7 @@ def test_matching_backend_option_validation() -> None:
 
 def test_matching_protocol_adapter() -> None:
     """The error-mode matching is a PyMatching decoder with qLDPC batch methods."""
-    # the module gives the adapter class by name, and no other attribute
+    # the module loads the adapter class by name, and raises an error for any other name
     assert pymatching.__getattr__("Matching") is pymatching.Matching
     with pytest.raises(AttributeError, match="has no attribute"):
         pymatching.__getattr__("NotAMatchingDecoder")

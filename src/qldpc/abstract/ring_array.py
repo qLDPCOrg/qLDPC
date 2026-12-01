@@ -409,8 +409,8 @@ class RingArray(np.ndarray[Any, np.dtype[np.object_]]):
                     f" {_ring_difference(ring_a, ring_b)}.  {advice}"
                 )
 
-            # take their ring, else the ring of a RingArray with no entries, else the algebra of
-            # the trivial group over the field of the field elements
+            # take the ring of the members, or else that of an empty RingArray, or else the algebra
+            # of the trivial group over the field of the data (GF(2) if it has no field elements)
             if rings:
                 ring = next(iter(rings))
             elif isinstance(array, RingArray) and array._ring is not None:

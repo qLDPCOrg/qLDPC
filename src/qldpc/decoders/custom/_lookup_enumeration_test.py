@@ -125,7 +125,7 @@ def _brute_force(
     probability_cutoff: float = 0,
 ) -> dict[tuple[int, ...], tuple[int, ...]]:
     """Map every admissible error to its syndrome by checking every vector over the field."""
-    # check every vector over the field
+    # try each vector over the field as an error
     field = type(matrix)
     repeat = 2 if symplectic else 1
     num_sites = matrix.shape[1] // repeat

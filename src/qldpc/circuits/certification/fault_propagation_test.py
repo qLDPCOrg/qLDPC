@@ -550,7 +550,7 @@ def test_flagged_circuit_with_permuted_signed_outputs() -> None:
     """With many flags, a signed Y stabilizer, and permuted outputs, only a damaging fault fails."""
     for damaging in (False, True):
         # Build a circuit whose errors each flip two of the outputs 0 to 2 and a nonempty set of the
-        # flag qubits 5 to 8, and add the damaging fault in the damaging case.
+        # flag qubits 5 to 8, plus the damaging fault in the damaging case.
         circuit = stim.Circuit()
         circuit.append("I", range(9))
         for flag in range(1, 16):
@@ -560,6 +560,8 @@ def test_flagged_circuit_with_permuted_signed_outputs() -> None:
                 circuit.append("CORRELATED_ERROR", targets, 0.001)
         if damaging:  # also flips the outputs on qubits 3 and 4, with the flag on qubit 5
             circuit.append("CORRELATED_ERROR", [stim.target_x(jj) for jj in (3, 4, 5)], 0.001)
+
+        # Rotate the outputs to give a signed Y stabilizer, and measure the flags into detectors.
         circuit += stim.Circuit("H 0 1 2\nS 0 2\nX 0")
         circuit.append("M", range(5, 9))
         for jj in range(4):

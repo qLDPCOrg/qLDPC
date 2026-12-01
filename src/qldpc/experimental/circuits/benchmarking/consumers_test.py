@@ -153,7 +153,8 @@ def test_certain_failures() -> None:
     assert calibration.excess_standard_errors is not None
     assert calibration.excess_num_samples is not None
 
-    # every sample of fault weight zero changes, and none of fault weight two does
+    # the block error of residual weight two changes the failure of every sample of fault weight
+    # zero, and of none of fault weight two
     excesses = np.asarray(calibration.excess_failure_probabilities[Pauli.X])[1]
     errors = np.asarray(calibration.excess_standard_errors[Pauli.X])[1]
     counts = np.asarray(calibration.excess_num_samples[Pauli.X])[1]
@@ -295,7 +296,8 @@ def test_hard_threshold_calibration() -> None:
             assert value == pytest.approx(expected) and error == 0
         assert scaled.truncated_probability == pytest.approx(distribution.sf(max_fault_weight))
 
-    # rescaling notes the scale in the description, and needs valid probabilities and mechanisms
+    # rescaling notes the scale in the description, and needs mechanisms whose scaled
+    # probabilities stay at most one
     assert calibration.rescaled(2).description == "(consumer error probabilities scaled by 2)"
     with pytest.raises(ValueError):
         calibration.rescaled(1e5)

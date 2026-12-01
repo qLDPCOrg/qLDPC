@@ -342,6 +342,7 @@ class Consumer:
                 ideal state of the block on its output qubits.  Also if post-selection discards
                 every shot, or the decoder predicts observable flips of the wrong shape.
         """
+        # check the arguments, and that the noiseless circuit prepares the ideal state of the block
         num_samples = _check_integer(num_samples, "num_samples", 1)
         pauli = None if pauli is None else Pauli.coerce_xz(pauli)
         full_circuit, qubits, selected = _get_selection(
@@ -1676,6 +1677,7 @@ def _sample_failure_changes(
         for each fault weight.  They count the samples that fail without their block errors, and
         all samples.
     """
+    # sample each fault weight and physical error weight in chunks, and tally the paired changes
     num_qubits = len(simulation.block_qubits)
     setup = _ResidualWeightSetup(simulation.stabilizers, True, pauli, max_residual_weight)
     offset = 0 if pauli is Pauli.X else num_qubits
@@ -1694,7 +1696,8 @@ def _sample_failure_changes(
                 np.put_along_axis(errors, supports + offset, 1, axis=1)
                 residual_weights = setup.get_error_weights(errors)
 
-                # decode each sample with and without its block error
+                # decode each sample with and without its block error, and count the failures
+                # without it
                 baseline = simulation.get_failures(detectors, observables).astype(int)
                 changes = simulation.get_failures(detectors, observables, errors) - baseline
                 failures[fault_weight] += baseline.sum()

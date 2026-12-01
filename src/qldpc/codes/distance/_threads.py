@@ -409,7 +409,7 @@ def iterate_in_order(
         yield from start_worker(threading.Event())(0, num_items)
         return
 
-    # Count the threads that run items, and the weight that each range reaches.
+    # Count the threads that run items, and the share of the total weight that each range reaches.
     num_workers = min(num_threads - 1, num_items)
     if not num_workers:
         return

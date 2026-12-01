@@ -2665,7 +2665,8 @@ def test_memoized_weights_of_unsatisfied_checks_give_the_bound_y(
         memos=np.zeros((2, num_symbols), dtype=np.int64),
     )
 
-    # Weigh random states with the slacks on either side of their bound, and expect both outcomes.
+    # Weigh random states at the slacks on either side of their bound Y, and check that some are
+    # pruned and some kept.
     stamp = 0
     outcomes = set()
     for _ in range(40):

@@ -1401,7 +1401,7 @@ def test_classical_distances_use_automorphisms(
         lambda: codes.ClassicalCode(cyclic_code.matrix[:, shuffle]),
     ]
 
-    # compare each exact distance with brute force, watching the class and the search
+    # compare each exact distance with brute force, and check how it calls the class and the search
     methods: list[DistanceMethod] = ["brouwer_zimmermann", "connected_cluster"]
     function_names = ["get_distance_from_generators", "get_distance_from_checks"]
     for build in code_builders:

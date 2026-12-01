@@ -440,7 +440,8 @@ def test_coset_tail_scans_below_the_best_skip_only_completions_that_cannot_lower
     width = packed_tails.shape[1]
     tables = completion_bounds.CompletionTables.build(packed_tails, block_bits)
 
-    # Scan the layers of random cosets, at two ranks, from best weights around their least weights.
+    # Scan the layers of random cosets, at two ranks, from best weights just below, at, and far
+    # above their least weights.
     total_skipped = 0
     for rank, _ in itertools.product((num_rows, num_rows - 3), range(4)):
         offset_tail = (rng.random(num_columns) < 0.25).astype(np.uint8)

@@ -29,7 +29,7 @@ def test_cached_stopping_steps_are_reused_exactly_while_they_stay_first(
 
     ``brouwer_zimmermann_code.md#sec-coset-searches`` says why a cached step is valid.
     """
-    # Record each plan of a stopping step.
+    # Record the limit of each search for a stopping step, which a cached step saves.
     plans: list[int] = []
     find_stopping_step = certificates.find_stopping_step
 

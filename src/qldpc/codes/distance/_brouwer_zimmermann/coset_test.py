@@ -155,7 +155,8 @@ def test_searches_use_the_tuning_with_which_they_are_built(monkeypatch: pytest.M
 
     monkeypatch.setattr(basis_families, "get_disjoint_family", record)
 
-    # Check that a search takes its tuning's column orders, and that a second builds no families.
+    # Check that a search takes its tuning's column orders, and that a second search of the same
+    # matrix builds no families.
     eye, zeros = np.eye(3, dtype=np.uint8), np.zeros((3, 3), dtype=np.uint8)
     zero_plus = np.block([[zeros, eye, zeros, zeros], [zeros, zeros, eye, zeros]])
     phased = get_graph_state(2, [(0, 1)], phase=True)
@@ -1398,14 +1399,14 @@ def _assert_searches_by_tails_match_searches_of_words(
                 coset._get_rounding_parity(tables.planning, scale, parity),
             )
 
-            # Check the answers against the least weights, and record the answer by tails.
+            # Check the answer without tails against the minima, and record the answer by tails.
             if minima is not None:
                 assert (answer[0] <= max_weight) == (minima[syndrome] <= max_weight)
                 assert answer[0] <= minima[syndrome]
             answers[syndrome] = answer_by_tails[0], words[1]
             total_skipped += skipped
 
-            # Check the answer by tails against that of the search of whole words.
+            # Check the answer by tails against the answer without tails.
             if not block_bits:
                 assert answer_by_tails == list(answer) and not skipped
                 np.testing.assert_array_equal(words[0], words[1])
