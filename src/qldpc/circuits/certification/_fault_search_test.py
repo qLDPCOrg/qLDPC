@@ -1083,8 +1083,10 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
 
     The circuit of ``test_flagged_circuit_with_permuted_signed_outputs`` in
     ``fault_propagation_test.py``, without its damaging fault, lists faults up to fault weight
-    three.  With every listing moved to threads, the certificate on three threads, set or by
-    default, is that of one.  This checks ``fault_propagation.md#sec-thread-requirements``.
+    three.  With every listing moved to threads, the certificates on three threads, whether the
+    tuning sets them or they are the default (numba's count, here three, without
+    QLDPC_NUM_THREADS), equal the certificate on one.  With QLDPC_NUM_THREADS, the default is its
+    number.  This checks ``fault_propagation.md#sec-thread-requirements``.
     """
     monkeypatch.setattr(_fault_search, "_SPLIT_PROBES_PER_THREAD", 0)
     monkeypatch.setattr(_num_threads, "NUM_THREADS", None)
@@ -1116,9 +1118,11 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
     for jj in range(4):
         circuit.append("DETECTOR", [stim.target_rec(jj - 4)])
 
-    def certify() -> list[circuits.BoundedFaultPropagationCertificate]:
+    def certify(
+        *thread_counts: int | None,
+    ) -> list[circuits.BoundedFaultPropagationCertificate]:
         certificates = []
-        for num_threads in (1, 3, None):
+        for num_threads in thread_counts:
             with _tuning.use_tuning(num_threads=num_threads):
                 certificates.append(
                     circuits.certify_bounded_fault_propagation(
@@ -1127,10 +1131,15 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
                 )
         return certificates
 
-    one, three, default = distance_conftest.run_on_a_thread(certify, timeout=_COMPILE_TIMEOUT)
+    one, three, default = distance_conftest.run_on_a_thread(
+        lambda: certify(1, 3, None), timeout=_COMPILE_TIMEOUT
+    )
     assert thread_counts == [1, 3, 3]
     assert iterator_thread_counts and set(iterator_thread_counts) == {3}
     assert one.certified and one == three == default
+    monkeypatch.setattr(_num_threads, "NUM_THREADS", 2)
+    distance_conftest.run_on_a_thread(lambda: certify(None), timeout=_COMPILE_TIMEOUT)
+    assert thread_counts[3:] == [2]
 
 
 def _listing_lister(memory_limit: int) -> _fault_search.FaultLister:

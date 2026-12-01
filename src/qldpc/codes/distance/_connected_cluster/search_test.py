@@ -1980,16 +1980,25 @@ def test_distance_searches_on_threads_take_the_steps_of_one_thread(
     assert (steps[0][-1] == 4) if cutoff == 0 else (4 <= steps[0][-1] <= cutoff)
 
 
-def test_a_distance_search_scans_on_the_default_threads(
+def test_a_distance_search_scans_on_the_default_number_of_threads(
     tune: Tune, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without QLDPC_NUM_THREADS, a distance search scans on numba's number of threads."""
+    """Without QLDPC_NUM_THREADS, a distance search scans on numba's number of threads.
+
+    With QLDPC_NUM_THREADS, it scans on that number.  At exponent 0, the limits of the toric code
+    split across threads, as in ``test_distance_searches_on_threads_take_the_steps_of_one_thread``.
+    """
     tune(search_chunk_exponent=0)
     calls = record_thread_counts(monkeypatch)
+    sectors = get_sectors(codes.ToricCode(4))
     monkeypatch.setattr(_num_threads, "NUM_THREADS", None)
     monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", 3)
-    assert cs.get_distance_connected_cluster(get_sectors(codes.ToricCode(4)), cutoff=0) == 4
+    assert cs.get_distance_connected_cluster(sectors, cutoff=0) == 4
     assert calls and set(calls) == {3}
+    calls.clear()
+    monkeypatch.setattr(_num_threads, "NUM_THREADS", 2)
+    assert cs.get_distance_connected_cluster(sectors, cutoff=0) == 4
+    assert calls and set(calls) == {2}
 
 
 def test_the_frontier_deepens_to_about_a_chunk_of_states_for_each_item(
