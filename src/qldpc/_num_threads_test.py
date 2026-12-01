@@ -105,3 +105,17 @@ def test_an_invalid_variable_stops_the_import(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("QLDPC_NUM_THREADS", "0")
     code = "try:\n    import qldpc\nexcept ValueError as error:\n    print(error)"
     assert "QLDPC_NUM_THREADS must be a positive integer" in run_python(code)
+
+
+def test_numba_set_num_threads_does_not_change_the_threads_of_searches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``numba.set_num_threads`` leaves qLDPC's default thread count unchanged."""
+    monkeypatch.delenv("QLDPC_NUM_THREADS", raising=False)
+    code = (
+        "import qldpc, numba\n"
+        "from qldpc.codes.distance import _threads\n"
+        "numba.set_num_threads(1)\n"
+        "print(_threads.get_num_threads(None))"
+    )
+    assert run_python(code, env={"NUMBA_NUM_THREADS": "2"}).strip() == "2"

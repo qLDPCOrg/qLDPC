@@ -13,7 +13,7 @@ class MinWeightBound:
 
     The queries ``get_min_weight_bound`` and ``find_first_not_within_max_weight`` of
     :class:`~qldpc.codes.distance.CosetLeaderSearch` return it.  Which error and which lower bound
-    they return can depend on the method, the tuning of searches, and the version of qLDPC, within
+    they return can depend on the method, on internal settings of qLDPC, and on its version, within
     the guarantees below, but ``within_max_weight`` cannot.
 
     Attributes:

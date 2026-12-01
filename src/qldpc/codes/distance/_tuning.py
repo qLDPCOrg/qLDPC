@@ -521,7 +521,7 @@ class SearchTuning:
     #: (``circuits/certification/fault_propagation.md#sec-threads``).  At least 1, and 1 runs on the
     #: calling thread alone.  ``None`` takes the value of the environment variable
     #: ``QLDPC_NUM_THREADS`` when qLDPC was imported, if it was set, and otherwise
-    #: ``numba.config.NUMBA_NUM_THREADS``.  The docstring of the distance package says when to set
+    #: ``numba.config.NUMBA_NUM_THREADS``.  The docstring of the package ``qldpc`` says when to set
     #: ``QLDPC_NUM_THREADS``, and that of ``qldpc/_num_threads.py`` says when it also sets numba's
     #: own count.  The description of ``search_chunk_exponent`` says when work moves to threads, and
     #: ``brouwer_zimmermann_code.md#sec-cross-file-behavior`` and
