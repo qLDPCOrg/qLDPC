@@ -598,9 +598,16 @@ class SupportSearch:
         """Search for a witness of weight at most ``max_weight``, a weight limit of at least one.
 
         The search is exhaustive: it returns None only if every witness is heavier than the limit.
-        A limit that is predicted to visit more than ``split_minimum_states`` states runs on
-        ``num_threads`` threads, which give the same witness and count of states as a search on one
-        thread (``connected_cluster.md#sec-threads``).
+        Given ``get_automorphisms``, the search calls it once, before the first limit for which the
+        states that it has visited, plus those that ``_predict_states`` predicts for that limit,
+        number at least ``automorphism_minimum_states``.  So it calls it before a first limit at
+        most the weight divisor only if that field is zero, and before a first limit above the
+        divisor unless that field is ``MAX_VALUE``.  A limit that is predicted to visit more than
+        ``split_minimum_states`` states runs on ``num_threads`` threads, which give the same witness
+        and count of states as a search on one thread (``connected_cluster.md#sec-threads``).  So a
+        first limit at most the divisor runs on the calling thread, and, on several threads, a first
+        limit above the divisor splits across them unless ``split_minimum_states`` is at least
+        ``MAX_VALUE - 1``.
 
         Returns:
             The sorted symbols of a witness within the limit, one for each variable of its
@@ -804,16 +811,13 @@ class SupportSearch:
         Let ``last`` and ``previous`` be the numbers of states that the last limit and the limit
         before it visited, with ``previous`` zero when predicting the second limit.  The prediction
         is ``last * last // previous``, or ``last`` if ``previous`` is zero.  A first limit at most
-        the weight divisor is expected to visit no states, so it runs on the calling thread, and the
-        search asks for automorphisms before it only if ``automorphism_minimum_states`` is zero.  A
-        first limit above the divisor has no earlier limits to predict from, so it gets
-        ``MAX_VALUE - 1``, which stands for no prediction: the search asks for automorphisms before
-        it unless ``automorphism_minimum_states`` is ``MAX_VALUE``, and, on several threads, splits
-        it across them unless the gate of ``connected_cluster_split_shift`` is at least that value.
-        The search predicts rather than counts because it can ask for automorphisms only between
-        limits, and the limit in which it would reach ``automorphism_minimum_states`` can be a large
-        part of the search (``connected_cluster.md#sec-symmetries`` and
-        ``connected_cluster.md#sec-threads``).
+        the weight divisor is expected to visit no states.  A first limit above the divisor, which a
+        ``cutoff`` can set, has no earlier limits to predict from, so it gets ``MAX_VALUE - 1``,
+        which stands for no prediction.  ``find_witness`` says how the prediction decides when the
+        search asks for automorphisms and whether a limit splits across threads.  The search
+        predicts rather than counts because it can ask for automorphisms only between limits, and
+        the limit in which it would reach ``automorphism_minimum_states`` can be a large part of the
+        search (``connected_cluster.md#sec-symmetries`` and ``connected_cluster.md#sec-threads``).
         """
         if self._last_two_num_states is None:
             return MAX_VALUE - 1 if max_weight > self.weight_divisor else 0
@@ -1024,13 +1028,14 @@ def _search_on_threads(
 ) -> tuple[npt.NDArray[np.int64], int]:
     """Search a weight limit on threads, which split it into the subtrees of a frontier.
 
-    The frontier deepens from the roots, one depth at a time, until it has about as many states as
-    the limit is predicted to visit chunks of ``chunk_states`` states, but at least
-    ``_threads.ITEMS_PER_THREAD`` for each thread and at most ``_MAX_ITEMS``, or it reaches
-    ``max_weight`` or a witness, or no state is that deep.  The threads search the frontier with the
-    most items, or, if a pass enters a witness, the items that this pass lists, which all come
-    before the witness in DFS order.  They claim the states of the frontier, the work items, one at
-    a time in DFS order, and search each in chunks of at most ``chunk_states`` states.  Each item
+    The states of the frontier are the work items.  The frontier deepens from the roots, one depth
+    at a time, until it has at least a target number of items, or it reaches ``max_weight`` or a
+    witness, or no state is that deep.  The target is the number of chunks of ``chunk_states``
+    states that the limit is predicted to visit, but at least ``_threads.ITEMS_PER_THREAD`` items
+    for each thread and at most ``_MAX_ITEMS``, and the lower bound wins if the two conflict.  The
+    threads search the frontier with the most items, or, if a pass enters a witness, the items that
+    this pass lists, which all come before the witness in DFS order.  They claim the items one at a
+    time in DFS order, and search each in chunks of at most ``chunk_states`` states.  Each item
     before the first with a witness runs in full, and once that witness is found, no item after it
     starts and a running one stops after its chunk (``connected_cluster.md#sec-threads``).
 
@@ -1195,10 +1200,10 @@ def _search_supports(
             version for each length of ``fixed_words`` (see ``_MAX_FIXED_WORDS``).
         memoize: Whether a state that does not take the overlaps of all symbols in one pass
             memoizes the overlap of each symbol, so that it computes it at most once.  Syndrome
-            queries memoize, since their checks can stay dense after they are made sparser, so that
-            a symbol flips many unsatisfied checks.  Distance searches, whose checks are usually
-            sparse, do not, since the bookkeeping would cost more than it saves.  Repairs are never
-            memoized (see ``_BranchWorkspace``).
+            queries memoize, since their checks can stay dense, even after a coset search makes
+            them sparser, and a symbol can then flip many unsatisfied checks.  Distance searches,
+            whose checks are usually sparse, do not, since the bookkeeping would cost more than it
+            saves.  Repairs are never memoized (see ``_BranchWorkspace``).
         restrict_viable_symbols: As for ``_get_branches``.
         cuts: The tables of the overlap cuts.
 

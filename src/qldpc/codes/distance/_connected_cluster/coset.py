@@ -11,10 +11,10 @@ syndrome in the table, and otherwise searches the weight limit ``max_weight`` wi
 ``_threads.run_blocks``, and answer each block in one call of the compiled loop
 ``_find_min_weights``.  For each syndrome of the block, the loop calls ``_get_min_weight``, which
 maps the syndrome to the sparser checks, compares it with the checks of single symbols, and tries
-increasing weight limits with ``_search_supports``.  The queries of a batch mostly visit a few
-states each, so Python code around each query would take most of the time of the batch; answering
-each block in one compiled call made the batches of ``certify_bounded_fault_propagation`` about 4
-to 8 times faster.  Several threads can run these calls at once
+increasing weight limits with ``_search_supports``.  The queries of the batches of
+``certify_bounded_fault_propagation`` mostly visit a few states each, so Python code around each
+query would take most of their time; answering each block in one compiled call made those batches
+about 4 to 8 times faster.  Several threads can run these calls at once
 (``connected_cluster.md#sec-threads``), so a change must keep the requirements on threads of
 ``connected_cluster.md#sec-requirements``.  ``problems.md#sec-coset-leader-search`` says how
 ``CosetLeaderSearch`` answers its queries with these searches.

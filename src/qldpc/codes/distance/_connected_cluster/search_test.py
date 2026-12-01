@@ -1988,7 +1988,7 @@ def test_the_frontier_deepens_to_about_a_chunk_of_states_for_each_item(
     limits on two threads predict more than 40 chunks, so their frontiers deepen to at least
     ``_MAX_ITEMS`` items, here 40.  With chunks without a limit, every frontier stops once it has
     ``ITEMS_PER_THREAD`` items for each thread, here one, which takes fewer than 40 items
-    (``connected_cluster.md#sec-threads``).
+    (``_search_on_threads`` and ``connected_cluster.md#sec-threads``).
     """
     calls = record_thread_counts(monkeypatch)
     num_items: list[int] = []

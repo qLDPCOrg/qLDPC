@@ -50,7 +50,10 @@ The proof holds for every witness of minimum weight, which [Symmetries](#sec-sym
 <a name="sec-depth-first-search"></a>
 ### The depth-first search
 
-The search is the connected-cluster algorithm of Dumer, Kovalev, and Pryadko (2017), which grows each support through the checks that it leaves unsatisfied (2014), with the branch and bound of Okada and Kasai (Algorithm 2 in Section V) and of Lee et al. (Appendix B) ([references](#sec-references)).
+The search combines these published techniques ([references](#sec-references)):
+
+- the connected-cluster algorithm of Dumer, Kovalev, and Pryadko (2017), which grows each support through the checks that it leaves unsatisfied, as in their 2014 paper;
+- the branch and bound of Okada and Kasai (Algorithm 2 in Section V) and of Lee et al. (Appendix B).
 
 Each variable has a **rank**, its position in an order that [Symmetries](#sec-symmetries) chooses.
 The search looks for witnesses of weight at most a **weight limit** `W`.
@@ -71,7 +74,9 @@ The child of the first such variable of `c` is another state of this kind, since
 So the search reaches `supp(x)`, unless it reports another witness first.
 The pruning ([Pruning](#sec-pruning)) keeps these states, since its bounds hold for any state that a witness of weight at most `W` extends, and it forbids only variables that no such witness holds, except for the overlap cuts, which [Pruning](#sec-pruning) shows keep the states of one witness of minimum weight.
 
-Each unsatisfied check offers at most `q - 1` children, where `q` is the largest weight of a check, so the search from a root at the weight limit `W` visits of the order of `(q - 1)^(W - 1)` supports, and fewer once [Pruning](#sec-pruning) cuts subtrees.
+Let `q` be the largest weight of a check.
+Each unsatisfied check offers at most `c` children, where `c = q - 1`, or `c = 2(q - 1)` in the problems of [Qubit codes that are not CSS](#sec-non-css).
+So the search from a root at the weight limit `W` visits at most of the order of `c^(W - 1)` supports, and fewer once [Pruning](#sec-pruning) cuts subtrees.
 So each weight limit ([From a search to the distance](#sec-search-to-distance)) costs roughly a constant factor more than the last, and the search is fast only if its checks are sparse or the distance is small.
 
 <a name="sec-pruning"></a>
@@ -85,7 +90,7 @@ So `T` is a **hitting set** of the available variables of the unsatisfied checks
 - qLDPC takes `y_c = 1/m_c`, where the **overlap** of a variable is the number of unsatisfied checks that hold it, and `m_c` is the largest overlap of an available variable of `c`.
   An available variable of overlap `k` lies in `k` checks with `m_c ≥ k`, whose weights total at most one.
   These weights are at least those of `b1`, since `m_c ≤ Δ`.
-  With them, `⌈Y⌉` is the fractional cover bound of dist-m4ri, which proves it admissible ([references](#sec-references)).
+  With them, `⌈Y⌉` is the fractional cover bound by which dist-m4ri prunes, and whose validity it proves ([references](#sec-references)).
 
 The weights are integers in units of `1 / lcm(1, ..., Δ)`, so that comparisons are exact; if `lcm(1, ..., Δ)` exceeds `2**40`, the unit is `2**-40`, and the weights round down, which keeps them feasible.
 
@@ -154,11 +159,14 @@ A sum of two rows of `G` is in `rowspan(G)`, so the argument of the overlap cuts
 The symmetries, the logical test, and the weight divisor depend only on `ker(H)` and `rowspan(G)`, which do not change.
 
 A sum of two checks helps the search if an unsatisfied sum has fewer available variables than the unsatisfied checks, or adds weight to the dual, but every added check costs time at each state at which it is unsatisfied, and raises the overlaps that weigh the other checks.
-So the search adds only sums that are not zero, differ from every check, and are no heavier than the heavier of their two checks, as both programs do, and takes them lightest first, up to the total weight of the checks; `_connected_cluster/sparse_checks.py` says how it finds them.
-It sums only the known words no heavier than the heaviest check.
+So the search adds only sums that are not zero, differ from every check, and are no heavier than the heavier of their two checks, as Qubitserf and DistQLDPC do.
+It takes them lightest first, until their total weight would exceed that of the checks, so that each state examines at most about twice as many entries of checks.
+Without this cap on their total weight, the searches of codes with dense checks took up to about 7 times longer.
+`_connected_cluster/sparse_checks.py` says how the search finds the sums.
+The search sums only the known words no heavier than the heaviest check.
 Known words can be dense, such as the rows of the generator matrix in the search for the distance of a vector from a classical code, above.
 Finding the sums of dense words can cost far more than the search, and the cut of a word can forbid variables only at limits above about half its weight.
-The sums made the searches of quantum Tanner codes take 2 to 4 times less time.
+The sums made the searches of quantum Tanner codes run 2 to 4 times faster.
 Setting `pair_sum_checks` of `SearchTuning` in `_tuning.py` to `False` turns the sums off, and the search stays exact.
 
 Every pruning rule must also keep the requirements on threads of [Correctness requirements](#sec-requirements), since threads search a costly weight limit by rebuilding each state from its path, and answer several syndrome queries of one search at once ([Threads](#sec-threads)).
@@ -181,10 +189,10 @@ The generators of `Γ` are automorphisms that the caller of a distance function 
 
 **When the search asks for automorphisms.**
 Finding automorphisms, verifying them, and ordering their orbits can cost as much as visiting many states.
-So the search of each sector asks for them at most once, between two weight limits, once it predicts that it will have visited, over all its limits, as many states as `automorphism_minimum_states` of `SearchTuning`.
+So the search of each sector asks for them at most once, before the first weight limit after which it predicts that it will have visited, over all its limits, at least `automorphism_minimum_states` states, a field of `SearchTuning`.
 It predicts the states of a limit from those of the last two, which are the same on any number of threads, as [Correctness requirements](#sec-requirements) requires.
-When it asks changes only its speed, since the argument above holds for any verified group, the trivial one included.
-`_connected_cluster/search.py` says how it predicts, and when it asks before its first limit.
+The timing of the request does not change whether a limit finds a witness, since the argument above holds for any verified group, the trivial one included.
+`SupportSearch._predict_states` in `_connected_cluster/search.py` says how the search predicts, and the comment of `automorphism_minimum_states` in `_tuning.py` says when it asks before its first limit.
 
 <a name="sec-search-to-distance"></a>
 ### From a search to the distance
@@ -212,7 +220,7 @@ The lightest witness of any other sector, with `n` variables and divisor `d`, we
 A search that needs more limits than the sum of these over its sectors has a bug, and raises a `RuntimeError` rather than looping forever.
 
 **Interrupts.**
-A keyboard interrupt cannot stop a compiled call, and takes effect after it.
+A keyboard interrupt cannot stop a compiled call, and takes effect after it, as a `KeyboardInterrupt` or a `SystemError` that it caused.
 So a distance search runs each weight limit in chunks: compiled calls that each count at most `2**search_chunk_exponent` states, for the field `search_chunk_exponent` of `SearchTuning`, and that stop and go on without changing the result, as [Threads](#sec-threads) shows.
 The passes that choose the work items of threads ([Threads](#sec-threads)), and each syndrome query ([Vectors with a given syndrome](#sec-syndromes)), are single compiled calls without a limit on their states, so an interrupt waits for them.
 
@@ -275,33 +283,40 @@ For any word `g` of `ker(H)`, `x + g` has the same syndrome as `x`, so the cuts 
 The order of the supports is that of the current ranks of the search, by index unless symmetries of an earlier distance search set them; any fixed order of the variables keeps the argument.
 This is the classical property that a coset leader meets each word of the code in at most half of that word.
 A query uses as known words the rows of `G` and the words of `ker(H)` that the caller of the search adds for its queries.
+A query for the lightest errors on a stabilizer state can use its stabilizers as known words: they commute with each other, so they lie in `ker(H)`, which they span if the state is pure.
 Distance searches do not use the added words: for a word `g` outside `rowspan(G)`, `x + g` need not be a witness, so the cut of `g` can forbid every lightest witness.
-So a query for the lightest errors on a stabilizer state can use its stabilizers as known words: they commute with each other, so they lie in `ker(H)`, which they span if the state is pure.
 The cuts can change which solution a query returns, but not whether the query finds one within a limit, so the answers and lower bounds of the queries do not change.
 
 **Sums of pairs of checks.**
 The sums of checks of [Pruning](#sec-pruning) carry over to queries: every vector of `ker(H)` satisfies a sum of two checks, so the completeness argument above holds with it among the checks, and its syndrome bit is the sum of those of its two checks, which a query adds to its syndrome.
 So with `pair_sum_checks`, the syndrome queries of `_connected_cluster/search.py` add them too, but not the sums of known words, which only distance searches use.
-The coset searches of `CosetLeaderSearch` (below) add no sums: on stabilizer states of the gross code, the [[144,12,12]] bivariate bicycle code, whose sparser checks have light sums, the sums made batches of queries take 3 to 4.5 times as long.
+The coset searches of `CosetLeaderSearch` (below) add no sums.
+On stabilizer states of the gross code, the [[144,12,12]] bivariate bicycle code, their sparser checks have light sums, and the sums made batches of queries take 3 to 4.5 times as long.
 
 The roots, the forbidding of variables of lower rank than the root, the symmetries, the weight divisor, and the logical test of a distance search do not carry over: the nonzero syndrome gives the empty state a check to branch on, a syndrome is not invariant under the symmetries of the code, the weights of the solutions need not share a divisor, and every solution counts.
 
 **Coset searches.**
-`CosetLeaderSearch` of `coset_leaders.py`, built with `method="connected_cluster"`, answers its queries by the syndrome queries of one or two coset searches of `_connected_cluster/coset.py`.
+`CosetLeaderSearch` of `coset_leaders.py`, built with `method="connected_cluster"`, answers its queries by the syndrome queries of one or two coset searches of `_connected_cluster/coset.py` (two for the CSS weight; [problems.md](problems.md#sec-coset-leader-search) says how).
 Threads can run the queries of one coset search at once ([Threads](#sec-threads)), so a query only reads its coset search ([Correctness requirements](#sec-requirements)).
-A coset search and its syndrome queries make three choices that change only their speed:
+A coset search and its syndrome queries make three choices, none of which changes whether a query finds a solution within a limit, or the bounds that it proves:
 
 - **Sparser checks.**
   Its checks can be dense, such as row-reduced stabilizers, so it replaces them with sparser checks of the same span, and maps the syndrome of each query to them.
   A lightest basis of the span would need an exact search for each of its rows, so `_connected_cluster/sparse_checks.py` instead takes candidates from row reductions in random orders of the columns, and keeps a lightest basis of the candidates and the current checks, in rounds that `max_coset_sparsifying_rounds` and `sparsifying_rounds_without_improvement` limit.
   Checks with the same span give the same answers and bounds, so the rounds, and their random orders, which a fixed seed makes reproducible, change only the speed of the queries and which errors they return.
 - **Increasing limits.**
-  A query at limit `W` can wander through many heavy supports before it reaches a much lighter solution.
-  So the batch queries of `_connected_cluster/coset.py` try the limits 2, 3, …, `W` in turn, and stop at the first within which they find a solution, which is then a lightest one; a single query searches at `W` directly.
-  Repeating the lower limits for the syndromes without a solution pays when most syndromes of a batch have one within `W`, as in the batches of `certify_bounded_fault_propagation`.
-  The order of the limits changes only the work, since a limit within which a query finds no solution proves the same bound either way.
+  The batch queries of `_connected_cluster/coset.py` try the limits from 2, or from a larger floor that the caller gives, through `W` in turn, and stop at the first within which they find a solution.
+  That solution is a lightest one unless it is within the floor, and [problems.md](problems.md#sec-coset-leader-search) says how `CosetLeaderSearch` sets floors.
+  So `CosetLeaderSearch.get_min_weights` returns minimum weights, and a change must keep this order.
+  A query at limit `W` alone can wander through many heavy supports before it reaches a much lighter solution.
+  So the order also speeds up `find_first_not_within_max_weight` when most syndromes of a batch have a solution within `W`, as in the batches of `certify_bounded_fault_propagation`.
+  A single query, `get_min_weight_bound`, needs no lightest solution, and searches at `W` directly, since a caller may raise `W` one step at a time.
 - **Memos of overlaps.**
-  The checks of a syndrome query can stay dense, so that a symbol flips many unsatisfied checks, and the query memoizes the overlap ([Pruning](#sec-pruning)) of each symbol within a state, which a distance search does not; `_connected_cluster/search.py` says why.
+  The checks of a syndrome query can stay dense, so a symbol can flip many unsatisfied checks.
+  Unless a state takes the overlaps of all symbols in one pass, it would then compute the overlap ([Pruning](#sec-pruning)) of such a symbol once for each of these checks.
+  So a query memoizes the overlap of each symbol within a state.
+  A distance search, whose checks are usually sparse, does not, since the bookkeeping would cost more than it saves.
+  The `memoize` argument of `_search_supports` in `_connected_cluster/search.py` makes this choice.
   A memo serves only the state that computed it ([Correctness requirements](#sec-requirements)).
 
 A coset search first finds the solutions of weight at most one, and searches only the syndromes without one, which have no solution of weight below two.
@@ -360,13 +375,15 @@ The next call replays that path with those ends, as it replays the path of an it
 By the argument of the replay, the calls of a limit visit and count the states of a search in one call, and find its witness.
 
 **Choosing the frontier.**
-The calling thread deepens the frontier from the roots, one depth at a time, until it has about as many items as the chunks of states that it predicts ([Symmetries](#sec-symmetries)) the limit to visit, within bounds that give each thread enough items and keep the deepening cheap; `_connected_cluster/search.py` gives the bounds.
+The calling thread deepens the frontier from the roots, one depth at a time, until it has about as many items as the chunks of states that it predicts ([Symmetries](#sec-symmetries)) the limit to visit, within bounds that give each thread enough items and keep the deepening cheap; `_search_on_threads` in `_connected_cluster/search.py` gives the bounds.
 Each pass of the deepening replays the current items, enters their states, which are then above the frontier, and lists their children rather than entering them.
 A pass that enters a witness ends the deepening, and every item that it lists comes before that witness in DFS order.
 The frontier changes only how the threads share the work: the items partition the states below it, and the ordered commit, below, counts each state above it once.
 
 **Claims.**
-The threads claim the items one at a time, in DFS order, through `_threads.py`, which shares both the uneven work of the items and the items before the first witness among the threads.
+The threads claim the items one at a time, in DFS order, through `_threads.py`.
+The subtrees of the roots shrink quickly in the order of their ranks, so the work of one item can differ from that of the next by orders of magnitude.
+Claiming one item at a time shares both this uneven work and the items before the first witness among the threads.
 The claims change only which thread searches an item, not the result.
 
 **Ordered commit.**
@@ -378,11 +395,13 @@ It counts the states above the frontier before that witness in DFS order, the st
 **When to split.**
 A limit runs on threads only if `num_threads` of `SearchTuning` exceeds one and the search predicts that the limit visits enough states to repay the cost of splitting it, by the gate that `connected_cluster_split_shift` sets.
 A first limit at the weight divisor is predicted to visit no states, so it runs on one thread.
+A first limit that a `cutoff` sets above the divisor has no prediction, and the docstring of `SupportSearch.find_witness` in `_connected_cluster/search.py` says when it splits.
 The gate changes only the speed of the search, since the threads give the results of one thread.
 
 **Syndrome queries.**
 A syndrome query ([Vectors with a given syndrome](#sec-syndromes)) runs on one thread.
 The batch queries of `CosetLeaderSearch` instead move the rest of a costly batch to threads, in blocks of syndromes, each of which one compiled call answers, and give the answers of one thread (see the docstring of `CosetLeaderSearch`).
+The comment of `search_chunk_exponent` in `_tuning.py` says when a batch moves, and in which units its queries count their work.
 A coset search tabulates the overlap cuts of its queries when it is built or given words, so the threads of a batch only read the search.
 
 <a name="sec-requirements"></a>

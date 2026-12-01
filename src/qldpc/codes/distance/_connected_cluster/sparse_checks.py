@@ -91,7 +91,8 @@ def get_light_pair_sums(
     A sum of rows ``i < j`` is light if it is not zero and no heavier than the heavier of the two,
     as ``get_row_weights`` weighs them (``connected_cluster.md#sec-pruning``).  The distinct light
     sums that differ from every row are taken lightest first, with ties in the order of their pairs,
-    until the next would make their total weight exceed that of the rows.
+    until the next would make their total weight exceed that of the rows, so that a state of a
+    search that adds them to its checks examines at most about twice as many entries of checks.
 
     Returns:
         The sums, and the pair ``(i, j)`` of rows of each.
