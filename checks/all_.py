@@ -3,11 +3,10 @@
 
 """Run the Ruff formatting, lint, mypy, and coverage checks, and on a full run, build the docs.
 
-A full run, one given no files and no -i, also checks the rendered API pages for malformed
-docstrings, as ``build_docs.py`` does, if every other check passed.  Its docs build reuses the
-output of earlier builds in ``docs/build``, unlike that of ``build_docs.py``, so it can miss
-warnings of unchanged pages and check stale API pages; run ``build_docs.py`` for a build from
-scratch.
+A full run, one given no files and no -i, builds the docs as ``build_docs.py`` does: it deletes
+``docs/build``, builds strictly from scratch, and checks the rendered API pages for malformed
+docstrings.  Under -F, or under -f after a failing format or lint check, it does all of this even if
+that check failed.
 """
 
 import sys
@@ -39,12 +38,11 @@ if __name__ == "__main__":
     build_docs.ensure_sphinx_on_path()
     build_docs.ensure_pandoc_on_path()
 
+    # Run the coverage and docs steps as CI does.  Swap in this build_docs module whole: its run
+    # calls checks_superstaq.build_docs.run, so patching that function would make it call itself.
     skip_files = ["--sysmon", "--skip=configs", "--skip=requirements"]
-    with mock.patch.object(checks_superstaq.coverage_, "run", run_coverage):
-        check_result = checks_superstaq.all_.run(*skip_files, *sys.argv[1:])
-
-    # Only a full run builds the docs, so only a full run checks the rendered docstrings.
-    full_run = not any(
-        arg in ("-i", "--incremental") or not arg.startswith("-") for arg in sys.argv[1:]
-    )
-    sys.exit(check_result or (build_docs.validate_rendered_docstrings() if full_run else 0))
+    with (
+        mock.patch.object(checks_superstaq.coverage_, "run", run_coverage),
+        mock.patch.object(checks_superstaq.all_, "build_docs", build_docs),
+    ):
+        sys.exit(checks_superstaq.all_.run(*skip_files, *sys.argv[1:]))
