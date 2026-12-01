@@ -75,9 +75,9 @@ def certify_bounded_fault_propagation(
     Costly parts of the search run on several threads, as many as the ``num_threads`` field of the
     search tuning says, and the result does not depend on their number.  With ``T`` threads, up to
     ``2 T - 1`` can be busy for a time, since a costly batch of residual-weight searches can start
-    threads of its own while other threads list faults.  :doc:`/exact_search_tuning` says how many
-    threads a search uses by default, and how to cap them, as programs that run certifications in
-    several processes or threads at once should.
+    threads of its own while other threads list faults.  The default number of threads, and how to
+    cap it, are as for the searches of :mod:`qldpc.codes.distance`; programs that run certifications
+    in several processes or threads at once should cap it.
 
     Args:
         state_prep_circuit: Noisy Stim Clifford circuit starting in Stim's all-zero state.

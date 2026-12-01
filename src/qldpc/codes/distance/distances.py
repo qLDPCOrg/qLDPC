@@ -51,9 +51,13 @@ DistanceMethod = Literal["auto", "brouwer_zimmermann", "connected_cluster", "bru
   probe may give the result first, or cap the connected-cluster search (:guide:`Choosing a method
   <codes/distance/problems.md#sec-choosing-a-method>` in ``problems.md`` of the distance
   package).  Functions that take generators choose between ``"brute_force"`` and
-  ``"brouwer_zimmermann"``.  Which method ``"auto"`` takes can depend on the tuning (see
-  :doc:`/exact_search_tuning`) and on the version of qLDPC.  Every method gives the same result,
-  unless the search exits early at a ``cutoff`` (see :func:`get_distance_from_generators`).
+  ``"brouwer_zimmermann"``.  Which method ``"auto"`` takes can depend on the tuning of searches (see
+  :mod:`qldpc.codes.distance`) and on the version of qLDPC.  Every method gives the same result,
+  unless the search exits early at a ``cutoff`` (see :func:`get_distance_from_generators`).  If
+  ``"auto"`` is slow, time ``"brouwer_zimmermann"`` and ``"connected_cluster"``, and pass the
+  faster.  ``"auto"`` switches only once it has measured how the connected-cluster search grows with
+  weight, so a search with a ``cutoff`` near or above the distance may never switch; pass
+  ``"brouwer_zimmermann"`` to such a search if it is slow.
 - ``"brouwer_zimmermann"``: the :guide:`Brouwer-Zimmermann algorithm
   <codes/distance/brouwer_zimmermann.md>`,
   which enumerates words of increasing weight in several information sets, and stops once a lower
@@ -73,8 +77,8 @@ DistanceMethod = Literal["auto", "brouwer_zimmermann", "connected_cluster", "bru
   the time and setup memory of ``"brouwer_zimmermann"`` can grow with the square of the length.
 
 Searches of coset leaders take a :data:`~qldpc.codes.distance.CosetMethod`, and counts of logical
-operators a :data:`~qldpc.codes.distance.LogicalCountMethod`.  :doc:`/exact_search_tuning` says how
-to make costly searches faster.
+operators a :data:`~qldpc.codes.distance.LogicalCountMethod`.  :mod:`qldpc.codes.distance` says how
+many threads costly searches use.
 """
 
 
@@ -162,10 +166,9 @@ def get_distance_from_generators(
             map the row space of ``excluded``, and that of both matrices together, onto themselves.
             Pass an array whose row ``p`` maps bit or qubit ``j`` to ``p[j]``, or a function that
             returns such an array or None.  A search asks for them only once it predicts enough work
-            that they could help (see "Routes and the names that control them" in
-            :doc:`/exact_search_tuning`), and calls a function at most once.  The Brouwer-Zimmermann
-            method then verifies that they are automorphisms, and uses them to search fewer
-            information sets.  The brute-force method ignores them.
+            that they could help, and calls a function at most once.  The Brouwer-Zimmermann method
+            then verifies that they are automorphisms, and uses them to search fewer information
+            sets.  The brute-force method ignores them.
 
     Returns:
         The minimum weight of a nontrivial word.  Once the lightest nontrivial word found weighs at

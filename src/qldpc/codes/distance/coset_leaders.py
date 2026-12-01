@@ -85,13 +85,13 @@ class CosetLeaderSearch:
     Whether a syndrome class has an error within a maximum weight never depends on the method or the
     tuning of the search, but the error and the lower bound that a query returns can (see
     :class:`~qldpc.codes.distance.MinWeightBound`).  The search reads the active tuning when it is
-    built, and :doc:`/exact_search_tuning` says how to change it.
+    built.
 
     :meth:`find_first_not_within_max_weight` and :meth:`get_min_weights` move the rest of a costly
     batch to several threads.  The calling thread starts a batch alone, and a batch of cheap queries
     stays there.  The search fixes its number of threads when it is built, from the ``num_threads``
     field of the tuning.  The results of the queries do not depend on the number of threads.
-    :doc:`/exact_search_tuning` says how many threads a search uses by default, and how to cap them,
+    :mod:`qldpc.codes.distance` says how many threads a search uses by default, and how to cap them,
     as programs that run queries in several processes or threads at once should.
 
     The Brouwer-Zimmermann method caches its searches for recently used stabilizers, so that
