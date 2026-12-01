@@ -154,17 +154,19 @@ def test_listing_matches_brute_force(
     monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
     monkeypatch.setattr(_fault_search, "_BATCH_SIZE", 3)
     monkeypatch.setattr(_fault_search, "_CODEWORD_BATCH_SIZE", 1)
+
+    # Take five fixed sets of flags and ten random ones.  The first flags make an accepted fault
+    # {0, 1, 2, 3} that contains the accepted fault {0, 2}.  In the second, the classes with flags
+    # 1, 2, 4, 8, 3, and 12 have flags that sum to zero, but 3 = 1 + 2, so these six classes are not
+    # a class codeword.  In the third, with two start members, 0 and 1, the class with flags 1 has
+    # members 0 and 3, and the class with flags 2 is a start class.  So the fault {1, 2, 3} takes
+    # member 3, which is not a start member, before member 1, which is, and must not be skipped.  In
+    # the fourth, the classes with flags 1 and 2 are in two class codewords of fault weight four,
+    # with the classes with flags 4 and 7 and with those with flags 5 and 6, whose order decides the
+    # order of the faults.  In the fifth, the six classes have flags that sum to zero, but 5 = 1 + 4
+    # and 10 = 2 + 8, so they are not a class codeword, although each class is independent of the
+    # classes with flags 1 and 2.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
-    # The first flags make an accepted fault {0, 1, 2, 3} that contains the accepted fault {0, 2}.
-    # In the second, the classes with flags 1, 2, 4, 8, 3, and 12 have flags that sum to zero, but
-    # 3 = 1 + 2, so these six classes are not a class codeword.  In the third, with two start
-    # members, 0 and 1, the class with flags 1 has members 0 and 3, and the class with flags 2 is a
-    # start class.  So the fault {1, 2, 3} takes member 3, which is not a start member, before
-    # member 1, which is, and must not be skipped.  In the fourth, the classes with flags 1 and 2
-    # are in two class codewords of fault weight four, with the classes with flags 4 and 7 and with
-    # those with flags 5 and 6, whose order decides the order of the faults.  In the fifth, the six
-    # classes have flags that sum to zero, but 5 = 1 + 4 and 10 = 2 + 8, so they are not a class
-    # codeword, although each class is independent of the classes with flags 1 and 2.
     flag_sets = [
         [1, 2, 1, 2, 3, 3],
         [1, 2, 4, 8, 3, 12, 16, 31],
@@ -184,7 +186,10 @@ def test_listing_matches_brute_force(
         # leave out no fault.
         syndromes = [1 << (13 * jj) for jj in range(num_primitives)]
         errors = [0b1111111 << (7 * jj) for jj in range(num_primitives)]
-        # The order matters, since the first violation in it is the result.
+
+        # List the faults with all, the first two, or the first one of the primitive faults as
+        # start members, and check them, in order, against brute force, without a violation and
+        # then with one.  The order matters, since the result is the first violation in it.
         for num_starts in (num_primitives, 2, 1):
             args = (flags, syndromes, errors, 70, False, num_starts, 0)
             lister = _fault_search.FaultLister(*args)
@@ -822,24 +827,28 @@ def test_listing_on_threads_checks_the_faults_of_one_thread(
         assert {"another pass on a thread", "paused within a pass"} <= events
     assert ("listed alone" in events) == (split_probes == 1)
 
-    # The classes of every nonzero flag of four bits, of one member each, make 35 class codewords
-    # of fault weight three, seven of them of the first root.  Check each fault on its own, and stop
-    # at the tenth, a class codeword of the second root, so that the calling thread closes the
-    # listing while threads list.  They cannot finish: the 25 class codewords after it are batches
-    # of their own, more than the at most eight batches that the threads may hold while the calling
-    # thread takes no more (see ``iterate_in_order``).
+    # List another fixed instance: the classes of every nonzero flag of four bits, of one member
+    # each, which make 35 class codewords of fault weight three, seven of them of the first root.
     flags = list(range(1, 16))
     errors = [0b1111111 << (7 * jj) for jj in range(15)]
     args = (flags, [1 << jj for jj in range(15)], errors, 105, False, 15, 0)
     listers = [_fault_search.FaultLister(*args), _fault_search.FaultLister(*args, num_threads)]
     checked = check_listing(listers, 3, ())
     assert len(checked) == 35
+
+    # Check each fault on its own, and stop at the tenth, a class codeword of the second root, so
+    # that the calling thread closes the listing while threads list.  They cannot finish: the 25
+    # class codewords after it are batches of their own, more than the at most eight batches that
+    # the threads may hold while the calling thread takes no more (see ``iterate_in_order``).
     monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
     monkeypatch.setattr(_fault_search, "_BATCH_SIZE", 1)
     events.clear()
     pair = [_fault_search.FaultLister(*args), _fault_search.FaultLister(*args, num_threads)]
     assert len(check_listing(pair, 3, {checked[9]}, same_work=False)) == 10
     assert "closed while threads list" in events
+
+    # Every call of the walk on a thread, in every listing above, saw read-only class rows and did
+    # at most about one probe of work.
     assert thread_calls == [(False, True)] * len(thread_calls)
 
 

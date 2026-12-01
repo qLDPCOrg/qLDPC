@@ -114,6 +114,7 @@ def test_rotations_about_the_identity() -> None:
 
 def test_minimal_forms_on_two_qubits() -> None:
     """On two qubits, canonical forms use the fewest π/2 rotations possible, found by search."""
+    # build the transvection of each nontrivial two-qubit Pauli axis
     letters = ("".join(pair) for pair in itertools.product("IXYZ", repeat=2))
     nontrivial = [stim.PauliString(pair) for pair in letters if pair != "II"]
     form = np.kron(np.array([[0, 1], [1, 0]], dtype=np.uint8), np.eye(2, dtype=np.uint8))
@@ -121,6 +122,8 @@ def test_minimal_forms_on_two_qubits() -> None:
     for axis in nontrivial:
         vector = np.concatenate(axis.to_numpy()).astype(np.uint8)
         transvections.append((np.eye(4, dtype=np.uint8) + np.outer(vector, vector @ form)) % 2)
+
+    # find a shortest product of rotations for each symplectic matrix
     identity = np.eye(4, dtype=np.uint8)
     shortest: dict[bytes, list[stim.PauliString]] = {identity.tobytes(): []}
     frontier: list[tuple[npt.NDArray[np.uint8], list[stim.PauliString]]] = [(identity, [])]
@@ -134,6 +137,8 @@ def test_minimal_forms_on_two_qubits() -> None:
                     next_frontier.append((product, [*axes, axis]))
         frontier = next_frontier
     assert len(shortest) == 720  # the symplectic group Sp(4, 2)
+
+    # canonical forms are as short as these products
     core = np.zeros(2, dtype=np.uint64)
     for axes in shortest.values():
         _, new_words, _ = symplectic.canonicalize(core, *_pack_axes(axes, 2))

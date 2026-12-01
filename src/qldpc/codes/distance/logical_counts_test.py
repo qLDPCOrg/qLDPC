@@ -643,6 +643,7 @@ def test_macwilliams_capabilities() -> None:
 
 def test_code_and_checks() -> None:
     """A counter of given checks reduces them, and builds its code from the reduced checks once."""
+    # Give a counter redundant checks of the Steane code, and check that it reduces them.
     steane = codes.SteaneCode()
     checks_x = steane.matrix_x.view(np.ndarray).astype(np.uint8)
     redundant = np.vstack([checks_x, checks_x, np.zeros((1, 7), dtype=np.uint8)])
@@ -650,6 +651,8 @@ def test_code_and_checks() -> None:
     assert len(counter.checks_x) == 3 and counter.dimension == 1 and counter.is_self_dual
     _assert_reduced(counter.checks_x, redundant)
     _assert_reduced(counter.checks_z, steane.matrix_z)
+
+    # Check that it builds its code once, from the reduced checks.
     code = counter.code
     assert counter.code is code
     matrix_x = code.matrix_x.view(np.ndarray).astype(np.uint8)
@@ -660,6 +663,7 @@ def test_code_and_checks() -> None:
     counter.checks_x[:] = 0
     assert np.any(counter.checks_x)
 
+    # A counter derived by a deformation also builds a CSS code, and reduces its checks.
     derived = counter.deformed_cnot(0, 1)
     assert isinstance(derived.code, codes.CSSCode)
     _assert_reduced(derived.checks_x, derived.code.matrix_x)

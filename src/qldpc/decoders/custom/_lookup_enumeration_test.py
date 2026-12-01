@@ -125,11 +125,13 @@ def _brute_force(
     probability_cutoff: float = 0,
 ) -> dict[tuple[int, ...], tuple[int, ...]]:
     """Map every admissible error to its syndrome by checking every vector over the field."""
+    # try each vector over the field as an error
     field = type(matrix)
     repeat = 2 if symplectic else 1
     num_sites = matrix.shape[1] // repeat
     expected = {}
     for vector in itertools.product(range(field.order), repeat=matrix.shape[1]):
+        # skip errors on too many sites, or with too low a probability
         error = field(vector)
         sites = error.reshape(repeat, num_sites).view(np.ndarray).any(axis=0)
         if np.count_nonzero(sites) > max_weight:
@@ -140,6 +142,9 @@ def _brute_force(
             probabilities = np.where(active, error_channel / (field.order - 1), 1 - error_channel)
             if np.prod(probabilities) < probability_cutoff:
                 continue
+
+        # record the syndrome of the error on the retained bits, unless the error flips a dropped
+        # syndrome bit
         product = math.symplectic_conjugate(matrix) @ error if symplectic else matrix @ error
         syndrome = product.view(np.ndarray)
         if syndrome_mask is not None:

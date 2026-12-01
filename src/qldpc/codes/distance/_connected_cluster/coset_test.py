@@ -261,6 +261,7 @@ def test_connected_cluster_batch_loop_matches_the_minima_of_random_cosets(
         return set(rng.choice(checks, size=min(num_bits, len(checks)), replace=False).tolist())
 
     for num_checks in (64, 65):
+        # Build a search of the identity checks, and its batch tables.
         coset_search = coset.ConnectedClusterCosetSearch(
             np.eye(num_checks, dtype=np.uint8),
             symplectic=False,
@@ -270,6 +271,8 @@ def test_connected_cluster_batch_loop_matches_the_minima_of_random_cosets(
             stabilizer_overlap_cuts=True,
         )
         tables = coset_search._get_batch_tables()
+
+        # Draw a batch of random syndromes, whose minima are their bit counts.
         num_words = get_num_words(num_checks)
         words = [range(64 * word, min(64 * word + 64, num_checks)) for word in range(num_words)]
         bit_sets = [get_bits(word_checks, int(rng.integers(1, 6))) for word_checks in words]
@@ -282,6 +285,7 @@ def test_connected_cluster_batch_loop_matches_the_minima_of_random_cosets(
         minima = np.array([syndrome.bit_count() for syndrome in syndromes])
         batch = split_syndromes_into_words(syndromes, num_checks)
 
+        # Check the loop at each maximum weight, with random floors.
         for max_weight in range(6):
             floors = rng.integers(max_weight + 1, size=len(batch))
             expected = _get_batch_weights(minima, floors, max_weight)
@@ -351,6 +355,7 @@ def test_connected_cluster_answers_match_exhaustive_minima(
         css_state = get_random_css_state(num_qubits, num_x_stabilizers, rng)
         rows = get_random_full_rank_matrix(rng, int(rng.integers(1, num_qubits + 1)), num_qubits)
         for checks, symplectic in [(graph_state, True), (css_state, True), (rows, False)]:
+            # Build a search of the checks, with known words for the cuts.
             coset_search = coset.ConnectedClusterCosetSearch(
                 checks,
                 symplectic=symplectic,
@@ -362,6 +367,8 @@ def test_connected_cluster_answers_match_exhaustive_minima(
             words = coset_search.checks if symplectic else get_kernel(checks)
             if len(words):
                 coset_search.use_query_overlap_words(words)
+
+            # Check single and batch queries of every syndrome against the exhaustive minima.
             minima = (
                 get_exhaustive_minima(checks, False) if symplectic else get_binary_minima(checks)
             )

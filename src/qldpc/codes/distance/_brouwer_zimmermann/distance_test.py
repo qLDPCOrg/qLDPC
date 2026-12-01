@@ -665,6 +665,7 @@ def test_stepped_searches_advance_one_unfinished_search_at_a_time_in_turn(
         return advance(search)
 
     monkeypatch.setattr(bz._SectorSearch, "advance", recording_advance)
+
     # This code has distance 5, as the connected-cluster method finds.  Setup builds overlapping
     # families and does not partition, so that one sector's search finishes while the other's goes
     # on, and the turns skip it.
@@ -674,6 +675,8 @@ def test_stepped_searches_advance_one_unfinished_search_at_a_time_in_turn(
     search = bz.BrouwerZimmermannSearch(sectors, cutoff=0)
     num_searches = len(prepared)
     assert num_searches == 2 and not search.finished
+
+    # Advance the search until it finishes, and check its best weights.
     lightest_rows = [basis[np.any(labels, axis=1)].sum(axis=1).min() for basis, labels in sectors]
     assert search.best <= min(lightest_rows)
     bests = [search.best]
@@ -822,6 +825,7 @@ def test_the_next_layer_work_is_that_of_the_layer_that_advance_scans(
     set.  The surface code scans several sets per layer, the random code skips the search of a
     finished sector, and the bivariate bicycle code switches to automorphism families.
     """
+    # Record the searches asked for their layer work, and the supports of each set that they scan.
     asked: list[bz._SectorSearch] = []
     scanned: list[tuple[bz._SectorSearch, int]] = []
     get_layer_work = bz._SectorSearch.get_layer_work
@@ -837,6 +841,8 @@ def test_the_next_layer_work_is_that_of_the_layer_that_advance_scans(
 
     monkeypatch.setattr(bz._SectorSearch, "get_layer_work", recording_get_layer_work)
     monkeypatch.setattr(bz._SectorSearch, "_scan_set", recording_scan_set)
+
+    # Advance each search a layer at a time, recording the work of each layer and its scans.
     layers: list[tuple[int, int, int, bool]] = []
     for code, minimum_layer_work, distance in (
         (qldpc.codes.SurfaceCode(5), MAX_VALUE, 5),
@@ -864,6 +870,8 @@ def test_the_next_layer_work_is_that_of_the_layer_that_advance_scans(
                     break
         if distance is not None:
             assert search.best == distance and search.get_next_layer_work() == 0
+
+    # Check that the work of each layer bounds its scans, and in some layers matches them.
     assert all(supports <= work for work, supports, _, _ in layers)
     assert any(supports == work and num_sets > 1 for work, supports, num_sets, _ in layers)
     family_layers = [(work, supports) for work, supports, _, uses_family in layers if uses_family]
@@ -1764,6 +1772,7 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
     It checks "Keep the scans of a layer splittable across threads" of
     ``brouwer_zimmermann_code.md#sec-requirements``.
     """
+    # Build the work items of layer four, in the X sector of a bivariate bicycle code.
     code = qldpc.codes.BBCode({x: 12, y: 3}, 1 + x + x**4 * y, 1 + y + x**2)
     sector = get_sector(code, Pauli.X)
     dimension, weight = 38, 4
@@ -1790,6 +1799,8 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
     witness_index = item_rows.index(witness_item)
     prepared.clear()
 
+    # On threads, make the ranges after the item of that word wait for the stop event, and record
+    # their scans.
     tune(num_threads=num_threads)
     gated = False
     ranges: list[tuple[int, int, int]] = []
@@ -1829,6 +1840,8 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
         run_work_items(num_items, threads, gated_start, **kwargs)
 
     monkeypatch.setattr(bz._threads, "run_work_items", gated_run)
+
+    # Search on threads, gating the ranges of layer four.
     search = bz.BrouwerZimmermannSearch(
         [sector], cutoff=cutoff, get_automorphisms=code._get_permutation_automorphisms
     )
@@ -1838,6 +1851,8 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
         gated = bounds[1] == 4
         ranges.clear()
         search.advance()
+
+    # Check that the stop within layer four left the bounds as before the layer.
     assert 8 <= search.best <= cutoff
     assert sector_search.uses_automorphism_family and bounds[1] == 4
     assert (sector_search.lower_bound, sector_search.next_weight) == bounds

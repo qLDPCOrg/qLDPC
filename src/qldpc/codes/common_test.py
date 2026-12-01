@@ -1326,7 +1326,7 @@ def test_bit_automorphisms_from_bliss_and_construction(monkeypatch: pytest.Monke
     """
     shift_and_multiplier = codes.BCHCode(15, 7)._get_permutation_automorphisms()
 
-    # without pybliss, or if bliss finds nothing, codes return the automorphisms of their class
+    # without pybliss, codes return the automorphisms of their class
     monkeypatch.setattr(common._bliss, "is_installed", lambda: False)
     code = codes.BCHCode(15, 7)
     assert (found := code._known_permutation_automorphisms) is not None
@@ -1335,6 +1335,8 @@ def test_bit_automorphisms_from_bliss_and_construction(monkeypatch: pytest.Monke
     generic_code = codes.ClassicalCode(code.matrix)
     assert generic_code._known_permutation_automorphisms is None
     assert generic_code.get_known_permutation_automorphism_group().order == 1
+
+    # codes also return the automorphisms of their class if bliss finds nothing
     monkeypatch.setattr(common._bliss, "is_installed", lambda: True)
     monkeypatch.setattr(common._bliss, "get_matrix_automorphism_generators", lambda *_: [])
     assert (found := codes.BCHCode(15, 7)._known_permutation_automorphisms) is not None
@@ -1381,11 +1383,14 @@ def test_classical_distances_use_automorphisms(
 
     Distances from a vector use no automorphisms.
     """
+    # use bliss only if asked, and use automorphisms in searches of any size
     if bliss:
         pytest.importorskip("pybliss")
     else:
         monkeypatch.setattr(common._bliss, "is_installed", lambda: False)
     tune(automorphism_minimum_layer_work=0, automorphism_minimum_states=0)
+
+    # a cyclic code, and a generic code with its bits shuffled
     x = sympy.abc.x
     shuffle = np.random.default_rng(0).permutation(21)
     cyclic_code = codes.CyclicCode(21, 1 + x + x**2 + x**4 + x**6)
@@ -1395,6 +1400,8 @@ def test_classical_distances_use_automorphisms(
         # with bliss, the generic code with shuffled bits finds the symmetries of its checks
         lambda: codes.ClassicalCode(cyclic_code.matrix[:, shuffle]),
     ]
+
+    # compare each exact distance with brute force, and check how it calls the class and the search
     methods: list[DistanceMethod] = ["brouwer_zimmermann", "connected_cluster"]
     function_names = ["get_distance_from_generators", "get_distance_from_checks"]
     for build in code_builders:
@@ -1415,6 +1422,7 @@ def test_classical_distances_use_automorphisms(
             ):
                 assert code.get_distance_exact(method=method) == expected
             get_automorphisms.assert_called_once()
+
             # the search gets the generators of the known group, which bliss finds for a code
             # without a class that supplies them
             generators = search.call_args.kwargs["automorphisms"]()

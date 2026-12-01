@@ -20,6 +20,7 @@ def test_layers_visit_each_support_once_with_its_sums(pytestconfig: pytest.Confi
         rows = rng.integers(2**64, size=(dimension, 3), dtype=np.uint64)
         start = rng.integers(2**64, size=3, dtype=np.uint64)
         for weight in range(1, dimension + 1):
+            # Step through the layer, recording each support and its sums.
             support = np.zeros(weight, dtype=np.int64)
             prefixes = np.zeros((weight, 3), dtype=np.uint64)
             prefixes[0] = start
@@ -30,6 +31,8 @@ def test_layers_visit_each_support_once_with_its_sums(pytestconfig: pytest.Confi
                 visited.append((support.tolist(), sums[:width].tolist()))
                 support[depth] += 1
                 depth = support_stepping.advance_support(rows, width, support, prefixes, depth)
+
+            # Compare them with the combinations of rows, in order, and their sums.
             expected = []
             for indices in itertools.combinations(range(dimension), weight):
                 sums = start ^ np.bitwise_xor.reduce(rows[list(indices)], axis=0)

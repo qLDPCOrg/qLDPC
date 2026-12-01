@@ -21,11 +21,13 @@ def test_certificate_follows_its_definition(pytestconfig: pytest.Config) -> None
     """Bounds, work estimates, and numbers of sets that certify a bound follow their definitions."""
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     for _ in range(30):
+        # Draw a random certificate.
         dimension = int(rng.integers(1, 13))
         ranks = tuple(int(rank) for rank in rng.integers(0, dimension + 1, rng.integers(1, 6)))
         weight_divisor, max_coverage = int(rng.integers(1, 5)), int(rng.integers(1, 5))
         certificate = certificates.Certificate(dimension, ranks, weight_divisor, max_coverage)
 
+        # Check the lower bounds of layers and of steps against their definition.
         oracle = [
             _get_lower_bound_from_definition(dimension, ranks, weight_divisor, max_coverage, weight)
             for weight in range(dimension + 1)
@@ -43,11 +45,13 @@ def test_certificate_follows_its_definition(pytestconfig: pytest.Config) -> None
             for step in steps
         }
         assert {step: certificate.step_lower_bound(*step) for step in steps} == step_oracle
+
+        # Check the work, the certifying steps, and the numbers of sets needed for each upper bound.
         ranks_array = np.array(ranks, dtype=np.int64)
         binomials = certificates.get_capped_binomials(dimension)
         for upper_bound in range(1, 2 * dimension + 2):
-            # The work from a first layer counts the steps from that layer on, through the first
-            # one that certifies the upper bound.
+            # The work from a first layer counts the words of the steps from that layer on, through
+            # the first one that certifies the upper bound, or through the last if none does.
             works = []
             for first_layer in range(1, dimension + 1):
                 candidates = 0
@@ -57,6 +61,8 @@ def test_certificate_follows_its_definition(pytestconfig: pytest.Config) -> None
                         if step_oracle[weight, count] >= upper_bound:
                             break
                 works.append(candidates)
+
+            # Check the work from each first layer, and its estimate.
             assert certificate.work(upper_bound) == works[0]
             assert [
                 certificate.work(upper_bound, first_layer)
@@ -68,6 +74,8 @@ def test_certificate_follows_its_definition(pytestconfig: pytest.Config) -> None
                 )
                 == works[0]
             )
+
+            # Check which steps certify the upper bound, and how many sets each layer needs.
             for step in steps:
                 assert certificate.certifies(*step, upper_bound) == (
                     step_oracle[step] >= upper_bound
@@ -171,6 +179,8 @@ def test_weight_bounds_divide_the_step_bounds(pytestconfig: pytest.Config) -> No
 def test_plans_follow_their_definition(pytestconfig: pytest.Config) -> None:
     """Stopping steps and work of plans, and the sets that they use, follow their definitions."""
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    # Collect tables of step bounds: a trivial one, those of random certificates, and one with
+    # thousands of sets.
     work_cap = certificates.WORK_CAP
     cases: list[tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]] = [
         (np.zeros((3, 1), dtype=np.int64), np.empty(0, dtype=np.int64))
@@ -188,6 +198,7 @@ def test_plans_follow_their_definition(pytestconfig: pytest.Config) -> None:
     cases.append((certificates.get_step_lower_bounds(2, many_sets, 1, 1), many_sets))
 
     for bounds, ranks in cases:
+        # Take limits around the bounds, and binomials that are absent, exact, or random.
         num_rows, num_sets = bounds.shape[0], bounds.shape[1] - 1
         no_word_bound = certificates.NO_WORD_BOUND
         finite = bounds[bounds < no_word_bound]
@@ -203,10 +214,13 @@ def test_plans_follow_their_definition(pytestconfig: pytest.Config) -> None:
             # share of the cap.
             limits = [2 * num_sets]
             binomials_choices = [np.array([1, 1, 2**50])]
+
+        # Plan each range of layers at each limit, with each choice of binomials and skipping.
         for first_layer, binomials, skip_unused in itertools.product(
             range(num_rows), binomials_choices, (False, True)
         ):
             for last_layer, limit in itertools.product(range(first_layer, num_rows), limits):
+                # Find the stopping step and the work of the plan from their definitions.
                 steps = [
                     (layer, count)
                     for layer in range(first_layer, last_layer + 1)
@@ -232,10 +246,15 @@ def test_plans_follow_their_definition(pytestconfig: pytest.Config) -> None:
                     ):
                         work = work_cap
                 expected = (layer, num_completed, work)
+
+                # Check the plan against them.
                 plan = certificates.plan_steps(
                     bounds, limit, first_layer, last_layer, ranks, binomials, skip_unused
                 )
                 assert plan == expected
+
+                # For plans of all layers, without binomials or skipping, check each set's last
+                # layer and whether it is unused.
                 dimension = num_rows - 1
                 if first_layer or last_layer < dimension or skip_unused or len(binomials):
                     continue

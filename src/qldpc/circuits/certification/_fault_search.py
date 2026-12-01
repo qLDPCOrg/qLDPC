@@ -336,16 +336,17 @@ class FaultLister:
             [position for members in member_lists for position in members], dtype=np.int64
         )
 
-        # Build the rows of the classes and of the primitive faults, as the class docstring
-        # describes, and the walk's index from each flag bit to its classes and map of classes by
-        # hash.
+        # Build the rows of the classes, as the class docstring describes, and, for the walk, the
+        # index from each flag bit to its classes and the map of classes by hash.
         class_flags = [flags[members[0]] for members in member_lists]
         flag_words = _to_words(class_flags, _get_num_words_for_values(class_flags))
         self._class_rows = np.hstack([_hash_words(flag_words)[:, None], flag_words])
         self._bit_index = _get_bit_index(flag_words)
         self._class_map = _get_class_map(self._class_rows[:, 0])
-        # The syndromes, and the X and Z parts of the representatives, take a word for every 64
-        # output qubits, as the batches of ``CosetLeaderSearch`` need.
+
+        # Build the rows of the primitive faults.  The syndromes, and the X and Z parts of the
+        # representatives, take a word for every 64 output qubits, as the batches of
+        # ``CosetLeaderSearch`` need.
         mask = (1 << num_qubits) - 1
         num_qubit_words = _get_num_words_for_values([mask])
         syndrome_words = _to_words(syndromes, num_qubit_words)
@@ -360,6 +361,8 @@ class FaultLister:
             ]
         )
         self._num_syndrome_words = syndrome_words.shape[1]
+
+        # Keep the remaining arguments.
         self._css_weight = css_weight
         self._num_starts = num_starts
         self._num_threads = num_threads
@@ -683,6 +686,7 @@ def _get_bit_index(
     ``flag_words`` holds the flags of each class.  Return offsets and classes such that the classes
     whose flags have bit ``b`` are ``classes[offsets[b]:offsets[b + 1]]``, in increasing order.
     """
+    # Count the classes of each flag bit, and sum the counts into offsets.
     num_classes, num_words = flag_words.shape
     offsets = np.zeros(64 * num_words + 1, dtype=np.int64)
     for each in range(num_classes):
@@ -693,6 +697,8 @@ def _get_bit_index(
                 remaining &= remaining - np.uint64(1)
     for entry in range(64 * num_words):
         offsets[entry + 1] += offsets[entry]
+
+    # List the classes of each flag bit, in increasing order.
     classes = np.empty(offsets[-1], dtype=np.int64)
     next_entries = offsets[:-1].copy()
     for each in range(num_classes):
@@ -876,7 +882,8 @@ def _list_by_shared_flags(
     key_rows = map_keys.reshape((len(map_keys), 1))
     no_words = map_keys[:0]
 
-    # Move the rows of an unfinished pass to the start of the array.
+    # Resume the walk from its state, and move the rows of an unfinished pass to the start of the
+    # array.
     root, end_root, depth, num_marks = walk_state[0], walk_state[1], walk_state[2], walk_state[3]
     work, max_work, num_pending = walk_state[4], walk_state[5], walk_state[7]
     has_floor, has_ceiling = walk_state[8], walk_state[9]
@@ -902,8 +909,7 @@ def _list_by_shared_flags(
 
         # Once every candidate after a chosen class is tried, allow again the classes forbidden
         # since it was chosen, and forbid it in the candidates after it, or, for the root, allow it
-        # again for the next pass.  Once the pass over the root is done, sort its class codewords,
-        # and make another pass for those after the last of them if the pass dropped any.
+        # again for the next pass.
         if levels[1, depth] == levels[2, depth]:
             for index in range(levels[3, depth], num_marks):
                 unavailable[marks[index]] = False
@@ -914,6 +920,9 @@ def _list_by_shared_flags(
                 marks[num_marks] = chosen_class
                 num_marks += 1
             depth -= 1
+
+            # Once the pass over the root is done, sort its class codewords, and make another pass
+            # for those after the last of them if the pass dropped any.
             if depth < 0:
                 _sort_rows(codewords[num_ready : num_ready + num_pending])
                 num_ready += num_pending
@@ -947,16 +956,14 @@ def _list_by_shared_flags(
             continue
 
         # With all classes but one of a class codeword chosen, probe the map of classes with the
-        # hash of the summed flags, and check every class with this hash, comparing its flags in
-        # full, since different flags can share a hash.  A class with exactly these flags that comes
-        # after the root and is neither chosen nor forbidden completes a class codeword if the
-        # candidate keeps the chosen classes independent.  Keep the class codeword if it comes after
-        # the floor, if the pass has one, and before the ceiling, if it has one.  The classes have
-        # distinct flags, so at most one class completes a class codeword.
+        # hash of the summed flags, and check every class with this hash.  The classes have distinct
+        # flags, so at most one class completes a class codeword.
         if depth == last_depth:
             key = chosen_row_sums[depth, 0] ^ class_rows[candidate, 0]
             entry = map_slots[_find_syndrome_slot(key, no_words, key_rows, map_slots)]
             while entry >= 0 and entry < len(map_keys) and map_keys[entry] == key:
+                # Compare the flags of the class in full, since different flags can share a hash,
+                # and skip it unless it comes after the root and is neither chosen nor forbidden.
                 closing_class = map_classes[entry]
                 entry += 1
                 closes = closing_class > root and not unavailable[closing_class]
@@ -965,12 +972,18 @@ def _list_by_shared_flags(
                     closes = closes and summed == class_rows[closing_class, word]
                 if not closes:
                     continue
+
+                # Check that the candidate keeps the chosen classes independent, so that the class
+                # completes a class codeword.
                 work += reduction_cost
                 pivot = _reduce_flags(
                     class_rows[candidate, 1:], basis[: depth + 1], pivots, reduced
                 )
                 if pivot < 0:
                     continue
+
+                # Keep the class codeword if it comes after the floor, if the pass has one, and
+                # before the ceiling, if it has one.
                 for level in range(depth + 1):
                     row[level] = levels[0, level]
                 row[depth + 1] = candidate
@@ -1127,28 +1140,34 @@ def _expand_class_tuples(
     # a start member, then its syndrome.
     choice_key = np.empty((1, choice_rows.shape[1]), dtype=np.uint64)
 
+    # Resume the expansion from its state.
     tuple_index, level = expansion_state[0], expansion_state[1]
     num_batched, num_syndromes = expansion_state[2], expansion_state[3]
     num_choices, first_branching_level = expansion_state[4], expansion_state[5]
     while tuple_index < len(class_tuples):
-        # Start a class tuple with no remembered choices.  Up to the first level whose class has
-        # more than one member, no two choices have the same syndrome, so none is remembered.
-        # Before that level, there is only one choice at each level.  At that level, the choices
-        # differ only in one member of one class.  The members of a class have the same flags, and
-        # the search passes primitive faults of distinct signatures, so they have distinct
-        # syndromes.  Primitive faults of repeated signatures would only miss some skips.
+        # Start a class tuple with no remembered choices.
         if level < 0:
             level = 0
             next_member_entries[0] = class_offsets[class_tuples[tuple_index, 0]]
             for choice in range(num_choices):
                 choice_slots[choice_slots_used[choice]] = -1
             num_choices = 0
+
+            # Find the first level whose class has more than one member.  Up to that level, no two
+            # choices have the same syndrome, so none is remembered.  Before that level, there is
+            # only one choice at each level.  At that level, the choices differ only in one member
+            # of one class.  The members of a class have the same flags, and the search passes
+            # primitive faults of distinct signatures, so they have distinct syndromes.  Primitive
+            # faults of repeated signatures would only miss some skips.
             first_branching_level = 0
             while first_branching_level < fault_weight:
                 branching_class = class_tuples[tuple_index, first_branching_level]
                 if class_offsets[branching_class + 1] - class_offsets[branching_class] > 1:
                     break
                 first_branching_level += 1
+
+        # Expand the class tuple into faults, choosing a member at each level and going back a
+        # level when a class has no member left, until its faults are done or the expansion pauses.
         while level >= 0:
             # Choose the next member of the class at this level, or go back a level if there is
             # none.
@@ -1174,8 +1193,7 @@ def _expand_class_tuples(
                 next_member_entries[level] = class_offsets[current_class + 1]
                 continue
 
-            # Add the member to the sums, and move on to the next level, if any.  A class repeats
-            # only for fault weight two, and then its second member comes after its first.
+            # Add the member to the sums.
             chosen_start_counts[level + 1] = num_chosen_starts
             for word in range(num_words):
                 chosen_row_sums[level + 1, word] = (
@@ -1208,6 +1226,9 @@ def _expand_class_tuples(
                         choice_slots[slot] = num_choices
                         choice_slots_used[num_choices] = slot
                         num_choices += 1
+
+                # Move on to the next level.  A class repeats only for fault weight two, and then
+                # its second member comes after its first.
                 level += 1
                 next_class = class_tuples[tuple_index, level]
                 next_member_entries[level] = (

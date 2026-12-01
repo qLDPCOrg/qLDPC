@@ -36,6 +36,7 @@ def test_relay_bp(toy_problem: ToyProblem) -> None:
     errors = np.array([error, error])
     syndromes = np.array([syndrome, syndrome])
 
+    # the decoder of a matrix decodes syndromes and batches, and reports its diagnostics
     decoder = RelayBPDecoder(matrix)
     assert np.array_equal(error, decoder.decode(syndrome))
     assert np.array_equal(errors, decoder.decode_batch(syndromes))
@@ -44,9 +45,12 @@ def test_relay_bp(toy_problem: ToyProblem) -> None:
     assert detailed.diagnostics["relay_bp.success"]
     iterations = cast(int, detailed.diagnostics["relay_bp.iterations"])
     assert iterations <= cast(int, detailed.diagnostics["relay_bp.max_iterations"])
+
     # erasure is flagged for a syndrome that no error reproduces, even without an erasure bit
     unreproducible = RelayBPDecoder(np.ones((2, 1), dtype=int))
     assert unreproducible.decode_errors_detailed(np.array([1, 0])).erasure
+
+    # a copy of a decoder decodes as the original does
     decoder = RelayBPDecoder(matrix)
     assert np.array_equal(error, copy.copy(decoder).decode(syndrome))
 

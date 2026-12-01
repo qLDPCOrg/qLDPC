@@ -1464,6 +1464,7 @@ def test_lifted_quantum_tanner_local_views() -> None:
     brute-force search finds the weights of such a basis independently.  The generator matrix of
     C_A^1 is not a minimum-weight basis, so the two choices give different checks.
     """
+    # build a lifted quantum Tanner code with each choice of local checks
     group = abstract.SymmetricGroup(3)
     rotation, transposition = abstract.GroupMember([1, 2, 0]), abstract.GroupMember([1, 0, 2])
     members_a = [transposition, transposition, rotation]
@@ -1484,13 +1485,16 @@ def test_lifted_quantum_tanner_local_views() -> None:
         )
         for local_checks in LOCAL_CHECKS
     }
+
+    # the default local checks are those of "min_weight", which differ from those of "from_codes"
     default_code = codes.LQTCode(
         group, members_a, members_b, codes_a[0], codes_b[0], code_a1=codes_a[1], code_b1=codes_b[1]
     )
     assert np.array_equal(default_code.matrix, lifted_codes["min_weight"].matrix)
     assert not np.array_equal(lifted_codes["min_weight"].matrix, lifted_codes["from_codes"].matrix)
-    members = sorted(group.generate())
 
+    # check the local views and the checks of the vertices of each code
+    members = sorted(group.generate())
     for local_checks, code in lifted_codes.items():
         assert len(code) == 3 * 2 * 6
         sectors: list[tuple[PauliXZ, galois.FieldArray, list[tuple[int, int]]]] = [
@@ -1749,6 +1753,7 @@ def test_lifted_quantum_tanner_canonical_checks(monkeypatch: pytest.MonkeyPatch)
     In this code, the local check spaces of the vertices with X-type checks have 256 words, and
     those of the vertices with Z-type checks have 4 words.
     """
+    # bliss searches both the parity checks and the canonical checks
     code = get_s3_lifted_qt_code()
     codes_a, codes_b = [code.code_a0, code.code_a1], [code.code_b0, code.code_b1]
     num_qudits = len(code)
@@ -1757,6 +1762,8 @@ def test_lifted_quantum_tanner_canonical_checks(monkeypatch: pytest.MonkeyPatch)
     assert len(search_matrices) == 2
     for matrix in [code.matrix, search_matrix]:
         assert any(np.array_equal(matrix, other) for other in search_matrices)
+
+    # each canonical check is X-type or Z-type, so split the canonical checks by type
     is_x_check = np.any(search_matrix[:, :num_qudits], axis=1)
     assert not np.any(search_matrix[is_x_check, num_qudits:])
     sectors: list[tuple[PauliXZ, galois.FieldArray, list[tuple[int, int]]]] = [
@@ -1957,11 +1964,14 @@ def test_lifted_quantum_tanner_matrices_over_other_fields() -> None:
 
 def test_quantum_tanner_min_weight_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     """Minimum-weight local checks need local codes and their duals to have few enough words."""
+    # a cyclic group, a subset of it, and two local codes, each the dual of the other
     group = abstract.CyclicGroup(4)
     shift = group.generators[0]
     subset = [shift, ~shift, shift**2]
     repetition_code = codes.RepetitionCode(3)  # 2 words, and its dual has 4
     even_code = codes.ClassicalCode([[1, 1, 1]])  # 4 words, and its dual has 2
+
+    # with a limit of 3 words, these codes need local_checks="from_codes"
     monkeypatch.setattr(quantum_tanner, "_MAX_WORDS_FOR_MIN_WEIGHT_BASIS", 3)
     for local_code in [repetition_code, even_code]:
         with pytest.raises(ValueError, match="local_checks='from_codes'"):
@@ -1970,6 +1980,8 @@ def test_quantum_tanner_min_weight_limit(monkeypatch: pytest.MonkeyPatch) -> Non
             codes.LQTCode(group, subset, subset, local_code, local_code)
     codes.QTCode(subset, subset, repetition_code, even_code, local_checks="from_codes")
     codes.LQTCode(group, subset, subset, repetition_code, even_code, local_checks="from_codes")
+
+    # with a limit of 4 words, they also give minimum-weight local checks
     monkeypatch.setattr(quantum_tanner, "_MAX_WORDS_FOR_MIN_WEIGHT_BASIS", 4)
     codes.QTCode(subset, subset, repetition_code, even_code)
     codes.LQTCode(group, subset, subset, repetition_code, even_code)

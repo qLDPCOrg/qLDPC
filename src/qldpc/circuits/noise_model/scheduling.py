@@ -519,11 +519,13 @@ def _place_annotations(
 
     The other nodes join moments as the :class:`Scheduler` docstring describes.
     """
+    # the moments of the operations so far, and the latest moments that later operations follow
     moments: list[int] = []
     last_moment: dict[int, int] = {}  # by qubit
     record_moments: list[int] = []  # the moment of each measurement record of the circuit
     gate_moment = 0  # the moment of the last gate
     coordinate_moment = 0  # the moment of the last coordinate annotation
+
     for node, group in itertools.groupby(zip(nodes, operations), key=operator.itemgetter(0)):
         # a node with a gate keeps its moment, and another node joins the latest moment of the
         # operations that it follows

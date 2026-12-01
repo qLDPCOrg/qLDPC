@@ -933,13 +933,18 @@ def test_distance_method_validation() -> None:
 
 def test_no_distance_behaves_as_nan_and_survives_copies() -> None:
     """NO_DISTANCE is a float nan, and copies and pickles of it are the same member."""
+    # Check that each public path gives the same member, a float nan.
     no_distance = distances.NO_DISTANCE
     assert qldpc.codes.NoDistance is qldpc.codes.distance.NoDistance is distances.NoDistance
     assert qldpc.codes.NO_DISTANCE is qldpc.codes.distance.NO_DISTANCE is distances.NoDistance.NAN
     assert isinstance(no_distance, float) and math.isnan(no_distance)
+
+    # Check that it prints and compares as nan.
     assert str(no_distance) == f"{no_distance}" == repr(no_distance) == "nan"
     assert repr((2, 0, no_distance)) == "(2, 0, nan)"
     assert not no_distance >= 3 and no_distance != distances.NO_DISTANCE
+
+    # Check that copies, pickles, and lookup by nan give the same member, and other values fail.
     restored = pickle.loads(pickle.dumps(no_distance))  # noqa: S301 - trusted in-memory round trip
     assert restored is no_distance
     assert copy.copy(no_distance) is copy.deepcopy(no_distance) is no_distance
