@@ -675,7 +675,7 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
         assert external.gap.require_package("Example")
 
     # on falling back, the GAP executable checks the packages recorded for libgap and the new one,
-    # installs none that it has, and records them all for itself in place of libgap
+    # asks only once, installs none that it has, and records them all for itself in place of libgap
     libgap.package_available = False
     with (
         unittest.mock.patch("qldpc.external.gap._get_libgap", return_value=libgap),

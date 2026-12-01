@@ -1324,8 +1324,8 @@ class QuditCode(AbstractCode):
     @functools.cached_property
     def canonicalized(self) -> QuditCode:
         """The same code with its parity matrix in reduced row echelon form."""
-        # Row-reduce the parity matrix, unless it is already reduced, and keep the subsystem flag
-        # and, for a stabilizer code, the dimension.
+        # Row-reduce the parity matrix, unless it is already reduced, and record the subsystem flag
+        # and, for a stabilizer code, the dimension, which the rank gives.
         if self._is_canonicalized:
             return self
         is_subsystem_code = self.is_subsystem_code
@@ -3346,8 +3346,8 @@ class CSSCode(QuditCode):
     @functools.cached_property
     def canonicalized(self) -> CSSCode:
         """The same code with its parity matrices in reduced row echelon form."""
-        # Row-reduce the parity matrices, unless they are already reduced, and keep the subsystem
-        # flag and, for a stabilizer code, the dimension.
+        # Row-reduce the parity matrices, unless they are already reduced, and record the
+        # subsystem flag and, for a stabilizer code, the dimension, which the ranks give.
         if self._is_canonicalized:
             return self
         is_subsystem_code = self.is_subsystem_code

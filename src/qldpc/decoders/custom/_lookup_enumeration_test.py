@@ -143,7 +143,7 @@ def _brute_force(
             if np.prod(probabilities) < probability_cutoff:
                 continue
 
-        # record the syndrome of the error on the retained bits, unless the error flips a masked
+        # record the syndrome of the error on the retained bits, unless the error flips a dropped
         # syndrome bit
         product = math.symplectic_conjugate(matrix) @ error if symplectic else matrix @ error
         syndrome = product.view(np.ndarray)
