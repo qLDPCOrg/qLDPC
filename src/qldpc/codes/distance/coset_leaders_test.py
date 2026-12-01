@@ -804,7 +804,7 @@ def test_searches_take_their_number_of_threads_when_they_are_built(
 
     Its split work grows with ``search_chunk_exponent``, up to ``NO_WORK_LIMIT``.  If the tuning
     sets no number, the search takes the default: without QLDPC_NUM_THREADS, numba's count, and
-    with QLDPC_NUM_THREADS, its number.
+    with QLDPC_NUM_THREADS, its value.
     """
     calls = _record_thread_options(monkeypatch)
     matrix = ROUTED_PHYSICAL_STATES[0]

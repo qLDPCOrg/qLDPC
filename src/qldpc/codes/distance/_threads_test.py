@@ -35,10 +35,7 @@ def no_threads_left() -> Iterator[None]:
 def test_the_number_of_threads_defaults_to_qldpc_num_threads_or_else_to_numba(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An explicit number wins, then QLDPC_NUM_THREADS, then numba's count.
-
-    QLDPC_NUM_THREADS counts if it was set when qLDPC was imported.
-    """
+    """An explicit number wins, then QLDPC_NUM_THREADS as it was at import, then numba's count."""
     # qLDPC reads the variable only when it is imported, so setting it now changes no default.
     monkeypatch.setenv("QLDPC_NUM_THREADS", "7")
     monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", 3)

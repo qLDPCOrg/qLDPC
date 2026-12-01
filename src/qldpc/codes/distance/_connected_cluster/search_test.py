@@ -1985,8 +1985,9 @@ def test_a_distance_search_scans_on_the_default_number_of_threads(
 ) -> None:
     """Without QLDPC_NUM_THREADS, a distance search scans on numba's number of threads.
 
-    With QLDPC_NUM_THREADS, it scans on that number.  At exponent 0, the limits of the toric code
-    split across threads, as in ``test_distance_searches_on_threads_take_the_steps_of_one_thread``.
+    With QLDPC_NUM_THREADS, it scans on its value.  At exponent 0, the limits of the toric code
+    split across threads, as in ``test_distance_searches_on_threads_take_the_steps_of_one_thread``,
+    so that ``record_thread_counts`` records their number of threads.
     """
     tune(search_chunk_exponent=0)
     calls = record_thread_counts(monkeypatch)

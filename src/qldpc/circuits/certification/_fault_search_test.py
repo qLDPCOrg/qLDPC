@@ -1083,10 +1083,13 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
 
     The circuit of ``test_flagged_circuit_with_permuted_signed_outputs`` in
     ``fault_propagation_test.py``, without its damaging fault, lists faults up to fault weight
-    three.  With every listing moved to threads, the certificates on three threads, whether the
-    tuning sets them or they are the default (numba's count, here three, without
-    QLDPC_NUM_THREADS), equal the certificate on one.  With QLDPC_NUM_THREADS, the default is its
-    number.  This checks ``fault_propagation.md#sec-thread-requirements``.
+    three, with every listing moved to threads.  The test checks that:
+
+    - the certificate on three threads, set by the tuning or by default, equals that on one;
+    - without QLDPC_NUM_THREADS, the default is numba's count, here three;
+    - with QLDPC_NUM_THREADS, the default is its value, here two.
+
+    This checks ``fault_propagation.md#sec-thread-requirements``.
     """
     monkeypatch.setattr(_fault_search, "_SPLIT_PROBES_PER_THREAD", 0)
     monkeypatch.setattr(_num_threads, "NUM_THREADS", None)
@@ -1119,10 +1122,10 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
         circuit.append("DETECTOR", [stim.target_rec(jj - 4)])
 
     def certify(
-        *thread_counts: int | None,
+        *tuned_num_threads: int | None,
     ) -> list[circuits.BoundedFaultPropagationCertificate]:
         certificates = []
-        for num_threads in thread_counts:
+        for num_threads in tuned_num_threads:
             with _tuning.use_tuning(num_threads=num_threads):
                 certificates.append(
                     circuits.certify_bounded_fault_propagation(
