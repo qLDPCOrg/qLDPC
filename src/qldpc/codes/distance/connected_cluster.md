@@ -671,6 +671,8 @@ Changes to the search can use other bounds and orders, but must keep these requi
     Review checks this.
   - **Call no numba-parallel code on threads, and read the tuning there only from the search.**
     The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) states these rules for the whole package, and the docstring of [_thread_rules_test.py](_thread_rules_test.py) says which tests check them.
+    The docstrings of [_threads.py](_threads.py) say why the rules hold.
+    Review checks both rules on paths that tests do not run on threads.
   - **Build the tables of the overlap cuts on the calling thread before a limit splits or a batch of coset queries runs**, so that threads and queries only read them.
     Tabulate them again when symmetries change the ranks ([Threads](#sec-threads)).
 - **Return the exact minimum unless a cutoff permits an early exit**: the limits rise one divisor at a time, so that the first witness is a lightest one, and an early exit returns the weight of a known witness, an upper bound.

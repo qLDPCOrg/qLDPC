@@ -74,7 +74,7 @@ The search of Pauli errors by CSS weight has no routes by tails, since the CSS w
 ### Heuristics and cost models
 
 Every family gets the certificate of its own verified ranks and maximum coverage, so the heuristics below change how much work a search does, not whether its certificate holds; with a cutoff above one, they can change which witness at or below the cutoff it returns ([Behavior spanning files](#sec-cross-file-behavior)).
-Searches read the heuristics' fields as the [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) says.
+Searches read the heuristics' fields as the module docstring of [_tuning.py](_tuning.py) says.
 A heuristic must also keep the requirements on threads of [Correctness requirements](#sec-requirements), such as "Decide only from what a layer leaves the same on any number of threads".
 Some fields are thresholds of gates on optional steps, such as building a family of search bases, asking for automorphisms, or predicting the cost of completion tables.
 A step can save at most the work that it acts on, so its gate lets it run once an estimate of that work, in candidate/set evaluations, reaches the cost of the step, which the threshold need match only to an order of magnitude.
@@ -318,6 +318,8 @@ A change may use other representations, certificates, and search strategies, but
     Review checks this.
   - Code that threads run calls no numba-parallel code, and reads the tuning only from its search.
     The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) states these rules for the whole package, and the docstring of [_thread_rules_test.py](_thread_rules_test.py) says which tests check them.
+    The docstrings of [_threads.py](_threads.py) say why the rules hold.
+    Review checks both rules on paths that tests do not run on threads.
 - **Decide only from what a layer leaves the same on any number of threads** ([Behavior spanning files](#sec-cross-file-behavior), "Threads").
   After the layer of a set, `U` and the lower bound are those of one thread, and so are the estimates derived from them, such as the work of the next layer and the work of an automorphism family.
   Every later decision, such as the sets that a layer scans, completion tables, the switch to an automorphism family, and the choices of `method="auto"` (the module docstring of [`_auto.py`](_auto.py)), reads nothing else that the layers leave.

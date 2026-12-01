@@ -2,8 +2,8 @@
 
 """Check the rules on code that threads run, which tests of results can miss.
 
-The code standard (``docs/source/contributing/standards/code.rst#code-organization``), the
-correctness requirements of ``brouwer_zimmermann_code.md`` and ``connected_cluster.md``, and the
+The code standard (``docs/source/contributing/standards/code.rst``, "Code style and organization"),
+the correctness requirements of ``brouwer_zimmermann_code.md`` and ``connected_cluster.md``, and the
 docstring of ``qldpc/_compilation.py`` state the rules.  An entry point compiled with ``nogil=True``
 runs on several threads at once, without Python's global interpreter lock, and so does every
 compiled function that it calls.  A race between these threads would rarely change a result that

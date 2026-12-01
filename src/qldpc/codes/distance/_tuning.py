@@ -4,8 +4,8 @@
 
 :class:`SearchTuning` collects the values with which a search for an exact distance, a count of
 logical operators, or a ``CosetLeaderSearch`` chooses its route and limits its batches and memory.
-The code standard (``docs/source/contributing/standards/code.rst#code-organization``) says which
-values belong here.
+The code standard (``docs/source/contributing/standards/code.rst``, "Code style and organization")
+says which values belong here.
 
 This module is private: its names, fields, defaults, and constants can change in any release without
 warning, so code that uses it should pin the exact version of qLDPC.  It is meant for contributors,
@@ -62,9 +62,9 @@ new process.
 
 Retuning:
 
-The code standard (``docs/source/contributing/standards/code.rst#code-organization``) says when to
-change a default.  Each field description names one of the following kinds of default, or says why
-its default was chosen by hand:
+The code standard (``docs/source/contributing/standards/code.rst``, "Code style and organization")
+says when to change a default.  Each field description names one of the following kinds of
+default, or says why its default was chosen by hand:
 
 - A derived value gates an optional step, such as building a family of information sets or asking
   for automorphisms.  The step runs when the estimated work that it acts on reaches the value, or,
@@ -160,7 +160,7 @@ class SearchTuning:
       the searches by physical weight, which scan the images of Pauli errors under the map that
       ``brouwer_zimmermann.md#sec-pauli-weight`` describes.  It is one for the searches of X parts
       and of Z parts into which a ``CosetLeaderSearch`` splits a query by CSS weight on a CSS
-      stabilizer state.
+      stabilizer state (``brouwer_zimmermann_code.md#sec-coset-searches``).
 
     Work is counted in candidate/set evaluations unless a description names another unit.  Integer
     fields lie between zero and ``MAX_VALUE``, and float fields are finite and non-negative.  A
