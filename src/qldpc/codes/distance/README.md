@@ -7,7 +7,7 @@ Users start from the docstring of [`__init__.py`](__init__.py), which names the 
 Four guides explain the code, each answering the questions below:
 
 - Why does each answer stay exact when the package reduces a problem to searches, chooses a method, or counts by the MacWilliams identity? [problems.md](problems.md)
-- Why are the bounds of the Brouwer-Zimmermann (BZ) search correct? [brouwer_zimmermann.md](brouwer_zimmermann.md)
+- Why are the bounds by which Brouwer-Zimmermann (BZ) searches and counts stop and skip words correct, and how do they recognize and count the words that they weigh? [brouwer_zimmermann.md](brouwer_zimmermann.md)
 - How does the code run the BZ searches, why do its heuristics choose as they do, and what must a change keep? [brouwer_zimmermann_code.md](brouwer_zimmermann_code.md)
 - Why is the connected-cluster search exact, and what must a change to it keep? [connected_cluster.md](connected_cluster.md)
 
@@ -34,7 +34,8 @@ Each cell of the table below says whether a problem takes a method, and how it r
 
 - **Distance** is the minimum weight of a nontrivial word: the functions of `distances.py`, and the public functions and methods elsewhere in qLDPC that take a `DistanceMethod`, such as `get_distance` and `get_distance_exact` of the code classes.
   `connected_cluster` needs parity checks, so `get_distance_from_generators` does not take it.
-- **Coset weight of a vector** is the minimum distance between a vector and a word of a binary classical code, which `ClassicalCode.get_distance_exact(vector=...)` finds by a distance search of `distances.py` ([The distance of a vector from a classical code](problems.md#sec-vector-distance) in `problems.md`, and, for `connected_cluster`, "The distance of a vector from a classical code" in [Vectors with a given syndrome](connected_cluster.md#sec-syndromes) in `connected_cluster.md`).
+- **Coset weight of a vector** is the minimum distance between a vector and a word of a binary classical code, which `ClassicalCode.get_distance_exact(vector=...)` finds by a distance search of `distances.py`.
+  [The distance of a vector from a classical code](problems.md#sec-vector-distance) in `problems.md` says why that search finds it, and "The distance of a vector from a classical code" in [Vectors with a given syndrome](connected_cluster.md#sec-syndromes) in `connected_cluster.md` says how `connected_cluster` runs it.
 - **Coset leaders** are the lightest Pauli errors with a given syndrome on a stabilizer state: `CosetLeaderSearch` in `coset_leaders.py`.
 - **Logical counts** are the numbers of logical operators of a given weight in a CSS code: `CSSLogicalCounter` in `logical_counts.py`.
   A count by `brouwer_zimmermann` or `auto` that finds its default weight runs a distance search, which can use threads.
@@ -119,7 +120,7 @@ The [code standard](../../../../docs/source/contributing/standards/code.rst#code
 - Tests sit beside their modules, as the [testing standard](../../../../docs/source/contributing/standards/testing.rst) requires, and `conftest.py` holds the fixtures and helpers that several test files share, such as a count of logical operators by enumeration.
 - `python checks/pytest_.py src/qldpc/codes/distance` runs the tests, `python checks/coverage_.py src/qldpc/codes/distance/<module>.py` checks one module's coverage, and `python -m pytest src/qldpc/codes/distance --compile-search-setup` runs the tests with the set-up code of searches compiled.
   The [validation commands](../../../../docs/source/contributing/index.rst#validation-commands) list the other checks.
-- A change to code that worker threads run, to data that it reads, or to a decision made from its results follows the [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization).
-  It also keeps the requirements on threads of its method's guide ([Correctness requirements](brouwer_zimmermann_code.md#sec-requirements) in `brouwer_zimmermann_code.md`, or [Correctness requirements](connected_cluster.md#sec-requirements) in `connected_cluster.md`).
+  A test that replaces a function that compiled-on-request code calls requests the fixture `plain_search_setup` of `conftest.py`, whose docstring says why.
+- The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) gives the rules for code that worker threads run, the data that it reads, and decisions made from its results, and each method's guide states its requirements on threads ([Correctness requirements](brouwer_zimmermann_code.md#sec-requirements) in `brouwer_zimmermann_code.md`, or [Correctness requirements](connected_cluster.md#sec-requirements) in `connected_cluster.md`).
   Such data include completion tables, the routes of coset searches, and the tables of a connected-cluster search, and such decisions include those made after a layer or a weight limit.
 - To debug, set `QLDPC_DISABLE_COMPILATION=1` before importing qLDPC to run its compiled code as plain Python; unlike `NUMBA_DISABLE_JIT=1`, it leaves other packages that use numba, such as galois, compiled.

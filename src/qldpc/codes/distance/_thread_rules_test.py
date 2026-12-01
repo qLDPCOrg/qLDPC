@@ -11,6 +11,8 @@ tests compare.  So a test here finds each such entry point of this package in th
 that its docstring cites the requirements of its method's guide.
 ``test_nothing_asks_numba_for_parallel_code`` of ``qldpc/_compiled_code_rules_test.py`` keeps
 qLDPC's own compiled code from being numba-parallel.
+``test_always_compiled_functions_use_nothing_from_outside_qldpc`` of the same file keeps functions
+of galois, some of which are numba-parallel, out of always-compiled code.
 
 While every test of this package runs, its fixture ``check_code_on_threads`` of ``conftest.py``
 checks that the Python code that threads run calls no numba-parallel code and reads the tuning only

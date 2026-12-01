@@ -1,7 +1,7 @@
 # Checking the tuning of the exact distance searches
 
 Many defaults of `SearchTuning` in `qldpc.codes.distance._tuning` come from simple heuristics, such as "run an optional step when the work that it acts on reaches the cost of the step".
-The [Retuning section of `_tuning.py`](../../src/qldpc/codes/distance/_tuning.py) names the kinds of default and says when to change a default.
+The [Retuning section of `_tuning.py`](../../src/qldpc/codes/distance/_tuning.py) names the kinds of default, and the [code standard](../../docs/source/contributing/standards/code.rst#code-organization) says when to change a default.
 The section [Heuristics and cost models](../../src/qldpc/codes/distance/brouwer_zimmermann_code.md#sec-heuristics) of the Brouwer-Zimmermann code guide describes the heuristics of Brouwer-Zimmermann searches and their known weak spots.
 These scripts check the tuning, and none of them sets or justifies a default:
 
@@ -32,7 +32,7 @@ To check its default of 14:
 2. Take the `seconds` of the costliest `self-dual test` event as the cost of the test.
 3. For each `walk` event of at least `2**16` steps, divide its `seconds` by its `steps` to estimate the cost of a step (`trace.py` describes these events).
 4. Compare the cost of the test with `2**14` times each estimate of the cost of a step.
-   If they differ by more than a factor of about 3, the default is off (see the Retuning section of `_tuning.py`).
+   If they differ by more than a factor of about 3, the default is off (see the [code standard](../../docs/source/contributing/standards/code.rst#code-organization)).
 
 ## Tracing decisions
 

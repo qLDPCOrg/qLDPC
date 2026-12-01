@@ -28,9 +28,9 @@ In a search of Pauli errors, an error weighs at least half the Hamming weight of
 
 A **search by Hamming weight** weighs each binary word that it scans by its Hamming weight divided by `η`:
 
-- A search of Pauli errors by physical weight is one, since it scans the images of the errors under the map `T` of [Pauli weight as Hamming weight](brouwer_zimmermann.md#sec-pauli-weight), and the image of an error has twice its physical weight.
+- A search of Pauli errors by physical weight is a search by Hamming weight, since it scans the images of the errors under the map `T` of [Pauli weight as Hamming weight](brouwer_zimmermann.md#sec-pauli-weight), and the image of an error has twice its physical weight.
 - The searches of X parts and of Z parts, into which `CosetLeaderSearch` splits a query by CSS weight on a CSS stabilizer state, are searches by Hamming weight too.
-- A search of Pauli errors by CSS weight, on a stabilizer state that is not CSS, weighs an error by `max(|x|, |z|)`, so it is not one.
+- A search of Pauli errors by CSS weight, on a stabilizer state that is not CSS, weighs an error by `max(|x|, |z|)`, so it is not a search by Hamming weight.
 
 Of the coset searches, only the searches by Hamming weight can weigh words by their tails and skip completions by completion tables, on the routes by tails below.
 
@@ -78,7 +78,8 @@ Searches read the heuristics' fields as the module docstring of [_tuning.py](_tu
 A heuristic must also keep the requirements on threads of [Correctness requirements](#sec-requirements), such as "Decide only from what a layer leaves the same on any number of threads".
 Some fields are thresholds of gates on optional steps, such as building a family of search bases, asking for automorphisms, or predicting the cost of completion tables.
 A step can save at most the work that it acts on, so its gate lets it run once an estimate of that work, in candidate/set evaluations, reaches the cost of the step, which the threshold need match only to an order of magnitude.
-The Retuning section of [_tuning.py](_tuning.py) defines the other classes of fields, such as budgets and rough coefficients, and says how the defaults are set and when to change them.
+The Retuning section of [_tuning.py](_tuning.py) defines the other classes of fields, such as budgets and rough coefficients, and says how the defaults are set.
+The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) says when to change them.
 
 Distance searches and counts build their families in the stages of [_information_sets/basis_families.py](_information_sets/basis_families.py): a disjoint packing, its pruning, an overlapping family, and a family of bounded coverage by matroid partitioning.
 
