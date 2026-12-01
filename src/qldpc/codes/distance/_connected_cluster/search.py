@@ -1046,6 +1046,8 @@ def _search_on_threads(
     witness = np.empty(0, dtype=np.int64)
     best = item_roots, paths, prefixes, above
     while len(item_roots) < target and paths.shape[1] < max_weight:
+        # List the states one deeper, count the states that join those above the frontier, and
+        # return if none is listed and no witness is found.
         support, item_states, listed, _, _ = search(
             item_roots, paths, paths.shape[1] + 1, _NO_PATH, _NO_PATH, MAX_VALUE
         )
@@ -1056,6 +1058,8 @@ def _search_on_threads(
             above += int(np.sum(item_states))
         if not len(listed) and not len(support):
             return witness, above
+
+        # Make the listed states the items, and keep the largest frontier, or the one at a witness.
         parents = listed[:, 0]
         item_roots, paths = item_roots[parents], np.ascontiguousarray(listed[:, 1:])
         # Each old item at depth one or more is one state now above the frontier, but the empty
@@ -1286,10 +1290,10 @@ def _search_supports(
     item_states = np.zeros(len(roots), dtype=np.int64)
     num_counted = 0
     for item in range(len(roots)):
+        # Take the root and the path of the item, or the path to resume.  This stays inline: an
+        # inlined helper would count references to the arrays of the work items, which threads
+        # share, and the code applies no rule that a test of its own would check.
         root = roots[item]
-        # Take the path of the item, or the path to resume.  This stays inline: an inlined helper
-        # would count references to the arrays of the work items, which threads share, and the code
-        # applies no rule that a test of its own would check.
         if item == 0 and len(resume):
             path_length = len(resume)
             route[:path_length] = resume
@@ -1299,6 +1303,7 @@ def _search_supports(
             route[:path_length] = paths[item]
             limits[:path_length] = paths[item] + 1
         replay_depth = path_length
+
         # The empty state has an empty syndrome, and no restriction, unless a query starts it.
         cursors[0] = 0
         depth = 0
@@ -1337,6 +1342,8 @@ def _search_supports(
                 if levels[value * num_variables + root] == 0:
                     branches[0, num_branches[0]] = value * num_variables + root
                     num_branches[0] += 1
+
+        # Search the states of the item in DFS order.
         while depth >= 0:
             # Back at a state from a branch, unblock the other values of the variable of the branch.
             if cursors[depth]:
@@ -1686,6 +1693,7 @@ def _weigh_unsatisfied_checks(
     for word in range(num_words):
         bits = syndromes[depth, word]
         while bits:
+            # Count the available symbols of the next check, and find their largest overlap.
             check = 64 * word + int(trailing_zeros_word(bits))
             bits &= bits - np.uint64(1)
             largest_overlap = 0
@@ -1720,6 +1728,8 @@ def _weigh_unsatisfied_checks(
                     overlap = _get_overlap(syndromes, num_words, depth, symbol_masks, symbol)
                     largest_overlap = max(largest_overlap, overlap if available else 0)
                     count += available
+
+            # Weigh the check, or prune the state if the check has no available symbol.
             if count == 0:
                 return -1, 0, 0
             num_entries += check_starts[check + 1] - check_starts[check]

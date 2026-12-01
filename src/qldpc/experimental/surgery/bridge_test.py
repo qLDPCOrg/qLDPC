@@ -219,6 +219,7 @@ def test_build_bridge_bb18_hyperedge_and_long_cycle() -> None:
     from qldpc.experimental.surgery import build_bridge, build_gadget
     from qldpc.experimental.surgery.circuit import _stitch_intracode
 
+    # Build gadgets on two distinct Z-logicals of bb_18.
     x, y = sympy.symbols("x y")
     code = codes.BBCode(
         {x: 31, y: 4},
@@ -230,9 +231,12 @@ def test_build_bridge_bb18_hyperedge_and_long_cycle() -> None:
     z1 = np.asarray(z_ops[1]).astype(np.uint8)  # distinct second logical
     g_l = build_gadget(code, z0, basis=Pauli.Z)
     g_r = build_gadget(code, z1, basis=Pauli.Z)
-    # Confirm the left gadget really does carry a hyperedge:
+
+    # The left gadget carries a hyperedge.
     row_weights = np.asarray(g_l.incidence.sum(axis=1)).ravel().astype(int).tolist()
     assert max(row_weights) >= 4, "fixture must carry a hyperedge (F row of weight >= 4)"
+
+    # Bridge the gadgets, and check the merged code.
     bridge = build_bridge(g_l, g_r)
     merged = _stitch_intracode(g_l, g_r, bridge)
     # Intra-code joint Z̄_1 ⊗ Z̄_2: k_merged == k_orig − 1

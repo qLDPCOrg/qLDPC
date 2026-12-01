@@ -754,6 +754,7 @@ def _sample_faults(
     that depends only on the fault weight.  Only samples with a fault weight in
     ``fault_weight_range`` (inclusive) are kept.
     """
+    # get the proposal probabilities of the error mechanisms
     weight_sums, squared_weight_sums, sample_counts = accumulators
     num_columns = oracle.max_residual_weight + 3
     lowest, highest = fault_weight_range
@@ -762,6 +763,7 @@ def _sample_faults(
         mechanisms.odds * np.where(flagged, _FLAGGED_ODDS_FACTOR, 1.0), target_fault_weight
     )
     for start in range(0, num_shots, _CHUNK_SIZE):
+        # sample a chunk of faults, and get their importance weights
         chunk = min(_CHUNK_SIZE, num_shots - start)
         fault_weights, grouped_mechanisms = _sample_bernoulli_faults(probabilities, chunk, rng)
         shots_of_mechanisms = np.repeat(np.arange(chunk), fault_weights)
@@ -936,6 +938,7 @@ class _ResidualWeightSetup:
         method: CosetMethod = "auto",
     ) -> None:
         """Choose the stabilizer generators and the residual-weight oracle."""
+        # Residual weights of one Pauli type require a CSS state.
         num_qubits = stabilizers.shape[1] // 2
         is_css = _is_css_state(stabilizers)
         if pauli is not None and not is_css:
@@ -943,9 +946,12 @@ class _ResidualWeightSetup:
                 f"Residual weights of Pauli type {pauli} require a CSS state, in which every"
                 " stabilizer is a product of X-type and Z-type stabilizers"
             )
+
+        # Read the whole syndrome, unless a Pauli type is scored.
         self.oracle: _ResidualWeightOracle
         self.syndrome_mask = (1 << num_qubits) - 1
         self._cache: dict[bytes, int] = {}
+
         # Whole errors take a coset search of the given stabilizers, unless they are weighed by CSS
         # weight on a CSS state of at most 64 qubits.  The X-type and Z-type supports of a CSS state
         # give tables for those errors and for one Pauli type, or, for one Pauli type above that

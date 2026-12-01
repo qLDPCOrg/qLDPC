@@ -83,17 +83,21 @@ def test_scan_of_one_information_set(pytestconfig: pytest.Config) -> None:
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     no_tables = completion_bounds.NO_TABLES
     for dimension, num_label_words in itertools.product(range(2, 7), (0, 2)):
+        # Draw random tails, with random labels if the basis has label words.
         tails = (rng.random((dimension, 70)) < 0.3).astype(np.uint8)
         generators = pack_bits(tails)
         labels = np.zeros((dimension, num_label_words), dtype=np.uint64)
         if num_label_words:
             labels[:, 1] = rng.integers(0, 4, dimension, dtype=np.uint64)
         width = generators.shape[1]
+
         # Tables on blocks of 4 and 8 columns, which leave a narrower last block, build quickly as
         # plain Python.
         all_tables = [no_tables] + [
             completion_bounds.CompletionTables.build(generators, bits) for bits in (4, 8)
         ]
+
+        # Scan each layer from several best weights, with each choice of tables and chunk size.
         for weight in range(2, dimension + 1):
             # The weight of each support in order, or None if its word is ineligible.
             weights = [
@@ -108,6 +112,7 @@ def test_scan_of_one_information_set(pytestconfig: pytest.Config) -> None:
             ):
                 expected = min([initial_best, *eligible])
                 for cutoff in (-1, expected):
+                    # Scan the layer in chunks until it ends or reaches the cutoff.
                     support = np.zeros(weight, dtype=np.int64)
                     prefixes = np.zeros((weight + 1, width), dtype=np.uint64)
                     depth, best, evaluated, skipped = 0, initial_best, 0, 0
@@ -127,6 +132,8 @@ def test_scan_of_one_information_set(pytestconfig: pytest.Config) -> None:
                         assert num_evaluated + num_lookups <= batch_size
                         evaluated += num_evaluated
                         skipped += num_skipped
+
+                    # Check the best weight, and the supports that the scan weighed or skipped.
                     assert best == expected
                     if cutoff < 0:
                         assert evaluated + skipped == math.comb(dimension, weight)
@@ -367,7 +374,8 @@ def test_coset_tail_scans_with_tables_skip_only_completions_that_reach_the_skip_
     It checks "Skip only words that a bound proves heavy enough" of
     ``brouwer_zimmermann_code.md#sec-requirements``.
     """
-    # A fixed seed, since whether the tables skip anything depends on the rows.
+    # Build the tables of random tails, from a fixed seed, since whether the tables skip anything
+    # depends on the rows.
     rng = np.random.default_rng(0)
     num_rows, num_columns, block_bits = 6, 24, 4
     # A one in the last column makes the tables cover every column.
@@ -377,6 +385,8 @@ def test_coset_tail_scans_with_tables_skip_only_completions_that_reach_the_skip_
     width = packed_tails.shape[1]
     tables = completion_bounds.CompletionTables.build(packed_tails, block_bits)
     rank = num_rows - deficiency
+
+    # Scan the layers of random cosets at skip bounds around their least weights.
     total_skipped = 0
     for _ in range(4):
         offset_tail = (rng.random(num_columns) < 0.25).astype(np.uint8)
@@ -397,6 +407,8 @@ def test_coset_tail_scans_with_tables_skip_only_completions_that_reach_the_skip_
                     skip_bound,
                     tables,
                 )
+
+                # Check the best word, and the skips at skip bounds up to the least weight.
                 assert (best < skip_bound) == (least < skip_bound)
                 if best <= num_columns + num_rows:
                     assert dict(weights)[tuple(best_support)] == best
@@ -418,7 +430,8 @@ def test_coset_tail_scans_with_tables_skip_only_completions_that_reach_the_skip_
 
 def test_coset_tail_scans_below_the_best_skip_only_completions_that_cannot_lower_it() -> None:
     """A tail scan whose skip bound is its best weight skips no completion that can lower it."""
-    # A fixed seed, since whether the tables skip anything depends on the rows.
+    # Build the tables of random tails, from a fixed seed, since whether the tables skip anything
+    # depends on the rows.
     rng = np.random.default_rng(0)
     num_rows, num_columns, block_bits = 6, 24, 4
     tails = (rng.random((num_rows, num_columns)) < 0.25).astype(np.uint8)
@@ -426,6 +439,9 @@ def test_coset_tail_scans_below_the_best_skip_only_completions_that_cannot_lower
     packed_tails = pack_bits(tails)
     width = packed_tails.shape[1]
     tables = completion_bounds.CompletionTables.build(packed_tails, block_bits)
+
+    # Scan the layers of random cosets, at two ranks, from best weights just below, at, and far
+    # above their least weights.
     total_skipped = 0
     for rank, _ in itertools.product((num_rows, num_rows - 3), range(4)):
         offset_tail = (rng.random(num_columns) < 0.25).astype(np.uint8)
@@ -445,6 +461,8 @@ def test_coset_tail_scans_below_the_best_skip_only_completions_that_cannot_lower
                 found, weighed, skipped = affine_search.scan_coset_layer_by_tails_with_tables(
                     *arguments, best, -1, best, tables
                 )
+
+                # Check the supports weighed and skipped, and the best weight found.
                 assert weighed + skipped == math.comb(num_rows, layer)
                 if best > least:
                     assert found == least == weights[tuple(best_support)]

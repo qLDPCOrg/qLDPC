@@ -29,6 +29,7 @@ def test_cached_stopping_steps_are_reused_exactly_while_they_stay_first(
 
     ``brouwer_zimmermann_code.md#sec-coset-searches`` says why a cached step is valid.
     """
+    # Record the limit of each search for a stopping step, which a cached step saves.
     plans: list[int] = []
     find_stopping_step = certificates.find_stopping_step
 
@@ -37,21 +38,28 @@ def test_cached_stopping_steps_are_reused_exactly_while_they_stay_first(
         return find_stopping_step(*args)
 
     monkeypatch.setattr(certificates, "find_stopping_step", record)
+
     # Take the plain-Python ``get_stopping_step``, since only its plans reach the test's recorder; a
     # reuse then shows as a skipped plan.
     function = coset_tables.get_stopping_step
     get_stopping_step = getattr(function, "py_func", function)
+
+    # Check the stopping steps of several certificates, with weight factors one and two.
     certificate_cases = [
         certificates.Certificate(0, (0,)),
         certificates.Certificate(1, (1,) * 64),
         certificates.Certificate(4, (0, 2, 4, 0)),
     ]
     for certificate, factor in itertools.product(certificate_cases, (1, 2)):
+        # Read the bounds, the steps, and the planning table of the certificate.
         bounds = certificate.get_weight_bounds(factor)
         num_rows, num_sets = bounds.shape[0] - 1, bounds.shape[1] - 1
         steps = list(itertools.product(range(num_rows + 1), range(1, num_sets + 1)))
         largest = int(bounds[bounds < certificates.NO_WORD_BOUND].max())
         (table,) = coset_tables._get_planning([bounds])
+
+        # Check the stopping step of each maximum weight, whatever step is cached, and that it is
+        # searched for only when the cached step is not it, after which a repeated query reuses it.
         for planted, max_weight in itertools.product(steps, range(largest + 2)):
             stopping_step = next(step for step in steps if bounds[step] > max_weight)
             expected = (*stopping_step, int(bounds[stopping_step]))
@@ -64,6 +72,7 @@ def test_cached_stopping_steps_are_reused_exactly_while_they_stay_first(
             assert len(plans) == (planted != stopping_step)
             assert get_stopping_step(table, max_weight) == expected
             assert len(plans) == (planted != stopping_step)
+
         # A negative maximum weight gives the first step, and the largest native integer, which no
         # bound exceeds, gives the last, whatever step is cached.
         extremes = [(-1, steps[0]), (int(np.iinfo(np.int64).max), steps[-1])]

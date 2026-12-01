@@ -691,6 +691,8 @@ def test_functions_agree_in_plain_python_and_compiled(pytestconfig: pytest.Confi
         basis = get_random_full_rank_matrix(rng, rows, int(rng.integers(2 * rows, 5 * rows)))
         labels = np.eye(rows, dtype=np.uint8) if trial % 2 else None
         cases.append((basis, labels, int(rng.integers(2, rows + 2))))
+
+    # Build the families of each case plain and compiled, and compare them field by field.
     for case, (basis, labels, upper_bound) in enumerate(cases):
         results = []
         for compiled in (False, True):

@@ -68,13 +68,19 @@ def _assert_same_errors(
     models.  The detectors of both circuits must also have the same coordinates.  Returns the number
     of detectors on deterministic parities.
     """
+    # compare detector coordinates, and append checks of the final state to both circuits
     assert rewritten.get_detector_coordinates() == circuit.get_detector_coordinates()
     checks = _get_final_state_checks(circuit, keep_measured=keep_measured)
     circuit, rewritten = circuit + checks, rewritten + checks
     assert rewritten.num_measurements == circuit.num_measurements
+
+    # the deterministic parities of the rewritten circuit must lie among those of the input circuit;
+    # the detectors below check the converse
     parities = _get_deterministic_parities(circuit)
     both = np.vstack([parities, _get_deterministic_parities(rewritten)]).view(galois.GF2)
     assert np.linalg.matrix_rank(both) == np.linalg.matrix_rank(parities) == len(parities)
+
+    # put detectors on these parities, and compare the errors and noiseless signs of the circuits
     detectors = stim.Circuit()
     for parity in parities:
         records = np.flatnonzero(parity) - circuit.num_measurements
@@ -93,6 +99,7 @@ def _get_final_state_checks(circuit: stim.Circuit, *, keep_measured: bool) -> st
     Unless keep_measured is True, the stabilizers are restricted to qubits that the circuit never
     measures.
     """
+    # find the qubits that the circuit measures
     noiseless = circuit.without_noise()
     measured = sorted(
         {
@@ -103,6 +110,8 @@ def _get_final_state_checks(circuit: stim.Circuit, *, keep_measured: bool) -> st
             if not target.is_combiner
         }
     )
+
+    # get the stabilizers of the final state as a binary symplectic matrix
     simulator = stim.TableauSimulator()
     simulator.set_num_qubits(circuit.num_qubits)
     simulator.do_circuit(noiseless)
@@ -114,6 +123,8 @@ def _get_final_state_checks(circuit: stim.Circuit, *, keep_measured: bool) -> st
     if measured and not keep_measured:  # keep products of stabilizers trivial on measured qubits
         columns = measured + [qubit + num_qubits for qubit in measured]
         matrix = galois.GF2(matrix[:, columns].T).null_space() @ matrix
+
+    # measure each stabilizer
     checks = stim.Circuit()
     for row in matrix:
         pauli = stim.PauliString.from_numpy(
@@ -145,6 +156,7 @@ def _get_signs(circuit: stim.Circuit) -> tuple[list[bool], list[bool]]:
     and replaces the Pauli target by the record of the ancilla.  The detectors and observables must
     stay deterministic.
     """
+    # copy the noiseless circuit, replacing Pauli targets of observables by Hadamard tests
     num_qubits = circuit.num_qubits
     lines = []
     ancillas: list[int] = []  # the observable of each ancilla
@@ -163,9 +175,13 @@ def _get_signs(circuit: stim.Circuit) -> tuple[list[bool], list[bool]]:
             lines.append(f"H {ancilla}")
         records = [f"rec[{target.value}]" for target in targets if target not in paulis]
         lines.append(f"OBSERVABLE_INCLUDE({observable}) " + " ".join(records))
+
+    # measure the ancillas at the end, and include each record in its observable
     lines += [f"M {num_qubits + index}" for index in range(len(ancillas))]
     for index, observable in enumerate(ancillas):
         lines.append(f"OBSERVABLE_INCLUDE({observable}) rec[{index - len(ancillas)}]")
+
+    # read the noiseless signs
     measured = stim.Circuit("\n".join(lines))
     measured.detector_error_model()  # raises an error if anything is not deterministic
     detectors, observables = measured.reference_detector_and_observable_signs()

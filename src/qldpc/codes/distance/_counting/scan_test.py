@@ -343,6 +343,8 @@ def test_skipping_chunks_stop_at_a_lighter_nontrivial_word() -> None:
     words = np.hstack([np.eye(3, dtype=np.uint8), tails])
     labels = np.eye(3, dtype=np.uint8)
     step_rows = np.concatenate([pack_bits(words), pack_bits(labels), pack_bits(tails)], axis=1)
+
+    # Build the completion tables of the tails, and the other arguments of steps over pairs of rows.
     tables = completion_bounds.CompletionTables.build(pack_bits(tails), 8)
     count_chunk = scan._count_chunk_skipping
     support = np.zeros(2, dtype=np.int64)

@@ -125,11 +125,14 @@ def test_batches_read_syndromes_of_several_words(
     block: tuple[str, ...], css_weight: bool, pytestconfig: pytest.Config
 ) -> None:
     """Batches of syndromes of two words, on 17 four-qubit blocks, agree with block minima."""
+    # Build a search of the stabilizers of 17 blocks.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     num_blocks = 17
     generators = _block_generators(block, num_blocks)
     matrix = get_stabilizer_matrix(generators)
     search = CosetLeaderSearch(matrix, css_weight=css_weight)
+
+    # Draw random errors, and find the minimum weight of each syndrome block by block.
     syndromes, minima = [], []
     for error_index in range(8):
         error = stim.PauliString(4 * num_blocks)
@@ -147,6 +150,8 @@ def test_batches_read_syndromes_of_several_words(
         # Blocks that the error does not touch add nothing to its minimum weight.
         minima.append(_block_minimum(block, [ss for ss in local if any(ss)], css_weight))
     assert syndromes[0] >> 64
+
+    # Check batch queries at each maximum weight against the block minima.
     for max_weight in range(4):
         words = split_syndromes_into_words(syndromes, 68)
         found = _find_each_not_within_max_weight(search, matrix, words, max_weight)
@@ -165,6 +170,8 @@ def test_x_and_z_syndromes_span_several_words(pytestconfig: pytest.Config) -> No
     pure[70:, :num_qubits][np.arange(70), np.arange(70, num_qubits)] = 1  # X on each of the rest
     matrix = scramble(pure, rng)
     search = CosetLeaderSearch(matrix, css_weight=True)
+
+    # Draw random errors, and the least CSS weight of each.
     syndromes, minima = [], []
     for _ in range(10):
         x_qubits = rng.choice([*range(50), *range(60, 70)], size=rng.integers(0, 4), replace=False)
@@ -174,6 +181,8 @@ def test_x_and_z_syndromes_span_several_words(pytestconfig: pytest.Config) -> No
         )
         syndromes.append(get_syndrome(matrix, pauli))
         minima.append(max(len(x_qubits), len(z_qubits)))
+
+    # Check single and batch queries at each maximum weight.
     for max_weight in range(4):
         for syndrome, minimum in zip(syndromes, minima, strict=True):
             bound = search.get_min_weight_bound(syndrome, max_weight)
@@ -318,12 +327,16 @@ def test_css_weight_queries_on_blocks_stop_below_their_representatives(
     On the GHZ block, whose codes of X and Z parts are even, the bound also rounds up to the parity
     of the X parts of the syndrome, which are even, and so exceeds ``max_weight + 1``.
     """
+    # Under a tuning that takes the greedy packing in natural order, query a syndrome on three
+    # blocks, and find its minimum weight block by block.
     tune(coset_route_minimum_work=MAX_VALUE, disjoint_random_column_orders=0)
     syndrome, max_weight = 2635, 2
     matrix = get_stabilizer_matrix(_block_generators(block, 3))
     bound = CosetLeaderSearch(matrix, css_weight=True).get_min_weight_bound(syndrome, max_weight)
     local = [[(syndrome >> (4 * index + jj)) & 1 for jj in range(4)] for index in range(3)]
     minimum = _block_minimum(block, local, True)
+
+    # Check that the bound exceeds ``max_weight`` but stays below the weight of the representative.
     weight = get_pauli_weight(bound.representative, len(matrix), True)
     assert get_syndrome(matrix, bound.representative) == syndrome
     assert not bound.within_max_weight
@@ -338,9 +351,12 @@ def test_css_bounds_match_exhaustive_minima(pytestconfig: pytest.Config) -> None
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     for num_qubits in range(1, 6):
         for num_x_stabilizers in range(num_qubits + 1):
+            # Build a search for a random CSS state, and the exhaustive minima of its cosets.
             matrix = get_random_css_state(num_qubits, num_x_stabilizers, rng)
             search = CosetLeaderSearch(matrix, css_weight=True)
             minima = get_exhaustive_minima(matrix, css_weight=True)
+
+            # Check single queries of each syndrome at each maximum weight, in random order.
             for syndrome in rng.permutation(1 << num_qubits).tolist():
                 for max_weight in rng.permutation(num_qubits + 1).tolist():
                     bound = search.get_min_weight_bound(syndrome, max_weight)
@@ -352,6 +368,8 @@ def test_css_bounds_match_exhaustive_minima(pytestconfig: pytest.Config) -> None
                         assert weight <= max_weight
                     else:
                         assert bound.lower_bound > max_weight
+
+            # Check batch queries of each syndrome, in random order.
             syndromes = rng.permutation(1 << num_qubits).tolist()
             words = split_syndromes_into_words(syndromes, num_qubits)
             for max_weight in range(num_qubits + 1):
@@ -450,6 +468,8 @@ def test_packed_syndromes_unpack_to_their_bits(pytestconfig: pytest.Config) -> N
     )
     search = CosetLeaderSearch(matrix, css_weight=True)
     bits = rng.integers(2, size=(5, num_qubits), dtype=np.uint8)
+
+    # Check the packing of a batch, of a single syndrome, and of a sparse batch.
     batch = search.pack_syndromes(bits)
     packed = [sum(int(bit) << jj for jj, bit in enumerate(row)) for row in bits]
     np.testing.assert_array_equal(batch, split_syndromes_into_words(packed, num_qubits))
@@ -457,6 +477,8 @@ def test_packed_syndromes_unpack_to_their_bits(pytestconfig: pytest.Config) -> N
     np.testing.assert_array_equal(unpack_bits(batch, num_qubits), bits)
     np.testing.assert_array_equal(search.pack_syndromes(bits[0]), batch[:1])
     np.testing.assert_array_equal(search.pack_syndromes(scipy.sparse.csr_array(bits)), batch)
+
+    # Reject syndromes of the wrong length, with entries other than bits, or with no entries.
     for invalid in (bits[:, 1:], np.full((1, num_qubits), 2), np.zeros((3, 0))):
         with pytest.raises(ValueError, match="syndromes"):
             search.pack_syndromes(invalid)
@@ -541,16 +563,19 @@ def test_min_weights_match_exhaustive_minima(
         graph_state = get_graph_state(num_qubits, edges, phase=True)
         css_state = get_random_css_state(num_qubits, int(rng.integers(num_qubits + 1)), rng)
         cases += [(graph_state, False, True), (graph_state, True, False), (css_state, True, True)]
+
     # The searches of this state on eight qubits also stop early within steps, and scan with
     # completion tables.
     edges = [(0, 1), (0, 2), (0, 3), (1, 4), (1, 5), (1, 6), (1, 7), (2, 3), (2, 4), (2, 5)]
     edges += [(2, 6), (2, 7), (3, 4), (3, 5), (3, 7), (4, 5), (5, 6), (5, 7)]
     graph_state = get_graph_state(8, edges, phase=True)
     cases += [(graph_state, False, False), (graph_state, True, False)]
+
     # The stabilizers of this cycle state are even as words [x|z] too, but CSS weights have no
     # parity, so its searches by CSS weight do not lower their incumbents.
     cycle_state = get_graph_state(5, [(0, 1), (1, 2), (2, 3), (3, 4), (0, 4)], phase=True)
     cases.append((cycle_state, True, False))
+
     # The CSS weight splits the searches of CSS states, and the search of a Z part ends at a word
     # within the weight of its X part.  The code of X parts of the Steane state is even, and that of
     # Z parts is not.  Both codes of a GHZ block beside its conjugate by Hadamards are even.  Some
@@ -563,6 +588,8 @@ def test_min_weights_match_exhaustive_minima(
     ghz_block = ("XXXX____", "ZZ______", "_ZZ_____", "__ZZ____")
     conjugate_block = ("____ZZZZ", "____XX__", "_____XX_", "______XX")
     cases.append((get_stabilizer_matrix(ghz_block + conjugate_block), True, True))
+
+    # Compare the searches of each case with the exhaustive minima, at each maximum weight.
     for matrix, css_weight, by_cluster in cases:
         num_qubits = len(matrix)
         minima = get_exhaustive_minima(matrix, css_weight)
@@ -712,11 +739,15 @@ def test_connected_cluster_batches_read_syndromes_of_several_words(
     # One round of sparsifying gives the default checks on these blocks, without the many rounds
     # that are slow as plain Python.
     tune(max_coset_sparsifying_rounds=1)
+
+    # Build a search of the stabilizers of 17 phased GHZ blocks.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     num_blocks = 17
     generators = _block_generators(_PHASED_GHZ_BLOCK, num_blocks)
     matrix = get_stabilizer_matrix(generators)
     search = CosetLeaderSearch(matrix, method="connected_cluster")
+
+    # Draw random errors, and find the minimum weight of each syndrome block by block.
     syndromes, minima = [], []
     for error_index in range(30):
         error = stim.PauliString(4 * num_blocks)
@@ -734,6 +765,8 @@ def test_connected_cluster_batches_read_syndromes_of_several_words(
         local = [bits[4 * index : 4 * index + 4] for index in range(num_blocks)]
         minima.append(_block_minimum(_PHASED_GHZ_BLOCK, [ss for ss in local if any(ss)], False))
     assert syndromes[0] >> 64 and minima[0] == 3
+
+    # Check batch queries at each maximum weight against the block minima.
     words = split_syndromes_into_words(syndromes, 68)
     for max_weight in range(4):
         found = _find_each_not_within_max_weight(search, matrix, words, max_weight)
@@ -866,6 +899,7 @@ def test_connected_cluster_batches_on_threads_answer_as_on_one_thread(
     the weights that it writes: the syndromes of its block and their floors.  The test checks rules
     on threads of ``connected_cluster.md#sec-requirements``.
     """
+    # Draw two random CSS states, and a counter of the runs of work items on threads.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     cases = [(get_random_css_state(6, 3, rng), True), (get_random_css_state(6, 2, rng), False)]
     thread_runs = 0
@@ -895,9 +929,12 @@ def test_connected_cluster_batches_on_threads_answer_as_on_one_thread(
             _get_read_only(syndromes), max_weight, _get_read_only(floors), *args
         )
 
+    # Make the batch loop search with read-only views, and count the runs on threads.
     monkeypatch.setattr(cluster_coset, "_find_min_weights", search_read_only)
     monkeypatch.setattr(_threads, "run_work_items", run_counted)
+
     for matrix, css_weight in cases:
+        # Build searches of the state on 1, 3, and 8 threads, and a batch of random syndromes.
         num_qubits = len(matrix)
         minima = get_exhaustive_minima(matrix, css_weight)
         syndromes = rng.integers(1 << num_qubits, size=40)
@@ -908,8 +945,10 @@ def test_connected_cluster_batches_on_threads_answer_as_on_one_thread(
                 searches.append(
                     CosetLeaderSearch(matrix, css_weight=css_weight, method="connected_cluster")
                 )
-        # The arrays are marked before the queries start, so the slices that they take are
-        # read-only too.
+
+        # Check that the searches on 1, 3, and 8 threads answer alike, and as the exhaustive minima.
+        # The arrays are marked before the queries start, so the slices that they take are read-only
+        # too.
         with shared_arrays_read_only(*searches, batch) as arrays:
             for max_weight in range(num_qubits + 1):
                 found = _find_each_not_within_max_weight(searches[-1], matrix, batch, max_weight)
@@ -923,6 +962,8 @@ def test_connected_cluster_batches_on_threads_answer_as_on_one_thread(
                 weights = [search.get_min_weights(batch, max_weight) for search in searches]
                 assert all(np.array_equal(weight, weights[0]) for weight in weights)
                 assert np.array_equal(weights[0], np.minimum(minima[syndromes], max_weight + 1))
+
+        # Check that the marking reached arrays of each search.
         for index in range(len(searches)):
             assert any(each.path.startswith(f"roots[{index}].") for each in arrays)
     assert thread_runs
@@ -1042,6 +1083,7 @@ def test_connected_cluster_batches_by_css_weight_count_the_work_of_z_parts(
     The errors of the batch have only Z parts, so the queries look up their X parts, whose
     syndromes are zero.
     """
+    # Record the number of threads of each run of work items.
     calls: list[int] = []
     run_work_items = _threads.run_work_items
 
@@ -1051,6 +1093,8 @@ def test_connected_cluster_batches_by_css_weight_count_the_work_of_z_parts(
         run_work_items(num_items, num_threads, *args, **kwargs)
 
     monkeypatch.setattr(_threads, "run_work_items", record)
+
+    # Pack the syndromes of random errors with only Z parts.
     matrix = get_random_css_state(8, 4, np.random.default_rng(0))
     num_qubits = len(matrix)
     rng = np.random.default_rng(1)
@@ -1059,6 +1103,8 @@ def test_connected_cluster_batches_by_css_weight_count_the_work_of_z_parts(
     ]
     syndromes = [get_syndrome(matrix, z_error << num_qubits) for z_error in z_errors]
     batch = split_syndromes_into_words(syndromes, num_qubits)
+
+    # Query the batch on two threads, and check that its searches of Z parts use them.
     with use_tuning(num_threads=2, search_chunk_exponent=0):
         search = CosetLeaderSearch(matrix, css_weight=True, method="connected_cluster")
     assert search.find_first_not_within_max_weight(batch, num_qubits) == (len(batch), None)

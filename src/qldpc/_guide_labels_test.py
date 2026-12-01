@@ -124,6 +124,8 @@ def test_broken_citations_are_found(
     A role or URL names its guide by a path from a fixed directory, so a bare file name in one names
     no guide.  A label in a document other than a guide is not checked.
     """
+    # write two guides, a README with a label, a document that shows a label as text, and code and
+    # documents that cite them
     source = tmp_path / "src" / "qldpc"
     (source / "codes").mkdir(parents=True)
     (source / "codes" / "guide.md").write_text(
@@ -143,6 +145,8 @@ def test_broken_citations_are_found(
         "codes/guide.md#kept, and https://github.com/qLDPCOrg/qLDPC/blob/main/guide.md#sec-kept\n"
         "https://github.com/qLDPCOrg/qLDPC#-goals and https://github.com/qLDPCOrg/qLDPC#sec-goals\n"
     )
+
+    # check the labels, and find the broken citations, in these files alone
     monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
     monkeypatch.setattr(sys.modules[__name__], "_SOURCE", source)
     _files.cache_clear()

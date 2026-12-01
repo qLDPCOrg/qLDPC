@@ -549,6 +549,7 @@ def _stitch_intercode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> C
         m_comp_l_data = g_l.code.matrix_x.shape[0]
         m_comp_r_data = g_r.code.matrix_x.shape[0]
 
+    # convert the check matrices to integer arrays
     M_meas_l = np.asarray(M_meas_l_src).astype(np.int_)
     M_meas_r = np.asarray(M_meas_r_src).astype(np.int_)
     M_comp_l = np.asarray(M_comp_l_src).astype(np.int_)
@@ -561,6 +562,7 @@ def _stitch_intercode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> C
     n_merged = n_l + n_r + k_l + k_r + w
     r_l, r_r = g_l_aug.gauge.shape[0], g_r_aug.gauge.shape[0]
 
+    # slice the columns of each block
     cl_data = slice(0, n_l)
     cr_data = slice(n_l, n_l + n_r)
     cl_ancilla = slice(n_l + n_r, n_l + n_r + k_l)
@@ -641,6 +643,7 @@ def _stitch_intracode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> C
         m_meas_data = g_l.code.matrix_z.shape[0]
         m_comp_data = g_l.code.matrix_x.shape[0]
 
+    # convert the check matrices to integer arrays
     M_meas_l = np.asarray(M_meas_l_src).astype(np.int_)
     M_meas_r = np.asarray(M_meas_r_src).astype(np.int_)
     M_comp_l = np.asarray(M_comp_l_src).astype(np.int_)
@@ -653,6 +656,7 @@ def _stitch_intracode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> C
     n_merged = n + k_l + k_r + w
     r_l, r_r = g_l_aug.gauge.shape[0], g_r_aug.gauge.shape[0]
 
+    # slice the columns of each block
     c_data = slice(0, n)
     cl_ancilla = slice(n, n + k_l)
     cr_ancilla = slice(n + k_l, n + k_l + k_r)
@@ -718,8 +722,11 @@ def _expand_joint_data_init(
         after the first round of merged-code SE projects into the codespace, equals logical
         |0⟩_L ⊗ |+⟩_L for any CSS code.
     """
+    # Pass a string or None through.
     if data_init is None or isinstance(data_init, str):
         return data_init
+
+    # Check that a tuple or list holds one string per code, and that the PPM is inter-code.
     if not isinstance(data_init, (tuple, list)):
         raise TypeError(
             f"data_init must be str, tuple, list, or None; got {type(data_init).__name__}"
@@ -739,6 +746,8 @@ def _expand_joint_data_init(
             f"data_init tuple entries must be str, got "
             f"({type(spec_l).__name__}, {type(spec_r).__name__})"
         )
+
+    # Broadcast an entry of length 1, and check that each entry has one letter per data qubit.
     if len(spec_l) == 1:
         spec_l = spec_l * n_l
     if len(spec_r) == 1:

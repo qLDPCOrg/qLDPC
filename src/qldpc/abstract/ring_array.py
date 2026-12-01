@@ -392,6 +392,7 @@ class RingArray(np.ndarray[Any, np.dtype[np.object_]]):
 
         # identify the base ring
         if ring is None:
+            # the ring members must belong to one ring
             rings = {value.ring for value in array.ravel() if isinstance(value, RingMember)}
             if len(rings) > 1:
                 ring_a, ring_b, *_ = rings
@@ -407,6 +408,9 @@ class RingArray(np.ndarray[Any, np.dtype[np.object_]]):
                     "The entries of a RingArray belong to different rings:"
                     f" {_ring_difference(ring_a, ring_b)}.  {advice}"
                 )
+
+            # take the ring of the members, or else that of an empty RingArray, or else the algebra
+            # of the trivial group over the field of the data (GF(2) if it has no field elements)
             if rings:
                 ring = next(iter(rings))
             elif isinstance(array, RingArray) and array._ring is not None:
@@ -429,6 +433,8 @@ class RingArray(np.ndarray[Any, np.dtype[np.object_]]):
                     )
                 ring = GroupRing(TrivialGroup(), next(iter(fields), None))
         ring = ring if isinstance(ring, Ring) else GroupRing(ring)
+
+        # cast the entries into members of the ring
         one = ring.one
         if isinstance(array, galois.FieldArray):
             # check all field elements at once, after which they are in the field of the ring

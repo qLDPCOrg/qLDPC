@@ -564,6 +564,7 @@ def test_cosets_of_classical_codes_are_cut_by_their_generators(
     answers of the syndrome queries of ``_connected_cluster/search.py``, with ``pair_sum_checks`` on
     and off" of ``connected_cluster.md#sec-requirements``.
     """
+    # Record the number of cuts of each compiled search.
     num_cuts_per_search: list[int] = []
     search_supports = cs._search_supports
     signature = inspect.signature(search_supports)
@@ -574,13 +575,17 @@ def test_cosets_of_classical_codes_are_cut_by_their_generators(
         return search_supports(*args, **kwargs)
 
     monkeypatch.setattr(cs, "_search_supports", record)
+
+    # Check the distance of each coset of two random codes, with and without cuts and pair sums.
     weights = set()
     for seed in (2, 7):
+        # Exclude the generators of a random code, with a zero in the column of the syndrome.
         code = codes.ClassicalCode.random(6, 3, seed=seed)
         matrix = code.matrix.view(np.ndarray).astype(np.uint8)
         generator = code.generator.view(np.ndarray).astype(np.uint8)
         weights |= set(np.sum(generator, axis=1).tolist())
         excluded = np.hstack([generator, np.zeros((len(generator), 1), dtype=np.uint8)])
+
         # The checks depend on v only through its syndrome Hv, so each syndrome is searched once.
         syndromes = {
             tuple(matrix @ [vector >> index & 1 for index in range(6)] % 2)
@@ -644,6 +649,7 @@ def test_queries_cut_under_the_current_ranks_and_only_read_the_search(
     {3} rather than {2, 4} for the syndrome 0010.  After ``use_query_overlap_words``, and after the
     symmetry, queries tabulate no cuts.
     """
+    # Record each tabulation of overlap cuts.
     tabulated: list[object] = []
     get_overlap_cuts = cs._get_overlap_cuts
 
@@ -652,6 +658,8 @@ def test_queries_cut_under_the_current_ranks_and_only_read_the_search(
         return get_overlap_cuts(*args)
 
     monkeypatch.setattr(cs, "_get_overlap_cuts", record)
+
+    # Build a search that learns the symmetry after its query words, and one that learns it first.
     code = codes.SurfaceCode(3)
     checks = code.matrix_z.view(np.ndarray).astype(np.uint8)
     words = code.matrix_x.view(np.ndarray).astype(np.uint8)
@@ -664,6 +672,7 @@ def test_queries_cut_under_the_current_ranks_and_only_read_the_search(
     late.use_query_overlap_words(words)
     num_tabulated = len(tabulated)
 
+    # Check that both answer each query alike and correctly, and tabulate no cuts.
     vectors = np.array(list(itertools.product([0, 1], repeat=9)), dtype=np.uint8)
     for syndrome in itertools.product([0, 1], repeat=len(checks)):
         weights = vectors[np.all(vectors @ checks.T % 2 == syndrome, axis=1)].sum(axis=1)
@@ -2436,10 +2445,13 @@ def test_the_versions_for_fixed_and_any_numbers_of_words_search_alike(
         return result
 
     monkeypatch.setattr(cs, "_search_supports", record)
+
+    # Search with the version for fixed words and the general one, on one and three threads.
     results = []
     for max_fixed_words, expected_length in [(1, 1), (0, 0)]:
         monkeypatch.setattr(cs, "_MAX_FIXED_WORDS", max_fixed_words)
         for num_threads in (1, 3):
+            # Find a witness at the distance, and none below it.
             calls.clear()
             search = get_search(
                 *problem,
@@ -2450,6 +2462,8 @@ def test_the_versions_for_fixed_and_any_numbers_of_words_search_alike(
             )
             no_witness, witness = map(search.find_witness, (distance - 1, distance))
             assert no_witness is None and witness is not None and len(witness) == distance
+
+            # Find a vector of weight at most two with each syndrome.
             vectors = []
             for syndrome in syndromes:
                 symbols = search.find_vector_with_syndrome(syndrome, 2)
@@ -2457,10 +2471,14 @@ def test_the_versions_for_fixed_and_any_numbers_of_words_search_alike(
                 vector = get_vector(symbols, width, symplectic)
                 assert np.array_equal(products @ vector % 2, syndrome)
                 vectors.append(symbols.tolist())
+
+            # Check which version ran, and record the results.
             assert {length for length, _, _ in calls} == {expected_length}
             # Threads may or may not run the items after a witness, in any order.
             returned = [call[1:] for call in calls] if num_threads == 1 else None
             results.append((returned, witness.tolist(), search.num_states, vectors))
+
+    # Check that both versions give the same results, and that threads change only the calls.
     assert results[0] == results[2] and results[1] == results[3]
     assert results[0][1:] == results[1][1:]
 
@@ -2621,15 +2639,20 @@ def test_memoized_weights_of_unsatisfied_checks_give_the_bound_y(
     The states share their memos, with a new stamp for each call, so a memo reused across calls
     would likely fail the test.
     """
+    # Draw random checks on the first few symbols, each with at least one symbol.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     num_checks, num_symbols, num_unpadded = 12, 60, 10
     checks = np.zeros((num_checks, num_symbols), dtype=np.uint8)
     checks[:, :num_unpadded] = rng.random((num_checks, num_unpadded)) < 0.3
     checks[np.arange(num_checks), rng.integers(num_unpadded, size=num_checks)] = 1
+
+    # Lay out the symbols of each check, and the checks of each symbol, as the search reads them.
     positions = [np.flatnonzero(row) for row in checks]
     check_starts = np.cumsum([0] + [len(row) for row in positions], dtype=np.int64)
     check_symbols = np.concatenate(positions).astype(np.int64)
     symbol_masks = pack_bits(checks.T.copy())
+
+    # Scale the weights ``1 / m`` to integers, and share one workspace among the states.
     scale = math.lcm(*range(1, num_checks + 1))
     inverse_overlaps = np.array(
         [0] + [scale // k for k in range(1, num_checks + 1)], dtype=np.int64
@@ -2641,6 +2664,9 @@ def test_memoized_weights_of_unsatisfied_checks_give_the_bound_y(
         symbol_repairs=np.zeros(num_symbols, dtype=np.int64),
         memos=np.zeros((2, num_symbols), dtype=np.int64),
     )
+
+    # Weigh random states at the slacks on either side of their bound Y, and check that some are
+    # pruned and some kept.
     stamp = 0
     outcomes = set()
     for _ in range(40):
