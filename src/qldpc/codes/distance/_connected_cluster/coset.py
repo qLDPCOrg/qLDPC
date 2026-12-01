@@ -15,7 +15,7 @@ increasing weight limits with ``_search_supports``.  The queries of the batches 
 ``certify_bounded_fault_propagation`` mostly visit a few states each, so Python code around each
 query would take most of their time; answering each block in one compiled call made those batches
 about 4 to 8 times faster.  Several threads can run these calls at once
-(``connected_cluster.md#sec-threads``), so a change must keep the requirements on threads of
+(``connected_cluster.md#sec-threads``), so a change must meet the requirements on threads of
 ``connected_cluster.md#sec-requirements``.  ``problems.md#sec-coset-leader-search`` says how
 ``CosetLeaderSearch`` answers its queries with these searches.
 """

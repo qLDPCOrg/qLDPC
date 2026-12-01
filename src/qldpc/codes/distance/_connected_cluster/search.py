@@ -18,7 +18,7 @@ and each pass that deepens the frontier of work items, is a call of the compiled
 ``_search_supports``.  A syndrome query, ``SupportSearch.find_vector_with_syndrome``, is one call of
 ``_search_supports`` from the sentinel root -1 (``connected_cluster.md#sec-syndromes``).  Several
 threads run ``_search_supports`` at once, to search a costly weight limit or to answer several
-queries, so it keeps the requirements on threads of ``connected_cluster.md#sec-requirements``.
+queries, so it meets the requirements on threads of ``connected_cluster.md#sec-requirements``.
 """
 
 from __future__ import annotations

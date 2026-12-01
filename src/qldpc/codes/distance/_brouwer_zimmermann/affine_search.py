@@ -18,7 +18,7 @@ constant flags, so that no flag costs a branch for each word.
   completions whose bound reaches the lesser of a skip bound and the best weight so far.
 
 Threads run ``_scan`` at once, through ``scan_set_items`` and the batch loops of coset searches in
-``coset.py``.  So a change to it must keep the requirements on threads of
+``coset.py``.  So a change to it must meet the requirements on threads of
 ``brouwer_zimmermann_code.md#sec-requirements``, notably "Keep the scans of a layer splittable
 across threads" and, for the coset scans, "Keep coset queries reproducible".
 """

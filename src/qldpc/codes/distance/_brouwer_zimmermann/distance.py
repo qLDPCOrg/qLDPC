@@ -7,7 +7,7 @@ The search follows `Algorithm 994 <https://arxiv.org/abs/1603.06757>`_ and its
 search, takes its early exits, and scans its layers in resumable chunks with ``affine_search.py``.
 ``brouwer_zimmermann.md`` and ``brouwer_zimmermann_code.md`` derive the certificates and invariants
 of the search.  A costly layer runs on several threads
-(``brouwer_zimmermann_code.md#sec-cross-file-behavior``), so a change here must keep the
+(``brouwer_zimmermann_code.md#sec-cross-file-behavior``), so a change here must meet the
 requirements on threads of ``brouwer_zimmermann_code.md#sec-requirements``, such as "Decide only
 from what a layer leaves the same on any number of threads".
 

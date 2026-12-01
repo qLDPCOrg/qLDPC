@@ -417,7 +417,7 @@ A coset search tabulates the overlap cuts of its queries when it is built or giv
 <a name="sec-requirements"></a>
 ## Correctness requirements
 
-Changes to the search can use other bounds and orders, but must keep these requirements.
+Changes to the search can use other bounds and orders, but must meet these requirements.
 
 - **Prune only by bounds that hold for every witness that extends the state** ([Pruning](#sec-pruning)).
   A bound must be a lower bound on the number of variables that such a witness adds, all of which are available ([The depth-first search](#sec-depth-first-search)).
