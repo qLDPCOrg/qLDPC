@@ -12,8 +12,9 @@ merit.  ``estimate_downstream_fault_weight`` estimates the expected fault weight
 the noise of a circuit.  A ``ConsumerCalibration`` scores preparation circuits with excess-failure
 tables for X-type and Z-type errors.  ``Consumer.calibrate`` estimates these tables for a simulated
 ``Consumer``, such as the consumer of Steane error-correction steps that
-``get_steane_swap_consumer`` builds.  See the :guide:`consumer-calibration guide
-<experimental/circuits/benchmarking/consumer_calibration.md>` for the model and its approximations.
+``get_steane_swap_consumer`` builds.  The consumer-calibration guide,
+https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/experimental/circuits/benchmarking/consumer_calibration.md,
+describes the model and its approximations.
 """
 
 from .consumer_profiles import ConsumerProfile, estimate_downstream_fault_weight
