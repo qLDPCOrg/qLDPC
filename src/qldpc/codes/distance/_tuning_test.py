@@ -366,9 +366,10 @@ def test_every_field_reaches_the_code_that_reads_it(monkeypatch: pytest.MonkeyPa
     assert {key: set(values) for key, values in seen.items()} == expected
 
     # Under the default tuning, without QLDPC_NUM_THREADS, a search scans on
-    # numba.config.NUMBA_NUM_THREADS threads.
-    seen["search"].clear()
-    monkeypatch.setattr(_num_threads, "NUM_THREADS", None)
+    # numba.config.NUMBA_NUM_THREADS threads, and with QLDPC_NUM_THREADS, on its value.
     monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", 3)
-    bz.get_distance_brouwer_zimmermann([get_sector(bb_code, Pauli.X)], cutoff=0)
-    assert seen["search"] and all(search[1] == 3 for search in seen["search"])
+    for qldpc_num_threads, expected_threads in [(None, 3), (2, 2)]:
+        seen["search"].clear()
+        monkeypatch.setattr(_num_threads, "NUM_THREADS", qldpc_num_threads)
+        bz.get_distance_brouwer_zimmermann([get_sector(bb_code, Pauli.X)], cutoff=0)
+        assert seen["search"] and all(search[1] == expected_threads for search in seen["search"])

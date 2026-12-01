@@ -18,12 +18,13 @@ from collections.abc import Callable, Collection, Generator, Iterator, Sequence
 from typing import Any
 from unittest import mock
 
+import numba
 import numpy as np
 import numpy.typing as npt
 import pytest
 import stim
 
-from qldpc import circuits, conftest
+from qldpc import _num_threads, circuits, conftest
 from qldpc.codes.distance import _threads, _tuning
 from qldpc.codes.distance import conftest as distance_conftest
 from qldpc.codes.distance.conftest import THREAD_TIMEOUT
@@ -1078,14 +1079,21 @@ def test_threads_of_a_listing_run_with_the_checks_of_the_rules_on_threads() -> N
 def test_certifications_list_on_the_threads_of_the_search_tuning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A certification lists faults on the number of threads of the search tuning.
+    """A certification lists faults on the number of threads of the search tuning, or the default.
 
     The circuit of ``test_flagged_circuit_with_permuted_signed_outputs`` in
     ``fault_propagation_test.py``, without its damaging fault, lists faults up to fault weight
-    three.  With every listing moved to threads, the certificate on three threads is that of one.
+    three, with every listing moved to threads.  The test checks that:
+
+    - the certificate on three threads, set by the tuning or by default, equals that on one;
+    - without QLDPC_NUM_THREADS, the default is numba's count, here three;
+    - with QLDPC_NUM_THREADS, the default is its value, here two.
+
     This checks ``fault_propagation.md#sec-thread-requirements``.
     """
     monkeypatch.setattr(_fault_search, "_SPLIT_PROBES_PER_THREAD", 0)
+    monkeypatch.setattr(_num_threads, "NUM_THREADS", None)
+    monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", 3)
     thread_counts: list[int] = []
     iterator_thread_counts: list[int] = []
     fault_lister = _fault_search.FaultLister
@@ -1113,9 +1121,11 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
     for jj in range(4):
         circuit.append("DETECTOR", [stim.target_rec(jj - 4)])
 
-    def certify() -> list[circuits.BoundedFaultPropagationCertificate]:
+    def certify(
+        *tuned_num_threads: int | None,
+    ) -> list[circuits.BoundedFaultPropagationCertificate]:
         certificates = []
-        for num_threads in (1, 3):
+        for num_threads in tuned_num_threads:
             with _tuning.use_tuning(num_threads=num_threads):
                 certificates.append(
                     circuits.certify_bounded_fault_propagation(
@@ -1124,10 +1134,17 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
                 )
         return certificates
 
-    one, three = distance_conftest.run_on_a_thread(certify, timeout=_COMPILE_TIMEOUT)
-    assert thread_counts == [1, 3]
+    one, three, default = distance_conftest.run_on_a_thread(
+        lambda: certify(1, 3, None), timeout=_COMPILE_TIMEOUT
+    )
+    assert thread_counts == [1, 3, 3]
     assert iterator_thread_counts and set(iterator_thread_counts) == {3}
-    assert one.certified and one == three
+    assert one.certified and one == three == default
+
+    # With QLDPC_NUM_THREADS, a certification lists faults on that many threads.
+    monkeypatch.setattr(_num_threads, "NUM_THREADS", 2)
+    distance_conftest.run_on_a_thread(lambda: certify(None), timeout=_COMPILE_TIMEOUT)
+    assert thread_counts[3:] == [2]
 
 
 def _listing_lister(memory_limit: int) -> _fault_search.FaultLister:
