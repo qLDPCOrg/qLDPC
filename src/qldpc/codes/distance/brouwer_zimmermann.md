@@ -133,8 +133,6 @@ When layer `t` starts, qLDPC finds the least `j` with `L(t, j) ≥ U`, or `m` if
 It searches these bases one at a time, and stops sooner once a word lowers `U` to at most the bound of a completed step.
 Stopping within a layer can save most of the last layer, which often dominates the cost of a search.
 
-The cost of a search is counted in **candidate/set evaluations**, examinations of one candidate in one search basis, which code comments and `brouwer_zimmermann_code.md` call a **set** for short ([Work estimates and exhaustive enumeration](#sec-work-estimates)).
-
 <a name="sec-excluding-stabilizers"></a>
 ### Excluding stabilizers
 
@@ -172,9 +170,9 @@ The following sections describe how qLDPC extends [The Brouwer-Zimmermann algori
   With completion tables, though, a coset query can return a heavier word and a weaker lower bound than without them ([Coset searches](#sec-completion-cosets), in the section on completion tables).
 - Both: [Images of an information set under automorphisms](#sec-automorphisms) let a search certify with the images of one information set while scanning only that set, which raises the certificate and saves work.
 
-[Families for coset searches](#sec-coset-families) extends the certificates of families of search bases to the coset searches of `CosetLeaderSearch`, and the sections on rounding, packed enumeration, work estimates, and completion tables each say how coset searches use their technique.
+[Families for coset searches](#sec-coset-families) extends the certificates of families of search bases to the coset searches of `CosetLeaderSearch`, and the sections on rounding, packed enumeration, and completion tables each say how coset searches use their technique.
 
-[Work estimates and exhaustive enumeration](#sec-work-estimates) defines the estimate by which searches choose their families of search bases, and [Worked example](#sec-worked-example) compares a disjoint and an overlapping family on one code.
+[Worked example](#sec-worked-example) compares a disjoint and an overlapping family on one code.
 
 [Counting logical operators](#sec-counting) adapts the search to counts.
 
@@ -276,25 +274,6 @@ Deletion shrinks a stored row from `ceil(N_stored/64)` to `ceil((N_stored - r_i)
 Coset searches by Hamming weight ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches)) also weigh words by their tails, in the queries that they predict to examine many words ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)).
 The offset of a search basis is zero on its pivot columns ([Families for coset searches](#sec-coset-families)), so the count of pivot ones still holds, and the tail keeps every remaining column, even one on which no row has a one, since an offset can have ones there.
 
-<a name="sec-work-estimates"></a>
-### Work estimates and exhaustive enumeration
-
-To choose between families of search bases, and to decide whether costly stages pay ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)), a search estimates its work in candidate/set evaluations.
-If `(t*, j*)` is the first step after which the certificate of a family of `m` search bases, rounded as in [Rounding the certificate to a proven weight multiple](#sec-weight-multiples), reaches `U`, the estimate is
-
-$$
-W = m\sum_{w=1}^{t_* - 1} \binom{r}{w} + j_* \binom{r}{t_*}.
-$$
-
-It is pessimistic, since it assumes that no lighter witness turns up, and it is not a runtime guarantee, since runtime also depends on building the bases and on the width of packed words.
-The estimate of a coset query at maximum weight `ω` sums from layer zero, the offset, to the first step whose bound exceeds `ω`, and, like the query, omits the rank-deficient bases that add nothing to that bound.
-If the coset has no word within `ω`, the query examines or skips exactly that many words besides the word of its syndrome ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches) in `brouwer_zimmermann_code.md`), and otherwise at most that many.
-A distance search on threads computes its estimates from `U` after whole layers, never from the measured counts of a layer split across threads ([Behavior spanning files](brouwer_zimmermann_code.md#sec-cross-file-behavior)).
-This keeps the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements).
-
-Exhaustive enumeration, which `method="brute_force"` runs instead of BZ, examines all `(2^q - 1) * 2^(r-q)` eligible words, for `q = dim(V/S)`, in vectorized, packed batches updated by Gray-code steps.
-For classical codes of low dimension whose distance is a large fraction of their length, it can cost less than the setup and work of BZ.
-
 <a name="sec-automorphisms"></a>
 ### Images of an information set under automorphisms
 
@@ -315,7 +294,7 @@ If an eligible word `c` has at most `t` ones on some `g(I)`, then `g⁻¹(c)`, o
 So the search has examined `g⁻¹(c)`, which then weighs at least `U`, or skipped it, which tables do only for words that weigh at least `U` ([Skipping completions by completion tables](#sec-completion-tables)).
 So an eligible word lighter than `U` has at least `t+1` ones on every image, and the certificate of the family bounds its weight.
 Once that certificate reaches `U`, the search therefore stops with the exact distance.
-It scans only `I`, so the certificate advances once per layer, and each layer costs `binom(r, t)` evaluations however many images there are: `W = sum_{w=1}^{t*} binom(r, w)`.
+It scans only `I`, so the certificate of every image advances once per layer at the cost of scanning one search basis.
 
 A column in an orbit `O` of `Γ` lies in `|I ∩ O| |Γ| / |O|` images, so `C = |Γ| max_O |I ∩ O| / |O|`, and the certificate of [Overlapping search bases](#sec-overlapping-bases), before the rounding of [Rounding the certificate to a proven weight multiple](#sec-weight-multiples), is
 
@@ -353,7 +332,7 @@ With more orbits, the exchanges are a heuristic.
 <a name="sec-automorphism-gate"></a>
 #### When a search uses an automorphism family
 
-Finding automorphisms, verifying them, and building their family can cost more than a whole easy search, and before a light witness turns up, the estimate of [Work estimates and exhaustive enumeration](#sec-work-estimates) cannot tell whether a search is easy.
+Finding automorphisms, verifying them, and building their family can cost more than a whole easy search, and before a light witness turns up, the work estimate ([Work estimates](brouwer_zimmermann_code.md#sec-work-estimates) in `brouwer_zimmermann_code.md`) cannot tell whether a search is easy.
 So the search of each sector starts with the families of [Search bases and rank-deficient blocks](#sec-search-bases) and [Overlapping search bases](#sec-overlapping-bases), and asks for automorphisms at most once:
 
 - before matroid partitioning, if the search would try it ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics));
@@ -404,7 +383,7 @@ Then `L(t) = t + 1`, and the search stops after layer six, when `L(6) = 7` round
 An overlapping family of `m = 3` information sets with `C = 2`, for example, reaches `L(4) = ceil(3·5/2) = 8` after layer four, even before rounding.
 Within a layer ([The stopping certificate](#sec-stopping-certificate)), qLDPC stops sooner: after the first search basis of layer four, the bound `ceil((5+4+4)/2) = 7` rounds up to eight.
 
-| Family | Last layer | Candidate/set evaluations in layers two and above |
+| Family | Last layer | Candidates in layers two and above |
 | --- | ---: | ---: |
 | Disjoint, one search basis | 6 | $\sum_{w=2}^{6}\binom{41}{w} = 5{,}358{,}536$ |
 | Overlapping, three search bases, `C = 2` | 4 | $3\sum_{w=2}^{3}\binom{41}{w} + \binom{41}{4} = 135{,}710$ |

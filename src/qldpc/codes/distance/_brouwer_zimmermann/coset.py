@@ -733,10 +733,10 @@ def _search_from_syndrome_word(
     ``get_stopping_step``.  ``parity`` is the parity of the Hamming weights of the coset if the
     search weighs Hamming weights and rounds to it (see ``get_search_tables``), and otherwise -1.
     The search skips the unused sets of ``certificates.plan_steps``, which add nothing to the bound
-    of the stopping step (``brouwer_zimmermann.md#sec-work-estimates``).  By tails, it weighs words
-    as ``affine_search.scan_coset_layer_by_tails`` does, and skips completions at the skip bound
-    that ``_get_skip_bound`` gives for the cutoff ``max(1, scale) * max_weight``.  The search writes
-    its lightest word into ``best`` before it returns.
+    of the stopping step (``brouwer_zimmermann_code.md#sec-work-estimates``).  By tails, it weighs
+    words as ``affine_search.scan_coset_layer_by_tails`` does, and skips completions at the skip
+    bound that ``_get_skip_bound`` gives for the cutoff ``max(1, scale) * max_weight``.  The search
+    writes its lightest word into ``best`` before it returns.
 
     Returns:
         A lower bound on the weight of every word in the coset

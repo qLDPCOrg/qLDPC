@@ -37,7 +37,7 @@ Of the coset searches, only the searches by Hamming weight can weigh words by th
 A query starts from the **word of its syndrome**, the sum of the words with unit syndromes ([_cosets.py](_cosets.py)) for the set bits of its syndrome.
 It reduces that word to the offset of a search basis only when it first reaches the basis, since many queries end at an early search basis of layer zero.
 It stops at its **stopping step**, the first step whose bound exceeds the maximum weight, unless it finds a light enough word sooner.
-[_information_sets/certificates.py](_information_sets/certificates.py) finds stopping steps by a binary search of the steps, whose bounds never decrease, and also adds up the work of the steps ([Work estimates and exhaustive enumeration](brouwer_zimmermann.md#sec-work-estimates)).
+[_information_sets/certificates.py](_information_sets/certificates.py) finds stopping steps by a binary search of the steps, whose bounds never decrease, and also adds up the work of the steps ([Work estimates](#sec-work-estimates)).
 
 Each family of a coset search keeps the bounds of its steps in a **planning buffer**: one table for each parity of the cosets if the search rounds to parity, and one otherwise, and a query takes the table of its coset's parity.
 Each table has an extra row that caches one stopping step.
@@ -69,6 +69,25 @@ They build new tables in the array of a new record, which copies the earlier tab
 A query by tails skips completions by tables in the layers of two or more rows of a search basis that has tables, and scans its other layers without tables.
 It rebuilds its lightest word once, with the full rows, from the word's search basis and support.
 The search of Pauli errors by CSS weight has no routes by tails, since the CSS weight of a word depends on which of its deleted pivot columns lie in the X part.
+
+<a name="sec-work-estimates"></a>
+### Work estimates
+
+Searches count their work in **candidate/set evaluations**: examinations of one candidate ([Systematic bases and information sets](brouwer_zimmermann.md#sec-information-sets)) in one search basis.
+To choose between families of search bases, and to decide whether costly steps pay ([Heuristics and cost models](#sec-heuristics)), a search estimates its work in this unit.
+If `(t*, j*)` is the first step after which the certificate of a family of `m` search bases, rounded as in [Rounding the certificate to a proven weight multiple](brouwer_zimmermann.md#sec-weight-multiples), reaches `U`, the estimate is
+
+$$
+W = m\sum_{w=1}^{t_* - 1} \binom{r}{w} + j_* \binom{r}{t_*}.
+$$
+
+- An automorphism family scans one search basis, and the certificate of all its images advances once per layer ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)), so its estimate is `W = sum_{w=1}^{t*} binom(r, w)`.
+- The estimate of a coset query at maximum weight `ω` sums from layer zero, the offset, to the first step whose bound exceeds `ω`, and, like the query, omits the rank-deficient bases that add nothing to that bound.
+  If the coset has no word within `ω`, the query examines or skips exactly that many words besides the word of its syndrome ([Coset searches](#sec-coset-searches)), and otherwise at most that many.
+
+An estimate is pessimistic, since it assumes that no lighter witness turns up, and it is not a runtime guarantee, since runtime also depends on building the bases and on the width of packed words.
+A distance search on threads computes its estimates from `U` after whole layers, never from the measured counts of a layer split across threads ([Behavior spanning files](#sec-cross-file-behavior)).
+This keeps the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](#sec-requirements).
 
 <a name="sec-heuristics"></a>
 ### Heuristics and cost models
@@ -112,7 +131,7 @@ Distance searches and counts build their families in the stages of [_information
   The gate charges all of `S`, though partitioning may skip some `b`.
   This gate is one of the two known weak spots of the heuristics.
   The actual cost of one unit of `S` varies widely, even between codes of the same size.
-  The estimated work of a search can also far exceed the work that it does ([Work estimates and exhaustive enumeration](brouwer_zimmermann.md#sec-work-estimates)), so a search can pay for partitioning and then need little work.
+  The estimated work of a search can also far exceed the work that it does ([Work estimates](#sec-work-estimates)), so a search can pay for partitioning and then need little work.
   The limit for experiments `C_max = partition_max_coverage` caps `m` at `floor(C_max*N/r)`, the largest number of sets that fit within coverage `C_max` by counting their pivots.
   So partitioning tries no coverage above `C_max`.
   At `C_max = 1`, partitioning instead builds the maximum disjoint family of the routes of coset searches (below), but with quotient labels, which the routes omit.
@@ -131,7 +150,7 @@ Distance searches and counts build their families in the stages of [_information
 - **Automorphism families** ([_information_sets/automorphism_families.py](_information_sets/automorphism_families.py)) row reduce in natural column order and balance the shares of the orbits ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)).
   The gate `automorphism_minimum_layer_work` of [Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms) breaks even with the cost of finding automorphisms, verifying them, and building their family.
 - **The routes of coset searches** ([_brouwer_zimmermann/coset_routes.py](_brouwer_zimmermann/coset_routes.py)) choose the route of each maximum weight `ω` of a coset search ([Coset searches](#sec-coset-searches)).
-  The **predicted examinations** of a query at `ω` with a family, without completion tables, are one more than the largest work at `ω` over its planning buffer's tables, which bounds the words that the query examines or skips ([Work estimates and exhaustive enumeration](brouwer_zimmermann.md#sec-work-estimates)).
+  The **predicted examinations** of a query at `ω` with a family, without completion tables, are one more than the largest work at `ω` over its planning buffer's tables, which bounds the words that the query examines or skips ([Work estimates](#sec-work-estimates)).
   1. If the predicted examinations with the disjoint family are below `coset_route_minimum_work`, the route is the disjoint family.
   2. Otherwise, the routes try once to build two families for `ω_T`, the least weight from two at which the predicted examinations with the disjoint family reach the threshold, so that they do not depend on the order of queries.
      The first, the **maximum disjoint family**, which matroid partitioning with coverage one finds, holds the largest number of disjoint information sets, up to the limit of the disjoint packing.
@@ -162,7 +181,7 @@ Distance searches and counts build their families in the stages of [_information
   The model's decisions near break-even rest on these rough coefficients and can go either way, which is the other known weak spot of the heuristics.
   The widths `completion_bound_block_bits` and `coset_completion_block_bits` default to the widest that the tables accept, since a wider block never gives a weaker bound.
   Sampling only predicts the value of tables; every skip rests on a computed bound.
-- **The estimates of work** of [Work estimates and exhaustive enumeration](brouwer_zimmermann.md#sec-work-estimates) and of an automorphism family ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)) both come from the plans of steps of [_information_sets/certificates.py](_information_sets/certificates.py).
+- **The estimates of work** of [Work estimates](#sec-work-estimates) and of an automorphism family ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)) both come from the plans of steps of [_information_sets/certificates.py](_information_sets/certificates.py).
 
 <a name="sec-cross-file-behavior"></a>
 ### Behavior spanning files

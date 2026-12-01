@@ -130,7 +130,7 @@ class CosetRoutes:
 
         It is the work of ``certificates.plan_steps`` from layer zero, without unused sets: the
         words that a query of a coset without a light enough word weighs or skips after the word of
-        its syndrome (``brouwer_zimmermann.md#sec-work-estimates``).
+        its syndrome (``brouwer_zimmermann_code.md#sec-work-estimates``).
         """
         return [
             certificates.plan_steps(

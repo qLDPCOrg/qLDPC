@@ -147,7 +147,7 @@ class SearchTuning:
       coset.
     - Coefficient layer ``w``, or layer: the supports of ``w`` rows of a search basis.
     - Candidate/set evaluation: the examination of one support in one search basis
-      (``brouwer_zimmermann.md#sec-stopping-certificate``).
+      (``brouwer_zimmermann_code.md#sec-work-estimates``).
     - Symbol: in a connected-cluster search, a coordinate of a binary word, or, in a search of Pauli
       operators, a qubit with one of the values X, Y, and Z (``connected_cluster.md#sec-non-css``).
     - State: in a connected-cluster search, a set of symbols that the search has chosen, with the
@@ -175,7 +175,7 @@ class SearchTuning:
     #: Exhaustive enumeration finds distances by the method ``"brute_force"``, by ``"auto"`` when
     #: enumerating is cheap, and when a count by ``"brute_force"`` first finds the distance.  It
     #: takes keyboard interrupts between batches.  At most 62.  Defaults to 15, a budget of
-    #: interrupt latency and memory (``brouwer_zimmermann.md#sec-work-estimates``).
+    #: interrupt latency and memory (``_brute_force.py``).
     enumeration_batch_exponent: int = dataclasses.field(default=15, metadata={"maximum": 62})
 
     # Fields of information-set families.

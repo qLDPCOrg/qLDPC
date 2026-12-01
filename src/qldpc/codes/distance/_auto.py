@@ -8,7 +8,7 @@
 thresholds.
 
 ``search_by_cost`` counts work in Brouwer-Zimmermann (BZ) candidate/set evaluations
-(``brouwer_zimmermann.md#sec-stopping-certificate``), a connected-cluster state counting as
+(``brouwer_zimmermann_code.md#sec-work-estimates``), a connected-cluster state counting as
 ``connected_cluster_state_evaluations`` of them.  The expected work of a weight limit is the work
 spent so far plus the predicted work of that limit.
 

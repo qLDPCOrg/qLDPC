@@ -45,7 +45,7 @@ A caller who knows sparse stabilizer generators can search them as given with `g
 A code that is not CSS costs more to search than an equivalent CSS code: each qubit of a check offers two Paulis that flip the check, and a `Y` can flip more checks, which weakens the bounds ([Qubit codes that are not CSS](#sec-non-css)).
 So `get_distance_pauli` searches checks as a CSS code whenever X-type and Z-type operators generate their group, even if the checks mix X and Z, but searches a code that is CSS only up to local Cliffords, such as a CSS code with Hadamards on some qubits, as a code that is not CSS.
 
-Sparse checks alone do not make the search faster than BZ, whose work depends not on sparsity but on the distance and on the dimension of the space that it searches, stabilizers included for a quantum code ("[Work estimates and exhaustive enumeration](brouwer_zimmermann.md#sec-work-estimates)" in `brouwer_zimmermann.md`).
+Sparse checks alone do not make the search faster than BZ, whose work depends not on sparsity but on the distance and on the dimension of the space that it searches, stabilizers included for a quantum code ([Work estimates](brouwer_zimmermann_code.md#sec-work-estimates) in `brouwer_zimmermann_code.md`).
 The connected-cluster search is often much faster on quantum LDPC codes, but can be much slower on some of them, and on classical LDPC codes whose checks are only moderately sparse.
 The script [experiments/distance_tuning/benchmark.py](../../../../experiments/distance_tuning/benchmark.py) compares the methods on known codes.
 
