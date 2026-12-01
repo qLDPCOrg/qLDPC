@@ -79,7 +79,7 @@ class ILPDecoder(ErrorDecoder):
 
     def decode_errors(self, syndrome: npt.NDArray[np.int_]) -> npt.NDArray[np.int_]:
         """Decode an error syndrome and return an inferred error."""
-        error, erased, _ = self._solve(syndrome, self.has_erasure_bit)
+        error, erased, _, _ = self._solve(syndrome, self.has_erasure_bit)
         return with_erasure_bits(error, erased) if self.has_erasure_bit else error
 
     def decode_errors_detailed(self, syndrome: npt.NDArray[np.int_]) -> ErrorDecodeResult:
@@ -88,12 +88,12 @@ class ILPDecoder(ErrorDecoder):
         The erasure flag is set if the inferred error does not reproduce the syndrome, or (with a
         warning) if no optimal solution is found.
         """
-        error, erased, problem = self._solve(syndrome, signal_erasure=True)
+        error, erased, status, objective_value = self._solve(syndrome, signal_erasure=True)
         if self.has_erasure_bit:
             error = with_erasure_bits(error, erased)
-        diagnostics: dict[str, object] = {"ilp.status": str(problem.status)}
-        if isinstance(problem.value, float) and np.isfinite(problem.value):
-            diagnostics["ilp.objective_value"] = problem.value
+        diagnostics: dict[str, object] = {"ilp.status": status}
+        if isinstance(objective_value, float) and np.isfinite(objective_value):
+            diagnostics["ilp.objective_value"] = objective_value
         return ErrorDecodeResult(error, erased, diagnostics)
 
     def _cvxpy_constraints_for_syndrome(
@@ -132,44 +132,55 @@ class ILPDecoder(ErrorDecoder):
 
     def _solve(
         self, syndrome: npt.NDArray[np.int_], signal_erasure: bool
-    ) -> tuple[npt.NDArray[np.int_], bool, cvxpy.Problem]:
-        """Solve the integer linear program, and return its error, erasure flag, and problem.
+    ) -> tuple[npt.NDArray[np.int_], bool, str, object]:
+        """Solve the integer linear program.
 
-        If not signaling erasure, raise an error instead of returning an erased result.
+        Return its error, erasure flag, solver status, and objective value.  If not signaling
+        erasure, raise an error instead of returning an erased result.
         """
         import cvxpy
 
-        constraints = self._variable_constraints + self._cvxpy_constraints_for_syndrome(syndrome)
+        syndrome_mod_q = np.asarray(syndrome, dtype=int) % self.modulus
 
-        problem = cvxpy.Problem(self._objective, constraints)
-        result = problem.solve(**self._decoder_args)
+        # solve the program with cvxpy, except for a matrix without columns: that program has no
+        # variables, and cvxpy cannot handle it
+        if self.matrix.shape[1]:
+            constraints = self._variable_constraints + self._cvxpy_constraints_for_syndrome(
+                syndrome
+            )
+            problem = cvxpy.Problem(self._objective, constraints)
+            objective_value = problem.solve(**self._decoder_args)
+            status, solution = str(problem.status), self._variables.value
+        else:
+            # the only candidate error is empty, which reproduces only a trivial syndrome
+            if np.any(syndrome_mod_q):
+                objective_value, status, solution = np.inf, cvxpy.INFEASIBLE, None
+            else:
+                objective_value, status, solution = 0.0, cvxpy.OPTIMAL, np.zeros(0)
 
         if (
-            not isinstance(result, float)
-            or not np.isfinite(result)
-            or self._variables.value is None
+            not isinstance(objective_value, float)
+            or not np.isfinite(objective_value)
+            or solution is None
         ):
             message = (
                 "Optimal solution to integer linear program could not be found!"
-                f"\nSolver output: {result}"
+                f"\nSolver output: {objective_value}"
             )
             if not signal_erasure:
                 raise ValueError(message)
             warnings.warn(message, stacklevel=get_external_caller_stacklevel())
-            return np.zeros(self.matrix.shape[1], dtype=syndrome.dtype), True, problem
+            return np.zeros(self.matrix.shape[1], dtype=int), True, status, objective_value
 
-        error = (np.rint(self._variables.value) % self.modulus).astype(int)
+        error = (np.rint(solution) % self.modulus).astype(int)
 
-        reproduces_syndrome = np.array_equal(
-            self.matrix @ error % self.modulus,
-            np.asarray(syndrome, dtype=int) % self.modulus,
-        )
+        reproduces_syndrome = np.array_equal(self.matrix @ error % self.modulus, syndrome_mod_q)
         if not signal_erasure and not reproduces_syndrome:
             raise ValueError(
                 "Integer linear program returned an error that does not reproduce the syndrome!"
-                f"\nSolver status: {problem.status}"
+                f"\nSolver status: {status}"
             )
-        return error, not reproduces_syndrome, problem
+        return error, not reproduces_syndrome, status, objective_value
 
 
 @_erasure_bit_support("ILP", supported=True)

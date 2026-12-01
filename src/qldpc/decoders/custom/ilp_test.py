@@ -78,7 +78,7 @@ def test_ilp_decoder_early_termination() -> None:
 
 
 def test_ilp_decoder_unreproducible_syndrome() -> None:
-    """A syndrome that no error reproduces is erased with a warning, rather than refused."""
+    """A syndrome that no error reproduces is rejected, or erased with a warning."""
     matrix = np.array([[1], [1]])
     syndrome = np.array([0, 1])
 
@@ -95,6 +95,24 @@ def test_ilp_decoder_unreproducible_syndrome() -> None:
     with pytest.warns(UserWarning, match="could not be found"):
         detailed = decoder.decode_errors_detailed(syndrome)
     assert np.array_equal(detailed.error, decoded)
+
+
+def test_ilp_decoder_without_columns() -> None:
+    """A matrix without columns explains only a trivial syndrome, with an empty error."""
+    matrix = np.zeros((2, 0), dtype=int)
+
+    decoder = decoders.custom.ILPDecoder(matrix)
+    detailed = decoder.decode_errors_detailed(np.array([0, 0]))
+    assert detailed.error.shape == (0,)
+    assert not detailed.erasure
+    assert detailed.diagnostics == {"ilp.status": "optimal", "ilp.objective_value": 0.0}
+
+    # a boolean syndrome, whose dtype an erased error does not take
+    with pytest.warns(UserWarning, match="could not be found"):
+        detailed = decoder.decode_errors_detailed(np.array([False, True]))
+    assert detailed.erasure
+    assert detailed.diagnostics == {"ilp.status": "infeasible"}
+    assert detailed.error.dtype == int
 
 
 def test_ilp_decoder_near_integral_values() -> None:
