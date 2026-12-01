@@ -3,9 +3,11 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-This guide explains how qLDPC runs its Brouwer-Zimmermann searches, estimates their work, and decides by heuristics how much of it to do, and why none of this changes an answer.
+This guide explains how qLDPC runs its Brouwer-Zimmermann searches, estimates their work, and decides by heuristics how much of it to do.
+It says why none of this changes a distance, a count, whether a coset has a word within a maximum weight, or the minimum weight of a coset up to that weight.
 It states what a change to that code must keep for the answers to stay exact, and is for contributors about to make such a change.
-It takes the bounds of the algorithm as given, and leaves out the step-by-step procedures of the heuristics.
+It takes the bounds of the algorithm, which [brouwer_zimmermann.md](brouwer_zimmermann.md) proves, as given, and leaves the step-by-step procedures of the heuristics to the docstrings of their modules.
+It uses the terms of [Terms](README.md#sec-terms), and, like code comments, calls a search basis a **set** for short.
 
 <a name="sec-coset-searches"></a>
 ## Coset searches
@@ -92,7 +94,8 @@ This keeps the requirement "Decide only from what a layer leaves the same on any
 Every family gets the certificate of its own verified ranks and maximum coverage, or, for an automorphism family, of its verified automorphisms, so the heuristics below change how much work a search does, not whether its certificate holds.
 With a cutoff above one, they can change which witness at or below the cutoff a search returns ([Behavior spanning files](#sec-cross-file-behavior)).
 A route of a coset search can change which word and which lower bound a query returns, within the contract of `MinWeightBound` (below).
-Searches read the heuristics' fields as the module docstring of [_tuning.py](_tuning.py) says.
+The thresholds, limits, and coefficients of the heuristics are fields of `SearchTuning` in [_tuning.py](_tuning.py).
+A search reads them from its **tuning**, an instance of `SearchTuning`, as the module docstring of [_tuning.py](_tuning.py) says.
 A heuristic must also keep the requirements on threads of [Correctness requirements](#sec-requirements), such as "Decide only from what a layer leaves the same on any number of threads".
 
 Some fields are thresholds of gates on optional steps, such as building a family of search bases, asking for automorphisms, or predicting the cost of completion tables.
@@ -145,6 +148,7 @@ Two decisions rest on weak estimates, and are the known weak spots of the heuris
 - **Independence.**
   [distances.py](distances.py) makes the generators of the caller independent before every BZ and brute-force search of the distance functions, including those that `method="auto"` runs through [_auto.py](_auto.py).
 - **Resumable layers.**
+  The module docstring of [_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) says how a distance search prepares, exits, and advances.
   Each advance of the search of a sector scans one layer, or its leading search bases.
   Once the search bases that it scans have completed the layer, it may raise the lower bound ([The stopping certificate](brouwer_zimmermann.md#sec-stopping-certificate)), but it moves on to the next layer only once every search basis has.
   If a scan stops at the cutoff or raises an exception, the advance leaves the lower bound and the next layer as they were before that scan, but keeps any earlier switch to an automorphism family ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)).
@@ -153,24 +157,27 @@ Two decisions rest on weak estimates, and are the known weak spots of the heuris
 - **Threads.**
   A search scans a costly layer of a set on `num_threads` threads, as the comment of `search_chunk_exponent` in [_tuning.py](_tuning.py) says.
   - *Work items.*
-    The layer splits into **work items**: for a layer of `w` rows, an item is the set of supports whose first `k` rows are fixed, with `k ≤ w - 2`.
+    The layer splits into **work items**: for a layer of `w` rows, an item holds the supports that share their first `k` rows, with `k ≤ w - 2`.
     So every completion of a prefix that completion tables skip ([Skipping completions by completion tables](brouwer_zimmermann.md#sec-completion-tables)) lies in the item of the prefix, and the items partition the supports that a scan of the layer weighs or skips.
     The threads claim ranges of consecutive items, in the order in which a scan steps through the layer, through [_threads.py](_threads.py).
     They scan one set at a time, in the order of the sets, so each advance and its certificate are unchanged.
   - *The shared `U`.*
-    Each thread lowers `U` under a lock after each chunk of its scan, and starts its next chunk from the `U` of that moment, which skips more than an older `U` would.
+    Each thread lowers `U` under a lock after each chunk of its scan, one call of its compiled scan, and starts its next chunk from the `U` of that moment, which skips more than an older `U` would.
     Every value of `U` is the weight of an eligible word of some sector, or the caller's upper bound, so whichever value a chunk starts from, it skips only words that cannot lower `U`.
     After the layer, `U` is the least of its value before the layer and the weights of the eligible words of the layer, as on one thread.
     So every later decision, such as completion tables and the switch to an automorphism family, is that of one thread.
   - *Stops.*
     The thread that brings `U` to the cutoff stops the others after their chunks.
     The witness, and so the result of an early exit, can then depend on the timing of the threads, though its weight still lies between the distance and the cutoff.
-    An exception in any thread, such as a keyboard interrupt, also stops the others after their chunks, and is raised again once they have returned, apart from the narrow windows that the docstrings of [_threads.py](_threads.py) describe.
+    An exception in any thread, such as a keyboard interrupt in the calling thread, also stops the others after their chunks, and is raised again once they have returned.
+    Only in narrow windows, which a comment in `run_work_items` of [_threads.py](_threads.py) describes, can a further interrupt end the search while threads still run.
 - **Coset batches on threads.**
   The batch queries of `CosetLeaderSearch` run each batch of a BZ coset search through [_threads.py](_threads.py).
-  The calling thread searches the batch alone until its queries have done a **split work** of `num_threads << search_chunk_exponent` units, which the comment of `search_chunk_exponent` in [_tuning.py](_tuning.py) defines, and threads then search the rest of the batch in blocks.
-  A batch query takes its route before its threads start, so no thread builds tails or tables, and the batch loops of its queries run without the global interpreter lock.
-  The answer for a syndrome depends only on the code, the maximum weight, and the tuning ([Correctness requirements](#sec-requirements)), so the weights of `get_min_weights` are those of one thread on any split.
+  On more than one thread, the calling thread searches the batch alone until its queries have done a **split work** of `num_threads << search_chunk_exponent` units, as the comment of `search_chunk_exponent` in [_tuning.py](_tuning.py) defines them.
+  Threads then search the rest of the batch in blocks.
+  A batch query takes its route before its threads start, so no thread builds tails or tables.
+  The batch loops of its queries run without the global interpreter lock.
+  The answer for a syndrome depends only on the code, the maximum weight, the tuning, and the floor of the syndrome, if it has one ([Correctness requirements](#sec-requirements)), so the weights of `get_min_weights` are those of one thread on any split.
   `find_first_not_within_max_weight` returns the first syndrome in batch order without a word within the maximum weight, and its bound and lightest word, as one thread would.
 
 <a name="sec-requirements"></a>
@@ -200,7 +207,7 @@ A change may use other representations, certificates, and search strategies, but
   Its scans may keep only words lighter than its incumbent, and its tables may skip only at the incumbent or at the weight of a lighter word that the scan has found ([Minimum weights of cosets](brouwer_zimmermann.md#sec-coset-min-weights)).
 - **Keep the strict stop of counting.**
   A count of the words of weight `t` must also exhaust the words of weight exactly `t`, so it stops only at a step whose bound exceeds `t`, never at equality, and skips only completions heavier than `t` ([Skipping completions by completion tables](brouwer_zimmermann.md#sec-completion-tables)).
-  It counts each word only at the first step that visits it ([Counting logical operators](brouwer_zimmermann.md#sec-counting)), so a count that stops within a layer counts each word once.
+  It counts each word of weight `t` only at the first step that visits it, and runs the steps in order ([Counting logical operators](brouwer_zimmermann.md#sec-counting)), so a count that stops within a layer counts each such word once.
   The certificate of a count uses the ranks and actual coverage of its family, and the target `t+1` at which it aims the stages of basis families only aims them.
 - **Keep coset queries reproducible.**
   The family and tables that answer a query must depend only on the code, the maximum weight, and the tuning, not on earlier queries, since the certifier's counterexamples report a query's word and bound.

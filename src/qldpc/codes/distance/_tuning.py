@@ -523,10 +523,11 @@ class SearchTuning:
     #: ``QLDPC_NUM_THREADS`` when qLDPC was imported, if it was set, and otherwise
     #: ``numba.config.NUMBA_NUM_THREADS``.  The docstring of the distance package says when to set
     #: ``QLDPC_NUM_THREADS``, and that of ``qldpc/_num_threads.py`` says when it also sets numba's
-    #: own count.  The description of ``search_chunk_exponent`` says when work moves to threads
-    #: (``brouwer_zimmermann_code.md#sec-cross-file-behavior`` and
-    #: ``connected_cluster.md#sec-threads``).  Defaults to ``None``, chosen by hand: a search uses
-    #: the cores that numba counts unless its caller caps them.
+    #: own count.  The description of ``search_chunk_exponent`` says when work moves to threads, and
+    #: ``brouwer_zimmermann_code.md#sec-cross-file-behavior`` and
+    #: ``connected_cluster.md#sec-threads`` say how searches split it and what the split leaves
+    #: unchanged.  Defaults to ``None``, chosen by hand: a search uses the cores that numba counts
+    #: unless its caller caps them.
     num_threads: int | None = dataclasses.field(default=None, metadata={"minimum": 1})
 
     #: A count by the BZ or brute-force method scans in chunks.  Each chunk lies within one
