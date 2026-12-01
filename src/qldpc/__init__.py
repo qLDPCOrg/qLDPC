@@ -7,9 +7,8 @@ compiled code.
 
 Threads.  The costly parts of the following work run on several threads:
 
-- distance searches by the Brouwer-Zimmermann and connected-cluster methods, and the
-  Brouwer-Zimmermann search by which a count of logical operators given no ``weight`` finds the
-  distance;
+- exact distance searches by the Brouwer-Zimmermann and connected-cluster methods, including the
+  one that a count of logical operators runs first when it counts those of minimum weight;
 - batches of queries of ``qldpc.codes.distance.CosetLeaderSearch``;
 - ``qldpc.circuits.certify_bounded_fault_propagation`` and
   ``qldpc.experimental.circuits.estimate_residual_weight_histogram``.
