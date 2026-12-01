@@ -361,7 +361,7 @@ The roots, the forbidding of variables of lower rank than the root, the symmetri
 It searches Pauli errors for the physical weight, but the CSS weight `max(|a|, |b|)` of an error `(a | b)` is not a sum over qubits, so it supports that weight only on a CSS state, where it searches the X and Z parts of errors separately, and raises a `ValueError` on any other state.
 Its one or two coset searches, each in `_connected_cluster/coset.py`, take checks that can be dense ([What the cost of the search depends on](#sec-cost)), such as the row-reduced stabilizers that `certify_bounded_fault_propagation` passes, or the parts of pure-X and pure-Z stabilizers that `CosetLeaderSearch` row-reduces for the CSS weight.
 So each replaces its checks with sparser checks of the same span, and maps the syndrome of each query to them.
-Batches run the queries of one coset search on several threads at once ([Threads](#sec-threads)), and so can callers that share a `CosetLeaderSearch` (section "Threads" of [README.md](README.md#sec-threads)).
+Batches run the queries of one coset search on several threads at once ([Threads](#sec-threads)), and so can callers that share a `CosetLeaderSearch`.
 So a query only reads its coset search, including the tables of the search of its sparser checks ([Correctness requirements](#sec-requirements)).
 
 The sparsest such checks are a lightest basis of the span, which the greedy algorithm for matroids finds by taking, again and again, the lightest word outside the span of those taken; but each step would be an exact search, whose cost grows quickly with the weight of the word.
@@ -543,7 +543,7 @@ They would visit many fewer states only on searches that are already short, such
 <a name="sec-threads"></a>
 ### Threads
 
-A costly weight limit of a distance search runs on `num_threads` threads of `SearchTuning`, which share the read-only tables of the search; the section "Threads" of [README.md](README.md#sec-threads) says how to set their number.
+A costly weight limit of a distance search runs on `num_threads` threads of `SearchTuning`, which share the read-only tables of the search.
 The overlap cuts ([Pruning](#sec-pruning)) are among these tables: a distance search tabulates them at the start of its first weight limit, and again at the start of the limit at which symmetries change the ranks ([Symmetries](#sec-symmetries)), each time before the threads of that limit start.
 The threads give the same witness and count of states as a search on one thread, so that the decisions that depend on them, such as when to ask for symmetries ([Symmetries](#sec-symmetries)), the growth of the states, and the switch of `method="auto"` (the module docstring of [`_auto.py`](_auto.py)), do not depend on the number of threads.
 
@@ -605,7 +605,7 @@ A coset search tabulates the overlap cuts of its queries when it is built or giv
 <a name="sec-source-code"></a>
 ## Guide to the source code
 
-[README.md](README.md) says which modules to start from for common kinds of change, in "[Where to look](README.md#sec-where-to-look)", and in which levels the modules import each other, in "[How the modules depend on each other](README.md#sec-layers)".
+[README.md](README.md) says which modules to start from for common kinds of change, in "[Where to start](README.md#sec-layout)", and in which levels the modules import each other, in "[How the modules depend on each other](README.md#sec-layers)".
 The docstrings of the modules and of their functions say which code does what, and cite the sections of this guide that explain it.
 A flow that spans modules is described in the docstring of the module that coordinates it.
 For example, [_connected_cluster/search.py](_connected_cluster/search.py) says how a distance search advances through its weight limits and runs each limit in chunks or on threads, and [_connected_cluster/coset.py](_connected_cluster/coset.py) says how a coset search answers its queries.
@@ -615,7 +615,7 @@ The settings of the search are fields of `SearchTuning` in [_tuning.py](_tuning.
 The `get_distance_exact` methods of the code classes in `src/qldpc/codes/common.py` call these three functions.
 The search validates every sector that it is given.
 Nonbinary codes, `logical_counts.py`, and `get_distance_from_generators` reject `method="connected_cluster"`: counting needs every word of a weight rather than one witness, and generators are not checks.
-The compiled code of `_connected_cluster/` uses the decorators that "[Compiled code](README.md#sec-compiled-code)" in README.md describes.
+The compiled code of `_connected_cluster/` uses the decorators of `src/qldpc/_compilation.py`, whose docstring says when to use each.
 
 <a name="sec-requirements"></a>
 ## Correctness requirements
@@ -670,7 +670,7 @@ Changes to the search can use other bounds and orders, but must keep these requi
     `_threads.py` keeps the first item that ends the work under a lock, whether the items are the work items of a distance search or the blocks of a batch of coset queries.
     Review checks this.
   - **Call no numba-parallel code on threads, and read the tuning there only from the search.**
-    The section "Working here" of [README.md](README.md#sec-working-here) states these rules for the whole package, why they hold, and which tests and reviews check them.
+    The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) states these rules for the whole package, and the docstring of [_thread_rules_test.py](_thread_rules_test.py) says which tests check them.
   - **Build the tables of the overlap cuts on the calling thread before a limit splits or a batch of coset queries runs**, so that threads and queries only read them.
     Tabulate them again when symmetries change the ranks ([Threads](#sec-threads)).
 - **Return the exact minimum unless a cutoff permits an early exit**: the limits rise one divisor at a time, so that the first witness is a lightest one, and an early exit returns the weight of a known witness, an upper bound.

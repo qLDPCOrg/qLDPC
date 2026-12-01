@@ -350,10 +350,10 @@ class _MatrixKey:
 class _CosetTuning(NamedTuple):
     """The fields of the tuning that the setup of a BZ coset search reads, which key its cache.
 
-    A cache that outlives a search is keyed by the values that it depends on
-    (``README.md#sec-tuning``).  The search builds its other families, its tails, and its completion
-    tables after the cache stores it, so the fields that configure them key the cache too
-    (``brouwer_zimmermann_code.md#sec-heuristics``).
+    A cache that outlives a search is keyed by the fields on which its entries depend
+    (``docs/source/contributing/standards/code.rst#code-organization``).  The search builds its
+    other families, its tails, and its completion tables after the cache stores it, so the fields
+    that configure them key the cache too (``brouwer_zimmermann_code.md#sec-heuristics``).
     """
 
     disjoint_random_column_orders: int
