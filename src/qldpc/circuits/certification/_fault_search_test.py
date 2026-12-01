@@ -1140,6 +1140,8 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
     assert thread_counts == [1, 3, 3]
     assert iterator_thread_counts and set(iterator_thread_counts) == {3}
     assert one.certified and one == three == default
+
+    # With QLDPC_NUM_THREADS, a certification lists faults on that many threads.
     monkeypatch.setattr(_num_threads, "NUM_THREADS", 2)
     distance_conftest.run_on_a_thread(lambda: certify(None), timeout=_COMPILE_TIMEOUT)
     assert thread_counts[3:] == [2]

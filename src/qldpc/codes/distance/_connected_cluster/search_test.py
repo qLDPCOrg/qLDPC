@@ -1992,14 +1992,12 @@ def test_a_distance_search_scans_on_the_default_number_of_threads(
     tune(search_chunk_exponent=0)
     calls = record_thread_counts(monkeypatch)
     sectors = get_sectors(codes.ToricCode(4))
-    monkeypatch.setattr(_num_threads, "NUM_THREADS", None)
     monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", 3)
-    assert cs.get_distance_connected_cluster(sectors, cutoff=0) == 4
-    assert calls and set(calls) == {3}
-    calls.clear()
-    monkeypatch.setattr(_num_threads, "NUM_THREADS", 2)
-    assert cs.get_distance_connected_cluster(sectors, cutoff=0) == 4
-    assert calls and set(calls) == {2}
+    for qldpc_num_threads, expected_threads in [(None, 3), (2, 2)]:
+        calls.clear()
+        monkeypatch.setattr(_num_threads, "NUM_THREADS", qldpc_num_threads)
+        assert cs.get_distance_connected_cluster(sectors, cutoff=0) == 4
+        assert calls and set(calls) == {expected_threads}
 
 
 def test_the_frontier_deepens_to_about_a_chunk_of_states_for_each_item(

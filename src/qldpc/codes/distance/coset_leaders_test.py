@@ -818,17 +818,15 @@ def test_searches_take_their_number_of_threads_when_they_are_built(
     split_work = [work for _, _, work in calls]
     assert split_work[0] < split_work[1]
     assert split_work[2] == _threads.NO_WORK_LIMIT
-    monkeypatch.setattr(_threads._num_threads, "NUM_THREADS", None)
+
+    # Under a tuning that sets no number of threads, a search takes the default number.
     monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", 4)
-    with use_tuning(num_threads=None):
-        search = CosetLeaderSearch(matrix)
-    search.find_first_not_within_max_weight(batch, len(matrix))
-    assert calls[3][:2] == ("find_first_not_within_max_weight", 4)
-    monkeypatch.setattr(_threads._num_threads, "NUM_THREADS", 2)
-    with use_tuning(num_threads=None):
-        search = CosetLeaderSearch(matrix)
-    search.find_first_not_within_max_weight(batch, len(matrix))
-    assert calls[4][:2] == ("find_first_not_within_max_weight", 2)
+    for qldpc_num_threads, expected_threads in [(None, 4), (2, 2)]:
+        monkeypatch.setattr(_threads._num_threads, "NUM_THREADS", qldpc_num_threads)
+        with use_tuning(num_threads=None):
+            search = CosetLeaderSearch(matrix)
+        search.find_first_not_within_max_weight(batch, len(matrix))
+        assert calls[-1][:2] == ("find_first_not_within_max_weight", expected_threads)
 
 
 def test_both_passes_of_css_states_take_the_threads_of_the_search(
