@@ -14,7 +14,7 @@ Four guides explain the code:
 To find the code that a section of a guide explains, grep for the section's label, such as `sec-coset-leader-search`.
 
 <a name="sec-grid"></a>
-## The grid
+## Which methods each problem takes, and how they run
 
 The package solves a few problems, each by several methods, on one thread or several.
 The `method` argument of its functions and classes names the method.
