@@ -91,8 +91,8 @@ def get_light_pair_sums(
     A sum of rows ``i < j`` is light if it is not zero and no heavier than the heavier of the two,
     as ``get_row_weights`` weighs them (``connected_cluster.md#sec-pruning``).  The distinct light
     sums that differ from every row are taken lightest first, with ties in the order of their pairs,
-    until the next would make their total weight exceed that of the rows, so that a state of a
-    search that adds them to its checks examines at most about twice as many entries of checks.
+    until the next would make their total weight exceed that of the rows, so that the checks of a
+    search that adds them have at most twice as many entries in all.
 
     Returns:
         The sums, and the pair ``(i, j)`` of rows of each.
@@ -321,7 +321,8 @@ def _take_lighter_rows(
     the positions of the bits of its columns in a random order.  It sorts the current rows and the
     rows of the reduction lighter than the heaviest current row stably by weight, the current rows
     first, and keeps each that is independent of those before it, so a round that does not lower
-    the total weight keeps the current rows.
+    the total weight keeps the current rows, since bases of equal weight can make a search visit
+    very different numbers of states.
 
     Returns:
         The rows that the round keeps, and their weights.
