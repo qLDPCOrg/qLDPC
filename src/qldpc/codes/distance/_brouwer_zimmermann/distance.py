@@ -52,9 +52,9 @@ The search of a sector gets automorphisms, and builds their family, at most once
 (``brouwer_zimmermann.md#sec-automorphism-gate``):
 
 - Before matroid partitioning, if partitioning may try some coverage, passes its gate, and some
-  partitioned family could do less work, since a switch would discard the partitioned family.
-  Partitioning is then skipped if the automorphism family would do no more work than any
-  partitioned family could, and the search considers switching at the end of setup.
+  partitioned family could do less work.  A switch would discard the partitioned family, so
+  partitioning is then skipped if the automorphism family would do no more work than any partitioned
+  family could.  Either way, the search considers switching at the end of setup.
 - Otherwise, before the first layer whose work reaches ``automorphism_minimum_layer_work``.
 
 To consider switching, a search weighs the rows of the family's one set, which may lower ``U``.  It
@@ -742,7 +742,8 @@ def _prepare_sector_search(
 
     # Overlapping sets, and then matroid partitioning, may each replace the family if they predict
     # less work (``brouwer_zimmermann_code.md#sec-heuristics``).  Partitioning yields to an
-    # automorphism family that would do no more work than any partitioned family could.
+    # automorphism family that would do no more work than any partitioned family could (see the
+    # module docstring).
     for get_replacement in (
         lambda family, best: basis_families.get_overlapping_family(
             basis,

@@ -288,7 +288,7 @@ It therefore maps eligible words to eligible words of the same weight, and an in
 qLDPC supplies only permutation automorphisms of a code, which permute bits or qubits and apply no single-qubit gates.
 For a Pauli problem, it applies the same permutation of the qubits to each of the three parts `x`, `z`, and `x+z` of `T` in [Pauli weight as Hamming weight](#sec-pauli-weight).
 A wrong generator would make the certificate unsound, so a search first checks that each generator maps `V` and `S` onto themselves, and raises an error if one does not.
-For a Pauli problem, `T` commutes with the lifted permutation, so verifying the lifted permutation checks the original one.
+For a Pauli problem, `T` commutes with the lifted permutation, so verifying it checks the original one.
 For a group `Γ` of automorphisms, the images `g(I)` for `g ∈ Γ` form an **automorphism family**.
 
 Suppose that a search has examined or skipped every word `v` with `wt(v|_I) ≤ t`, as searching `G_I` through weight `t` does.
@@ -325,11 +325,15 @@ Finding automorphisms, verifying them, and building their family can cost more t
 So a distance search:
 
 - starts with the families of [Search bases and rank-deficient blocks](#sec-search-bases) and [Overlapping search bases](#sec-overlapping-bases);
-- asks for automorphisms at most once for each sector: before matroid partitioning, if it would partition, since a switch would discard the partitioned family, and otherwise before its first costly layer;
-- switches to the automorphism family only if its estimated work is less than the work that the current family has left.
+- asks for automorphisms at most once for each sector:
+  - before matroid partitioning, if the search would partition, so that it can skip partitioning when the automorphism family would do no more work, since a switch would discard the partitioned family;
+  - otherwise, before its first costly layer;
+- weighs the rows of `G_I`, layer one of the automorphism family, which may lower `U`, and switches to that family only if its estimated work is less than the work that the current family has left; after a switch, it scans `G_I` from layer two.
 
 A switch keeps the answer exact.
-An eligible word lighter than `U` is unexamined by both families, so both of their bounds hold for it, and the search keeps the larger; the witnesses that the first family found still count in `U`.
+The search has weighed the rows of `G_I`, so the certificate of the automorphism family holds from layer one.
+An eligible word lighter than `U` is unexamined by both families, so both of their bounds hold for it, and the search keeps the larger.
+The witnesses that the first family found still count in `U`.
 [_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) gives the steps of this decision, which on threads keeps the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements).
 
 <a name="sec-automorphism-sources"></a>

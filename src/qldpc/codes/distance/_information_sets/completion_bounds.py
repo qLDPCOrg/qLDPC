@@ -160,10 +160,11 @@ def predict_completion_cost(
     exist already, so that the prediction leaves out their build.  Costs are in scans of one support
     of a distance search without tables, and the coefficients are rough ones of ``tuning``:
 
-    - In a layer of ``w`` rows of a basis of ``r`` rows, the model predicts
-      ``k (1 - q) binom(r, w - 1) + binom(r, w - 2)`` lookups, for the multiplier
-      ``k = tuning.completion_bound_kept_first_row_ratio`` and the predicted share ``q`` of supports
-      that the tables skip.
+    - In a layer of ``w`` rows of a basis of ``r`` rows, the tables skip a predicted share ``q`` of
+      the ``binom(r, w)`` supports, and the scan still costs one for each support that they do not
+      skip.
+    - The model predicts ``k (1 - q) binom(r, w - 1) + binom(r, w - 2)`` lookups, for the multiplier
+      ``k = tuning.completion_bound_kept_first_row_ratio``.
     - A lookup costs ``tuning.completion_bound_lookup_block_cost`` for each block of the tables, and
       ``tuning.completion_bound_lookup_block_cost_per_mib`` more for each block and each MiB of
       tables, since larger tables miss the caches more often.
@@ -171,8 +172,9 @@ def predict_completion_cost(
       ``tuning.completion_bound_build_step_cost`` for each step that ``_estimate_build_cost``
       counts.
 
-    A count scans full rows and labels, which cost more than the supports of a distance search, so
-    the model is conservative for it.
+    The prediction is the sum of these costs, divided by the number of supports of the layer.  A
+    count scans full rows and labels, which cost more than the supports of a distance search, so the
+    model is conservative for it.
 
     Returns:
         The predicted cost of the layer with tables, as a share of its cost without them, and the

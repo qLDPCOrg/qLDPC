@@ -354,7 +354,7 @@ class _CosetTuning(NamedTuple):
     standard requires (``docs/source/contributing/standards/code.rst``,
     "Code style and organization").  The search builds its other families, its tails, and its
     completion tables after the cache stores it, so the fields that configure them key the cache too
-    (``brouwer_zimmermann_code.md#sec-heuristics``).
+    (see ``coset_routes.CosetRoutes``, whose arguments include these fields).
     """
 
     disjoint_random_column_orders: int

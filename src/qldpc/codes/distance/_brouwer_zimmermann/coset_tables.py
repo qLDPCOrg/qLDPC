@@ -38,7 +38,7 @@ class CosetSearchTables(NamedTuple):
         inverse: Row ``j`` is the packed embedded word of a word whose syndrome has only bit ``j``
             set.
         generators: For each set, or search basis, of a basis family of the code, its packed rows as
-            embedded words (``brouwer_zimmermann_code.md#sec-heuristics``).  The last set of a
+            embedded words (``brouwer_zimmermann_code.md#sec-coset-searches``).  The last set of a
             disjoint family may be partial.
         pivots: The pivot columns of each set, padded with -1 beyond its rank.
         planning: The planning buffer of the search with this family (see ``_get_planning``).

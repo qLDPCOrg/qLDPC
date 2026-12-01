@@ -7,7 +7,8 @@ and counts build families in stages, with their own exits between them: ``get_di
 ``prune_family``, ``get_overlapping_family``, and ``get_partitioned_family``.  Stages two to four
 aim at a target ``upper_bound``: the best weight ``U`` of a distance search, or ``t + 1`` for a
 count of the words of weight ``t``.  ``brouwer_zimmermann_code.md#sec-heuristics`` says what each
-stage decides and why it changes only work, and the docstrings below give the rules of the stages.
+stage decides and why none can make a certificate unsound or change a distance or a count, and the
+docstrings below give the rules of the stages.
 
 In the functions here, ``num_columns`` counts the nonzero columns of a basis, the coordinates ``N``
 of ``brouwer_zimmermann.md#sec-bounds-and-certificates``.  In the shape of ``BasisFamily``, it
@@ -183,7 +184,7 @@ def get_overlapping_family(
     with ties in random order, and adds the set if it is new.  The construction makes up to
     ``attempts_per_set`` attempts for each set that it may add, repeated sets included, and keeps
     the family of least work that it builds.  It stops early at ``max_sets`` sets, or once its best
-    family does no more work than any family of ``max_sets`` full sets could.
+    family does no more work than any family of at most ``max_sets`` full sets could.
     """
     max_sets, _, attempts_per_set, binomials, rng = policy
     dimension = basis.shape[0]
@@ -512,8 +513,8 @@ def _get_full_set_limit(dimension: int) -> int:
     """The most full sets that a packing of ``dimension`` rows keeps.
 
     The layers of one full set already reach every nonzero combination of rows, so a layer of more
-    sets would examine more candidates than there are words.  The limit also keeps the memory of a
-    packing from growing with the square of the number of columns.
+    than ``2**dimension - 1`` sets would examine more candidates than there are nonzero words.  The
+    limit also keeps the memory of a packing from growing with the square of the number of columns.
     """
     return (1 << dimension) - 1
 
@@ -624,11 +625,11 @@ class _PartitionPlan(NamedTuple):
         num_columns: The number ``N`` of nonzero columns of the basis.
         coverages: The coverages that partitioning may try, possibly none.
         max_sets: The largest number of information sets in a family of coverage two or more.
-        unit: The sum of ``b**2 * r**2 * N`` over the coverages ``b``, to which the cost of trying
-            every coverage is roughly proportional, and which, for coverages from two, grows
-            roughly with the cube of ``max_sets``.  The gate multiplies it by
-            ``partition_work_ratio`` (``brouwer_zimmermann_code.md#sec-heuristics``), and charges
-            all of it, though partitioning may skip some coverages.
+        unit: The sum of ``b**2 * r**2 * N`` over the coverages ``b``.  The cost of trying every
+            coverage is roughly proportional to it, and for coverages from two it grows roughly with
+            the cube of ``max_sets``.  The gate multiplies it by ``partition_work_ratio``
+            (``brouwer_zimmermann_code.md#sec-heuristics``), and charges all of it, though
+            partitioning may skip some coverages.
     """
 
     dimension: int
@@ -718,10 +719,11 @@ def _has_pruned_disjoint_rank_bound(
     set of rank ``N - f*r``, if that is positive.  It is pruned as ``prune_family`` prunes a family.
     If the family is disjoint and has these ranks, so does every pruned maximum disjoint family:
 
-    - By counting pivots, a disjoint family has at most ``f`` information sets, and with ``f`` of
-      them a partial set of rank at most ``N - f*r``.  A maximum disjoint family has at least as
-      many information sets as the given family, ``f``, and a partial set of at least the rank of
-      any of the given family's, since matroid partitioning maximizes both (see
+    - By counting pivots, and by the limit of a packing, which ``_get_maximum_disjoint_sets`` also
+      keeps, a disjoint family here has at most ``f`` information sets, and with ``f`` of them a
+      partial set of rank at most ``N - f*r``.  A maximum disjoint family has as many information
+      sets as the given family, ``f``, and a partial set at least as large in rank as any partial
+      set of the given family, since matroid partitioning maximizes both (see
       ``matroid_partition.get_information_sets_with_coverage``).
     - Pruning drops a partial set of lower rank if it drops one of rank ``N - f*r``, since the lower
       rank gives a larger deficiency, and full sets that certify ``upper_bound`` by one layer also

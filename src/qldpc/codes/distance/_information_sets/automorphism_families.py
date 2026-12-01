@@ -4,11 +4,12 @@
 
 A BZ search can scan the search basis of one information set ``I`` and certify with all of the
 images of ``I`` under a group ``Γ`` of automorphisms.  ``brouwer_zimmermann.md#sec-automorphisms``
-derives the certificate, and says why the choice of ``I`` matters.  ``_balance_orbit_shares`` gives
-the choice.  The connected-cluster search also uses ``verify_automorphisms`` and ``get_orbits``, and
-ranks its variables by the orbit numbers of ``get_orbits``
-(``connected_cluster.md#sec-symmetries``).  Here ``num_columns`` counts every column of a basis,
-all-zero ones too, as ``N_stored`` of ``brouwer_zimmermann.md#sec-packed-enumeration`` does.
+derives the certificate, and says why the choice of ``I`` matters.  ``get_automorphism_family`` and
+``_balance_orbit_shares`` give the choice.  The connected-cluster search also uses
+``verify_automorphisms`` and ``get_orbits``, and ranks its variables by the orbit numbers of
+``get_orbits`` (``connected_cluster.md#sec-symmetries``).  Here ``num_columns`` counts every column
+of a basis, all-zero ones too, as ``N_stored`` of ``brouwer_zimmermann.md#sec-packed-enumeration``
+does.
 """
 
 from __future__ import annotations

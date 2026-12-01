@@ -74,8 +74,8 @@ The search of Pauli errors by CSS weight has no routes by tails, since the CSS w
 ### Work estimates
 
 Searches count their work in **candidate/set evaluations**: examinations of one candidate ([Systematic bases and information sets](brouwer_zimmermann.md#sec-information-sets)) in one search basis.
-To choose between families of search bases, and to decide whether costly steps pay ([Heuristics and cost models](#sec-heuristics)), a search estimates its work in this unit.
-If `(t*, j*)` is the first step after which the certificate of a family of `m` search bases, rounded as in [Rounding the certificate to a proven weight multiple](brouwer_zimmermann.md#sec-weight-multiples), reaches `U`, the estimate is
+To choose between families of search bases, and to decide whether optional stages, such as building a family or asking for automorphisms, pay ([Heuristics and cost models](#sec-heuristics)), a search estimates its work in this unit.
+If `(t*, j*)` is the first step ([The stopping certificate](brouwer_zimmermann.md#sec-stopping-certificate)) after which the certificate of a family of `m` search bases, rounded as in [Rounding the certificate to a proven weight multiple](brouwer_zimmermann.md#sec-weight-multiples), reaches `U`, the estimate is
 
 $$
 W = m\sum_{w=1}^{t_* - 1} \binom{r}{w} + j_* \binom{r}{t_*}.
@@ -88,14 +88,15 @@ Here `r` is the dimension of `V`, the number of rows of each search basis, and `
   If the coset has no word within `ω`, the query examines or skips exactly that many words besides the word of its syndrome ([Coset searches](#sec-coset-searches)), and otherwise at most that many.
 
 An estimate is pessimistic, since it assumes that no lighter witness turns up, and it is not a runtime guarantee, since runtime also depends on building the bases and on the width of packed words.
-[_information_sets/certificates.py](_information_sets/certificates.py) computes these estimates from its plans of steps.
+These estimates come from the plans of steps of [_information_sets/certificates.py](_information_sets/certificates.py), which `estimate_automorphism_family_work` in [_information_sets/automorphism_families.py](_information_sets/automorphism_families.py) uses for an automorphism family.
 A distance search on threads computes its estimates from `U` after whole layers, never from the measured counts of a layer split across threads ([Behavior spanning files](#sec-cross-file-behavior)).
 This keeps the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](#sec-requirements).
 
 <a name="sec-heuristics"></a>
 ### Heuristics and cost models
 
-Every family gets the certificate of its own verified ranks and maximum coverage, or, for an automorphism family, of its verified automorphisms, so the heuristics below change how much work a search does, not whether its certificate holds; with a cutoff above one, they can change which witness at or below the cutoff it returns ([Behavior spanning files](#sec-cross-file-behavior)).
+Every family gets the certificate of its own verified ranks and maximum coverage, or, for an automorphism family, of its verified automorphisms, so the heuristics below change how much work a search does, not whether its certificate holds.
+With a cutoff above one, they can change which witness at or below the cutoff a search returns ([Behavior spanning files](#sec-cross-file-behavior)), and a route of a coset search can change which word and bound a query returns (below).
 Searches read the heuristics' fields as the module docstring of [_tuning.py](_tuning.py) says.
 A heuristic must also keep the requirements on threads of [Correctness requirements](#sec-requirements), such as "Decide only from what a layer leaves the same on any number of threads".
 
@@ -117,7 +118,7 @@ The heuristics decide the following, and the docstrings of the modules named giv
 - **The routes of coset searches** ([_brouwer_zimmermann/coset_routes.py](_brouwer_zimmermann/coset_routes.py)) choose a route for each maximum weight of a coset search ([Coset searches](#sec-coset-searches)): a family of search bases, and whether the queries weigh words by their tails and skip completions by completion tables.
   Queries predicted to examine few words with the disjoint family take that family.
   Other queries may take a maximum disjoint family, which matroid partitioning finds, or an overlapping one.
-  Only queries predicted to examine many words repay tails and tables.
+  In a search by Hamming weight, queries predicted to examine many words also weigh words by their tails and skip completions by tables, which only they repay.
   A route cannot change whether a coset has a word within the maximum weight, or the minimum weight of a coset up to it.
   But it can change which word and which lower bound a query returns, within the contract of `MinWeightBound` ([Families for coset searches](brouwer_zimmermann.md#sec-coset-families) and [Coset searches](brouwer_zimmermann.md#sec-completion-cosets)).
   So a route depends only on the code, the maximum weight, and the tuning, as "Keep coset queries reproducible" of [Correctness requirements](#sec-requirements) requires.
@@ -246,7 +247,7 @@ A change may use other representations, certificates, and search strategies, but
 - **Keep coset queries reproducible.**
   The family and tables that answer a query must depend only on the code, the maximum weight, and the tuning, not on earlier queries, since the certifier's counterexamples report a query's word and bound.
   A query therefore uses tables only on the search bases that its own route asks for.
-  The record of tails that it reads may also hold tables of other search bases ([Coset searches](#sec-coset-searches) and [Heuristics and cost models](#sec-heuristics)).
+  The record of tails that it reads may also hold tables of other search bases ([Coset searches](#sec-coset-searches), and step 4 of the module docstring of [_brouwer_zimmermann/coset_routes.py](_brouwer_zimmermann/coset_routes.py)).
   - Since the batch loops of coset searches run without the global interpreter lock, every call of one, on any number of threads, writes only buffers that no other running call uses ([Coset searches](#sec-coset-searches)).
     A call writes only buffers that its own worker owns, and its own rows of an output that the calls of a batch share; the docstrings of the loops in [_brouwer_zimmermann/coset.py](_brouwer_zimmermann/coset.py) say which buffers each writes.
     A copy of the planning buffer that a worker owns starts from the first step, and no call writes the shared planning buffer.

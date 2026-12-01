@@ -289,9 +289,9 @@ class _StepTables:
 
     A step may skip completions if its layer has at least two rows, and the block of its set of
     ``basis_family`` is an information set.  It skips the supports whose words all weigh at least
-    ``upper_bound``, the target weight plus one.  ``tuning`` chooses the tables of each step
-    (``brouwer_zimmermann.md#sec-completion-gate``), and ``select`` keeps those of the sets that the
-    count has used within ``tuning.completion_bound_max_table_bytes``.  For brute force,
+    ``upper_bound``, the target weight plus one.  ``select`` chooses the tables of each step by
+    ``tuning`` (``brouwer_zimmermann.md#sec-completion-gate``), and keeps those of the sets that the
+    count has used, within ``tuning.completion_bound_max_table_bytes``.  For brute force,
     ``basis_family`` is None, and no step skips.
     """
 
