@@ -1,22 +1,16 @@
 # Brouwer-Zimmermann distance search in qLDPC: the source code and its requirements
 
-This file holds the parts of the guide to the Brouwer-Zimmermann (BZ) search on the source code and the correctness requirements; [brouwer_zimmermann.md](brouwer_zimmermann.md) holds the rest, which explains the algorithm and its extensions, and the references.
-Like code comments, this file calls a search basis a **set** for short.
+<a name="sec-scope"></a>
+## Purpose and scope
 
-<a name="sec-source-code"></a>
-## Guide to the source code
-
-[README.md](README.md) says which modules to start from for common kinds of change, in "[Where to start](README.md#sec-layout)", and in which levels the modules import each other, in "[How the modules depend on each other](README.md#sec-layers)".
-The docstrings of the modules and of their functions say which code does what, and cite the sections of this guide that explain it.
-A flow that spans modules is described in the docstring of the module that coordinates it.
-For example, [_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) says how a BZ distance search prepares, exits, and advances by layers.
-
-The thresholds, limits, and coefficients of the heuristics are fields of `SearchTuning` in [_tuning.py](_tuning.py): [Heuristics and cost models](#sec-heuristics) says what those of BZ searches decide, and why none changes a distance, a count, or whether a coset has a word within a maximum weight.
+This guide explains how qLDPC runs its Brouwer-Zimmermann searches, estimates their work, and decides by heuristics how much of it to do, and why none of this changes an answer.
+It states what a change to that code must keep for the answers to stay exact, and is for contributors about to make such a change.
+It takes the bounds of the algorithm as given, and leaves out the step-by-step procedures of the heuristics.
 
 <a name="sec-coset-searches"></a>
-### Coset searches
+## Coset searches
 
-`CosetLeaderSearch` of [coset_leaders.py](coset_leaders.py) applies BZ to cosets `u + V`, unless it is built with `method="connected_cluster"`.
+`CosetLeaderSearch` of [coset_leaders.py](coset_leaders.py) applies the Brouwer-Zimmermann (BZ) search to cosets `u + V`, unless it is built with `method="connected_cluster"`.
 A query of `CosetLeaderSearch`, whether the coset of a syndrome has a word within a maximum weight, runs one or two **coset searches**.
 They are a search of Pauli errors or, for the CSS weight `max(|x|, |z|)` on a CSS state, searches of the X and Z parts of the errors, each in a coset of a classical code ([problems.md](problems.md#sec-coset-leader-search)).
 
@@ -71,7 +65,7 @@ It rebuilds its lightest word once, with the full rows, from the word's search b
 The search of Pauli errors by CSS weight has no routes by tails, since the CSS weight of a word depends on which of its deleted pivot columns lie in the X part.
 
 <a name="sec-work-estimates"></a>
-### Work estimates
+## Work estimates
 
 Searches count their work in **candidate/set evaluations**: examinations of one candidate ([Systematic bases and information sets](brouwer_zimmermann.md#sec-information-sets)) in one search basis.
 To choose between families of search bases, and to decide whether optional steps, such as building a family or asking for automorphisms, pay ([Heuristics and cost models](#sec-heuristics)), a search estimates its work in this unit.
@@ -93,7 +87,7 @@ A distance search on threads computes its estimates from `U` after whole layers,
 This keeps the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](#sec-requirements).
 
 <a name="sec-heuristics"></a>
-### Heuristics and cost models
+## Heuristics and cost models
 
 Every family gets the certificate of its own verified ranks and maximum coverage, or, for an automorphism family, of its verified automorphisms, so the heuristics below change how much work a search does, not whether its certificate holds.
 With a cutoff above one, they can change which witness at or below the cutoff a search returns ([Behavior spanning files](#sec-cross-file-behavior)).
@@ -133,7 +127,7 @@ Two decisions rest on weak estimates, and are the known weak spots of the heuris
 - The cost model of completion tables decides near break-even from rough coefficients, so its decisions there can go either way.
 
 <a name="sec-cross-file-behavior"></a>
-### Behavior spanning files
+## Behavior spanning files
 
 - **Cutoff.**
   The docstring of `get_distance_from_generators` in [distances.py](distances.py) states the contracts of `cutoff` and of its early exit, which the other distance functions share.
