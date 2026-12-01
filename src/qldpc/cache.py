@@ -3,7 +3,7 @@
 """Persistent disk caching for the results of expensive computations.
 
 By default, caches live in qLDPC's user cache directory, the ``qldpc`` directory in
-``platformdirs.user_cache_dir()``.  ``help(qldpc)`` says where qLDPC caches its compiled code.
+``platformdirs.user_cache_dir()``.  For where qLDPC caches its compiled code, see ``help(qldpc)``.
 """
 
 from __future__ import annotations

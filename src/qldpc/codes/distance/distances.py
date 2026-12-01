@@ -83,8 +83,8 @@ If ``"auto"`` is slow:
   ``"brouwer_zimmermann"`` to such a search.
 
 Searches of coset leaders take a :data:`~qldpc.codes.distance.CosetMethod`, and counts of logical
-operators a :data:`~qldpc.codes.distance.LogicalCountMethod`.  ``help(qldpc)`` says how many
-threads costly searches use.
+operators a :data:`~qldpc.codes.distance.LogicalCountMethod`.  Costly searches run on several
+threads (see ``help(qldpc)``).
 """
 
 

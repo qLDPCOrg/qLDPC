@@ -89,9 +89,8 @@ class CosetLeaderSearch:
     :meth:`find_first_not_within_max_weight` and :meth:`get_min_weights` move the rest of a costly
     batch to several threads.  The calling thread starts a batch alone, and a batch of cheap queries
     stays there.  The search fixes its number of threads when it is built.  The results of the
-    queries do not depend on the number of threads.  ``help(qldpc)`` says how many threads a search
-    uses by default, and how to change that number.  Programs that run queries in several processes
-    or threads at once should set it to 1.
+    queries do not depend on the number of threads (see ``help(qldpc)``).  Programs that run queries
+    in several processes or threads at once should set ``QLDPC_NUM_THREADS`` to 1.
 
     The Brouwer-Zimmermann method caches its searches for recently used stabilizers, so that
     another ``CosetLeaderSearch`` for the same stabilizers, measure of weight, and tuning of

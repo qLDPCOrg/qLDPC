@@ -13,9 +13,9 @@ matrices, and a single vector is one row.  A Pauli string on ``n`` qubits is a r
 ``LogicalCountMethod`` in counts.  Each type lists only the methods of its problem, and its
 ``"auto"`` chooses one of them.
 
-Costly searches run on several threads, and ``help(qldpc)`` says how many and how to change that.
-Compiled code is cached on disk, as ``help(qldpc)`` says.  Programs that count the logical
-operators of very many similar codes can call ``compile_search_setup`` first.
+Costly searches run on several threads, and their compiled code is cached on disk (see
+``help(qldpc)``).  Programs that count the logical operators of very many similar codes can call
+``compile_search_setup`` first.
 
 Contributors: see README.md in this package's directory, which maps its modules.
 """
