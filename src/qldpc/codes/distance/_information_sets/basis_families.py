@@ -7,8 +7,9 @@ and counts build families in stages, with their own exits between them: ``get_di
 ``prune_family``, ``get_overlapping_family``, and ``get_partitioned_family``.  Stages two to four
 aim at a target ``upper_bound``: the best weight ``U`` of a distance search, or ``t + 1`` for a
 count of the words of weight ``t``.  ``brouwer_zimmermann_code.md#sec-heuristics`` says what each
-stage decides and why none can make a certificate unsound or change a distance or a count, and the
-docstrings below give the rules of the stages.
+stage decides and why none can make a certificate unsound, and so none can change an exact distance
+or a count, though with a cutoff above one a stage can change which witness at or below the cutoff a
+search returns.  The docstrings below give the rules of the stages.
 
 In the functions here, ``num_columns`` counts the nonzero columns of a basis, the coordinates ``N``
 of ``brouwer_zimmermann.md#sec-bounds-and-certificates``.  In the shape of ``BasisFamily``, it
@@ -719,11 +720,11 @@ def _has_pruned_disjoint_rank_bound(
     set of rank ``N - f*r``, if that is positive.  It is pruned as ``prune_family`` prunes a family.
     If the family is disjoint and has these ranks, so does every pruned maximum disjoint family:
 
-    - By counting pivots, and by the limit of a packing, which ``_get_maximum_disjoint_sets`` also
-      keeps, a disjoint family here has at most ``f`` information sets, and with ``f`` of them a
-      partial set of rank at most ``N - f*r``.  A maximum disjoint family has as many information
-      sets as the given family, ``f``, and a partial set at least as large in rank as any partial
-      set of the given family, since matroid partitioning maximizes both (see
+    - By counting pivots, and by the limit of a packing, which ``_get_maximum_disjoint_sets`` keeps,
+      a maximum disjoint family has at most ``f`` information sets, and with ``f`` of them a partial
+      set of rank at most ``N - f*r``.  It has as many information sets as the given family, ``f``,
+      and a partial set at least as large in rank as any partial set of the given family, since
+      matroid partitioning maximizes both (see
       ``matroid_partition.get_information_sets_with_coverage``).
     - Pruning drops a partial set of lower rank if it drops one of rank ``N - f*r``, since the lower
       rank gives a larger deficiency, and full sets that certify ``upper_bound`` by one layer also

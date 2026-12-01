@@ -54,7 +54,8 @@ The search of a sector gets automorphisms, and builds their family, at most once
 - Before matroid partitioning, if partitioning may try some coverage, passes its gate, and some
   partitioned family could do less work.  A switch would discard the partitioned family, so
   partitioning is then skipped if the automorphism family would do no more work than any partitioned
-  family could.  Either way, the search considers switching at the end of setup.
+  family could.  Whether or not partitioning is skipped, a search that got an automorphism family
+  considers switching at the end of setup, unless setup has returned before then.
 - Otherwise, before the first layer whose work reaches ``automorphism_minimum_layer_work``.
 
 To consider switching, a search weighs the rows of the family's one set, which may lower ``U``.  It

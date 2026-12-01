@@ -326,12 +326,12 @@ So a distance search:
 
 - starts with the families of [Search bases and rank-deficient blocks](#sec-search-bases) and [Overlapping search bases](#sec-overlapping-bases);
 - asks for automorphisms at most once for each sector:
-  - before matroid partitioning, if the search would partition, so that it can skip partitioning when the automorphism family would do no more work, since a switch would discard the partitioned family;
+  - before matroid partitioning, if the search would partition: a switch would discard the partitioned family, so the search skips partitioning if the automorphism family would do no more work than any partitioned family could;
   - otherwise, before its first costly layer;
 - weighs the rows of `G_I`, layer one of the automorphism family, which may lower `U`, and switches to that family only if its estimated work is less than the work that the current family has left; after a switch, it scans `G_I` from layer two.
 
 A switch keeps the answer exact.
-The search has weighed the rows of `G_I`, so the certificate of the automorphism family holds from layer one.
+The search has weighed the rows of `G_I`, the words with a single one on `I`, so the certificate `L(1)` of the automorphism family holds, and scanning from layer two raises it.
 An eligible word lighter than `U` is unexamined by both families, so both of their bounds hold for it, and the search keeps the larger.
 The witnesses that the first family found still count in `U`.
 [_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) gives the steps of this decision, which on threads keeps the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements).
