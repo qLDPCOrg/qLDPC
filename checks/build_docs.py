@@ -32,7 +32,7 @@ def ensure_sphinx_on_path() -> None:
 
 
 def ensure_pandoc_on_path() -> None:
-    """Put the pandoc that pypandoc finds on PATH, if PATH has none.
+    """If PATH has no pandoc, add the directory of the one that pypandoc finds.
 
     nbsphinx finds pandoc only on PATH, but pypandoc also finds copies outside it, such as the one
     bundled by pypandoc-binary.
@@ -51,7 +51,7 @@ def ensure_pandoc_on_path() -> None:
 
 
 def validate_rendered_docstrings() -> int:
-    """Return 1 if the API pages are missing or show malformed docstrings.
+    """Return 1 if ``docs/build/html/autoapi`` has no API pages or one shows a malformed docstring.
 
     Sphinx renders some malformed docstrings without a warning, as when it renders a list or a note
     as a plain paragraph.  This prints each problem.
