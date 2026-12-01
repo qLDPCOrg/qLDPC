@@ -7,9 +7,9 @@ weight once: its family of information sets, and whether its queries weigh words
 skip completions by completion tables.  Every route answers within the contract of
 ``MinWeightBound``, and depends only on the code, the maximum weight, and the tuning.
 ``brouwer_zimmermann.md#sec-coset-families`` and ``brouwer_zimmermann.md#sec-completion-cosets`` say
-why every route answers correctly, ``brouwer_zimmermann_code.md#sec-heuristics`` why the choice of a
-route changes only work, and ``brouwer_zimmermann_code.md#sec-coset-searches`` how the routes keep
-tails and tables.
+why every route answers correctly, ``brouwer_zimmermann_code.md#sec-heuristics`` what the choice of
+a route decides, and ``brouwer_zimmermann_code.md#sec-coset-searches`` how the routes keep tails and
+tables.
 
 The predicted examinations of a query at a maximum weight ``ω`` with a family, without completion
 tables, are one more than the largest work at ``ω`` over the tables of the family's planning buffer.

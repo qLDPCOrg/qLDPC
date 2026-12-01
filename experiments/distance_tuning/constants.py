@@ -405,11 +405,11 @@ def get_automorphism_seconds(traces: dict[str, dict[str, Any]]) -> Constant:
 
     Each trace holds one search.  A search asks for automorphisms before partitioning if
     partitioning may try some coverage and passes its gate, and some partitioned family could do
-    less work (``brouwer_zimmermann.md#sec-automorphism-gate``).  It then finds, verifies, and
-    builds the family of its automorphisms, to compare that family's work (``competing_seconds``),
-    and considers switching to it at the end of setup.  Another search takes these steps when it
-    first considers switching.  So each search counts both its competing seconds and its first
-    consideration, and searches that consider no switch do not count.
+    less work (see the module docstring of ``_brouwer_zimmermann/distance.py``).  It then finds,
+    verifies, and builds the family of its automorphisms, to compare that family's work
+    (``competing_seconds``), and considers switching to it at the end of setup.  Another search
+    takes these steps when it first considers switching.  So each search counts both its competing
+    seconds and its first consideration, and searches that consider no switch do not count.
     """
     searches = []
     for trace in traces.values():

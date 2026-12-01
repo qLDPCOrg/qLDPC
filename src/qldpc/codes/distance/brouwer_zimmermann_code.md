@@ -11,7 +11,7 @@ The docstrings of the modules and of their functions say which code does what, a
 A flow that spans modules is described in the docstring of the module that coordinates it.
 For example, [_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) says how a BZ distance search prepares, exits, and advances by layers.
 
-The thresholds, limits, and coefficients of the heuristics are fields of `SearchTuning` in [_tuning.py](_tuning.py): [Heuristics and cost models](#sec-heuristics) says what those of BZ searches decide, and why they change only work.
+The thresholds, limits, and coefficients of the heuristics are fields of `SearchTuning` in [_tuning.py](_tuning.py): [Heuristics and cost models](#sec-heuristics) says what those of BZ searches decide, and why none changes a distance, a count, or whether a coset has a word within a maximum weight.
 
 <a name="sec-coset-searches"></a>
 ### Coset searches
@@ -59,7 +59,7 @@ Otherwise, and for every batch query, the query takes the **route** of its maxim
 A batch query takes the route once for the whole batch, and only then splits the batch across threads ([Behavior spanning files](#sec-cross-file-behavior)).
 For the CSS weight on a CSS state, `CosetLeaderSearch` gives the X parts and the Z parts of a batch to their own searches and routes.
 
-On a **route by tails** ([Heuristics and cost models](#sec-heuristics)), the queries weigh words by their tails ([Packed enumeration with pivot-column deletion](brouwer_zimmermann.md#sec-packed-enumeration)).
+On a **route by tails** ([_brouwer_zimmermann/coset_routes.py](_brouwer_zimmermann/coset_routes.py)), the queries weigh words by their tails ([Packed enumeration with pivot-column deletion](brouwer_zimmermann.md#sec-packed-enumeration)).
 They pass the family's **record of tails** to the compiled searches, which Numba compiles separately for searches with and without a record, so the choice costs nothing for each word.
 The record holds the rank of each search basis, the tails of its rows, and the tails of the offsets of the words with unit syndromes on it.
 Reducing a word to its offset is linear, so a query finds the tail of its offset by summing these tails for the set bits of its syndrome, without reading the pivots.
@@ -81,6 +81,8 @@ $$
 W = m\sum_{w=1}^{t_* - 1} \binom{r}{w} + j_* \binom{r}{t_*}.
 $$
 
+Here `r` is the dimension of `V`, the number of rows of each search basis, and `U` the weight of the best witness ([The idea: upper bounds and lower certificates](brouwer_zimmermann.md#sec-bounds-and-certificates)), or `t + 1` for a count of the words of weight `t`.
+
 - An automorphism family scans one search basis, and the certificate of all its images advances once per layer ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)), so its estimate is `W = sum_{w=1}^{t*} binom(r, w)`.
 - The estimate of a coset query at maximum weight `ω` sums from layer zero, the offset, to the first step whose bound exceeds `ω`, and, like the query, omits the rank-deficient bases that add nothing to that bound.
   If the coset has no word within `ω`, the query examines or skips exactly that many words besides the word of its syndrome ([Coset searches](#sec-coset-searches)), and otherwise at most that many.
@@ -93,7 +95,7 @@ This keeps the requirement "Decide only from what a layer leaves the same on any
 <a name="sec-heuristics"></a>
 ### Heuristics and cost models
 
-Every family gets the certificate of its own verified ranks and maximum coverage, so the heuristics below change how much work a search does, not whether its certificate holds; with a cutoff above one, they can change which witness at or below the cutoff it returns ([Behavior spanning files](#sec-cross-file-behavior)).
+Every family gets the certificate of its own verified ranks and maximum coverage, or, for an automorphism family, of its verified automorphisms, so the heuristics below change how much work a search does, not whether its certificate holds; with a cutoff above one, they can change which witness at or below the cutoff it returns ([Behavior spanning files](#sec-cross-file-behavior)).
 Searches read the heuristics' fields as the module docstring of [_tuning.py](_tuning.py) says.
 A heuristic must also keep the requirements on threads of [Correctness requirements](#sec-requirements), such as "Decide only from what a layer leaves the same on any number of threads".
 
@@ -112,14 +114,20 @@ The heuristics decide the following, and the docstrings of the modules named giv
   4. The partitioning stage finds families of bounded coverage by the matroid partitioning of Section 5.1 of Lisoněk and Trummer ([References](brouwer_zimmermann.md#sec-references)), in [_information_sets/matroid_partition.py](_information_sets/matroid_partition.py), once the search is costly enough to repay partitioning.
      It keeps the family of least work if that does less work, and skips the coverages at which no family could, which leaves its choice unchanged.
 - **Automorphism families** ([_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) and [_information_sets/automorphism_families.py](_information_sets/automorphism_families.py)): when a distance search switches to the images of one information set, and which set it scans, as [When a search uses an automorphism family](brouwer_zimmermann.md#sec-automorphism-gate) and [Choosing the scanned set](brouwer_zimmermann.md#sec-scanned-set) say.
-- **The routes of coset searches** ([_brouwer_zimmermann/coset_routes.py](_brouwer_zimmermann/coset_routes.py)) choose, for each maximum weight of a coset search ([Coset searches](#sec-coset-searches)), its family of search bases: the disjoint family, or, for queries predicted to examine many words, a maximum disjoint family, which matroid partitioning finds, or an overlapping one.
-  They also choose whether the queries weigh words by their tails and skip completions by completion tables, which only queries that examine many words repay.
-  A route depends only on the code, the maximum weight, and the tuning, as "Keep coset queries reproducible" of [Correctness requirements](#sec-requirements) requires.
+- **The routes of coset searches** ([_brouwer_zimmermann/coset_routes.py](_brouwer_zimmermann/coset_routes.py)) choose a route for each maximum weight of a coset search ([Coset searches](#sec-coset-searches)): a family of search bases, and whether the queries weigh words by their tails and skip completions by completion tables.
+  Queries predicted to examine few words with the disjoint family take that family.
+  Other queries may take a maximum disjoint family, which matroid partitioning finds, or an overlapping one.
+  Only queries predicted to examine many words repay tails and tables.
+  A route cannot change whether a coset has a word within the maximum weight, or the minimum weight of a coset up to it.
+  But it can change which word and which lower bound a query returns, within the contract of `MinWeightBound` ([Families for coset searches](brouwer_zimmermann.md#sec-coset-families) and [Coset searches](brouwer_zimmermann.md#sec-completion-cosets)).
+  So a route depends only on the code, the maximum weight, and the tuning, as "Keep coset queries reproducible" of [Correctness requirements](#sec-requirements) requires.
 - **Completion tables** ([_information_sets/completion_bounds.py](_information_sets/completion_bounds.py)): whether a distance search or count uses tables on a layer of a search basis, as [When a search uses the tables](brouwer_zimmermann.md#sec-completion-gate) says.
 
 Two decisions rest on weak estimates, and are the known weak spots of the heuristics:
 
-- The gate of the partitioning stage charges a cost for each unit of its formula that varies widely, even between codes of the same size, and the estimated work of a search can far exceed the work that it does, so a search can pay for partitioning and then need little work.
+- The gate of the partitioning stage charges `partition_work_ratio` evaluations for each unit of a rough formula for the cost of partitioning (`_PartitionPlan` in [_information_sets/basis_families.py](_information_sets/basis_families.py)).
+  The actual cost of a unit varies widely, even between codes of the same size.
+  The estimated work of a search can also far exceed the work that it does, so a search can pay for partitioning and then need little work.
 - The cost model of completion tables decides near break-even from rough coefficients, so its decisions there can go either way.
 
 <a name="sec-cross-file-behavior"></a>

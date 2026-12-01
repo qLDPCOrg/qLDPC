@@ -177,6 +177,13 @@ def get_overlapping_family(
     that follow their row operations, and is certified with its maximum coverage.  It has no sets if
     the construction does not run or finds no family that does less work (see
     ``_check_overlapping_family``).
+
+    The construction starts from the full sets of ``basis_family``.  Each attempt row reduces
+    ``basis`` on its nonzero columns, in order of how many sets so far pivot on them, fewest first,
+    with ties in random order, and adds the set if it is new.  The construction makes up to
+    ``attempts_per_set`` attempts for each set that it may add, repeated sets included, and keeps
+    the family of least work that it builds.  It stops early at ``max_sets`` sets, or once its best
+    family does no more work than any family of ``max_sets`` full sets could.
     """
     max_sets, _, attempts_per_set, binomials, rng = policy
     dimension = basis.shape[0]
@@ -395,7 +402,7 @@ def get_maximum_disjoint_family(
     ``basis_family`` is a disjoint family of the independent binary ``basis``, such as the greedy
     packing of ``get_disjoint_family``.  Matroid partitioning with coverage one finds the new
     family, which has no labels and at most as many information sets as a packing keeps (see
-    ``matroid_partition.get_information_sets_with_coverage``).
+    ``_get_maximum_disjoint_sets``).
 
     Returns:
         The new family, if its tuple of ranks is lexicographically larger than that of
@@ -618,7 +625,8 @@ class _PartitionPlan(NamedTuple):
         coverages: The coverages that partitioning may try, possibly none.
         max_sets: The largest number of information sets in a family of coverage two or more.
         unit: The sum of ``b**2 * r**2 * N`` over the coverages ``b``, to which the cost of trying
-            every coverage is roughly proportional.  The gate multiplies it by
+            every coverage is roughly proportional, and which, for coverages from two, grows
+            roughly with the cube of ``max_sets``.  The gate multiplies it by
             ``partition_work_ratio`` (``brouwer_zimmermann_code.md#sec-heuristics``), and charges
             all of it, though partitioning may skip some coverages.
     """

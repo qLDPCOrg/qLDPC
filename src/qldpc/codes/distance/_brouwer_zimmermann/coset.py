@@ -673,8 +673,8 @@ def _search_coset(
     may update the cached stopping steps of ``tables.planning``.  A word weighs its CSS weight if
     ``scale`` is zero, and otherwise the Hamming weight of its embedded word divided by ``scale``:
     two for the physical weight of a Pauli error, and one for an X or Z part.  ``tails`` is None, or
-    the record of tails of a route by tails (``brouwer_zimmermann_code.md#sec-heuristics``); with
-    tails, ``scale`` is one or two.
+    the record of tails of a route by tails (see ``coset_routes``); with tails, ``scale`` is one or
+    two.
 
     The search starts from the word of the syndrome, and visits layer zero of the sets that it uses,
     then layer one, and so on, up to its stopping step, until it finds a word within ``max_weight``

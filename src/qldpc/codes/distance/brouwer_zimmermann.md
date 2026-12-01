@@ -335,7 +335,13 @@ An eligible word lighter than `U` is unexamined by both families, so both of the
 <a name="sec-automorphism-sources"></a>
 #### Where automorphisms come from
 
-The method `get_distance_exact` of a code passes its searches the automorphisms that the class of the code knows: those that the construction of the code provides, such as the cyclic shifts of a cyclic code, and, with the optional `pybliss` package, those that the tool bliss of Junttila and Kaski ([References](#sec-references)) finds in the Tanner graphs of the code's checks, as the docstrings of `get_known_permutation_automorphism_group` in [codes/common.py](../common.py) say.
+The distance functions use the automorphisms that their caller gives.
+Unless it measures the distance from a vector, the method `get_distance_exact` of a binary code gives them the permutation automorphisms that the code knows:
+
+- those that its construction provides, such as the cyclic shifts of a cyclic code;
+- with the optional `pybliss` package, those that the tool bliss of Junttila and Kaski ([References](#sec-references)) finds in the Tanner graphs of the code's checks.
+
+The docstrings of `get_known_permutation_automorphism_group` in [codes/common.py](../common.py) say which these are.
 
 <a name="sec-worked-example"></a>
 ### Worked example
@@ -363,7 +369,7 @@ The layers that a search scans last dominate its cost, and most of their words w
 For example, the X sector of the [[288, 12, 18]] code of [arXiv:2308.07915](https://arxiv.org/abs/2308.07915v2) has dimension `r = 150`.
 So in each of its search bases, the layer of eight rows has `binom(150, 8)` supports, about `5 × 10^12`.
 qLDPC skips whole groups of supports when a lower bound read from **completion tables** proves that none of their words is lighter than `U`.
-A distance search or count can build tables only for a search basis whose block is an information set, such as the one set of an automorphism family, and builds them where they pay (see [When a search uses the tables](#sec-completion-gate) below).
+A distance search or count can build tables only for a search basis whose block is an information set, such as the one set of an automorphism family, and builds them where it predicts that they pay (see [When a search uses the tables](#sec-completion-gate) below).
 Coset searches by Hamming weight use them too, in the queries that they predict to examine many words ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)), even in search bases whose blocks are not information sets.
 
 <a name="sec-completion-bound"></a>
@@ -444,7 +450,8 @@ It therefore weighs no more words, at the price of the heavier word and smaller 
 #### When a search uses the tables
 
 Tables cost memory, a build, and lookups, and save only the supports that they skip.
-The share of supports that they skip depends on the code, the scanned search basis, and the order of its rows, and tables save at most a constant factor of a layer, since the scan still looks up a bound for each prefix.
+The share of supports that they skip depends on the code, the scanned search basis, and the order of its rows.
+Tables save at most a constant factor of a layer, since the scan still looks up a bound for each prefix, and the number of prefixes grows like the number of supports for fixed `w/r`.
 So, just before it scans a search basis in a large layer, a distance search or count predicts from a sample of supports whether tables would make the layer cheaper, and uses them only then.
 The choice changes only work, since every skip rests on a computed bound ([Certificates and contracts](#sec-completion-contracts)).
 [_information_sets/completion_bounds.py](_information_sets/completion_bounds.py) gives the steps of the choice and its cost model; on threads, the choice keeps the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](brouwer_zimmermann_code.md#sec-requirements).
@@ -459,7 +466,7 @@ It stops after the first step whose bound reaches `U`.
 It also stops within a step once `U` is at most the bound of the step before, since every unvisited word then weighs at least `U`.
 `U` is then the minimum weight, if it is at most `ω`.
 It skips the search bases that add nothing to its bound, and these add nothing to any earlier bound either.
-It uses the family and the completion tables of a query at `min(ω, n)`, for `n` qubits, since no coset has a larger minimum weight ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)).
+It uses the family and the completion tables of a query at `min(ω, n)`, for `n` qubits, since no coset has a larger minimum weight (see `BrouwerZimmermannCosetSearch.get_min_weights` in [_brouwer_zimmermann/coset.py](_brouwer_zimmermann/coset.py)).
 It stops no later than that query, so those tables cover every layer that it scans.
 GUAVA's `MinimumDistance` also finds the minimum weight of a coset in one search ([References](#sec-references)).
 
