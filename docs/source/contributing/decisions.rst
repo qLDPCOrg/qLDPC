@@ -2,7 +2,6 @@ Decisions and recommendations
 =============================
 
 Maintainers and agents follow this page; other contributors need not read it.
-It covers adding process, recommendations to whoever decides or to another contributor, a standard format for presenting decisions, and standard triage, which gathers independent agents' recommendations on decisions and settles them only when asked to.
 A report of requested work, such as a hand-off or a review's findings with their suggested fixes, is not a recommendation unless it asks its recipient to choose or to take another step.
 
 .. _decisions-adding-process:
@@ -12,14 +11,13 @@ Adding process
 
 Process is what is added to how work is done: rules, review steps, checks, experiments, measurement protocols, and the scripts and tests that serve them.
 It excludes the library, the tests of the library's behavior, and what a standard already requires.
-Process can grow to serve itself, as when each fix to a benchmark protocol adds a rule to cover a gap that the previous rule left.
 
 * Before adding or recommending process that neither the request nor the rules call for, say in one sentence, in the recommendation or the report, what the work as a whole was requested for, and check that the addition serves that purpose, not only its own.
 * A fix that would add process to guard against a problem that other process caused or left open is a decision for the person who requested the work, even if they delegated other decisions.
   Offer removing or simplifying that other process as one of the decision's options.
+  Process can grow to serve itself, as when each fix to a benchmark protocol adds a rule to cover a gap that the previous rule left.
 * A rule for working on qLDPC earns its place only if, without it, contributors would do something that a maintainer would have to correct.
   Prefer a principle with an example to a procedure, and sharpening or cutting a rule to adding one.
-  In a review of a change to the rules, a gap that a good-faith reader would resolve correctly is not worth a new clause.
 
 Principles for recommendations
 ------------------------------
@@ -123,8 +121,7 @@ For each such decision, or for a few closely related ones together:
 1. Form your own recommendation, then write a brief that gives the Question, Context, Risk, and Options of the `standard format <decisions-standard-format_>`__, and the constraints, key uses, and evidence that an independent opinion gets, but not your recommendation.
 2. Give the brief to at least two independent agents, each with fresh context and without the others' answers; if you cannot, leave the decision open.
    Ask each to check the brief critically, such as for a misstated scope or risk, a missing or misdescribed option, or weak evidence.
-   Then ask each to recommend an option as the principles for recommendations describe.
-   Ask it to name what decided its recommendation, such as a constraint, a value, a standard, or the evidence, and to state its tension.
+   Then ask each to recommend an option as the principles for recommendations describe, always with its tension.
 3. If the agents disagree with each other or with you, find the claim or value on which the disagreement turns.
    Resolve it by evidence, such as the cheapest check that could decide it, or by the principles above, such as the order of values or reversibility.
    If the resolution goes against an agent's recommendation, give that agent the argument and evidence for it, and ask for a reply.
@@ -145,9 +142,7 @@ Even when asked to settle decisions, triage leaves open each decision to:
 * waive a review or a check that the rules call for, or answer a review's question on how to proceed, such as after it does not pass.
 
 For a decision that triage leaves open, stop only the work that it blocks.
-For example, if the fix for a significant finding of a review would change a public default, the review stops as `reviewing changes <reviewing.rst>`__ describes, while work on other changes continues.
 
 In the hand-off or the report on the work, present each decision that triage settled or left open as `the standard format <decisions-standard-format_>`__ section describes, with each agent's initial recommendation, what decided it, and its tension.
 Say how each disagreement was reconciled, or, if it was not, the claim or value on which it turns.
-For an open decision on which the agents agree, also give the agreed option.
 For a settled decision, also give the option taken and how to undo it, such as the commit to revert.
