@@ -6,7 +6,7 @@ Like code comments, this file calls a search basis a **set** for short.
 <a name="sec-source-code"></a>
 ## Guide to the source code
 
-[README.md](README.md) says which modules to start from for common kinds of change, in "[Where to look](README.md#sec-where-to-look)", and in which levels the modules import each other, in "[How the modules depend on each other](README.md#sec-layers)".
+[README.md](README.md) says which modules to start from for common kinds of change, in "[Where to make a change](README.md#sec-layout)".
 The docstrings of the modules and of their functions say which code does what, and cite the sections of this guide that explain it.
 A flow that spans modules is described in the docstring of the module that coordinates it.
 For example, [_brouwer_zimmermann/distance.py](_brouwer_zimmermann/distance.py) says how a BZ distance search prepares, exits, and advances by layers.
@@ -25,6 +25,14 @@ That certificate takes no weight divisor, even when the disjoint packing of [Heu
 If `V` is even, a search can round its bounds up to the parity of a coset.
 It does so when some coset is odd, which holds exactly when some word whose syndrome has one set bit is odd.
 In a search of Pauli errors, an error weighs at least half the Hamming weight of its binary word, so the search has the **weight factor** `η = 2`, by which it divides its bounds, rounding up, after any rounding to parity; a search of X or Z parts has `η = 1`.
+
+A **search by Hamming weight** weighs each binary word that it scans by its Hamming weight divided by `η`:
+
+- A search of Pauli errors by physical weight is a search by Hamming weight, since it scans the images of the errors under the map `T` of [Pauli weight as Hamming weight](brouwer_zimmermann.md#sec-pauli-weight), and the image of an error has twice its physical weight.
+- The searches of X parts and of Z parts, into which `CosetLeaderSearch` splits a query by CSS weight on a CSS stabilizer state, are searches by Hamming weight too.
+- A search of Pauli errors by CSS weight, on a stabilizer state that is not CSS, weighs an error by `max(|x|, |z|)`, so it is not a search by Hamming weight.
+
+Of the coset searches, only the searches by Hamming weight can weigh words by their tails and skip completions by completion tables, on the routes by tails below.
 
 A query starts from the **word of its syndrome**, the sum of the words with unit syndromes ([_cosets.py](_cosets.py)) for the set bits of its syndrome.
 It reduces that word to the offset of a search basis only when it first reaches the basis, since many queries end at an early search basis of layer zero.
@@ -66,11 +74,12 @@ The search of Pauli errors by CSS weight has no routes by tails, since the CSS w
 ### Heuristics and cost models
 
 Every family gets the certificate of its own verified ranks and maximum coverage, so the heuristics below change how much work a search does, not whether its certificate holds; with a cutoff above one, they can change which witness at or below the cutoff it returns ([Behavior spanning files](#sec-cross-file-behavior)).
-Searches read the heuristics' fields as README.md's [Tuning](README.md#sec-tuning) section says.
+Searches read the heuristics' fields as the module docstring of [_tuning.py](_tuning.py) says.
 A heuristic must also keep the requirements on threads of [Correctness requirements](#sec-requirements), such as "Decide only from what a layer leaves the same on any number of threads".
 Some fields are thresholds of gates on optional steps, such as building a family of search bases, asking for automorphisms, or predicting the cost of completion tables.
 A step can save at most the work that it acts on, so its gate lets it run once an estimate of that work, in candidate/set evaluations, reaches the cost of the step, which the threshold need match only to an order of magnitude.
-The Retuning section of [_tuning.py](_tuning.py) defines the other classes of fields, such as budgets and rough coefficients, and says how the defaults are set and when to change them.
+The Retuning section of [_tuning.py](_tuning.py) defines the other classes of fields, such as budgets and rough coefficients, and says how the defaults are set.
+The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) says when to change them.
 
 Distance searches and counts build their families in the stages of [_information_sets/basis_families.py](_information_sets/basis_families.py): a disjoint packing, its pruning, an overlapping family, and a family of bounded coverage by matroid partitioning.
 
@@ -136,7 +145,7 @@ Distance searches and counts build their families in the stages of [_information
      It starts from the first family if that was kept, and otherwise from the disjoint family, and it is kept if it does less work than the family that it starts from.
   3. The route is the family of least work at `ω`, summed over its planning buffer's tables, and on ties the disjoint family, then the maximum disjoint one.
      A search for minimum weights up to `ω` takes the route of `ω`, or of the number of qubits if that is smaller, since no coset has a larger minimum weight.
-  4. In a search by Hamming weight ([Terms](README.md#sec-terms) in README.md), the route is a route by tails if its own predicted examinations also reach the threshold.
+  4. In a search by Hamming weight ([Coset searches](#sec-coset-searches)), the route is a route by tails if its own predicted examinations also reach the threshold.
      Its queries then weigh words by their tails, and skip completions by tables on blocks of `coset_completion_block_bits` columns, for every search basis that they scan in layers of two or more rows, if the tables fit in `coset_completion_max_table_bytes`.
      The threshold and this limit replace the minimum layer work and the cost model of the completion tables of distance searches.
 
@@ -186,7 +195,7 @@ Distance searches and counts build their families in the stages of [_information
   If an advance raises, a witness that the interrupted scan found can stay out of the `U` that the sectors share, so build a new search to search again.
 - **Threads.**
   A search scans a layer of a set on `num_threads` threads if the layer has `w ≥ 3` rows and more than `num_threads` batches of supports.
-  A search resolves `num_threads` once, from the tuning; README.md's [Threads](README.md#sec-threads) gives its default.
+  A search resolves `num_threads` once, from the tuning; the comment of `num_threads` in [_tuning.py](_tuning.py) gives its default.
   Any other layer, and every layer on one thread, is scanned on the calling thread.
   A **work item** is the set of supports of the layer whose first `k` rows are fixed.
   `k` is 2 if `w ≥ 4` and fixing one row leaves fewer items for each thread than a constant of [_threads.py](_threads.py) sets, and 1 otherwise.
@@ -309,7 +318,9 @@ A change may use other representations, certificates, and search strategies, but
   - The shared `U` is lowered only as a minimum, under the lock.
     Review checks this.
   - Code that threads run calls no numba-parallel code, and reads the tuning only from its search.
-    The section "Working here" of [README.md](README.md#sec-working-here) states these rules for the whole package, why they hold, and which tests and reviews check them.
+    The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) states these rules for the whole package, and the docstring of [_thread_rules_test.py](_thread_rules_test.py) says which tests check them.
+    The docstrings of [_threads.py](_threads.py) say why the rules hold.
+    Review checks both rules on paths that tests do not run on threads.
 - **Decide only from what a layer leaves the same on any number of threads** ([Behavior spanning files](#sec-cross-file-behavior), "Threads").
   After the layer of a set, `U` and the lower bound are those of one thread, and so are the estimates derived from them, such as the work of the next layer and the work of an automorphism family.
   Every later decision, such as the sets that a layer scans, completion tables, the switch to an automorphism family, and the choices of `method="auto"` (the module docstring of [`_auto.py`](_auto.py)), reads nothing else that the layers leave.

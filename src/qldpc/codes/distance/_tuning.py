@@ -4,8 +4,8 @@
 
 :class:`SearchTuning` collects the values with which a search for an exact distance, a count of
 logical operators, or a ``CosetLeaderSearch`` chooses its route and limits its batches and memory.
-The section ``README.md#sec-tuning`` of the distance package says which values belong here, and how
-contributors document and test them.
+The code standard (``docs/source/contributing/standards/code.rst``, "Code style and organization")
+says which values belong here.
 
 This module is private: its names, fields, defaults, and constants can change in any release without
 warning, so code that uses it should pin the exact version of qLDPC.  It is meant for contributors,
@@ -62,8 +62,9 @@ new process.
 
 Retuning:
 
-Each field description names one of the following kinds of default, or says why its default was
-chosen by hand:
+The code standard (``docs/source/contributing/standards/code.rst``, "Code style and organization")
+says when to change a default.  Each field description names one of the following kinds of
+default, or says why its default was chosen by hand:
 
 - A derived value gates an optional step, such as building a family of information sets or asking
   for automorphisms.  The step runs when the estimated work that it acts on reaches the value, or,
@@ -88,11 +89,8 @@ chosen by hand:
 The sizes of caches, which are constants, were chosen by hand.  Each is the ``maxsize`` of a
 ``functools.lru_cache``, so zero disables its cache.
 
-Change a default only when its heuristic changes, or when a check shows that its assumption, such as
-the cost of a step, is off by more than a factor of about 3.  Only a maintainer changes a default
-chosen by hand.  Never change a default to gain a factor of two on particular codes.  The scripts of
-``experiments/distance_tuning`` check the tuning and set no default, and the README of that
-directory lists them and says how to run them.  They do not check the fields that only
+The scripts of ``experiments/distance_tuning`` check the tuning and set no default, and the README
+of that directory lists them and says how to run them.  They do not check the fields that only
 ``method="auto"`` reads: ``auto_brute_force_max_words``, ``auto_free_work``, ``auto_probe_work``,
 and ``connected_cluster_state_evaluations``.
 """
@@ -131,8 +129,8 @@ class SearchTuning:
     """Settings of exact searches and counts, such as thresholds, limits, batch sizes, and switches.
 
     The descriptions of the fields use the following terms.  The section ``README.md#sec-terms`` of
-    the distance package defines sectors, search bases, and searches by Hamming weight more fully,
-    and also defines other terms, such as information set and automorphism.
+    the distance package defines sectors and search bases more fully, and also defines other terms,
+    such as information set and automorphism.
 
     - Sector: a space of words that a search or count examines separately for nontrivial words,
       such as the X sector of a CSS stabilizer code: the X-type operators that commute with the Z
@@ -162,7 +160,7 @@ class SearchTuning:
       the searches by physical weight, which scan the images of Pauli errors under the map that
       ``brouwer_zimmermann.md#sec-pauli-weight`` describes.  It is one for the searches of X parts
       and of Z parts into which a ``CosetLeaderSearch`` splits a query by CSS weight on a CSS
-      stabilizer state.
+      stabilizer state (``brouwer_zimmermann_code.md#sec-coset-searches``).
 
     Work is counted in candidate/set evaluations unless a description names another unit.  Integer
     fields lie between zero and ``MAX_VALUE``, and float fields are finite and non-negative.  A
@@ -525,8 +523,8 @@ class SearchTuning:
     #: calling thread alone.  ``None`` takes the value of the environment variable
     #: ``QLDPC_NUM_THREADS`` when qLDPC was imported, if it was set, and otherwise
     #: ``numba.config.NUMBA_NUM_THREADS``.  The docstring of the distance package says when to set
-    #: ``QLDPC_NUM_THREADS``, and ``README.md#sec-threads`` says when it also sets numba's own
-    #: count.  The description of ``search_chunk_exponent`` says when work moves to threads
+    #: ``QLDPC_NUM_THREADS``, and that of ``qldpc/_num_threads.py`` says when it also sets numba's
+    #: own count.  The description of ``search_chunk_exponent`` says when work moves to threads
     #: (``brouwer_zimmermann_code.md#sec-cross-file-behavior`` and
     #: ``connected_cluster.md#sec-threads``).  Defaults to ``None``, chosen by hand: a search uses
     #: the cores that numba counts unless its caller caps them.
@@ -623,7 +621,8 @@ class SearchTuning:
             object.__setattr__(self, field.name, value)
 
 
-# The tuning that searches use unless a use_tuning block changes it.
+# The tuning that searches use unless a use_tuning block changes it.  Rebinding ``DEFAULT_TUNING``
+# changes no search; change fields through ``use_tuning``.
 DEFAULT_TUNING = SearchTuning()
 
 
