@@ -97,18 +97,8 @@ So grep `src/qldpc` for a problem's method type and its method names before you 
 <a name="sec-layers"></a>
 ## Module layers
 
-The main levels of the package, from the top:
-
-1. `coset_leaders.py` and `logical_counts.py`.
-2. `distances.py`.
-3. `_auto.py`, the automatic choice of a method.
-4. The methods `_brouwer_zimmermann/`, `_connected_cluster/`, `_counting/`, and `_brute_force.py`.
-5. `_information_sets/`, `_cosets.py`, and `min_weight_bounds.py`, which the methods build on, and `_sector_maps.py`, which `distances.py` uses.
-6. `_tuning.py`.
-7. `_code_matrices.py`, `_method_names.py`, and `_threads.py`.
-
-A top-level module or subpackage imports only from lower levels, as the [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) requires.
-The `_layering_test.py` of the package, and that of each subpackage, lists the full order.
+The top-level modules and subpackages import each other in layers, and each imports only from lower layers, as the [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) requires.
+`_layering_test.py` lists these layers, from lowest to highest, and checks the imports against them; the `_layering_test.py` of each subpackage does the same for its modules.
 `src/qldpc/codes/common.py` imports this package, so `logical_counts.py` imports the code classes of `qldpc.codes` inside the functions that use them.
 
 ## Search settings
