@@ -81,7 +81,7 @@ $$
 W = m\sum_{w=1}^{t_* - 1} \binom{r}{w} + j_* \binom{r}{t_*}.
 $$
 
-Here `r` is the dimension of `V`, the number of rows of each search basis, and `U` the weight of the best witness ([The idea: upper bounds and lower certificates](brouwer_zimmermann.md#sec-bounds-and-certificates)), or `t + 1` for a count of the words of weight `t`.
+Here `r` is the dimension of `V`, the number of rows of each search basis, and `U` the weight of the best witness ([Upper bounds and lower certificates](brouwer_zimmermann.md#sec-bounds-and-certificates)), or `t + 1` for a count of the words of weight `t`.
 
 - An automorphism family scans one search basis, and the certificate of all its images advances once per layer ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)), so its estimate is `W = sum_{w=1}^{t*} binom(r, w)`.
 - The estimate of a coset query at maximum weight `ω` sums from layer zero, the offset, to the first step whose bound exceeds `ω`, and, like the query, omits the rank-deficient bases that add nothing to that bound.
@@ -121,7 +121,7 @@ The heuristics decide the following, and the docstrings of the modules named giv
   Other queries may take a maximum disjoint family, which matroid partitioning finds, or an overlapping one.
   In a search by Hamming weight, queries predicted to examine many words also weigh words by their tails and, where the tables fit, skip completions by tables, which only they repay.
   A route cannot change whether a coset has a word within the maximum weight, or the minimum weight of a coset up to it.
-  But it can change which word and which lower bound a query returns, within the contract of `MinWeightBound` ([Families for coset searches](brouwer_zimmermann.md#sec-coset-families) and [Coset searches](brouwer_zimmermann.md#sec-completion-cosets)).
+  But it can change which word and which lower bound a query returns, within the contract of `MinWeightBound` ([Families for coset searches](brouwer_zimmermann.md#sec-coset-families) and [Tables in coset searches](brouwer_zimmermann.md#sec-completion-cosets)).
   So a route depends only on the code, the maximum weight, and the tuning, as "Keep coset queries reproducible" of [Correctness requirements](#sec-requirements) requires.
 - **Completion tables** ([_information_sets/completion_bounds.py](_information_sets/completion_bounds.py)): whether a distance search or count uses tables on a layer of a search basis, as [When a search uses the tables](brouwer_zimmermann.md#sec-completion-gate) says.
 
@@ -223,7 +223,7 @@ Two decisions rest on weak estimates, and are the known weak spots of the heuris
 <a name="sec-requirements"></a>
 ## Correctness requirements
 
-A change may use other representations, certificates, and search strategies, but must keep these requirements for the nontrivial problems of [The problem](brouwer_zimmermann.md#sec-problem):
+A change may use other representations, certificates, and search strategies, but must keep these requirements for the nontrivial problems of [The distance problem](brouwer_zimmermann.md#sec-problem):
 
 - **Search `V \ S`.**
   Transformations must preserve `V` and `S`, or an equivalent representation of `V \ S`, such as the label test of [Quotient labels for the stabilizer test](brouwer_zimmermann.md#sec-quotient-labels).
