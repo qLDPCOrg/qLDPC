@@ -28,7 +28,7 @@ Prose style
 * Describe what code does, not how it used to work.
   Mention a rejected approach only where a reader needs it to make a choice or interpret a result.
   Give readers a sense of what happens, and point to where details live rather than repeating or counting them.
-  For example, a package's README points to the package's ``_layering_test.py`` for its import layers instead of listing them.
+  For example, the docstrings of ``qldpc.circuits`` and ``qldpc.decoders`` point to the package's ``_layering_test.py`` for its import layers instead of listing them.
   Enumerate cases, options, or modules only when readers can use the enumeration, whether it is a list or prose.
   Check that what prose states or implies matches what the code does, and update the prose when the code changes.
 * In substantial scientific exposition, introduce a problem and explain why it matters before describing implementation details, and include background only where it helps intended readers.
@@ -53,6 +53,13 @@ Prose style
 * Keep one prose sentence per physical source line in repository ``.rst`` and ``.md`` files and notebook Markdown cells.
   Put ``First sentence.`` and ``Second sentence.`` on separate source lines; leave code blocks, equations, and table syntax intact.
   For a pull request description, use the paragraph formatting in the `pull request standard <pull_requests.rst>`__ instead.
+* Open each document by saying plainly what it is for: what it holds or what it helps a reader do.
+  Where a section opens by saying what it holds, do so just as plainly.
+  Do not frame a document or section as the answer to a question that the reader may not have asked, or as a defense against an objection that they may not have raised.
+  For example, write ``proves that the search finds exact minimum weights``, not ``explains why each answer stays exact``.
+  An example notebook still opens with the question that it answers, as `Example notebooks <writing-notebooks_>`__ describes.
+* Give each section a short heading that says what the section holds.
+  A heading makes sense to a reader who knows only the document's title and the headings of the sections that contain it, as in a table of contents.
 
 .. _writing-documentation:
 
@@ -63,12 +70,8 @@ Where documentation belongs
   In guides, which explain how qLDPC works and how to make a change, link to the relevant standard rather than restating its rules.
 * ``AGENTS.md`` holds how agents behave, such as when they act on their own and which changes need approval, and may remind agents of a rule elsewhere in one sentence that links to it.
   Put anything that people need in a guide or a standard, never only in ``AGENTS.md``.
-* Keep each page focused on one topic or task, and small enough to read whole; split a page that grows beyond that.
-* Open each document by saying plainly what it is for: what it holds or what it helps a reader do.
-  Where a section opens by saying what it holds, say it the same plain way.
-  Do not frame a document or section as the answer to a question that the reader may not have asked, or as a defense against an objection that they may not have raised: write ``proves that the search finds exact minimum weights``, not ``explains why each answer stays exact``.
-  Give each section a short heading that says what the section holds.
-  A heading makes sense to a reader who knows only the document's title and the headings of the sections that contain it, as in a table of contents.
+* Keep each page focused on one topic or task, and small enough to read whole.
+  Split a page that grows too long or covers more than one topic.
 * Put explanations that span packages in the `library map <../../library_map.rst>`__, exact API behavior in docstrings, and executable workflows in ``examples/``.
   A package's README helps a reader find their way in the package, without repeating its guides.
   An experiment's README says what the experiment does, what it outputs, and how to run it, including a cheap trial run that works.
@@ -84,11 +87,13 @@ Where documentation belongs
   Code and documents cite a section of a Markdown document by its label, as in ``brouwer_zimmermann.md#sec-completion-tables``.
   The label is an anchor ``<a name="sec-…"></a>`` alone on the line above the section's heading, and a change that cites an unlabeled section adds one.
   A page under ``docs/source/`` links to the label by a relative link.
-  A public docstring other than a package's links to it through the ``:guide:`` role with the path of a document under ``src/qldpc/``, or, for a document outside ``src/qldpc/``, through the ``:repo:`` role with its path from the repository root.
-  Markdown links to it by a relative link or a GitHub URL, a package's docstring by its GitHub URL, and comments and other docstrings cite it as in the example above.
+  A public docstring other than a package's links to it through the ``:guide:`` role with the path of a document under ``src/qldpc/``.
+  For a document elsewhere, it uses the ``:repo:`` role with the document's path from the repository root.
+  A Markdown document links to it by a relative link or a GitHub URL.
+  A package's docstring gives the section's GitHub URL, and comments and other docstrings cite it as in the example above.
   A section of an ``.rst`` document keeps its Sphinx label.
   A docstring cites it with ``:ref:``, but a package's docstring gives the section's URL on Read the Docs.
-  A page under ``docs/source/`` or Markdown links to it by a relative link with the label as fragment, as in ``reviewing.rst#review-rounds``.
+  A page under ``docs/source/`` or a Markdown document links to it by a relative link with the label as the fragment, as in ``reviewing.rst#review-rounds``.
   A page under ``docs/source/`` may also link to a label within itself, as in ```rounds <review-rounds_>`__``.
 * Pages under ``docs/source/`` use no roles or directives that only Sphinx knows, apart from ``toctree``, ``currentmodule``, and directives that document code, such as ``autofunction``, so that GitHub renders them too.
   They link to the site's pages and to the repository's files and directories by anonymous relative links, as in ```library map <library_map.rst>`__``.
