@@ -102,7 +102,7 @@ MEASURE_OR_RESET_OPS = JUST_MEASURE_OPS | JUST_RESET_OPS | MEASURE_AND_RESET_OPS
 
 @functools.lru_cache(maxsize=4096)
 def involves_classical_bits(op: stim.CircuitInstruction) -> bool:
-    """Determines if an operation involves classical bits.
+    """Determines if an operation has measurement-record or sweep-bit targets.
 
     Noise models and schedulers check each operation several times, and circuits repeat
     instructions, so recent results are cached.  Instructions are hashed by value.
@@ -111,7 +111,7 @@ def involves_classical_bits(op: stim.CircuitInstruction) -> bool:
         op: The circuit instruction to check.
 
     Returns:
-        True if the operation involves classical control bits.  False otherwise.
+        True if the operation has measurement-record or sweep-bit targets.  False otherwise.
     """
     return any(
         target.is_measurement_record_target or target.is_sweep_bit_target

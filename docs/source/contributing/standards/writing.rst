@@ -80,6 +80,7 @@ Where documentation belongs
 * Pages under ``docs/source/`` use no roles or directives that only Sphinx knows, apart from ``toctree``, ``currentmodule``, and directives that document code, such as ``autofunction``, so that GitHub renders them too.
   They link to the site's pages and to the repository's files and directories by anonymous relative links, as in ```library map <library_map.rst>`__``.
   They name a Python object by its shortest public path in single backticks, as in ```qldpc.codes.CSSCode```, or after ``.. currentmodule::`` by its path in that module.
+  A page may instead link a package or module to its source by a relative link, as in ```qldpc.codes <../../src/qldpc/codes>`__``, so that GitHub readers can open it.
   An index page links each of its subpages in its prose, and hides a ``toctree`` that repeats those links.
   Each ``toctree`` stays at the end of the section whose navigation it defines.
   Wrap every directive that only Sphinx knows between ``.. github display off`` and ``.. github display on`` to hide it on GitHub.

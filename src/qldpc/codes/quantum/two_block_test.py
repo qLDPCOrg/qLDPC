@@ -38,6 +38,16 @@ def test_two_block_code_error() -> None:
     assert codes.TBCode(matrix_a, matrix_b, field=3, skip_validation=True).is_subsystem_code
 
 
+def test_two_block_code_field() -> None:
+    """Two-block codes take the field of finite-field matrices, which must agree."""
+    field = galois.GF(3)
+    code = codes.TBCode(field([[1]]), field([[1]]))
+    assert code.field is field
+    assert np.array_equal(code.matrix_z, [[1, 2]])
+    with pytest.raises(ValueError, match="different fields"):
+        codes.TBCode(field([[1]]), galois.GF(9)([[1]]), skip_validation=True)
+
+
 def test_gala_code_construction() -> None:
     """Construct the block-circulant parent and active matrices of a GALA code."""
     ring = abstract.GroupRing(abstract.CyclicGroup(3))

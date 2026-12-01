@@ -1,22 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Collect the best codes of a campaign's logs, and the data computed from them.
+"""Collect the best code of each size from a campaign's logs, and the data computed from them.
 
-Run with ``python -m experiments.code_annealing.collect_data [--scrape] [--test]``.  The script runs
-these scripts of ``analysis/`` on the results directory, in order:
-
-1. ``collect_annealed_codes`` keeps the best code of each size, from the logs and from earlier
-   collections, and recounts each exactly.
-2. ``half_supports`` counts the half and majority supports of those codes.
-3. With ``--scrape``, ``scrape_qecdb`` saves a dated comparison with qecdb.org, which needs network
-   access.
-4. ``latex_tables`` writes the LaTeX tables and listings of the codes, compared with the newest
-   scrape.  It is skipped if there is no scrape, or if the newest one is unreadable or does not
-   match the current codes.
-
-The files go to ``data/`` of the results directory, and ``README.md#sec-outputs`` lists them.
-Each step also runs alone, with more options, as
-``python -m experiments.code_annealing.analysis.NAME``.
+Run with ``python -m experiments.code_annealing.collect_data [--scrape] [--test]``.  The script
+keeps the best code of each size from every search in the logs and from the code files already in
+``data/``, recounts each exactly, and writes its files to ``data/`` of the results directory.  It
+writes the LaTeX tables and listings only if the newest scrape of qecdb.org matches the codes:
+``--scrape`` takes a new one, which needs network access.
 """
 
 from __future__ import annotations

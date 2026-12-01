@@ -1372,9 +1372,14 @@ def test_classical_distances_use_automorphisms(
 ) -> None:
     """Exact distances of binary classical codes use their bit automorphisms, which they verify.
 
-    Each distance by the Brouwer-Zimmermann and connected-cluster methods passes its search a
-    function that returns generators of get_known_permutation_automorphism_group, asks the class for
-    its generators once, and matches brute force.  Distances from a vector use no automorphisms.
+    For each of the Brouwer-Zimmermann and connected-cluster methods, an exact distance:
+
+    - matches brute force;
+    - asks the class for its generators once;
+    - passes its search a function that returns generators of
+      get_known_permutation_automorphism_group.
+
+    Distances from a vector use no automorphisms.
     """
     if bliss:
         pytest.importorskip("pybliss")
@@ -1776,12 +1781,11 @@ def test_qudit_subsystem_logical_ops() -> None:
         # the basis round-trips through the commutation-relation validation of set_logical_ops
         code.set_logical_ops(logical_ops)
 
-    # conjugating some qudits mixes a Bacon-Shor code's X/Z support into a non-CSS subsystem code.
-    # The shipped reproduction must yield a valid basis without error, including via get_gauge_ops
-    # and get_distance, which build the logical operators of the dual code.
-    shipped = codes.BaconShorCode(3).conjugated([1, 3, 5])
-    assert_valid_basis(shipped)
-    assert shipped.get_distance() == 3
+    # conjugating some qudits mixes a Bacon-Shor code's X/Z support into a non-CSS subsystem code,
+    # whose get_gauge_ops and get_distance build the logical operators of the dual code
+    mixed = codes.BaconShorCode(3).conjugated([1, 3, 5])
+    assert_valid_basis(mixed)
+    assert mixed.get_distance() == 3
 
     # property test over several fields, for one and two logical qudits.  Away from GF(2), build the
     # non-CSS codes with _local_fourier, as conjugated() is only symplectic over GF(2).
@@ -3155,14 +3159,17 @@ def test_capacity_accepts_prebuilt_error_and_observable_decoders() -> None:
 def test_capacity_pauli_bias_convention() -> None:
     """The pauli_bias argument is ordered (X, Y, Z).
 
-    A hypergraph product of two repetition codes of unequal length has unequal X-type and Z-type
-    distances, which is what lets each slot be told apart by what it does.  Paired with a decoder
-    that corrects every single-qubit error in each sector, this code corrects every X-type error of
-    weight one but not every Z-type one, so the X slot is the only one that leaves the logical error
-    rate at zero.  Decoding the X sector instead with a decoder that erases on any nonzero syndrome,
-    the Z slot is the only one whose errors have no X component and so escape being discarded.
-    Between them the two identify all three slots, which a code with equal distances cannot do; the
-    Y slot follows by elimination, so it needs no row of its own.
+    A hypergraph product of two repetition codes of unequal lengths has unequal X-type and Z-type
+    distances, which is what lets each slot be told apart by what it does:
+
+    - With a lookup decoder of weight one in each sector, this code corrects every X-type error of
+      weight one but not every Z-type one, so the X slot is the only one that leaves the logical
+      error rate at zero.
+    - With an X-sector decoder that erases on any nonzero syndrome, the Z slot is the only one whose
+      errors have no X component, and so escape being discarded.
+
+    Between them, the two identify all three slots, which a code with equal distances cannot do.
+    The Y slot follows by elimination, so it needs no row of its own.
     """
     code = codes.HGPCode(codes.RepetitionCode(2), codes.RepetitionCode(4))
     error_rate = 1 / len(code)
@@ -3192,16 +3199,16 @@ def test_capacity_min_error_weight() -> None:
     """Declaring a minimum failing error weight skips those weights and their uncertainty.
 
     Each code below is paired with a lookup decoder that corrects every weight-1 error, so that
-    min_error_weight=2 is a true claim; the test checks that premise rather than assuming it, since
-    nothing in the library can (see ErrorRateFunc).  The lookup decoder's max_weight counts
-    symplectic weight, so a qudit code decoded against its stabilizers needs two to cover a
-    single-qubit Y error, whereas a CSS code decoded sector by sector needs only one.
+    min_error_weight=2 is a true claim.  The test checks that premise rather than assuming it, since
+    nothing in the library can (see ErrorRateFunc).
     """
     all_codes: list[codes.ClassicalCode | codes.QuditCode] = [
         codes.RepetitionCode(5),
         codes.QuditCode(codes.SteaneCode()),
         codes.SteaneCode(),
     ]
+    # max_weight counts qudits, so 1 would also cover the qudit code's single-qubit Y errors; its 2
+    # is more than it needs
     for code, max_weight in zip(all_codes, [1, 2, 1]):
         baseline = code.get_logical_error_rate_func(
             num_samples=200,

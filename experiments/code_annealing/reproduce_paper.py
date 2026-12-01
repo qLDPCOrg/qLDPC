@@ -2,18 +2,10 @@
 
 """Check the paper's codes, and rebuild its table and figures from them.
 
-Run with ``python -m experiments.code_annealing.reproduce_paper [options]``.  The script copies the
-files of ``paper_data/`` to ``paper/data/`` of the results directory, and runs three steps on the
-copies:
-
-1. ``analysis/half_supports`` recounts every code exactly, and counts the supports that the figure
-   of error estimates uses.
-2. ``analysis/latex_tables`` writes the table and the listings of the paper's appendix, compared
-   with the paper's snapshot of qecdb.org.
-3. ``make_figures`` simulates the codes, and saves the figures to ``paper/figures/``.
-
-The figures take most of the time, and ``--skip-figures`` skips them.  ``REPRODUCTION.md`` maps each
-table and figure of the paper to its output files.
+Run with ``python -m experiments.code_annealing.reproduce_paper [options]``.  The script copies
+``paper_data/`` to ``paper/data/`` of the results directory, recounts every code exactly, writes the
+table and listings there, and saves the figures to ``paper/figures/``.  The figures take many hours,
+and ``--skip-figures`` skips them.
 """
 
 from __future__ import annotations

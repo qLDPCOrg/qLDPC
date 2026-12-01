@@ -13,6 +13,7 @@ import warnings
 from collections.abc import Callable
 from typing import Any
 
+import galois
 import ldpc as ldpc_package
 import numpy as np
 import pytest
@@ -45,6 +46,15 @@ def test_ldpc_builders(
         decoded = np.asarray(builder(pcm_or_dem).decode(syndrome), dtype=int)
         assert decoded.shape == error.shape
         assert np.array_equal(matrix @ decoded % 2, syndrome)
+
+
+@pytest.mark.parametrize("builder", [_get_decoder_bp_osd, _get_decoder_bp_lsd, _get_decoder_bf])
+def test_ldpc_builders_reject_nonbinary_matrices(
+    builder: Callable[..., decoders.ErrorDecoder],
+) -> None:
+    """ldpc builders reject a matrix over GF(3), even one whose entries are all 0 or 1."""
+    with pytest.raises(ValueError, match="binary"):
+        builder(galois.GF(3)([[1, 1, 0], [0, 1, 1]]))
 
 
 def test_ldpc_builder_error_rate_is_last() -> None:

@@ -58,7 +58,10 @@ def test_fault_distance_without_logical_faults() -> None:
 
 
 def test_fault_distance_errors() -> None:
-    """Unknown methods raise errors before conversion, as do circuits that Stim cannot convert."""
+    """An unknown method, and a circuit that Stim cannot convert, raise errors.
+
+    An unknown method raises its error before Stim converts the circuit.
+    """
     circuit = stim.Circuit("H 0\nM 0\nDETECTOR rec[-1]")
     with pytest.raises(ValueError):
         circuits.get_fault_distance(circuit)

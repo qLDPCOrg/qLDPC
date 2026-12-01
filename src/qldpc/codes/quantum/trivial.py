@@ -26,10 +26,10 @@ class TrivialCode(CSSCode):
 
     If ``self_dual is True``, then ``num_stabs_x`` and ``num_stabs_z`` must be equal, and the X-type
     and Z-type stabilizers are paired into weight-two XX and ZZ operators on shared qudits, so that
-    ``matrix_x == matrix_z``.  These paired operators commute only over fields of characteristic 2;
-    over other fields, ``self_dual=True`` gives checks that do not commute, without an error.  It is
-    enough to specify just one of ``num_stabs_x`` and ``num_stabs_z`` in this case; the other
-    defaults to the same value.
+    ``matrix_x == matrix_z``.  It is enough to specify just one of ``num_stabs_x`` and
+    ``num_stabs_z`` in this case; the other defaults to the same value.  The paired operators
+    commute only over fields of characteristic 2, so over other fields, ``self_dual=True`` with
+    stabilizers raises a ValueError.
     """
 
     def __init__(
@@ -52,6 +52,11 @@ class TrivialCode(CSSCode):
                     " stabilizers"
                 )
             num_stabs_x = num_stabs_z = num_stabs_x or num_stabs_z
+            if num_stabs_x and field.characteristic != 2:
+                raise ValueError(
+                    "Self-dual trivial codes with stabilizers require a field of characteristic 2"
+                    f" (provided: {field.name})"
+                )
 
         dimension = size - gauge_dimension - num_stabs_x - num_stabs_z
         if dimension < 0:
