@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 
-"""Check the formatting of the code base with Ruff, and of ``pyproject.toml`` with pyproject-fmt.
+"""Check or fix the formatting of the code with Ruff, and of ``pyproject.toml`` with pyproject-fmt.
 
-Pass ``--check`` to report without modifying files, or ``--fix`` to apply Ruff's changes.  Without
-``--check``, pyproject-fmt rewrites ``pyproject.toml``.
+- With ``--check``, report problems without modifying files.
+- With ``--fix``, apply Ruff's changes and rewrite ``pyproject.toml``.
+- With neither, report Ruff's changes but rewrite ``pyproject.toml``.
 """
 
 import subprocess

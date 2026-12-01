@@ -3,12 +3,13 @@
 
 """Download .test_durations from the latest successful run of the "Store test durations" workflow.
 
-CI balances its coverage shards by these durations.  The validation commands of
-``docs/source/contributing/index.rst`` say how to re-balance them.  The script reports the test
-files that the new file lacks, and the names in it that are not test files.
+CI balances its coverage shards by the durations in ``.test_durations``.  The header comment of
+``.github/workflows/test-durations.yaml`` says how to re-balance them.  The script reports the test
+files that the new file lacks, and the names in it that are not test files, and exits with 1 if it
+reports any, after writing the file.
 
-Downloading needs a GitHub token, even from a public repository: GITHUB_TOKEN or GH_TOKEN if one is
-set, or else the token that git uses for github.com.
+Downloading an artifact needs a GitHub token, even from a public repository.  The script uses
+GITHUB_TOKEN or GH_TOKEN if one is set, or else the token that git uses for github.com.
 """
 
 import io
