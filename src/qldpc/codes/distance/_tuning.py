@@ -579,14 +579,19 @@ class SearchTuning:
                 negative, above its bound, or not finite.
         """
         for field in dataclasses.fields(self):
+            # Keep None in a field whose default is None.
             value = getattr(self, field.name)
             if value is None and field.default is None:
                 continue
+
+            # Check a bool field's type, and store it as a Python bool.
             if isinstance(field.default, bool):
                 if not isinstance(value, bool | np.bool_):
                     raise TypeError(f"{field.name} must be a bool, not {value!r}")
                 object.__setattr__(self, field.name, bool(value))
                 continue
+
+            # Check a float field's type and bounds, and store it as a Python float.
             if isinstance(field.default, float):
                 if isinstance(value, bool) or not isinstance(value, numbers.Real):
                     raise TypeError(f"{field.name} must be a real number, not {value!r}")
@@ -600,6 +605,8 @@ class SearchTuning:
                     raise ValueError(f"{field.name} must be non-negative and{bound}, not {value}")
                 object.__setattr__(self, field.name, value)
                 continue
+
+            # Check an integer field's type, choices, and bounds, and store it as a Python integer.
             value = as_integer(value, field.name)
             choices = field.metadata.get("choices")
             if choices is not None and value not in choices:

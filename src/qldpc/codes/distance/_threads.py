@@ -404,15 +404,21 @@ def iterate_in_order(
     it in item order, so before the calling thread reaches what one thread would have reached
     first, such as an output that would have ended the iteration.
     """
+    # With fewer than two threads, the calling thread runs every item as one range.
     if num_threads < 2:
         yield from start_worker(threading.Event())(0, num_items)
         return
+
+    # Count the threads that run items, returning if there are none, and the share of the total
+    # weight that each range reaches.
     num_workers = min(num_threads - 1, num_items)
     if not num_workers:
         return
     if cumulative_weights is None:
         cumulative_weights = np.arange(1, num_items + 1, dtype=np.float64)
     share = cumulative_weights[-1] / (RANGES_PER_THREAD * num_workers)
+
+    # Set up the state that the threads and the calling thread share.
     ready = threading.Condition()
     halt = threading.Event()
     ranges: dict[int, _Range[_Output]] = {}
@@ -469,10 +475,13 @@ def iterate_in_order(
             """
             nonlocal num_held
             while not (halt.is_set() or stop.is_set()):
+                # Claim the next range, or stop once none is left.
                 with ready:
                     start, end, record = claim()
                 if record is None:
                     return
+
+                # Add each output of the range to its record, waiting while the cap is reached.
                 try:
                     for output in run_range(start, end):
                         with ready:
@@ -501,6 +510,7 @@ def iterate_in_order(
                     # outputs after it, and waits for the exception.
                     stop_all()
                     raise
+
                 # A range whose iterator ended after a stop may be incomplete, so it is never done.
                 with ready:
                     if not (halt.is_set() or stop.is_set()):

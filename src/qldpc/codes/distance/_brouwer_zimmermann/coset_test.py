@@ -145,6 +145,7 @@ def test_cached_searches_answer_only_for_their_stabilizer_group(
 
 def test_searches_use_the_tuning_with_which_they_are_built(monkeypatch: pytest.MonkeyPatch) -> None:
     """A coset-leader search builds its coset searches with the tuning in force when it is built."""
+    # Record the column orders of each disjoint family that a search builds.
     orders: list[int] = []
     get_disjoint_family = basis_families.get_disjoint_family
 
@@ -153,6 +154,9 @@ def test_searches_use_the_tuning_with_which_they_are_built(monkeypatch: pytest.M
         return get_disjoint_family(*args, random_column_orders=random_column_orders)
 
     monkeypatch.setattr(basis_families, "get_disjoint_family", record)
+
+    # Check that a search takes its tuning's column orders, and that a second search of the same
+    # matrix builds no families.
     eye, zeros = np.eye(3, dtype=np.uint8), np.zeros((3, 3), dtype=np.uint8)
     zero_plus = np.block([[zeros, eye, zeros, zeros], [zeros, zeros, eye, zeros]])
     phased = get_graph_state(2, [(0, 1)], phase=True)
@@ -168,6 +172,8 @@ def test_searches_use_the_tuning_with_which_they_are_built(monkeypatch: pytest.M
             assert not orders
         for search in (first, second):
             assert_exact_answers(search, matrix, True)
+
+    # Only the fields that a search reads key its cache.
     for matrix, css_weight in ((zero_plus, True), (phased, False), (phased, True)):
         CosetLeaderSearch(matrix, css_weight=css_weight)
         paulis_by_css_weight = matrix is phased and css_weight
@@ -179,7 +185,6 @@ def test_searches_use_the_tuning_with_which_they_are_built(monkeypatch: pytest.M
             ({"overlapping_minimum_work": 0}, False),
             ({"completion_bound_max_table_bytes": 4}, False),
         ]
-        # Only the fields that a search reads key its cache.
         for change, reads in changes:
             orders.clear()
             with use_tuning(**change):
@@ -399,6 +404,7 @@ def test_searches_visit_only_the_sets_that_add_to_their_bounds(pytestconfig: pyt
     """A search skips exactly the sets that add nothing to the bound of its stopping step."""
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     for _ in range(12):
+        # Pack the disjoint family of a random code and a set of rank zero into an instance.
         num_columns = int(rng.integers(2, 9))
         num_rows = int(rng.integers(1, num_columns))
         generators = get_random_full_rank_matrix(rng, num_rows, num_columns)
@@ -414,10 +420,13 @@ def test_searches_visit_only_the_sets_that_add_to_their_bounds(pytestconfig: pyt
             pivots=np.vstack([family.pivots, np.full(num_rows, -1)]),
             certificate=certificates.Certificate(num_rows, ranks),
         )
+
+        # Build the search tables of the family, and the least weights of the cosets.
         inverse = _cosets.get_unit_syndrome_words(checks)
         tables = coset_tables.get_search_tables(instance, inverse, num_columns)
         minima = get_binary_minima(checks)
 
+        # Check the search of each coset whose representative is too heavy, at each maximum weight.
         for syndrome, max_weight in itertools.product(
             range(1 << len(checks)), range(num_columns + 1)
         ):
@@ -656,6 +665,8 @@ def test_min_weights_of_cosets_match_brute_force(
         return table_bytes[-1]
 
     monkeypatch.setattr(completion_bounds, "get_table_bytes_within", record)
+
+    # Check the searches of fixed and random codes, and of their even versions.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     tuning_fields = coset._CosetTuning.from_tuning(get_tuning(), paulis_by_css_weight=False)
     num_rows, num_columns = int(rng.integers(3, 6)), int(rng.integers(8, 11))
@@ -668,14 +679,19 @@ def test_min_weights_of_cosets_match_brute_force(
             syndromes = range(1 << len(checks))
             minima = _coset_minima(generators, checks, syndromes)
             _assert_min_weights_match_brute_force(search, syndromes, minima, len(checks), rng)
+
+    # Check cosets whose searches by tails stop early within steps.
     checks = get_kernel(_HEAVY_COSETS_CODE)
     search = coset._get_classical_search(_HEAVY_COSETS_CODE, checks, tuning_fields)
     early_stop_syndromes = [1126, 4578, 6129]
     minima = _coset_minima(_HEAVY_COSETS_CODE, checks, early_stop_syndromes)
     _assert_min_weights_match_brute_force(search, early_stop_syndromes, minima, len(checks), rng)
+
     # Routes by tails, which the costly tunings take, build tables unless their budget is zero.
     if "coset_route_minimum_work" in tuning:
         assert any(table_bytes) == ("coset_completion_max_table_bytes" not in tuning)
+
+    # Unless tables are off, also check a search of Pauli cosets by CSS weight.
     if "coset_completion_max_table_bytes" in tuning:
         return
     matrix = get_graph_state(4, [(0, 1), (1, 2), (2, 3)], phase=True)
@@ -1298,6 +1314,7 @@ def _assert_searches_by_tails_match_searches_of_words(
     Returns:
         The number of supports that the searches by tails skipped.
     """
+    # Reduce the generators on consecutive blocks, and add a set of rank zero.
     num_rows, num_columns = generators.shape
     sets, pivots, start = [], [], 0
     for size in itertools.cycle(block_sizes):
@@ -1310,6 +1327,8 @@ def _assert_searches_by_tails_match_searches_of_words(
         start += size
     sets.append(generators)
     pivots.append(np.full(num_rows, -1))
+
+    # Build the instance of the family, its search tables, and its tails.
     instance = affine_instance.AffineInstance(
         generators=np.stack([pack_bits(rows) for rows in sets]),
         labels=np.zeros((len(sets), num_rows, 0), dtype=np.uint64),
@@ -1329,12 +1348,16 @@ def _assert_searches_by_tails_match_searches_of_words(
         block_bits=block_bits or 8,
         max_table_bytes=MAX_VALUE,
     )
+
+    # Compare the searches at each maximum weight.
     even = scale == 1 and not np.any(generators.sum(axis=1) % 2)
     packed_syndromes = split_syndromes_into_words(syndromes, len(inverse))
     total_skipped = 0
     for max_weight in max_weights:
+        # Search each coset on its own, without and with tails.
         answers = {}
         for syndrome, packed_syndrome in zip(syndromes, packed_syndromes, strict=True):
+            # Find the representative of the coset, and skip the coset if that word is light enough.
             words = np.empty((2, tables.inverse.shape[1]), dtype=np.uint64)
             best_weight, parity = coset._get_syndrome_word(
                 packed_syndrome, words[0], tables.inverse, tables.x_mask, scale
@@ -1344,6 +1367,8 @@ def _assert_searches_by_tails_match_searches_of_words(
             words[1] = words[0]
             word = unpack_bits(words[:1], num_columns)[0]
             coset_parity = int(word.sum()) % 2
+
+            # Find the stopping step, and search the coset without and with tails.
             stop_layer, stop_num_completed, stop_bound = coset_tables.get_stopping_step(
                 coset_tables.get_planning_table(tables.planning, parity), max_weight
             )
@@ -1373,11 +1398,15 @@ def _assert_searches_by_tails_match_searches_of_words(
                 scale,
                 coset._get_rounding_parity(tables.planning, scale, parity),
             )
+
+            # Check the answer without tails against the minima, and record the answer by tails.
             if minima is not None:
                 assert (answer[0] <= max_weight) == (minima[syndrome] <= max_weight)
                 assert answer[0] <= minima[syndrome]
             answers[syndrome] = answer_by_tails[0], words[1]
             total_skipped += skipped
+
+            # Check the answer by tails against the answer without tails.
             if not block_bits:
                 assert answer_by_tails == list(answer) and not skipped
                 np.testing.assert_array_equal(words[0], words[1])
@@ -1385,11 +1414,13 @@ def _assert_searches_by_tails_match_searches_of_words(
                 assert answer_by_tails[0] == 0
                 np.testing.assert_array_equal(words[0], words[1])
             else:
+                # Check the bound and the word of the answer by tails.
                 least_beyond = max_weight + 1
                 if even and (least_beyond + coset_parity) % 2:
                     least_beyond += 1
                 assert answer_by_tails[0] == (least_beyond if skipped else answer[0])
                 assert int(np.bitwise_count(words[1]).sum()) >= scale * answer_by_tails[0]
+
                 # The skip bound ``h(ω)``: one more than the greatest Hamming weight at most
                 # ``scale * max_weight`` that a word of the coset can have.
                 skip_bound = scale * max_weight + 1

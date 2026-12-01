@@ -108,10 +108,13 @@ def test_ldpc_backend_options(
 
 def test_ldpc_protocol_adapters() -> None:
     """The integration classes are ldpc decoders that satisfy qLDPC's error protocol."""
+    # the module loads an adapter class by name, and raises an error for any other name
     assert ldpc_integration.__getattr__("BpOsdDecoder") is ldpc_integration.BpOsdDecoder
     with pytest.raises(AttributeError, match="has no attribute"):
         ldpc_integration.__getattr__("NotAnLdpcDecoder")
 
+    # each adapted decoder is an ldpc decoder and a detailed error decoder, and its class pickles by
+    # reference
     matrix = np.array([[1, 1, 0], [0, 1, 1]], dtype=int)
     adapted_decoders = [
         (
@@ -139,6 +142,7 @@ def test_ldpc_protocol_adapters() -> None:
         pickled = pickle.dumps(adapter_type)
         assert pickle.loads(pickled) is adapter_type  # noqa: S301 - trusted in-memory round trip
 
+    # a decoder that reports numpy scalars and reuses its array of log-probability ratios
     class NumpyScalarDiagnostics(ldpc_integration._DetailedLdpcDecoderMixin):
         converge = np.bool_(True)
         iterations = np.int64(3)
@@ -151,6 +155,8 @@ def test_ldpc_protocol_adapters() -> None:
             self.iterations = np.int64(syndrome[0] + 1)
             return syndrome.copy()
 
+    # diagnostics hold Python booleans in place of numpy booleans, the iterations of the decoding,
+    # and its ratios as an array
     decoder = NumpyScalarDiagnostics()
     first = decoder.decode_errors_detailed(np.array([1, 0], dtype=int))
     first_ratios = first.diagnostics["ldpc.log_prob_ratios"]
@@ -158,6 +164,8 @@ def test_ldpc_protocol_adapters() -> None:
     assert first.diagnostics["ldpc.converge"] is True
     assert first.diagnostics["ldpc.iterations"] == 2
     assert np.array_equal(first_ratios, [1, 0])
+
+    # diagnostics hold a copy of the log-probability ratios, which a later decoding leaves intact
     second = decoder.decode_errors_detailed(np.array([0, 1], dtype=int))
     second_ratios = second.diagnostics["ldpc.log_prob_ratios"]
     assert isinstance(second_ratios, np.ndarray)

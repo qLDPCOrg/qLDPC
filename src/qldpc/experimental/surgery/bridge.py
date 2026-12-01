@@ -313,12 +313,17 @@ def _cellulate_port_subgraph(
     Returns the list of added (u, v) edges in insertion order.  Idempotent once all port-subgraph
     basis cycles fit under the cap.
     """
+    # Add chords until every basis cycle of the port subgraph fits under the cap.
     added: list[tuple[int, int]] = []
     while True:
+        # Find the long basis cycles of the port subgraph, and stop if there are none.
         sub = G_aux.subgraph(ports)
         long_cycles = [c for c in nx.cycle_basis(sub) if len(c) > max_len]
         if not long_cycles:
             return added
+
+        # Add a chord to the first long cycle, between two of its vertices not yet joined, or raise
+        # if every pair is joined.
         cycle = long_cycles[0]
         n = len(cycle)
         chord_found = False
@@ -432,16 +437,20 @@ def _run_skiptree_on_port_subgraph(
     Returns (T_full, labels) where T_full has shape (w-1, F_aug.shape[0]) and labels[orig_v] = k iff
     orig_v ∈ port and got SkipTree label k (else -1).
     """
+    # Relabel the vertices of the port subgraph to 0, ..., |port| - 1.
     sub_orig = G_aux_full.subgraph(port).copy()
     port_sorted = sorted(port)
     new_of_orig = {orig: new for new, orig in enumerate(port_sorted)}
     orig_of_new = {new: orig for orig, new in new_of_orig.items()}
     sub_relab = nx.relabel_nodes(sub_orig, new_of_orig, copy=True)
+
     # Take a spanning tree, as the paper's SkipTree algorithms do at their first step.  MST is
     # deterministic; for unweighted graphs nx returns a BFS-like tree.
     sub_tree = nx.minimum_spanning_tree(sub_relab)
     tree_edges = sorted(tuple(sorted(e)) for e in sub_tree.edges())
     edge_idx_tree = {e: i for i, e in enumerate(tree_edges)}
+
+    # Run SkipTree on the tree, rooted at the port vertex that root_port_idx selects.
     root_orig = port[root_port_idx]
     root_relab = new_of_orig[root_orig]
     T_relab, P_relab = _skip_tree_fullrank(
@@ -449,12 +458,16 @@ def _run_skiptree_on_port_subgraph(
         root=root_relab,
         edge_index_verts=edge_idx_tree,
     )
+
+    # Map the SkipTree label of each port vertex back to its original vertex.
     labels = [-1] * incidence_aug.shape[1]
     for new_v in range(len(port)):
         orig_v = orig_of_new[new_v]
         nz = np.flatnonzero(P_relab[new_v])
         assert len(nz) == 1, f"vertex {orig_v} (relab {new_v}) has {len(nz)} labels"
         labels[orig_v] = int(nz[0])
+
+    # Copy each column of T_relab to the column of T_full for the row of F_aug on the same edge.
     T_full = np.zeros((T_relab.shape[0], incidence_aug.shape[0]), dtype=np.int_)
     # Duplicate-edge guard: when two κ rows of F_aug share the same (u, v) support,
     # _build_aux_graph_strict dedups them to one G_aux edge.  Giving both rows the same T_relab

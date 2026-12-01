@@ -286,6 +286,7 @@ def _choose_vector(form: npt.NDArray[np.uint8], size: int) -> tuple[int, int]:
 @always_compiled
 def _is_continuable(form: npt.NDArray[np.uint8], size: int, first: int, second: int) -> bool:
     """Whether the subspace after choosing ``g = e_first (+ e_second)`` has ``β(y, y) = 1``."""
+    # Find β(g, ·) as a row vector, and a pivot where it is 1, as _triangularize does.
     product = form[first, :size].copy()
     if second >= 0:
         for col in range(size):
@@ -293,11 +294,15 @@ def _is_continuable(form: npt.NDArray[np.uint8], size: int, first: int, second: 
     pivot = 0
     while not product[pivot]:
         pivot += 1
+
+    # Look for a basis vector y_k of the subspace with β(y_k, y_k) = 1.
     for row in range(size):
         if row == pivot:
             continue
         if _restricted_entry(form, product, pivot, row, row):
             return True
+
+    # Look for a sum y = y_row + y_col of two basis vectors with β(y, y) = 1.
     for row in range(size):
         for col in range(row + 1, size):
             if row == pivot or col == pivot:

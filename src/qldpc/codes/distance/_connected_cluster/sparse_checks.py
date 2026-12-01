@@ -44,6 +44,13 @@ def get_sparser_rows(
     ``max_rounds``, or at the end of a round once ``rounds_without_improvement`` rounds in a row
     have left the total weight unchanged, and ``_sparsify`` makes a last pass.
 
+    The rounds need not find a lightest basis: a word of the span is a row of a reduction exactly if
+    its support holds just one pivot, since each row is zero on the other pivots, and a heavier word
+    is less likely to hold just one.  Even a lightest basis can be heavier than the checks of a
+    code: on the state ``|0⟩`` of an ``[[n, k]]`` code, the span of the stabilizers of the state
+    holds at most ``n - k`` independent stabilizers of the code, so every basis holds at least ``k``
+    logical operators, each at least as heavy as the distance.
+
     Returns:
         The rows, and the invertible transform ``T`` for which the rows are ``T @ matrix % 2``.
     """
@@ -84,7 +91,8 @@ def get_light_pair_sums(
     A sum of rows ``i < j`` is light if it is not zero and no heavier than the heavier of the two,
     as ``get_row_weights`` weighs them (``connected_cluster.md#sec-pruning``).  The distinct light
     sums that differ from every row are taken lightest first, with ties in the order of their pairs,
-    until the next would make their total weight exceed that of the rows.
+    until the next would make their total weight exceed that of the rows, so that the checks of a
+    search that adds them have at most twice as many entries in all.
 
     Returns:
         The sums, and the pair ``(i, j)`` of rows of each.
@@ -313,7 +321,8 @@ def _take_lighter_rows(
     the positions of the bits of its columns in a random order.  It sorts the current rows and the
     rows of the reduction lighter than the heaviest current row stably by weight, the current rows
     first, and keeps each that is independent of those before it, so a round that does not lower
-    the total weight keeps the current rows.
+    the total weight keeps the current rows, since bases of equal weight can make a search visit
+    very different numbers of states.
 
     Returns:
         The rows that the round keeps, and their weights.

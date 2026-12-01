@@ -220,10 +220,12 @@ def get_overlapping_family(
         sorted_pivots[index] = np.sort(pivots[index])
         column_coverage[pivots[index]] += 1
 
+    # Start from the full sets, with no replacement found yet, and pack the basis and its labels.
     num_sets = num_full
     best_num_sets = 0
     best_coverage = 1
     packed_basis, packed_labels = pack_bits(basis), pack_bits(labels)
+
     # Saturate the number of attempts, which compiled code computes with 64-bit integers.  At least
     # one set is open, since the family has fewer full sets than the limit.
     num_open = max_sets - num_full
@@ -250,6 +252,8 @@ def get_overlapping_family(
                 break
         if duplicate:
             continue
+
+        # Add the set, growing the arrays when they are full, and update the load of each column.
         if num_sets == capacity:
             capacity = min(2 * capacity, max_sets)
             generators = _copy_with_capacity(generators, capacity)
