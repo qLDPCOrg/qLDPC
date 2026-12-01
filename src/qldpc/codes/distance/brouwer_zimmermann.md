@@ -273,7 +273,7 @@ The support alone determines that count, so qLDPC deletes the pivot columns befo
 For example, with `r = 2` and rows `1 0 | 1 1` and `0 1 | 1 0`, the support `{0, 1}` has the tail `0 1` and the weight `2 + 1 = 3` of the full word `1 1 0 1`.
 Deletion shrinks a stored row from `ceil(N_stored/64)` to `ceil((N_stored - r_i)/64)` machine words, but saves less time than that, since label XORs, comparisons with `U`, and loop overhead do not shrink.
 
-Coset searches by Hamming weight ([Terms](README.md#sec-terms) in README.md) also weigh words by their tails, in the queries that they predict to examine many words ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)).
+Coset searches by Hamming weight ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches)) also weigh words by their tails, in the queries that they predict to examine many words ([Heuristics and cost models](brouwer_zimmermann_code.md#sec-heuristics)).
 The offset of a search basis is zero on its pivot columns ([Families for coset searches](#sec-coset-families)), so the count of pivot ones still holds, and the tail keeps every remaining column, even one on which no row has a one, since an offset can have ones there.
 
 <a name="sec-work-estimates"></a>

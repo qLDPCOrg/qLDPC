@@ -482,19 +482,21 @@ def assert_exact_answers(
 def check_code_on_threads(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fail workers of ``run_work_items`` on Python calls of ``get_tuning`` or numba-parallel code.
 
-    The guide of each search method or package that uses this fixture states the rules on threads,
-    as ``brouwer_zimmermann_code.md#sec-requirements`` does for the Brouwer-Zimmermann method, and
-    ``README.md#sec-working-here`` says which tests check them.  While a worker runs, on a new
-    thread or on the thread that called ``run_work_items``, a call from Python of numba code
-    compiled with ``parallel=True``, such as some of galois's, or of ``_tuning.get_tuning``, raises
-    an ``AssertionError``, which ``run_work_items`` raises again.  The workers include the threads
-    of ``iterate_in_order``, which start through ``run_work_items``.  Two threads that run
-    numba-parallel code at once can abort the process (see ``run_work_items``), and a new thread
-    normally reads the default tuning, not that of its search.  The fixture sees only the calls that
-    tests make on workers.  In compiled code, two tests of ``qldpc/_compiled_code_rules_test.py``
-    check the rest: ``test_nothing_asks_numba_for_parallel_code`` keeps the functions of qLDPC from
-    being numba-parallel, and ``test_always_compiled_functions_use_nothing_from_outside_qldpc``
-    keeps out those of galois.
+    The code standard (``docs/source/contributing/standards/code.rst``,
+    "Code style and organization") and the guide of each search method or package that uses this
+    fixture state the rules on threads, as ``brouwer_zimmermann_code.md#sec-requirements`` does for
+    the Brouwer-Zimmermann method.  ``_thread_rules_test.py`` and those guides say which tests check
+    them.  While a worker runs, on a new thread or on the thread that called ``run_work_items``, a
+    call from Python of numba code compiled with ``parallel=True``, such as some of galois's, or of
+    ``_tuning.get_tuning``, raises an ``AssertionError``, which ``run_work_items`` raises again.
+    The workers include the threads of ``iterate_in_order``, which start through ``run_work_items``.
+    Two threads that run numba-parallel code at once can abort the process (see ``run_work_items``),
+    and a new thread normally reads the default tuning, not that of its search.  The fixture sees
+    only the calls that tests make on workers.  In compiled code, two tests of
+    ``qldpc/_compiled_code_rules_test.py`` check the rest:
+    ``test_nothing_asks_numba_for_parallel_code`` keeps the functions of qLDPC from being
+    numba-parallel, and ``test_always_compiled_functions_use_nothing_from_outside_qldpc`` keeps out
+    those of galois.
     """
     run_work_items = _threads.run_work_items
 
