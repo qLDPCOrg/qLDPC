@@ -50,8 +50,8 @@ def test_certificate_follows_its_definition(pytestconfig: pytest.Config) -> None
         ranks_array = np.array(ranks, dtype=np.int64)
         binomials = certificates.get_capped_binomials(dimension)
         for upper_bound in range(1, 2 * dimension + 2):
-            # The work from a first layer counts the steps from that layer on, through the first
-            # one that certifies the upper bound.
+            # The work from a first layer counts the words of the steps from that layer on, through
+            # the first one that certifies the upper bound.
             works = []
             for first_layer in range(1, dimension + 1):
                 candidates = 0

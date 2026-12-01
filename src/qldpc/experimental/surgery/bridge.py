@@ -322,7 +322,8 @@ def _cellulate_port_subgraph(
         if not long_cycles:
             return added
 
-        # Add a chord to the first long cycle, between two of its vertices not yet joined.
+        # Add a chord to the first long cycle, between two of its vertices not yet joined, or raise
+        # if every pair is joined.
         cycle = long_cycles[0]
         n = len(cycle)
         chord_found = False

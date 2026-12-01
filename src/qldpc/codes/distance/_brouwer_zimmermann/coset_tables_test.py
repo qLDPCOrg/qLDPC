@@ -58,7 +58,8 @@ def test_cached_stopping_steps_are_reused_exactly_while_they_stay_first(
         largest = int(bounds[bounds < certificates.NO_WORD_BOUND].max())
         (table,) = coset_tables._get_planning([bounds])
 
-        # Check the stopping step of each maximum weight, whatever step is cached.
+        # Check the stopping step of each maximum weight, whatever step is cached, and that it is
+        # searched for only when the cached step is not it.
         for planted, max_weight in itertools.product(steps, range(largest + 2)):
             stopping_step = next(step for step in steps if bounds[step] > max_weight)
             expected = (*stopping_step, int(bounds[stopping_step]))

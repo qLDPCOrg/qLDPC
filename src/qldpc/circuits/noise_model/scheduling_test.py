@@ -183,7 +183,7 @@ def _get_effective_idle_slots(
     take time, which single-qubit unitary gates do not.
     """
     # count the idle moments of each qubit from its X errors, and add each run that ends at a gate
-    # that takes time, other than a reset
+    # that takes time, other than a plain reset (``R``, ``RX``, ``RY``, or ``RZ``)
     noise_model = circuits.NoiseModel(idle_error={"X": 0.25}, scheduler=scheduler)
     num_slots = 0
     run_lengths: dict[int, int] = collections.defaultdict(int)  # by qubit

@@ -195,7 +195,7 @@ def row_reduce_packed(
     The pivots found are the first ones of the full reduction.  A reduction that the cap stops
     promises only these pivots, not its rows or labels.
     """
-    # Reduce copies of the rows and labels one column at a time.
+    # Reduce copies of the rows and labels one column at a time, until the pivots reach the cap.
     words, tags = rows.copy(), labels.copy()
     num_rows = len(words)
     pivots = np.empty(min(num_rows, len(columns), max_rank), dtype=np.int64)
@@ -204,7 +204,8 @@ def row_reduce_packed(
         if rank == len(pivots):
             break
 
-        # Find the first row, from the pivot row down, that has a 1 in the column.
+        # Find the first row, from the pivot row down, that has a 1 in the column, or skip the
+        # column if there is none.
         word = column // 64
         bit = np.uint64(1) << np.uint64(column % 64)
         source = rank

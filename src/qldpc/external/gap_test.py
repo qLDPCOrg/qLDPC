@@ -601,8 +601,8 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     ):
         external.gap.require_package("Example")
 
-    # if libgap and the GAP executable both fail to install a package, the executable's error is
-    # raised, and no package is recorded
+    # if libgap and the GAP executable both fail to install a package, a ValueError is raised, and
+    # no package is recorded for the executable
     external.gap.require_package.cache_clear()
     libgap.package_manager_available = True
     libgap.package_install_result = False
@@ -638,8 +638,9 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     ):
         assert external.gap.require_package("QDistRnd", "https://example.com/qdist")
 
-    # the fallback checks for the package, asks before installing it from the given source, says
-    # that it runs GAP as a separate program, and records the package
+    # the fallback checks for the package, asks before installing it from the given source, prints
+    # how to install the package for libgap, says that it runs GAP as a separate program, and
+    # records the package
     get_executable_output.assert_called_once_with(('Print(TestPackageAvailability("qdistrnd"));;',))
     confirm.assert_called_once()
     assert "https://example.com/qdist" in confirm.call_args.args[0]
@@ -673,8 +674,8 @@ def test_require_package_libgap(capsys: pytest.CaptureFixture[str]) -> None:
     with unittest.mock.patch("qldpc.external.gap._get_libgap", return_value=libgap):
         assert external.gap.require_package("Example")
 
-    # on falling back, the GAP executable checks the recorded packages and the new one, and installs
-    # none that it has
+    # on falling back, the GAP executable checks the packages recorded for libgap and the new one,
+    # installs none that it has, and records them all for itself in place of libgap
     libgap.package_available = False
     with (
         unittest.mock.patch("qldpc.external.gap._get_libgap", return_value=libgap),

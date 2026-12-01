@@ -1046,7 +1046,8 @@ def _search_on_threads(
     witness = np.empty(0, dtype=np.int64)
     best = item_roots, paths, prefixes, above
     while len(item_roots) < target and paths.shape[1] < max_weight:
-        # List the states one deeper, and count the states that join those above the frontier.
+        # List the states one deeper, count the states that join those above the frontier, and
+        # return if none is listed and no witness is found.
         support, item_states, listed, _, _ = search(
             item_roots, paths, paths.shape[1] + 1, _NO_PATH, _NO_PATH, MAX_VALUE
         )

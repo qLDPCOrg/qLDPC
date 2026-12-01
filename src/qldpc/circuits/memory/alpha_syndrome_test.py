@@ -146,7 +146,7 @@ def test_alpha_reproducibility_and_tree_edges() -> None:
         evaluation_data=(stim.Circuit(), 0, 0),
     )
 
-    # a node's best child is a child with no visits, if it has one
+    # the best child of a node whose only child has no visits is that child
     child = _TreeNode(_TreeState.head(gates))
     child.expand()
     assert child.best_child(1).value == 0

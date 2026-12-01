@@ -327,7 +327,8 @@ def test_css_weight_queries_on_blocks_stop_below_their_representatives(
     On the GHZ block, whose codes of X and Z parts are even, the bound also rounds up to the parity
     of the X parts of the syndrome, which are even, and so exceeds ``max_weight + 1``.
     """
-    # Query a syndrome on three blocks, and find its minimum weight block by block.
+    # Under a tuning that takes the greedy packing in natural order, query a syndrome on three
+    # blocks, and find its minimum weight block by block.
     tune(coset_route_minimum_work=MAX_VALUE, disjoint_random_column_orders=0)
     syndrome, max_weight = 2635, 2
     matrix = get_stabilizer_matrix(_block_generators(block, 3))
@@ -962,7 +963,7 @@ def test_connected_cluster_batches_on_threads_answer_as_on_one_thread(
                 assert all(np.array_equal(weight, weights[0]) for weight in weights)
                 assert np.array_equal(weights[0], np.minimum(minima[syndromes], max_weight + 1))
 
-        # Check that the arrays of each search were marked read-only.
+        # Check that the marking reached arrays of each search.
         for index in range(len(searches)):
             assert any(each.path.startswith(f"roots[{index}].") for each in arrays)
     assert thread_runs

@@ -41,7 +41,7 @@ def test_ring() -> None:
     assert ring.is_commutative
     assert ring.is_semisimple
 
-    # powers must be nonnegative integers
+    # a negative power raises an error
     with pytest.raises(ValueError, match="integer power >= 0"):
         one ** (-1)
 

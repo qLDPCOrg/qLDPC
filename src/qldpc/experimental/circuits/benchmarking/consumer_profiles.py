@@ -380,7 +380,8 @@ def _get_mean_error_rates(circuit: stim.Circuit) -> tuple[float | None, float | 
             gate_noise += sum(args) * (len(qubits) // 2)
             continue
 
-        # count two-qubit gates, measurements with their noise, and resets
+        # count two-qubit gates, measurements with their noise, and resets, whose qubits become
+        # fresh
         gate_data = stim.gate_data(name)
         if gate_data.is_two_qubit_gate and gate_data.is_unitary:
             num_gates += len(qubits) // 2

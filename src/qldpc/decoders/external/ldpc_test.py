@@ -108,7 +108,7 @@ def test_ldpc_backend_options(
 
 def test_ldpc_protocol_adapters() -> None:
     """The integration classes are ldpc decoders that satisfy qLDPC's error protocol."""
-    # the module loads each adapter class by name, and raises an error for any other name
+    # the module loads an adapter class by name, and raises an error for any other name
     assert ldpc_integration.__getattr__("BpOsdDecoder") is ldpc_integration.BpOsdDecoder
     with pytest.raises(AttributeError, match="has no attribute"):
         ldpc_integration.__getattr__("NotAnLdpcDecoder")
@@ -155,7 +155,7 @@ def test_ldpc_protocol_adapters() -> None:
             self.iterations = np.int64(syndrome[0] + 1)
             return syndrome.copy()
 
-    # diagnostics hold Python scalars in place of numpy scalars
+    # diagnostics hold Python booleans in place of numpy booleans, and the ratios as an array
     decoder = NumpyScalarDiagnostics()
     first = decoder.decode_errors_detailed(np.array([1, 0], dtype=int))
     first_ratios = first.diagnostics["ldpc.log_prob_ratios"]

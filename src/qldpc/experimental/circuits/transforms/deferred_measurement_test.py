@@ -74,7 +74,8 @@ def _assert_same_errors(
     circuit, rewritten = circuit + checks, rewritten + checks
     assert rewritten.num_measurements == circuit.num_measurements
 
-    # both circuits must have the same deterministic parities of records
+    # the deterministic parities of the rewritten circuit must lie among those of the input circuit;
+    # the detectors below check the converse
     parities = _get_deterministic_parities(circuit)
     both = np.vstack([parities, _get_deterministic_parities(rewritten)]).view(galois.GF2)
     assert np.linalg.matrix_rank(both) == np.linalg.matrix_rank(parities) == len(parities)
