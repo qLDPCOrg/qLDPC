@@ -718,8 +718,11 @@ def _expand_joint_data_init(
         after the first round of merged-code SE projects into the codespace, equals logical
         |0⟩_L ⊗ |+⟩_L for any CSS code.
     """
+    # Pass a string or None through.
     if data_init is None or isinstance(data_init, str):
         return data_init
+
+    # Check that a tuple or list has one string per code, for an inter-code PPM.
     if not isinstance(data_init, (tuple, list)):
         raise TypeError(
             f"data_init must be str, tuple, list, or None; got {type(data_init).__name__}"
@@ -739,6 +742,8 @@ def _expand_joint_data_init(
             f"data_init tuple entries must be str, got "
             f"({type(spec_l).__name__}, {type(spec_r).__name__})"
         )
+
+    # Broadcast an entry of length 1, and check that each entry has one letter per data qubit.
     if len(spec_l) == 1:
         spec_l = spec_l * n_l
     if len(spec_r) == 1:

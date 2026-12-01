@@ -517,15 +517,19 @@ def _validate_decompositions(
     The components of a decomposition are alternative ways for one error to manifest, so their
     combined flips must agree with the error's column of the flip matrices.
     """
+    # check the suggested decomposition of each error mechanism
     num_detectors = detector_flip_matrix.shape[0]
     num_observables = observable_flip_matrix.shape[0]
     num_errors = detector_flip_matrix.shape[1]
     for error_index, components in suggested_decompositions.items():
+        # the error mechanism must exist
         if not 0 <= error_index < num_errors:
             raise ValueError(
                 f"Suggested decomposition given for error {error_index} of a detector error model"
                 f" with {num_errors} error mechanisms"
             )
+
+        # each component must be nonempty, and address only existing detectors and observables
         for component in components:
             if not component:
                 raise ValueError(
@@ -549,6 +553,8 @@ def _validate_decompositions(
                     f"The suggested decomposition of error {error_index} addresses observables"
                     f" {invalid_observables} outside the valid range [0, {num_observables})"
                 )
+
+        # together, the components must flip exactly what the error mechanism flips
         combined = _combined_flips(components)
         combined_detectors = combined.detectors
         combined_observables = combined.observables

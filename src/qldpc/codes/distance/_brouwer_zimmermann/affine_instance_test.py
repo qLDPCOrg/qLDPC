@@ -158,6 +158,7 @@ def _get_unvisited_minima(
     ``w``, and the other sets in layers above ``w - 1``.  Steps that leave no word unvisited are
     omitted.
     """
+    # List the layer of each word of the coset in each set.
     num_rows, num_columns = generators.shape
     layers: dict[bytes, list[int]] = {}
     for rows, pivots, rank in zip(
@@ -172,6 +173,8 @@ def _get_unvisited_minima(
         for coefficients in itertools.product((0, 1), repeat=num_rows):
             word = (set_offset + np.array(coefficients) @ rows) % 2
             layers.setdefault(word.astype(np.uint8).tobytes(), []).append(sum(coefficients))
+
+    # Take the least weight of the words that each step leaves unvisited.
     minima: dict[tuple[int, int], int] = {}
     num_sets = len(instance.ranks)
     for key, word_layers in layers.items():

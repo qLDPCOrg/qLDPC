@@ -156,6 +156,7 @@ def _get_signs(circuit: stim.Circuit) -> tuple[list[bool], list[bool]]:
     and replaces the Pauli target by the record of the ancilla.  The detectors and observables must
     stay deterministic.
     """
+    # copy the noiseless circuit, replacing Pauli targets of observables by Hadamard tests
     num_qubits = circuit.num_qubits
     lines = []
     ancillas: list[int] = []  # the observable of each ancilla
@@ -174,9 +175,13 @@ def _get_signs(circuit: stim.Circuit) -> tuple[list[bool], list[bool]]:
             lines.append(f"H {ancilla}")
         records = [f"rec[{target.value}]" for target in targets if target not in paulis]
         lines.append(f"OBSERVABLE_INCLUDE({observable}) " + " ".join(records))
+
+    # measure the ancillas at the end, and include each record in its observable
     lines += [f"M {num_qubits + index}" for index in range(len(ancillas))]
     for index, observable in enumerate(ancillas):
         lines.append(f"OBSERVABLE_INCLUDE({observable}) rec[{index - len(ancillas)}]")
+
+    # read the noiseless signs
     measured = stim.Circuit("\n".join(lines))
     measured.detector_error_model()  # raises an error if anything is not deterministic
     detectors, observables = measured.reference_detector_and_observable_signs()

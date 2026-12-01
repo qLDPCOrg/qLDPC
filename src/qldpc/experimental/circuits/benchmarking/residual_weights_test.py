@@ -409,6 +409,7 @@ def test_error_weights(pytestconfig: pytest.Config) -> None:
     and Z-type supports replaces the tables.  Its generators are then mixed, so that the search
     must take syndromes in the basis of the supports.
     """
+    # draw random errors, and pair each Pauli type with the stabilizers that reduce it
     code = codes.SteaneCode()
     num_qubits, max_residual_weight = len(code), 1
     x_stabilizers = code.matrix_x.view(np.ndarray).astype(int)
@@ -420,6 +421,7 @@ def test_error_weights(pytestconfig: pytest.Config) -> None:
         (Pauli.Z, z_stabilizers.astype(int), errors[:, num_qubits:]),
     ]
     for num_padding in (0, 58):
+        # pad the state with qubits in |0>, and mix its generators if padded
         size = num_qubits + num_padding
         stabilizers = np.zeros((size, 2 * size), dtype=np.uint8)
         stabilizers[: len(x_stabilizers), :num_qubits] = x_stabilizers
@@ -428,9 +430,13 @@ def test_error_weights(pytestconfig: pytest.Config) -> None:
         if num_padding:
             mixed = _random_invertible(size, rng) @ galois.GF2(stabilizers)
             stabilizers = np.asarray(mixed, dtype=np.uint8)
+
+        # pad the errors with the identity on the extra qubits
         padded_errors = np.zeros((len(errors), 2 * size), dtype=np.uint8)
         padded_errors[:, :num_qubits] = errors[:, :num_qubits]
         padded_errors[:, size : size + num_qubits] = errors[:, num_qubits:]
+
+        # compare the residual weights with the least weight in each coset, by brute force
         for pauli, generators, parts in cases:
             coset = np.array(list(itertools.product([0, 1], repeat=len(generators)))) @ generators
             expected = [min(((part + coset) % 2).sum(axis=1).min(), 2) for part in parts]
@@ -492,15 +498,19 @@ def _brute_force(
     Pauli error on the data qubits that maps the noiseless output state to the actual one, up to a
     phase; measured qubits are reset before the states are compared.
     """
+    # simulate the noiseless run, and list the Pauli errors on the data qubits by weight
     ideal = _simulate(layers, [])
     ideal_record = ideal.current_measurement_record()
     paulis = sorted(
         itertools.product("IXYZ", repeat=num_data_qubits),
         key=lambda pauli: _pauli_weight(pauli, css_weight, pauli_type),
     )
+
+    # sum the probabilities of the accepted faults by residual weight
     accepted = 0.0
     masses = np.zeros(max_residual_weight + 2)
     for occurs in itertools.product([False, True], repeat=len(mechanisms)):
+        # simulate the fault, and skip it unless every measurement agrees with the noiseless run
         probability = math.prod(
             mechanism[2] if occurred else 1 - mechanism[2]
             for mechanism, occurred in zip(mechanisms, occurs)
@@ -510,6 +520,8 @@ def _brute_force(
         )
         if simulator.current_measurement_record() != ideal_record:
             continue
+
+        # find the least weight of a Pauli error that maps the noiseless state to that of the fault
         state = simulator.state_vector()
         for pauli in paulis:
             moved = ideal.copy()

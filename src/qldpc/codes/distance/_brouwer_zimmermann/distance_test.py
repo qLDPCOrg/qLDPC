@@ -825,6 +825,7 @@ def test_the_next_layer_work_is_that_of_the_layer_that_advance_scans(
     set.  The surface code scans several sets per layer, the random code skips the search of a
     finished sector, and the bivariate bicycle code switches to automorphism families.
     """
+    # Record the searches asked for their layer work, and the supports of each set that they scan.
     asked: list[bz._SectorSearch] = []
     scanned: list[tuple[bz._SectorSearch, int]] = []
     get_layer_work = bz._SectorSearch.get_layer_work
@@ -840,6 +841,8 @@ def test_the_next_layer_work_is_that_of_the_layer_that_advance_scans(
 
     monkeypatch.setattr(bz._SectorSearch, "get_layer_work", recording_get_layer_work)
     monkeypatch.setattr(bz._SectorSearch, "_scan_set", recording_scan_set)
+
+    # Advance each search a layer at a time, recording the work of each layer and its scans.
     layers: list[tuple[int, int, int, bool]] = []
     for code, minimum_layer_work, distance in (
         (qldpc.codes.SurfaceCode(5), MAX_VALUE, 5),
@@ -867,6 +870,8 @@ def test_the_next_layer_work_is_that_of_the_layer_that_advance_scans(
                     break
         if distance is not None:
             assert search.best == distance and search.get_next_layer_work() == 0
+
+    # Check that the work of each layer bounds its scans, and in some layers matches them.
     assert all(supports <= work for work, supports, _, _ in layers)
     assert any(supports == work and num_sets > 1 for work, supports, num_sets, _ in layers)
     family_layers = [(work, supports) for work, supports, _, uses_family in layers if uses_family]

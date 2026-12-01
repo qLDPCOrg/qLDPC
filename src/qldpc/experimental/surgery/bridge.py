@@ -313,12 +313,16 @@ def _cellulate_port_subgraph(
     Returns the list of added (u, v) edges in insertion order.  Idempotent once all port-subgraph
     basis cycles fit under the cap.
     """
+    # Add chords until every basis cycle of the port subgraph fits under the cap.
     added: list[tuple[int, int]] = []
     while True:
+        # Find the long basis cycles of the port subgraph, and stop if there are none.
         sub = G_aux.subgraph(ports)
         long_cycles = [c for c in nx.cycle_basis(sub) if len(c) > max_len]
         if not long_cycles:
             return added
+
+        # Add a chord to the first long cycle, between two of its vertices not yet joined.
         cycle = long_cycles[0]
         n = len(cycle)
         chord_found = False

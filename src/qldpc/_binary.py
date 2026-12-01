@@ -195,6 +195,7 @@ def row_reduce_packed(
     The pivots found are the first ones of the full reduction.  A reduction that the cap stops
     promises only these pivots, not its rows or labels.
     """
+    # Reduce copies of the rows and labels one column at a time.
     words, tags = rows.copy(), labels.copy()
     num_rows = len(words)
     pivots = np.empty(min(num_rows, len(columns), max_rank), dtype=np.int64)
@@ -202,6 +203,8 @@ def row_reduce_packed(
     for column in columns:
         if rank == len(pivots):
             break
+
+        # Find the first row from the pivot row on that has a 1 in the column.
         word = column // 64
         bit = np.uint64(1) << np.uint64(column % 64)
         source = rank
@@ -209,11 +212,15 @@ def row_reduce_packed(
             source += 1
         if source == num_rows:
             continue
+
+        # Move that row and its labels to the pivot row.
         if source != rank:
             for index in range(words.shape[1]):
                 words[rank, index], words[source, index] = words[source, index], words[rank, index]
             for index in range(tags.shape[1]):
                 tags[rank, index], tags[source, index] = tags[source, index], tags[rank, index]
+
+        # Clear the column in every other row, and record the pivot.
         for row in range(num_rows):
             if row != rank and words[row, word] & bit:
                 for index in range(words.shape[1]):

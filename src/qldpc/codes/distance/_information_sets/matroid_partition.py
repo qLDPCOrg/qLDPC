@@ -173,6 +173,7 @@ class _Partition:
         some set, and that set must be the last, since every other set is full and so spans every
         column.  So every set but the last keeps its size.
         """
+        # Search the exchange graph breadth first for an element independent of a set.
         parent: dict[int, tuple[int, int]] = {}
         queue = deque([element])
         seen = {element}

@@ -1383,11 +1383,14 @@ def test_classical_distances_use_automorphisms(
 
     Distances from a vector use no automorphisms.
     """
+    # use bliss only if asked, and use automorphisms in searches of any size
     if bliss:
         pytest.importorskip("pybliss")
     else:
         monkeypatch.setattr(common._bliss, "is_installed", lambda: False)
     tune(automorphism_minimum_layer_work=0, automorphism_minimum_states=0)
+
+    # a cyclic code, and a generic code with its bits shuffled
     x = sympy.abc.x
     shuffle = np.random.default_rng(0).permutation(21)
     cyclic_code = codes.CyclicCode(21, 1 + x + x**2 + x**4 + x**6)
@@ -1397,6 +1400,8 @@ def test_classical_distances_use_automorphisms(
         # with bliss, the generic code with shuffled bits finds the symmetries of its checks
         lambda: codes.ClassicalCode(cyclic_code.matrix[:, shuffle]),
     ]
+
+    # compare each exact distance with brute force, watching the class and the search
     methods: list[DistanceMethod] = ["brouwer_zimmermann", "connected_cluster"]
     function_names = ["get_distance_from_generators", "get_distance_from_checks"]
     for build in code_builders:
@@ -1417,6 +1422,7 @@ def test_classical_distances_use_automorphisms(
             ):
                 assert code.get_distance_exact(method=method) == expected
             get_automorphisms.assert_called_once()
+
             # the search gets the generators of the known group, which bliss finds for a code
             # without a class that supplies them
             generators = search.call_args.kwargs["automorphisms"]()

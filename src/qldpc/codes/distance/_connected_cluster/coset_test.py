@@ -355,6 +355,7 @@ def test_connected_cluster_answers_match_exhaustive_minima(
         css_state = get_random_css_state(num_qubits, num_x_stabilizers, rng)
         rows = get_random_full_rank_matrix(rng, int(rng.integers(1, num_qubits + 1)), num_qubits)
         for checks, symplectic in [(graph_state, True), (css_state, True), (rows, False)]:
+            # Build a search of the checks, with known words for the cuts.
             coset_search = coset.ConnectedClusterCosetSearch(
                 checks,
                 symplectic=symplectic,
@@ -366,6 +367,8 @@ def test_connected_cluster_answers_match_exhaustive_minima(
             words = coset_search.checks if symplectic else get_kernel(checks)
             if len(words):
                 coset_search.use_query_overlap_words(words)
+
+            # Check single and batch queries of every syndrome against the exhaustive minima.
             minima = (
                 get_exhaustive_minima(checks, False) if symplectic else get_binary_minima(checks)
             )

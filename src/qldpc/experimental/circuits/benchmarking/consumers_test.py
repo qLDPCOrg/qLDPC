@@ -274,6 +274,7 @@ def test_hard_threshold_calibration() -> None:
     block error of residual weight m <= t adds the failures with t - m < g <= t.  A heavier error,
     beyond the table, makes every shot fail and adds the probability of g <= t.
     """
+    # build the calibration of a threshold consumer
     num_mechanisms, probability, correctable_weight, max_fault_weight = 300, 1e-4, 2, 3
     fault_weights = np.arange(max_fault_weight + 1)
     baseline = (fault_weights > correctable_weight).astype(float)
@@ -282,6 +283,8 @@ def test_hard_threshold_calibration() -> None:
     calibration = ConsumerCalibration(
         {"X": excesses}, baseline, np.full(num_mechanisms, probability)
     )
+
+    # compare the excesses with binomial probabilities, before and after rescaling
     for scale, scaled in [(1, calibration), (2, calibration.rescaled(2))]:
         distribution = scipy.stats.binom(num_mechanisms, scale * probability)
         for residual_weight in range(1, correctable_weight + 2):
@@ -291,6 +294,8 @@ def test_hard_threshold_calibration() -> None:
             expected = distribution.cdf(correctable_weight) - distribution.cdf(lowest - 1)
             assert value == pytest.approx(expected) and error == 0
         assert scaled.truncated_probability == pytest.approx(distribution.sf(max_fault_weight))
+
+    # rescaling notes the scale in the description, and needs valid probabilities and mechanisms
     assert calibration.rescaled(2).description == "(consumer error probabilities scaled by 2)"
     with pytest.raises(ValueError):
         calibration.rescaled(1e5)

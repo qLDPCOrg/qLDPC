@@ -348,11 +348,13 @@ def _get_mean_error_rates(circuit: stim.Circuit) -> tuple[float | None, float | 
     See ``estimate_downstream_fault_weight`` for how each is read.  An entry is None if the circuit
     has no operation of that kind.
     """
+    # count the operations of each kind, and sum their error probabilities
     num_gates = num_measurements = num_resets = 0
     gate_noise = measurement_noise = reset_noise = 0.0
     # reset qubits that no noise channel or other operation has acted on since their reset
     fresh_resets: set[int] = set()
     for instruction in circuit.flattened():
+        # read the arguments and qubits of the instruction, skipping annotations
         name = instruction.name
         if name in _ANNOTATIONS:
             continue
@@ -362,16 +364,22 @@ def _get_mean_error_rates(circuit: stim.Circuit) -> tuple[float | None, float | 
             for target in instruction.targets_copy()
             if target.qubit_value is not None
         ]
+
+        # attribute single-qubit noise on a fresh reset to the reset
         if name in _SINGLE_QUBIT_NOISE:
             for qubit in qubits:
                 if qubit in fresh_resets:
                     reset_noise += sum(args)
                     fresh_resets.discard(qubit)
             continue
+
+        # other operations end fresh resets on their qubits, and two-qubit noise adds to gate noise
         fresh_resets.difference_update(qubits)
         if name in _TWO_QUBIT_NOISE:
             gate_noise += sum(args) * (len(qubits) // 2)
             continue
+
+        # count two-qubit gates, measurements with their noise, and resets
         gate_data = stim.gate_data(name)
         if gate_data.is_two_qubit_gate and gate_data.is_unitary:
             num_gates += len(qubits) // 2
@@ -381,6 +389,8 @@ def _get_mean_error_rates(circuit: stim.Circuit) -> tuple[float | None, float | 
         if name in _RESETS:
             num_resets += len(qubits)
             fresh_resets.update(qubits)
+
+    # average the error probabilities over the operations of each kind
     return (
         gate_noise / num_gates if num_gates else None,
         measurement_noise / num_measurements if num_measurements else None,

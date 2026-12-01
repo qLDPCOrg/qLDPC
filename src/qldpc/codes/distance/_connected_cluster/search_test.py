@@ -564,6 +564,7 @@ def test_cosets_of_classical_codes_are_cut_by_their_generators(
     answers of the syndrome queries of ``_connected_cluster/search.py``, with ``pair_sum_checks`` on
     and off" of ``connected_cluster.md#sec-requirements``.
     """
+    # Record the number of cuts of each compiled search.
     num_cuts_per_search: list[int] = []
     search_supports = cs._search_supports
     signature = inspect.signature(search_supports)
@@ -574,13 +575,17 @@ def test_cosets_of_classical_codes_are_cut_by_their_generators(
         return search_supports(*args, **kwargs)
 
     monkeypatch.setattr(cs, "_search_supports", record)
+
+    # Check the distance of each coset of two random codes, with and without cuts and pair sums.
     weights = set()
     for seed in (2, 7):
+        # Exclude the generators of a random code, with a zero in the column of the syndrome.
         code = codes.ClassicalCode.random(6, 3, seed=seed)
         matrix = code.matrix.view(np.ndarray).astype(np.uint8)
         generator = code.generator.view(np.ndarray).astype(np.uint8)
         weights |= set(np.sum(generator, axis=1).tolist())
         excluded = np.hstack([generator, np.zeros((len(generator), 1), dtype=np.uint8)])
+
         # The checks depend on v only through its syndrome Hv, so each syndrome is searched once.
         syndromes = {
             tuple(matrix @ [vector >> index & 1 for index in range(6)] % 2)
@@ -2440,10 +2445,13 @@ def test_the_versions_for_fixed_and_any_numbers_of_words_search_alike(
         return result
 
     monkeypatch.setattr(cs, "_search_supports", record)
+
+    # Search with the version for fixed words and the general one, on one and three threads.
     results = []
     for max_fixed_words, expected_length in [(1, 1), (0, 0)]:
         monkeypatch.setattr(cs, "_MAX_FIXED_WORDS", max_fixed_words)
         for num_threads in (1, 3):
+            # Find a witness at the distance, and none below it.
             calls.clear()
             search = get_search(
                 *problem,
@@ -2454,6 +2462,8 @@ def test_the_versions_for_fixed_and_any_numbers_of_words_search_alike(
             )
             no_witness, witness = map(search.find_witness, (distance - 1, distance))
             assert no_witness is None and witness is not None and len(witness) == distance
+
+            # Find a vector of weight at most two with each syndrome.
             vectors = []
             for syndrome in syndromes:
                 symbols = search.find_vector_with_syndrome(syndrome, 2)
@@ -2461,10 +2471,14 @@ def test_the_versions_for_fixed_and_any_numbers_of_words_search_alike(
                 vector = get_vector(symbols, width, symplectic)
                 assert np.array_equal(products @ vector % 2, syndrome)
                 vectors.append(symbols.tolist())
+
+            # Check which version ran, and record the results.
             assert {length for length, _, _ in calls} == {expected_length}
             # Threads may or may not run the items after a witness, in any order.
             returned = [call[1:] for call in calls] if num_threads == 1 else None
             results.append((returned, witness.tolist(), search.num_states, vectors))
+
+    # Check that both versions give the same results, and that threads change only the calls.
     assert results[0] == results[2] and results[1] == results[3]
     assert results[0][1:] == results[1][1:]
 

@@ -526,6 +526,7 @@ def _scan(
     table_bytes, table_offsets, block_bits = tables.tables, tables.offsets, tables.block_bits
     num_rows = rows.shape[0]
     weight = len(support)
+
     # With pair steps, the scan steps through heads, the first ``weight - 1`` rows of each support,
     # and tries each last row in the inner loop.  No head ends at the last row of the basis, which
     # no row can follow.  A layer of one row has empty heads, so the scan weighs its words at once.
@@ -535,6 +536,7 @@ def _scan(
     pair_depth = weight - 2
     evaluated, lookups, skipped = 0, 0, 0
     while True:
+        # Advance to the next support, or with pair steps, to the next head.
         if not pair_steps:
             depth = advance_support(rows, width, support, prefixes, depth)
             if depth < 0:

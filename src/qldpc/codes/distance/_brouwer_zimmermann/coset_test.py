@@ -1398,12 +1398,14 @@ def _assert_searches_by_tails_match_searches_of_words(
                 coset._get_rounding_parity(tables.planning, scale, parity),
             )
 
-            # Check the answers against the least weights and each other, and record them.
+            # Check the answers against the least weights, and record the answer by tails.
             if minima is not None:
                 assert (answer[0] <= max_weight) == (minima[syndrome] <= max_weight)
                 assert answer[0] <= minima[syndrome]
             answers[syndrome] = answer_by_tails[0], words[1]
             total_skipped += skipped
+
+            # Check the answer by tails against that of the search of whole words.
             if not block_bits:
                 assert answer_by_tails == list(answer) and not skipped
                 np.testing.assert_array_equal(words[0], words[1])
@@ -1411,11 +1413,13 @@ def _assert_searches_by_tails_match_searches_of_words(
                 assert answer_by_tails[0] == 0
                 np.testing.assert_array_equal(words[0], words[1])
             else:
+                # Check the bound and the word of the answer by tails.
                 least_beyond = max_weight + 1
                 if even and (least_beyond + coset_parity) % 2:
                     least_beyond += 1
                 assert answer_by_tails[0] == (least_beyond if skipped else answer[0])
                 assert int(np.bitwise_count(words[1]).sum()) >= scale * answer_by_tails[0]
+
                 # The skip bound ``h(ω)``: one more than the greatest Hamming weight at most
                 # ``scale * max_weight`` that a word of the coset can have.
                 skip_bound = scale * max_weight + 1

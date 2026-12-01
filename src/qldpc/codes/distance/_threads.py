@@ -474,10 +474,13 @@ def iterate_in_order(
             """
             nonlocal num_held
             while not (halt.is_set() or stop.is_set()):
+                # Claim the next range, or stop once none is left.
                 with ready:
                     start, end, record = claim()
                 if record is None:
                     return
+
+                # Add each output of the range to its record, waiting while the cap is reached.
                 try:
                     for output in run_range(start, end):
                         with ready:
@@ -506,6 +509,7 @@ def iterate_in_order(
                     # outputs after it, and waits for the exception.
                     stop_all()
                     raise
+
                 # A range whose iterator ended after a stop may be incomplete, so it is never done.
                 with ready:
                     if not (halt.is_set() or stop.is_set()):
