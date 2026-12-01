@@ -24,7 +24,7 @@ derive the bounds of their queries.
   ``_scan_step``).
 
 The batch loops run on several threads at once, through ``_threads.run_blocks``, and so can the
-queries of callers that share a search.  A change here must keep the requirements on threads under
+queries of callers that share a search.  A change here must meet the requirements on threads under
 "Keep coset queries reproducible" of ``brouwer_zimmermann_code.md#sec-requirements``, and the
 docstrings of the loops say which buffers each call writes.  ``problems.md#sec-coset-leader-search``
 says how ``CosetLeaderSearch`` answers its queries with these searches.

@@ -3,7 +3,7 @@
 """Tables of the Brouwer-Zimmermann coset searches: bounds of steps, stopping steps, and tails.
 
 ``brouwer_zimmermann_code.md#sec-coset-searches`` says how the coset searches use these tables.
-Threads that answer queries at once read them, so a change here must keep the requirements on
+Threads that answer queries at once read them, so a change here must meet the requirements on
 threads under "Keep coset queries reproducible" of ``brouwer_zimmermann_code.md#sec-requirements``.
 """
 

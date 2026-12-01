@@ -202,7 +202,7 @@ An exception on a thread, such as a `MemoryError`, can be raised before the call
 <a name="sec-thread-requirements"></a>
 ### Requirements on threads
 
-Changes to the listing must keep these requirements.
+Changes to the listing must meet these requirements.
 The tests that cite this section check them only on small instances.
 
 - **Expand class codewords only on the calling thread, in the serial order.**
