@@ -5,7 +5,7 @@
 A worker runs compiled code that releases Python's global interpreter lock (see the docstring of
 ``qldpc/_compilation.py``), so that the threads run at once.  Threads share the read-only inputs of
 a search, such as its completion tables, rather than copy them, as processes would.  A caller of
-``run_work_items``, ``run_items_until_first``, ``run_blocks``, or ``iterate_in_order`` must keep
+``run_work_items``, ``run_items_until_first``, ``run_blocks``, or ``iterate_in_order`` must meet
 the requirements on threads that the guide of its package states, as
 ``brouwer_zimmermann_code.md#sec-requirements`` does for the Brouwer-Zimmermann method.  Workers
 read the tuning only from their search, never through ``get_tuning``, since new threads normally
