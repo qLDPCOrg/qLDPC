@@ -94,15 +94,6 @@ For the kinds of change below, the file to start in is less obvious:
 Code elsewhere in qLDPC, such as `src/qldpc/codes/common.py`, branches on the names of methods and uses private names of this package.
 So grep `src/qldpc` for a problem's method type and its method names before you add a method or change how names are checked, and for a private name before you rename or move it.
 
-<a name="sec-layers"></a>
-## Module layers
-
-The top-level modules and subpackages import each other in layers: each imports only from the layers below it.
-`_LAYERS` in [_layering_test.py](_layering_test.py) lists the layers from lowest to highest, and the test fails on any import that breaks this order; each subpackage has a `_layering_test.py` of its own for its modules.
-The test also fails until each new top-level module or subpackage is added to a layer.
-If the test rejects an import, move the imported code to a lower layer, or the importing module to a higher one.
-`src/qldpc/codes/common.py` imports this package, so a module here that needs the code classes of `qldpc.codes` imports them inside the functions that use them, as `logical_counts.py` does.
-
 ## Search settings
 
 The settings of the searches live in `_tuning.py`, whose docstring says what tuning can and cannot change, and how defaults are retuned.
