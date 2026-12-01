@@ -32,12 +32,10 @@ def ensure_sphinx_on_path() -> None:
 
 
 def ensure_pandoc_on_path() -> None:
-    """Make a bundled pandoc discoverable, if the system provides none.
+    """If PATH has no pandoc, add the directory of the one that pypandoc finds.
 
-    nbsphinx renders the example notebooks through pandoc, which it locates by searching PATH.  The
-    pypandoc-binary distribution ships a pandoc executable inside its own package directory but
-    installs no console script, so that copy is invisible to a PATH search until it is added here.
-    A system pandoc, if present, takes precedence and this is a no-op.
+    nbsphinx finds pandoc only on PATH, but pypandoc also finds copies outside it, such as the one
+    bundled by pypandoc-binary.
     """
     if shutil.which("pandoc"):
         return
@@ -53,7 +51,11 @@ def ensure_pandoc_on_path() -> None:
 
 
 def validate_rendered_docstrings() -> int:
-    """Reject editor-oriented docstring structures that Sphinx silently renders as plain prose."""
+    """Return 1 if ``docs/build/html/autoapi`` has no API pages or one shows a malformed docstring.
+
+    Sphinx renders some malformed docstrings without a warning, as when it renders a list or a note
+    as a plain paragraph.  This prints each problem.
+    """
     api_docs = pathlib.Path(__file__).parents[1] / "docs" / "build" / "html" / "autoapi"
     problems: list[str] = []
     pages = sorted(api_docs.rglob("*.html"))
@@ -100,8 +102,8 @@ def validate_rendered_docstrings() -> int:
 if __name__ == "__main__":
     ensure_sphinx_on_path()
     ensure_pandoc_on_path()
-    # build from scratch: an incremental build skips the warnings of unchanged pages, and keeps the
-    # stale AutoAPI pages that validate_rendered_docstrings scans
+    # build from scratch, since an incremental build hides the warnings of unchanged pages, and
+    # leaves stale API pages for the docstring check
     try:
         shutil.rmtree(pathlib.Path(__file__).parents[1] / "docs" / "build")
     except FileNotFoundError:
