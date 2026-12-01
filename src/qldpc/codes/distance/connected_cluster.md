@@ -5,7 +5,7 @@
 
 This guide proves that the connected-cluster search finds exact minimum weights, both of nontrivial words and of vectors with a given syndrome, and states what a change to the search must keep.
 It is for contributors who change the search.
-For each choice that does not change whether the search finds a solution within a weight limit, it says what drives the choice and why the answers stay exact, but leaves the procedure and tuning of the choice to the module that makes it.
+It also maps the heuristics of the search: what each decides, what drives it, and which module carries it out.
 
 <a name="sec-algorithm"></a>
 ## The algorithm
