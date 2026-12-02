@@ -1071,12 +1071,13 @@ def get_steane_swap_consumer(
             observables are the logical operators of the same type.  A matching specification, such
             as ``decoders.mwpm()``, therefore needs each qubit in at most two independent checks of
             each type, as in surface and toric codes.  Other specifications, such as
-            ``decoders.bp_osd(max_iter=50, bp_method="minimum_sum")``, can suit a code beyond the
-            limits of the default decoder, and the single-error check (see Raises) tells whether one
-            corrects every single-qubit error.  For ``decoding="window"``, the consumer builds one
-            decoder from the detector error model of the whole window, as for ``Consumer``.  For
-            example, ``decoders.mwpm(decompose_errors=True)`` suits a code whose checks give a
-            matching graph, like a surface code.
+            ``decoders.bp_osd(max_iter=50, bp_method="minimum_sum", osd_method="OSD_E",
+            osd_order=4)``, can suit a code beyond the limits of the default decoder, and the
+            single-error check (see Raises) tells whether one corrects every single-qubit error.
+            For ``decoding="window"``, the consumer builds one decoder from the detector error
+            model of the whole window, as for ``Consumer``.  For example,
+            ``decoders.mwpm(decompose_errors=True)`` suits a code whose checks give a matching
+            graph, like a surface code.
         decoding: ``"per_step"`` (the default) to decode each step, and the final syndrome, on its
             own, or ``"window"`` to decode the whole window together with a decoder built from
             ``decoder``.  Per-step decoding has two guarantees if the prediction of each per-step
@@ -1183,8 +1184,9 @@ def get_steane_swap_consumer(
                 " of weight at most 1.  With a correctable weight of at least 1, the window's"
                 " guarantees need a per-step decoder that corrects every such error.  Try another"
                 " decoder specification, which this check tests in turn, such as BP-OSD with more"
-                " iterations, minimum-sum BP, or a higher OSD order, as in decoders.bp_osd("
-                'max_iter=50, bp_method="minimum_sum"), or pass correctable_weight=0'
+                " iterations, minimum-sum BP, or exhaustive OSD of a higher order, as in"
+                ' decoders.bp_osd(max_iter=50, bp_method="minimum_sum", osd_method="OSD_E",'
+                " osd_order=4), or pass correctable_weight=0"
             )
 
     # build the consumer, with a short description
