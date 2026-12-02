@@ -429,8 +429,11 @@ def _solve_rounds(
     start = time.monotonic()
     result = milp(options=options)
 
-    # HiGHS's presolve fails on some small programs (status 4) that it solves without presolve
-    if result.status == 4:
+    # HiGHS's presolve fails on some small programs that it solves without presolve: it reports the
+    # failure (status 4), or returns a solution that breaks the constraints
+    if result.status == 4 or (
+        result.x is not None and _breaks_constraints(np.round(result.x), constraints)
+    ):
         if time_limit is not None:
             options["time_limit"] = max(time_limit - (time.monotonic() - start), 0)
         result = milp(options={**options, "presolve": False})
@@ -446,6 +449,13 @@ def _solve_rounds(
     picked = [assignments[i] for i in np.flatnonzero(result.x[:num_vars] > 0.5)]
     status: Literal["optimal", "feasible"] = "optimal" if result.status == 0 else "feasible"
     return status, _check_choice(candidates, picked)
+
+
+def _breaks_constraints(
+    x: npt.NDArray[np.float64], constraints: Sequence[scipy.optimize.LinearConstraint]
+) -> bool:
+    """Whether a point breaks any of a program's linear constraints."""
+    return any(np.any((c.A @ x < c.lb) | (c.A @ x > c.ub)) for c in constraints)
 
 
 def _check_choice(
