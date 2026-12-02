@@ -138,8 +138,10 @@ def test_broken_citations_are_found(
         "# :guide:`Moved <codes/moved.md>`, :guide:`Moved <codes/moved.md#a-heading>`\n"
         "# :repo:`src/qldpc/codes/guide.md#sec-kept`, :repo:`codes/guide.md#sec-kept`\n"
     )
-    (tmp_path / "labels.rst").write_text('Labels look like ``<a name="sec-…"></a>``.\n')
-    (tmp_path / "README.md").write_text('<a name="sec-goals"></a>\n## 🎯 Goals\n')
+    (tmp_path / "labels.rst").write_text(
+        'Labels look like ``<a name="sec-…"></a>``.\n', encoding="utf-8"
+    )
+    (tmp_path / "README.md").write_text('<a name="sec-goals"></a>\n## 🎯 Goals\n', encoding="utf-8")
     (tmp_path / "notes.rst").write_text(
         "guide.md#sec-kept and https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/"
         "codes/guide.md#kept, and https://github.com/qLDPCOrg/qLDPC/blob/main/guide.md#sec-kept\n"

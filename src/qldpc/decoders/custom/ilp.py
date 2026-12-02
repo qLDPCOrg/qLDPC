@@ -84,8 +84,14 @@ class ILPDecoder(ErrorDecoder):
 
         self.matrix = np.asarray(matrix, dtype=int) % self.modulus
         _num_checks, num_variables = self.matrix.shape
+        self._decoder_args = decoder_args
 
+        # set up the program's variables and objective
         self._variable_constraints = []
+        # a matrix without columns needs no variables, since _solve handles it without cvxpy, and
+        # some releases of cvxpy reject empty variables
+        if not num_variables:
+            return
         if self.modulus == 2:
             self._variables = cvxpy.Variable(num_variables, boolean=True)
             self._objective = cvxpy.Minimize(cvxpy.norm(self._variables, 1))
@@ -96,8 +102,6 @@ class ILPDecoder(ErrorDecoder):
             self._variable_constraints += [var <= self.modulus - 1 for var in iter(self._variables)]
             self._variable_constraints += [self.modulus * nonzero_variable_flags >= self._variables]
             self._objective = cvxpy.Minimize(cvxpy.norm(nonzero_variable_flags, 1))
-
-        self._decoder_args = decoder_args
 
     def decode_errors(self, syndrome: npt.NDArray[np.int_]) -> npt.NDArray[np.int_]:
         """Decode an error syndrome and return an inferred error."""
