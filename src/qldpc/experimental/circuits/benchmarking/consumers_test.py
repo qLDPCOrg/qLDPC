@@ -348,13 +348,15 @@ def test_excess_failure_matches_brute_force() -> None:
     assert values[Pauli.Z] == 0
 
     # a Steane-swap consumer reacts to Z errors, and these preparations leave only Z errors, so
-    # keeping only the Z part of each error leaves the estimate unchanged
+    # keeping only the Z part of each error leaves the estimate unchanged; the shots give about 36
+    # failures on average, so that a zero estimate is vanishingly unlikely on any platform
     steane = get_steane_swap_consumer(_CODE, _WINDOW_NOISE)
     preparation = _get_noisy_preparation(0, 0.01)
-    values = {
-        pauli: steane.estimate_excess_failure_probability(preparation, 1000, pauli=pauli, seed=1)[0]
-        for pauli in (None, Pauli.X, Pauli.Z)
-    }
+    values = {}
+    for pauli in (None, Pauli.X, Pauli.Z):
+        values[pauli], _ = steane.estimate_excess_failure_probability(
+            preparation, 20_000, pauli=pauli, seed=1
+        )
     assert values[Pauli.Z] == values[None]
     assert values[None] != 0
     assert values[Pauli.X] == 0
@@ -474,21 +476,23 @@ def test_steane_swap_single_error_check() -> None:
     """Per-step decoding requires a decoder that corrects every error of weight at most one.
 
     On the Steane code, BP-OSD with its default options mispredicts a single-qubit error of each
-    type, while BP-OSD with more iterations of minimum-sum BP corrects all of them.  A lookup
-    decoder that predicts a logical flip for the empty syndrome mispredicts no error, here on a
-    degenerate code, on which some decoder corrects every single-qubit error although two of them
-    share a syndrome.  A lookup decoder that signals erasure predicts one flip too many.  The check
-    applies only when the correctable weight is at least 1, and also to the default decoder.  A
-    rectangular surface code of distances 2 and 3 has a logical operator of weight 2 of one Pauli
-    type, so no decoder corrects every single-qubit error of that type, and each orientation of the
-    code fails the check for one type.  Whole-window decoding is not checked.
+    type, while BP-OSD with more iterations of minimum-sum BP and exhaustive OSD corrects all of
+    them.  Without exhaustive OSD, whether it does depends on how OSD breaks ties between qubits,
+    which differs across platforms.  A lookup decoder that predicts a logical flip for the empty
+    syndrome mispredicts no error, here on a degenerate code, on which some decoder corrects every
+    single-qubit error although two of them share a syndrome.  A lookup decoder that signals erasure
+    predicts one flip too many.  The check applies only when the correctable weight is at least 1,
+    and also to the default decoder.  A rectangular surface code of distances 2 and 3 has a logical
+    operator of weight 2 of one Pauli type, so no decoder corrects every single-qubit error of that
+    type, and each orientation of the code fails the check for one type.  Whole-window decoding is
+    not checked.
     """
     model = circuits.DepolarizingNoiseModel(1e-3)
     with pytest.raises(ValueError, match="mispredicts"):
         get_steane_swap_consumer(_CODE, model, decoder=decoders.bp_osd())
     get_steane_swap_consumer(_CODE, model, decoder=decoders.bp_osd(), correctable_weight=0)
     get_steane_swap_consumer(_CODE, model, decoder=decoders.bp_osd(), decoding="window")
-    tuned = decoders.bp_osd(max_iter=50, bp_method="minimum_sum")
+    tuned = decoders.bp_osd(max_iter=50, bp_method="minimum_sum", osd_method="OSD_E", osd_order=4)
     _assert_decodes_single_faults(get_steane_swap_consumer(_CODE, model, decoder=tuned))
 
     def build_flipping(dem: stim.DetectorErrorModel) -> decoders.ObservableDecoder:
