@@ -159,7 +159,7 @@ def test_random_clifford_t_circuits(rng: np.random.Generator) -> None:
 
 
 def test_discarded_qubits() -> None:
-    """Resets erase the noise just before them, and some resets discard a qubit.
+    """Resets erase the noise on their qubits just before them, and some resets discard a qubit.
 
     Only a reset of a qubit that something other than erased noise has acted on discards a qubit.
     """
@@ -172,7 +172,8 @@ def test_discarded_qubits() -> None:
         R 0
     """)
     table = get_circuit_error_propagation_table(circuit)
-    # the first reset erases both errors before it, so it discards nothing, and the second one does
+    # the first reset erases both errors before it, so it discards nothing, and the second one
+    # discards the previous state of qubit 0, on qubit 2
     assert table.num_circuit_errors == 1
     assert table.discarded_qubits == (2,)
     _check_discarded_qubits(circuit, table)
