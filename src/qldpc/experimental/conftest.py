@@ -52,8 +52,6 @@ def get_circuit_state(circuit: stim.Circuit, num_qubits: int) -> npt.NDArray[np.
     for instruction in circuit.flattened():
         if instruction.name in _ANNOTATIONS:
             continue
-        if not stim.gate_data(instruction.name).is_unitary:
-            raise ValueError(f"Instruction is not unitary: {instruction}")  # pragma: no cover
         is_t_gate = has_t_tag(instruction)
         if is_t_gate or instruction.name in ("SPP", "SPP_DAG"):
             angle = np.pi / 4 if is_t_gate else np.pi / 2

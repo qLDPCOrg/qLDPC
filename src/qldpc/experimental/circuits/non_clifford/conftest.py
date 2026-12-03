@@ -9,12 +9,12 @@ import stim
 
 from qldpc.experimental.objects.conftest import get_random_clifford_t_circuit
 
-# A circuit adapted from a preparation of a logical |T>-type state of the Steane code on qubits 0 to
-# 6: an encoder with a π/4 rotation, checked by a flag qubit (7); a check of a logical Clifford
-# operator, through the Bell pair of qubits 8 and 9 and π/4 rotations about Y on all data qubits;
-# and the extraction of two syndrome bits onto qubits 10 and 11.  Tests rely only on these
-# properties, which they check: without noise, X of qubits 7, 8, and 11 and Z of qubits 9 and 10
-# are deterministic at the end, and the end-frame axes of the π/4 rotations commute.
+# A 12-qubit test circuit modeled on a preparation of a logical |T>-type state of the Steane code on
+# qubits 0 to 6: an encoder with a π/4 rotation, checked by a flag qubit (7); a check of a logical
+# Clifford operator, through the Bell pair of qubits 8 and 9 and π/4 rotations about Y on all data
+# qubits; and the extraction of two syndrome bits onto qubits 10 and 11.  Tests rely only on these
+# properties, which they check: without noise, X of qubits 7, 8, and 11 and Z of qubits 9 and 10 are
+# deterministic at the end, and the end-frame axes of the π/4 rotations commute.
 _STEANE_T_STATE = """
     H 1 2 3
     CX 1 0 3 5
@@ -73,11 +73,14 @@ def get_random_noisy_circuit(
     """A random Clifford+T circuit with noise, mid-circuit measurements and resets, and detectors.
 
     Its detectors and observables are random parities of its measurements, which need not be
-    deterministic, and it has no observable with index 1.
+    deterministic, and it has no observable with index 1, so that tests cover an unused observable
+    index.
     """
     circuit = stim.Circuit()
     for instruction in get_random_clifford_t_circuit(rng, num_qubits, num_operations):
         circuit.append(instruction)
+
+        # maybe add a noise channel on some of the instruction's qubits
         qubits = sorted(
             {target.value for target in instruction.targets_copy() if not target.is_combiner}
         )
@@ -95,6 +98,8 @@ def get_random_noisy_circuit(
         elif draw < 0.7:
             letters = rng.choice(list("XYZ"), size=len(qubits))
             circuit.append("E", [stim.target_pauli(q, p) for q, p in zip(qubits, letters)], 0.01)
+
+        # maybe add a measurement or a reset
         draw = rng.random()
         qubit = int(rng.integers(num_qubits))
         if draw < 0.1:
@@ -103,6 +108,8 @@ def get_random_noisy_circuit(
             circuit.append(("R", "RX")[rng.integers(2)], [qubit])
         elif draw < 0.2 and num_qubits > 1:
             circuit.append("MPP", stim.target_combined_paulis(stim.PauliString("XZY"[:num_qubits])))
+
+    # measure all qubits, and add detectors and observables on random measurement records
     circuit.append("M", range(num_qubits), 0.01)
     num_records = circuit.num_measurements
     for _ in range(3):

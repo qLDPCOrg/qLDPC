@@ -60,7 +60,7 @@ In stim 1.16, `stim.Circuit.append` converts each target slowly ([quantumlib/Sti
 4. Make `_get_circuit` append each instruction with that method.
    Delete its text path, its check for non-finite arguments, the import of `math`, and what its docstring and the comment block headed "instructions as Python objects" say about parsing text.
    Keep `_CircuitInstruction.__str__` and `_escape`, which error messages use, and that block's sentence on why the passes use these objects even in stim 1.17.
-5. In `circuit_error_propagation._pack_unitary_part`, append each unitary instruction to the unitary circuit instead of collecting its text, and delete what the function's docstring says about text.
+5. In `circuit_error_propagation._pack_unitary_part`, append each unitary instruction to the unitary circuit instead of collecting its text, and delete the marker and the comment about text.
 
 **Check:** `certify_bounded_fault_propagation` on the circuit of `test_steane_preparation_meets_css_weight_but_not_physical_weight`, `get_circuit_error_propagation_table` on `stim.Circuit.generated("surface_code:rotated_memory_x", distance=9, rounds=9, after_clifford_depolarization=1e-3)`, and `to_deferred_measurement_form` on `stim.Circuit.generated("surface_code:rotated_memory_z", distance=9, rounds=9, after_clifford_depolarization=1e-3, before_measure_flip_probability=1e-3, after_reset_flip_probability=1e-3)`.
 

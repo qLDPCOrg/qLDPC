@@ -38,14 +38,17 @@ from qldpc.experimental.objects.conftest import equal_up_to_phase
 
 
 def test_worked_example() -> None:
-    """An X circuit error before two T gates, and a Z circuit error between them, by hand."""
+    """An X circuit error before two T gates, and a Z circuit error between them, by hand.
+
+    The table's arrays are also read-only, and none of them is a view of another array.
+    """
     circuit = stim.Circuit("""
         H 0
         X_ERROR(0.125) 0
         S[T] 0
         H 0
         Z_ERROR(0.25) 0
-        S[T] 0
+        S[T:a] 0
     """)
     table = get_circuit_error_propagation_table(circuit)
     # The skeleton after the first circuit error is H, so the X circuit error becomes Z, which
@@ -130,7 +133,11 @@ def test_clifford_circuits_against_stim_simulation() -> None:
 
 
 def test_random_clifford_t_circuits(rng: np.random.Generator) -> None:
-    """Bits, Pauli strings, and merged circuit errors agree with independent propagation."""
+    """On random circuits, the table agrees with independent propagation and with stim.
+
+    The checks cover bits, Pauli strings, the operators that circuit errors leave at the end,
+    discarded qubits, and merged circuit errors.
+    """
     for num_qubits in (1, 3):
         for _ in range(3):
             circuit = get_random_noisy_circuit(rng, num_qubits, 12)
@@ -312,28 +319,44 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
     With commuting end-frame axes, a fault leaves ``V_F ∝ P_F · ∏_{l ∈ L_F} R_{π/2}(-a'_l)``, where
     ``P_F`` is the product of the skeleton Pauli strings ``P`` of its circuit errors and ``L_F`` is
     the symmetric difference of their flip sets, the later T gates whose bits are 1.  The faults
-    are random, with their circuit errors from distinct channels.
+    have their circuit errors from distinct channels.  Some are random, and the others start with
+    two circuit errors whose flip sets overlap, so that π/2 rotations about the shared axes cancel.
     """
     circuit = table.circuit
     num_qubits = circuit.num_qubits
     axes = table.end_frame_t_axes
     assert all(first.commutes(second) for first in axes for second in axes)
 
-    channels = np.unique(table.error_channels)
-    for size in (1, 2, 3, 3, 4):
-        indices = [
+    def get_random_errors(size: int, used_channels: list[int]) -> list[int]:
+        """Circuit errors from random distinct channels, none of which is used already."""
+        channels = np.setdiff1d(table.error_channels, used_channels)
+        return [
             int(rng.choice(np.flatnonzero(table.error_channels == channel)))
             for channel in rng.choice(channels, size=size, replace=False)
         ]
+
+    faults = [get_random_errors(size, []) for size in (1, 2, 3, 3, 4)]
+    later_t_gates = np.arange(table.num_t_gates) >= table.num_t_gates_before[:, None]
+    flip_sets = table.error_bits[:, : table.num_t_gates] & later_t_gates
+    for size in (2, 2, 3, 4):
+        first = int(rng.choice(np.flatnonzero(flip_sets.any(axis=1))))
+        overlaps = (flip_sets & flip_sets[first]).any(axis=1)
+        second = int(
+            rng.choice(
+                np.flatnonzero(overlaps & (table.error_channels != table.error_channels[first]))
+            )
+        )
+        used_channels = [table.error_channels[first], table.error_channels[second]]
+        faults.append([first, second] + get_random_errors(size - 2, used_channels))
+
+    for indices in faults:
         operator = RotatedPauliString(stim.PauliString(num_qubits))
         pauli = stim.PauliString(num_qubits)
         flips = np.zeros(table.num_t_gates, dtype=bool)
         for index in sorted(indices, key=lambda index: table.error_locations[index]):
             operator = _get_end_operator(table, index) * operator
             pauli *= packed.to_stim(table.packed_skeleton_paulis[index], 0, num_qubits)
-            flips ^= table.error_bits[index, : table.num_t_gates] & (
-                np.arange(table.num_t_gates) >= table.num_t_gates_before[index]
-            )
+            flips ^= flip_sets[index]
         rotations = [-axes[flip] for flip in np.flatnonzero(flips)]
         expected = RotatedPauliString(pauli) * RotatedPauliString.from_rotations(
             stim.PauliString(num_qubits), s_axes=rotations
@@ -396,6 +419,9 @@ def _simulate_errors(table: CircuitErrorPropagationTable) -> npt.NDArray[np.bool
         [table.get_error_pauli(index).to_numpy() for index in range(table.num_circuit_errors)]
     ).reshape(-1, 2, num_qubits)
     locations = table.error_locations
+
+    # run the skeleton, injecting each circuit error into its shot at its location, and collect
+    # the measurements and annotations, which run after the stabilizer measurements
     measurements = stim.Circuit()
     for location, instruction in enumerate(circuit):
         data = stim.gate_data(instruction.name)
@@ -408,6 +434,8 @@ def _simulate_errors(table: CircuitErrorPropagationTable) -> npt.NDArray[np.bool
             simulator.broadcast_pauli_errors(
                 pauli=letter, mask=(bits & (locations == location)[:, None]).T
             )
+
+    # measure the skeleton stabilizers, each with a detector, then the circuit's measurements
     for stabilizer in _get_skeleton_stabilizers(circuit):
         product = stim.target_combined_paulis(stabilizer * stabilizer.sign)
         simulator.do(stim.CircuitInstruction("MPP", product))
