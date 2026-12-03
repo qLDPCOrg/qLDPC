@@ -84,11 +84,8 @@ def test_local_gates_of_packed_circuits(inverse: bool) -> None:
     for operation, instruction in enumerate(instructions):
         qubits = [target.value for target in instruction.targets_copy()]
         assert packed_circuit.operation_qubits[operation].tolist() == (qubits + [-1])[:2]
-        for get_gate_qubits in (
-            packed_circuits.get_gate_qubits,
-            packed_circuits.get_gate_qubits.py_func,
-        ):
-            assert get_gate_qubits(packed_circuit.operation_qubits, operation).tolist() == qubits
+        gate_qubits = packed_circuits.get_gate_qubits(packed_circuit.operation_qubits, operation)
+        assert gate_qubits.tolist() == qubits
         gate_data = stim.gate_data(instruction.name)
         gate_name = gate_data.inverse.name if inverse else gate_data.name
         assert packed_circuit.operation_indices[operation] == gate_indices[gate_name]

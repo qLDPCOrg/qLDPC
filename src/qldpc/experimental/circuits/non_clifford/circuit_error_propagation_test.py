@@ -15,7 +15,6 @@ import stim
 from qldpc.experimental.circuits import transforms
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
-    circuit_error_propagation,
     get_circuit_error_propagation_table,
 )
 from qldpc.experimental.circuits.non_clifford.conftest import (
@@ -32,26 +31,6 @@ from qldpc.experimental.conftest import (
 from qldpc.experimental.objects import RotatedPauliString
 from qldpc.experimental.objects import _packed_paulis as packed
 from qldpc.experimental.objects.conftest import equal_up_to_phase
-
-_KERNELS = (
-    "_propagate_forward",
-    "_sweep_backward",
-    "_read_off_pauli",
-    "_undo_s_rotation",
-    "_xor_row",
-    "_undo_gate",
-)
-
-
-@pytest.fixture(params=["compiled", "python"])
-def kernels(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run the compiled kernels, or their Python versions for coverage."""
-    if request.param == "python":
-        for name in _KERNELS:
-            monkeypatch.setattr(
-                circuit_error_propagation, name, getattr(circuit_error_propagation, name).py_func
-            )
-
 
 ####################################################################################################
 # tests
@@ -119,7 +98,6 @@ def test_circuit_errors() -> None:
         table.get_error_pauli(table.num_circuit_errors)
 
 
-@pytest.mark.usefixtures("kernels")
 def test_clifford_circuits_against_stim_simulation() -> None:
     """Without T gates, the bits of circuit errors are their flips in a stim simulation."""
     noise = {
@@ -139,7 +117,6 @@ def test_clifford_circuits_against_stim_simulation() -> None:
         np.testing.assert_array_equal(table.error_bits, _simulate_errors(table))
 
 
-@pytest.mark.usefixtures("kernels")
 def test_random_clifford_t_circuits(rng: np.random.Generator) -> None:
     """Bits, Pauli strings, and merged circuit errors agree with independent propagation."""
     for num_qubits in (1, 3):
