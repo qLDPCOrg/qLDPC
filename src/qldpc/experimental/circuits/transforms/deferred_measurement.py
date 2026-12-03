@@ -58,9 +58,11 @@ instructions (``S[T]``, ``SPP[T]``).
 # Graduation plan: once the API of this module settles, it moves to
 # qldpc.circuits.transforms.deferred_measurement, as follows.
 #
-# 1. Move this module and its test file to qldpc/circuits/transforms/, and move the seeded rng
+# 1. Move this module and its test file to qldpc/circuits/transforms/, and copy the seeded rng
 #    fixture that the tests use from qldpc/experimental/circuits/conftest.py into
-#    qldpc/circuits/conftest.py.
+#    qldpc/circuits/conftest.py, since other experimental tests also use it.  Update the imports
+#    and references of the code and tests that use the module, such as those of
+#    qldpc.experimental.circuits.non_clifford and qldpc.experimental.circuits._circuit_errors.
 # 2. Re-export all six public functions from qldpc.circuits.transforms, and re-export
 #    to_deferred_measurement_form and is_in_deferred_measurement_form from qldpc.circuits.
 # 3. Remove the module from qldpc.experimental.circuits.transforms, and remove that subpackage if

@@ -29,6 +29,7 @@ DETECTOR rec[-1]
     "noise",
     [
         "X_ERROR(1e-4) 0 1",
+        "Y_ERROR(1e-4) 0 1",
         "DEPOLARIZE1(3e-4) 0 1",
         "PAULI_CHANNEL_1(1e-4, 0, 3e-4) 1",
         "DEPOLARIZE2(1.5e-4) 0 1",
@@ -81,17 +82,22 @@ def test_locations_and_skipped_outcomes() -> None:
 
 
 def test_channels() -> None:
-    """Each target group of a noise instruction is its own channel, even on a repeated qubit."""
+    """Each target group of a noise instruction is its own channel, even on a repeated qubit.
+
+    Identity noise has no channels, and the outcomes of a channel are in the documented order.
+    """
     circuit = stim.Circuit("""
         DEPOLARIZE1(0.3) 0 0
         I_ERROR(0.1) 0
+        II_ERROR(0.1) 0 1
         X_ERROR(0) 1
         E(0.1) X0 X0
         E(0.1) Z1
     """)
     errors = get_circuit_errors(circuit)
     assert [error.channel for error in errors] == [0, 0, 0, 1, 1, 1, 4]
-    assert [error.location for error in errors] == [0] * 6 + [4]
+    assert [error.location for error in errors] == [0] * 6 + [5]
+    assert [error.letters for error in errors] == list("XYZXYZZ")
 
 
 @pytest.mark.parametrize(

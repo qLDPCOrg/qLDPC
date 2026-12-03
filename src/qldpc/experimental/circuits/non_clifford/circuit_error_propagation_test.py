@@ -74,7 +74,8 @@ def test_columns_of_detectors_and_observables() -> None:
     """Detector and observable columns come after T columns and before stabilizer columns.
 
     A record that a detector includes twice cancels, and the records of several instructions that
-    include the same observable add up.
+    include the same observable add up.  Rewriting merges the untagged instructions that include an
+    observable, so one of the two instructions here has a tag, which keeps them separate.
     """
     circuit = stim.Circuit("""
         X_ERROR(0.5) 0
@@ -82,7 +83,7 @@ def test_columns_of_detectors_and_observables() -> None:
         X_ERROR(0.125) 2
         M 0 1 2
         DETECTOR rec[-3] rec[-2] rec[-2]
-        OBSERVABLE_INCLUDE(0) rec[-2]
+        OBSERVABLE_INCLUDE[a](0) rec[-2]
         OBSERVABLE_INCLUDE(0) rec[-1]
     """)
     table = get_circuit_error_propagation_table(circuit)

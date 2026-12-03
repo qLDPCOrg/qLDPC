@@ -17,7 +17,8 @@ import stim
 
 from qldpc.experimental.objects.conftest import get_pauli_matrix, get_rotation_matrix
 
-# The real and imaginary parts of the entries of the matrices of one- and two-qubit Clifford gates.
+# The possible real and imaginary parts of the matrix entries of stim's one- and two-qubit Clifford
+# gates.
 _EXACT_PARTS = np.array([-1, -(2**-0.5), -0.5, 0, 0.5, 2**-0.5, 1])
 # Instructions with no action on the state.
 _ANNOTATIONS = frozenset({"TICK", "QUBIT_COORDS", "DETECTOR", "OBSERVABLE_INCLUDE", "MPAD"})

@@ -17,8 +17,8 @@ import dataclasses
 
 import stim
 
-# The two-qubit Pauli strings in the order of the arguments of PAULI_CHANNEL_2.
-_PAIRS = tuple(first + second for first in "IXYZ" for second in "IXYZ")[1:]
+from qldpc.circuits.noise_model.channels import _PAULI_CHANNEL_2_ORDER
+
 # The X and Z bits of each Pauli letter, as the values 1 (X), 2 (Z), and 3 (both), and the letter of
 # each such value.
 _LETTER_BITS = {"I": 0, "X": 1, "Y": 3, "Z": 2}
@@ -65,8 +65,9 @@ def get_circuit_errors(circuit: stim.Circuit) -> list[CircuitError]:
     exclusive (see the module docstring), and circuit errors record the index of their channel.
     Circuit errors are listed in the order of their instructions in the flattened circuit, then of
     the target groups of each instruction, then of the outcomes of each channel in the order of the
-    instruction's arguments, so that ``PAULI_CHANNEL_2`` lists ``IX, IY, IZ, XI, ..., ZZ``, with its
-    first letter on the first qubit of its target group.
+    arguments of ``PAULI_CHANNEL_1`` or ``PAULI_CHANNEL_2``: ``X, Y, Z`` for one-qubit channels and
+    ``IX, IY, IZ, XI, ..., ZZ`` for two-qubit channels, with the first letter on the first qubit of
+    the target group.
 
     Supported noise instructions are ``X_ERROR``, ``Y_ERROR``, ``Z_ERROR``, ``DEPOLARIZE1`` (each
     outcome with probability ``p/3``), ``PAULI_CHANNEL_1``, ``DEPOLARIZE2`` (each outcome with
@@ -130,10 +131,10 @@ def _get_outcomes(name: str, arguments: list[float]) -> list[tuple[float, str]]:
     if name == "DEPOLARIZE1":
         return [(arguments[0] / 3, letter) for letter in "XYZ"]
     if name == "DEPOLARIZE2":
-        return [(arguments[0] / 15, pair) for pair in _PAIRS]
+        return [(arguments[0] / 15, pair) for pair in _PAULI_CHANNEL_2_ORDER]
     if name == "PAULI_CHANNEL_1":
         return list(zip(arguments, "XYZ"))
-    return list(zip(arguments, _PAIRS))  # PAULI_CHANNEL_2
+    return list(zip(arguments, _PAULI_CHANNEL_2_ORDER))  # PAULI_CHANNEL_2
 
 
 def _multiply_letters(qubits: list[int], letters: str) -> tuple[tuple[int, ...], str]:
