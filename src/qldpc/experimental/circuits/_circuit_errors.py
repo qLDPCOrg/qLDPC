@@ -38,7 +38,7 @@ class CircuitError:
     """One outcome of one noise channel of a circuit, whose Pauli string is not the identity.
 
     The circuit error applies, up to phase, the Pauli string with the letters ``letters`` on the
-    qubits ``qubits``, after the instructions before its location.
+    qubits ``qubits``, at its location, after the instructions before it.
 
     Attributes:
         location: The index of the noise instruction in the flattened circuit, as in

@@ -37,7 +37,8 @@ it, and none if the axis of the rotation commutes with the core and every axis o
 # 1. Move this module, _packed_circuits.py, _packed_paulis.py, _symplectic.py, their test files,
 #    and the fixtures and helpers of qldpc/experimental/objects/conftest.py into qldpc/objects/.
 #    Their tests also use the circuit helpers of qldpc/experimental/conftest.py, which move into
-#    qldpc/objects/conftest.py.
+#    qldpc/objects/conftest.py.  qldpc.experimental.circuits.non_clifford imports _packed_circuits
+#    and _packed_paulis, and its tests import those circuit helpers, so they follow the move.
 # 2. Re-export RotatedPauliString from qldpc.objects, and remove qldpc.experimental.objects;
 #    experimental modules need no deprecation shims.
 # 3. Mention RotatedPauliString in the description of qldpc.objects in docs/source/library_map.rst,

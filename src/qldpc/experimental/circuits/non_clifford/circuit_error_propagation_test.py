@@ -13,6 +13,7 @@ import pytest
 import stim
 
 from qldpc.experimental.circuits import transforms
+from qldpc.experimental.circuits._circuit_errors import get_circuit_errors
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
     get_circuit_error_propagation_table,
@@ -62,20 +63,31 @@ def test_worked_example() -> None:
         if isinstance(array, np.ndarray):
             with pytest.raises(ValueError, match="read-only"):
                 array[...] = 0
+    for field in dataclasses.fields(table):
+        array = getattr(table, field.name)
+        assert not isinstance(array, np.ndarray) or array.flags.owndata  # no views of buffers
 
 
 def test_columns_of_detectors_and_observables() -> None:
-    """Detector and observable columns come after T columns and before stabilizer columns."""
+    """Detector and observable columns come after T columns and before stabilizer columns.
+
+    A record that a detector includes twice cancels, and the records of several instructions that
+    include the same observable add up.
+    """
     circuit = stim.Circuit("""
         X_ERROR(0.5) 0
         X_ERROR(0.25) 1
-        M 0 1
-        DETECTOR rec[-2]
+        X_ERROR(0.125) 2
+        M 0 1 2
+        DETECTOR rec[-3] rec[-2] rec[-2]
+        OBSERVABLE_INCLUDE(0) rec[-2]
         OBSERVABLE_INCLUDE(0) rec[-1]
     """)
     table = get_circuit_error_propagation_table(circuit)
-    assert table.column_labels == ["D0", "L0", "S0", "S1"]
-    assert str(table) == "error(0.5) D0 S0\nerror(0.25) L0 S1"
+    assert table.column_labels == ["D0", "L0", "S0", "S1", "S2"]
+    assert str(table) == "error(0.5) D0 S0\nerror(0.25) L0 S1\nerror(0.125) L0 S2"
+    _check_against_propagation(table)
+    np.testing.assert_array_equal(table.error_bits, _simulate_errors(table))
 
 
 def test_circuit_errors() -> None:
@@ -179,10 +191,12 @@ def test_merging(rng: np.random.Generator) -> None:
     np.testing.assert_array_equal(classes, [0, 1, 2, 2])
     _check_merging(table, rng)
 
-    # the X errors leave states that are not proportional, which the oracle of _check_merging sees
+    # the X errors leave states that are not proportional, which the oracle of _check_merging sees,
+    # and the X error after the T gate changes the output
     state = get_circuit_state(_get_suffix(table.circuit, -1, t_gates=True), 2)
     first, second = (_apply_operator(state, _get_end_operator(table, index)) for index in (0, 1))
     assert not equal_up_to_phase(first, second)
+    assert not equal_up_to_phase(second, state)
 
 
 def test_observables_with_qubit_targets_are_rejected() -> None:
@@ -196,9 +210,22 @@ def test_observables_with_qubit_targets_are_rejected() -> None:
 
 
 def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
-    """Check all bits against Pauli strings propagated by stim through suffixes of the skeleton."""
+    """Check all bits against Pauli strings propagated by stim through suffixes of the skeleton.
+
+    The circuit errors themselves are checked against the enumeration of ``_circuit_errors``, which
+    its tests check against stim's detector error models.
+    """
     circuit = table.circuit
     num_qubits = circuit.num_qubits
+    errors = get_circuit_errors(circuit)
+    assert table.error_locations.tolist() == [error.location for error in errors]
+    assert table.error_channels.tolist() == [error.channel for error in errors]
+    assert table.error_probabilities.tolist() == [error.probability for error in errors]
+    for index, error in enumerate(errors):
+        expected = stim.PauliString(num_qubits)
+        for qubit, letter in zip(error.qubits, error.letters):
+            expected[qubit] = letter
+        assert table.get_error_pauli(index) == expected
     get_suffix = functools.cache(functools.partial(_get_suffix, circuit, t_gates=False))
     t_gates = _get_t_gates(circuit)
     assert table.t_locations.tolist() == [location for location, _ in t_gates]
@@ -304,7 +331,9 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
         for index in sorted(indices, key=lambda index: table.error_locations[index]):
             operator = _get_end_operator(table, index) * operator
             pauli *= packed.to_stim(table.packed_skeleton_paulis[index], 0, num_qubits)
-            flips ^= table._signature_bits[index, : table.num_t_gates]
+            flips ^= table.error_bits[index, : table.num_t_gates] & (
+                np.arange(table.num_t_gates) >= table.num_t_gates_before[index]
+            )
         rotations = [-axes[flip] for flip in np.flatnonzero(flips)]
         expected = RotatedPauliString(pauli) * RotatedPauliString.from_rotations(
             stim.PauliString(num_qubits), s_axes=rotations
@@ -317,7 +346,8 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
 
     The oracle is the dense state of the noiseless circuit, to which the operators that the circuit
     errors leave at the end are applied in time order.  The other circuit error comes from a
-    channel of neither merged circuit error, so that both sets are faults.
+    channel of neither merged circuit error, so that both sets are faults.  Two merged circuit
+    errors from distinct channels, together, leave the noiseless output unchanged.
     """
     num_qubits = table.circuit.num_qubits
     state = get_circuit_state(_get_suffix(table.circuit, -1, t_gates=True), num_qubits)
@@ -335,6 +365,8 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
     for label, first in enumerate(representatives):
         for other in np.flatnonzero(classes == label)[1:]:
             assert equal_up_to_phase(get_faulty_state([first]), get_faulty_state([other]))
+            if table.error_channels[first] != table.error_channels[other]:
+                assert equal_up_to_phase(get_faulty_state([first, other]), state)
             used_channels = table.error_channels[[first, other]]
             extras = np.flatnonzero(~np.isin(table.error_channels, used_channels))
             for extra in rng.choice(extras, size=min(2, len(extras)), replace=False):
