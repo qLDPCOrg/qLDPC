@@ -159,7 +159,10 @@ def test_random_clifford_t_circuits(rng: np.random.Generator) -> None:
 
 
 def test_discarded_qubits() -> None:
-    """Only a reset of a qubit that something other than erased noise has acted on discards one."""
+    """Resets erase the noise just before them, and some resets discard a qubit.
+
+    Only a reset of a qubit that something other than erased noise has acted on discards a qubit.
+    """
     circuit = stim.Circuit("""
         X_ERROR(0.125) 0
         Z_ERROR(0.5) 0
