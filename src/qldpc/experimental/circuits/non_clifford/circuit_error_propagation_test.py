@@ -40,7 +40,8 @@ from qldpc.experimental.objects.conftest import equal_up_to_phase
 def test_worked_example() -> None:
     """An X circuit error before two T gates, and a Z circuit error between them, by hand.
 
-    The table's arrays are also read-only, and none of them is a view of another array.
+    The second T gate has a labeled tag.  The table's arrays are also read-only, and none of them is
+    a view of another array.
     """
     circuit = stim.Circuit("""
         H 0
@@ -64,11 +65,9 @@ def test_worked_example() -> None:
     arrays += [table.error_bits, table.t_gate_bits]
     for array in arrays:
         if isinstance(array, np.ndarray):
+            assert array.flags.owndata
             with pytest.raises(ValueError, match="read-only"):
                 array[...] = 0
-    for field in dataclasses.fields(table):
-        array = getattr(table, field.name)
-        assert not isinstance(array, np.ndarray) or array.flags.owndata  # no views of buffers
 
 
 def test_columns_of_detectors_and_observables() -> None:
@@ -157,6 +156,23 @@ def test_random_clifford_t_circuits(rng: np.random.Generator) -> None:
     # more columns than 64, on fewer qubits, so the columns take more words than the qubits
     layer = "S[T] 0\nH 0\nCX 0 1\nDEPOLARIZE2(0.01) 0 1\n"
     _check_against_propagation(get_circuit_error_propagation_table(stim.Circuit(layer * 70)))
+
+
+def test_discarded_qubits() -> None:
+    """Only a reset of a qubit that something other than erased noise has acted on discards one."""
+    circuit = stim.Circuit("""
+        X_ERROR(0.125) 0
+        Z_ERROR(0.5) 0
+        R 0
+        H 0 1
+        Z_ERROR(0.25) 1
+        R 0
+    """)
+    table = get_circuit_error_propagation_table(circuit)
+    # the first reset erases both errors before it, so it discards nothing, and the second one does
+    assert table.num_circuit_errors == 1
+    assert table.discarded_qubits == (2,)
+    _check_discarded_qubits(circuit, table)
 
 
 def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
@@ -328,13 +344,15 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
     assert all(first.commutes(second) for first in axes for second in axes)
 
     def get_random_errors(size: int, used_channels: list[int]) -> list[int]:
-        """Circuit errors from random distinct channels, none of which is used already."""
+        """The indices of circuit errors from distinct random channels outside used_channels."""
         channels = np.setdiff1d(table.error_channels, used_channels)
         return [
             int(rng.choice(np.flatnonzero(table.error_channels == channel)))
             for channel in rng.choice(channels, size=size, replace=False)
         ]
 
+    # random faults, then faults that start with two circuit errors, from distinct channels, whose
+    # flip sets overlap
     faults = [get_random_errors(size, []) for size in (1, 2, 3, 3, 4)]
     later_t_gates = np.arange(table.num_t_gates) >= table.num_t_gates_before[:, None]
     flip_sets = table.error_bits[:, : table.num_t_gates] & later_t_gates
@@ -349,6 +367,7 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
         used_channels = [table.error_channels[first], table.error_channels[second]]
         faults.append([first, second] + get_random_errors(size - 2, used_channels))
 
+    # compare the operator of each fault with its factorization
     for indices in faults:
         operator = RotatedPauliString(stim.PauliString(num_qubits))
         pauli = stim.PauliString(num_qubits)
@@ -420,8 +439,8 @@ def _simulate_errors(table: CircuitErrorPropagationTable) -> npt.NDArray[np.bool
     ).reshape(-1, 2, num_qubits)
     locations = table.error_locations
 
-    # run the skeleton, injecting each circuit error into its shot at its location, and collect
-    # the measurements and annotations, which run after the stabilizer measurements
+    # run the skeleton, injecting each circuit error into its shot at its location, and collect the
+    # measurements and annotations, which run after the stabilizer measurements
     measurements = stim.Circuit()
     for location, instruction in enumerate(circuit):
         data = stim.gate_data(instruction.name)

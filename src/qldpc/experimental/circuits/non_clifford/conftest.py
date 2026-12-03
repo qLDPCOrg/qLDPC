@@ -80,7 +80,7 @@ def get_random_noisy_circuit(
     for instruction in get_random_clifford_t_circuit(rng, num_qubits, num_operations):
         circuit.append(instruction)
 
-        # maybe add a noise channel on some of the instruction's qubits
+        # maybe add noise on the instruction's qubits, or on two of them
         qubits = sorted(
             {target.value for target in instruction.targets_copy() if not target.is_combiner}
         )
