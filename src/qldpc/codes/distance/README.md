@@ -1,109 +1,112 @@
 # Exact distances and logical-operator counts: a guide for contributors
 
 This directory is the package `qldpc.codes.distance`.
-It computes exact distances of binary codes, and counts the logical operators of a given weight in binary CSS codes.
-Users reach it through the `get_distance_exact` method of binary codes in `src/qldpc/codes/common.py`, and through `CSSLogicalCounter`.
-`brouwer_zimmermann.md` explains the algorithm, maps its concepts to names in the code, describes its heuristics for choosing basis families, and lists the correctness requirements that every change to a search must keep.
+It computes exact distances of binary codes, counts the logical operators of a given weight in binary CSS codes, and finds light Pauli errors with given syndromes on stabilizer states.
+Users start from the docstring of [`__init__.py`](__init__.py), which names the public function or class for each task; this page helps contributors find their way around the code.
 
-## Public names
+Four guides explain the code:
 
-`__init__.py` re-exports these names, and everything else in this directory is private:
+- [problems.md](problems.md): how the package reduces each of its problems to searches, chooses a method for each, and counts by the MacWilliams identity.
+- [brouwer_zimmermann.md](brouwer_zimmermann.md): the Brouwer-Zimmermann (BZ) algorithm, the bounds that let qLDPC's BZ searches and counts stop and skip words, and how they recognize and count the words that they examine.
+- [brouwer_zimmermann_code.md](brouwer_zimmermann_code.md): how the code runs BZ searches, including their work estimates, heuristics, threads, and coset searches, and what a change must preserve.
+- [connected_cluster.md](connected_cluster.md): the connected-cluster search, including its pruning, symmetries, syndrome queries, and threads, and what a change must preserve.
 
-- `get_distance_classical`, `get_distance_quantum`, `DistanceMethod`, and `DistanceBackend`, from `core.py`.
-- `CSSLogicalCounter`, `CSSLogicalCounts`, `count_logical_ops_css`, `LogicalCountMethod`, and `compile_search_setup`, from `logical_counts.py`.
+To find the code that a section of a guide explains, grep for the section's label, such as `sec-coset-leader-search`.
 
+<a name="sec-grid"></a>
+## Problems and methods
+
+The package solves a few problems, each by several methods, on one thread or several.
+The `method` argument of its functions and classes names the method.
+Each cell of the table below says whether a problem supports a method, and if so, how the method runs:
+
+- **threads:** the costly work runs on the `num_threads` threads that `SearchTuning` in `_tuning.py` sets; for coset leaders, only batch queries use threads, and a single query runs on one thread;
+- **one thread:** runs on one thread regardless of `num_threads`, except where the notes below say otherwise;
+- **not yet:** not supported, but it could be;
+- **not by design:** not supported, for the reason below the table.
+
+| Problem | `brute_force` | `brouwer_zimmermann` | `connected_cluster` | `macwilliams` | `auto` |
+| --- | --- | --- | --- | --- | --- |
+| Distance | one thread | threads | threads | not by design | threads |
+| Coset weight of a vector | one thread | threads | threads | not by design | threads |
+| Coset leaders | not by design | threads | threads | not by design | threads |
+| Logical counts | one thread | one thread | not by design | one thread | one thread |
+
+- **Distance** is the minimum weight of a nontrivial word.
+  It is computed by the functions of `distances.py` and by the public functions and methods elsewhere in qLDPC that take a `DistanceMethod`, such as `get_distance` and `get_distance_exact` of the code classes.
+  `connected_cluster` needs parity checks, so `get_distance_from_generators` does not take it.
+- **Coset weight of a vector** is the minimum distance between a vector and a word of a binary classical code, which `ClassicalCode.get_distance_exact(vector=...)` finds by a distance search of `distances.py`.
+  [The distance of a vector from a classical code](problems.md#sec-vector-distance) in `problems.md` proves that the search finds it.
+  For how `connected_cluster` runs it, see "The distance of a vector from a classical code" under [Vectors with a given syndrome](connected_cluster.md#sec-syndromes) in `connected_cluster.md`.
+- **Coset leaders** are the lightest Pauli errors with a given syndrome on a stabilizer state; `CosetLeaderSearch` in `coset_leaders.py` finds them.
+- **Logical counts** are the numbers of logical operators of a given weight in a CSS code; `CSSLogicalCounter` in `logical_counts.py` computes them.
+  To find its default weight, the distance, a count by `brouwer_zimmermann` or `auto` runs a distance search, which can use threads.
+
+Notes on the cells marked "not by design" or "one thread":
+
+- Coset leaders by brute force: tests check the coset searches against minima that `conftest.py` finds by exhaustive search, and a library method would be practical only for states of about a dozen qubits.
+- Counts by `connected_cluster`: for each weight limit, the search finds one word and prunes the rest, and a count above the distance would also need words whose supports are not connected through the checks.
+- `macwilliams` for distances and coset problems: it needs a CSS stabilizer code whose X and Z checks have rank at most 63, and has no version for cosets; counts already give the distance that it would find.
+- Brute force on one thread: it serves small codes and tests, and `auto` chooses it only when brute force would examine at most `auto_brute_force_max_words` packed 64-bit integers.
+- Counts and single coset queries on threads: not yet.
+
+`_grid_test.py` checks that the table lists exactly the methods that each problem supports, and tests every supported cell, in each of its modes, against brute force on small instances.
+
+<a name="sec-terms"></a>
 ## Terms
 
-- **Sector:** a basis of the words that a search examines, with labels that tell nontrivial words from trivial ones, such as the logical operators of one type of a CSS code from its stabilizers.
-- **Information set:** in the code, the basis of a sector, row reduced so that a block of its columns forms an identity matrix.
-  `brouwer_zimmermann.md` calls this basis a search basis, and uses "information set" for the block of columns itself.
-- **Basis family** (`BasisFamily`): the information sets that one search uses together, stacked into arrays.
-- **Certificate** (`Certificate`): a lower bound on the weight of the words that a search has not yet visited, which tells the search when it can stop.
-- **Scan:** the enumeration of the combinations of rows of each information set, layer by layer.
-  Counting scans in `_counting/scan.py`, and the distance search in `_search/brouwer_zimmermann.py`.
-  Both scans and `_search/coset_leader_search.py` step through a layer with `advance_support` in `_search/information_sets.py`.
+These terms have specific meanings in the guides and the code:
 
-## Where to look
+- **Sector:** a space of words that a search or count examines separately for nontrivial words.
+  For example, the X sector of a CSS stabilizer code holds the X-type operators that commute with the Z stabilizers, and the trivial words of this sector are the X stabilizers.
+  [The distance problem](connected_cluster.md#sec-problem) in `connected_cluster.md` gives the sectors of a CSS subsystem code.
+  A search of a classical code, of a qubit code that is not CSS, or of a circuit examines one sector.
+- **Search basis** and **information set:** a search basis is a basis that a BZ search or count scans, row reduced on a block of its columns.
+  It spans a sector, or, in a coset search, the binary code whose cosets the search examines ([Families for coset searches](brouwer_zimmermann.md#sec-coset-families) in `brouwer_zimmermann.md`).
+  The block is an information set if its rank is the dimension of the basis, and rank-deficient otherwise ([Systematic bases and information sets](brouwer_zimmermann.md#sec-information-sets) and [Search bases and rank-deficient blocks](brouwer_zimmermann.md#sec-search-bases) in `brouwer_zimmermann.md`).
+  - Code comments and `brouwer_zimmermann_code.md` call a search basis a **set** for short: a full set if its block is an information set, and a partial set otherwise.
+  - Identifiers such as `_information_sets/` and `max_information_sets`, and the phrase "family of information sets", say "information sets" but mean the search bases row reduced on them.
+- **Certificate:** a lower bound on the weight of the words that a BZ search has neither examined nor skipped ([The stopping certificate](brouwer_zimmermann.md#sec-stopping-certificate) and [Overlapping search bases](brouwer_zimmermann.md#sec-overlapping-bases) in `brouwer_zimmermann.md`; `_information_sets/certificates.py`).
+  The search can stop once the certificate reaches `U`, the weight of the lightest word that it has found.
+  With completion tables, or with the images of an information set under automorphisms, the certificate bounds only the words lighter than `U` ([The certificate of an automorphism family](brouwer_zimmermann.md#sec-automorphism-certificate) and [Certificates and contracts](brouwer_zimmermann.md#sec-completion-contracts) in `brouwer_zimmermann.md`).
+- **Automorphism:** in this package, a permutation of a search's coordinates that maps the set of words searched, and the set of words excluded, each onto itself.
+  The public functions take only permutation automorphisms of a code, which permute qudits and apply no single-qudit gates, and lift them to the coordinates of a Pauli problem ([Pauli weight as Hamming weight](brouwer_zimmermann.md#sec-pauli-weight) in `brouwer_zimmermann.md`).
+  Elsewhere in qLDPC, an automorphism of a quantum code can also apply single-qudit Clifford gates (see `get_transversal_automorphism_group` in `qldpc.circuits`).
 
-| To change… | Look in (this directory) |
+<a name="sec-layout"></a>
+## Where to make a change
+
+The names of most modules say what they hold, and the docstring of each module says more.
+For the kinds of change below, the file to start in is less obvious:
+
+| To change… | Start in |
 | --- | --- |
-| A distance method, or the validation of method and backend names | `core.py`, and where `logical_counts.py`, `_counting/scan.py`, and `get_distance_exact` in `src/qldpc/codes/common.py` dispatch on the method name |
-| The Brouwer–Zimmermann (BZ) distance search | `_search/brouwer_zimmermann.py` |
-| How basis families and their certificates are built | `_search/information_sets.py` |
-| Automorphism families: the images of one information set under automorphisms of a code, and the check of those automorphisms | `_search/automorphism_families.py` |
-| Information sets with bounded column coverage, by matroid partitioning | `_search/matroid_partition.py` |
-| Exhaustive enumeration, for small codes, fallbacks, and the `brute_force` method | `_search/brute_force.py` |
-| Minimum weights of syndrome classes of Pauli errors (coset-leader weights), with two classical searches for the CSS weight on CSS states, used by `src/qldpc/circuits/certification/` | `_search/coset_leader_search.py` |
-| The counter, its deformed counters, or `compile_search_setup` | `logical_counts.py` |
-| The scan of a count, or how its basis families follow local gates | `_counting/scan.py` |
-| The local Clifford gates of deformed counters | `_counting/local_cliffords.py` |
-| The MacWilliams counting method | `_counting/macwilliams.py` |
-| The thresholds that choose between exhaustive enumeration and the kinds of information-set families, and the batch sizes of the counting loops (`SearchTuning`, `use_tuning`) | `_tuning.py` |
-| Binary input checks, nested bases, or packed weights | `_binary.py` |
-| Bit packing, bit counts, or row reduction over GF(2), which other subpackages share | `src/qldpc/_binary.py` |
-| How numba code is compiled or cached | `src/qldpc/_compilation.py` |
+| The methods that a problem supports, or how their names are checked | The method type of the problem in `distances.py`, `coset_leaders.py`, or `logical_counts.py`, and `_method_names.py`, which checks the names |
+| The automatic choice of a method (`method="auto"`) | `distances.py` and `_auto.py`, and `coset_leaders.py` and `logical_counts.py` for coset searches and counts |
+| Which sectors a distance search of a CSS code searches | `distances.py` and `_sector_maps.py` |
+| The scans of the BZ distance and coset searches | `_brouwer_zimmermann/affine_search.py`, and `_brouwer_zimmermann/affine_instance.py` for the packed instances that they scan |
+| Search bases: their families, certificates, and completion tables, and the step from one combination of rows of a search basis to the next | `_information_sets/` |
+| The counts, the deformed counters, or `compile_search_setup` | `logical_counts.py`, and `_counting/local_cliffords.py` for the local Clifford gates of deformed counters |
+| The input checks, the stabilizers of subsystem codes, and the map from Pauli weight to Hamming weight | `_code_matrices.py` |
+| Bit-packed linear algebra over GF(2), which other subpackages share | `src/qldpc/_binary.py` |
+| How numba code is compiled and cached | `src/qldpc/_compilation.py` |
 
-## How the modules depend on each other
+Code elsewhere in qLDPC, such as `src/qldpc/codes/common.py`, branches on the names of methods and uses private names of this package.
+So grep `src/qldpc` for a problem's method type and its method names before you add a method or change how names are checked, and for a private name before you rename or move it.
 
-From the top:
+## Search settings
 
-1. `logical_counts.py`, the public interface of the counts, and `core.py`, the public interface of the distances.
-2. The `_counting` package, the counting methods.
-3. `_search/brouwer_zimmermann.py`, `_search/brute_force.py`, and `_search/coset_leader_search.py`, the searches.
-4. `_search/information_sets.py`, the basis families that the searches share, and `_search/automorphism_families.py`, which builds automorphism families from them.
-5. `_search/matroid_partition.py`, which `_search/information_sets.py` uses to build some of those families.
-6. `_tuning.py`, the thresholds and batch sizes of the searches and counts.
-7. `_binary.py`, the foundation.
+The settings of the searches live in `_tuning.py`, whose docstring says what tuning can and cannot change, and how defaults are retuned.
+The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) says when a value should become a setting.
 
-A module imports only modules of its own level or below.
-`layering_test.py` checks this for `logical_counts.py`, `core.py`, and the `_counting`, `_search`, `_tuning`, and `_binary` units; the order within `_search/` is a convention.
-Modules of every level may also import `src/qldpc/_binary.py`, the bit-packed linear algebra over GF(2) that other subpackages share.
-`src/qldpc/codes/common.py` imports this package, so `logical_counts.py` imports the code classes of `codes.common` and `codes.quantum` inside the functions that use them.
-Modules elsewhere in qLDPC, such as `src/qldpc/codes/common.py`, modules in `src/qldpc/circuits/certification/`, and the deprecation registry in `src/qldpc/_deprecations/core.py`, use private names of this package, so grep `src/qldpc` for a private name before you move or rename it.
+<a name="sec-working-here"></a>
+## Tests, threads, and debugging
 
-## Tuning
-
-The thresholds of the heuristics that choose a search route, such as when to build overlapping information sets or to use linear programming, are the fields of `SearchTuning` in `_tuning.py`.
-Its docstrings give the meaning and default of each field, and Section 4.4 of `brouwer_zimmermann.md` says where each threshold of a search route is used.
-
-- A search reads the active tuning once, when it starts, and passes the values that it needs down to the stages and loops that use them.
-  `get_distance_brouwer_zimmermann_many` reads it for a distance search, and `CSSLogicalCounter.count_logical_ops` for a count.
-  Pass these values as arguments, including to compiled code, and do not read the tuning anywhere else, so that one search never mixes two tunings.
-- Put a threshold in `SearchTuning` if a user might measure and change it.
-  Keep the measured constants of cost models, such as `_PARTITION_COST_FACTOR`, in the modules that use them.
-- A tuning changes only how long a search takes and how much memory it uses, never a result that the search guarantees.
-  With an early exit, it can change which witness a search returns (see the module docstring of `_tuning.py`).
-  A new heuristic whose threshold could change a guaranteed result does not belong in `SearchTuning`.
-- To force a route in a test, call the `tune` fixture of `src/qldpc/codes/conftest.py`, as in `tune(overlapping_minimum_work=0)`, rather than patching module attributes.
-- When you add a field, document what it decides and its default in the `Attributes` section of `SearchTuning`.
-  For an integer field, also document its unit, and the effects of its smallest value and of `MAX_VALUE`.
-
-## Compiled code
-
-Most searches spend their time in functions that numba compiles.
-Two decorators in `src/qldpc/_compilation.py` mark them, and its docstring says when to use each:
-
-- `@always_compiled` marks the per-word loops and their helpers.
-  They are compiled on first use and cached on disk, in a directory named by a hash of qLDPC's source, so the first run after an edit anywhere in qLDPC compiles again.
-  A small helper that hot loops call, such as `advance_support`, is marked `@always_compiled(inline=True)`, so that compiled callers include its code rather than pay for a call.
-- `@compiled_on_request` marks parts of the set-up in `_search/information_sets.py` and `_counting/scan.py`, which run as ordinary Python unless a program calls `compile_search_setup()`.
-
-Numba looks up the functions that compiled code calls when it compiles it, so compiled code may call NumPy and compiled functions, but not plain Python functions of qLDPC.
-Tests in `src/qldpc/_compilation_test.py` check four further rules, and the name of a failing test says which one was broken:
-
-- Only `src/qldpc/_compilation.py` asks numba for a disk cache, so use `@always_compiled`, not `@njit(cache=True)`.
-- An always-compiled function may not call a compiled-on-request one.
-- Always-compiled code may use nothing from outside qLDPC except NumPy and numba, because the hash covers only qLDPC's source.
-- Other modules must call a compiled-on-request function through its module, and never import it by name.
-
-Set `NUMBA_DISABLE_JIT=1` to run all of this code as plain Python while debugging.
-
-## Working here
-
-- Tests sit beside their modules, and each module must be fully covered by its own test file.
-  `python checks/pytest_.py src/qldpc/codes/distance` runs the tests.
-  `python checks/coverage_.py src/qldpc/codes/distance/<module>.py` checks one module's coverage.
-  The validation commands in `docs/source/contributing/index.rst` list the other checks.
-- Coverage cannot see compiled code, so tests also run compiled functions as plain Python.
-  `conftest.py` holds the fixtures for this, and the helpers that several test files share, such as a check of counts against brute-force enumeration.
-- `readme_test.py` fails if this page omits a module, or names a file that does not exist.
+- Tests sit beside their modules, as the [testing standard](../../../../docs/source/contributing/standards/testing.rst) requires, and `conftest.py` holds the fixtures and helpers that several test files share, such as a count of logical operators by enumeration.
+- `python checks/pytest_.py src/qldpc/codes/distance` runs the tests, `python checks/coverage_.py src/qldpc/codes/distance/<module>.py` checks one module's coverage, and `python -m pytest src/qldpc/codes/distance --compile-search-setup` runs the tests with the searches' setup code compiled.
+  The [validation commands](../../../../docs/source/contributing/index.rst#validation-commands) list the other checks.
+  A test that replaces a function called by compiled-on-request code requests the `plain_search_setup` fixture of `conftest.py`; the fixture's docstring explains why.
+- The [code standard](../../../../docs/source/contributing/standards/code.rst#code-organization) gives the rules for code that worker threads run, for the data that this code reads, and for decisions made from its results.
+  Each method's guide states its own requirements on threads ([Correctness requirements](brouwer_zimmermann_code.md#sec-requirements) in `brouwer_zimmermann_code.md`, or [Correctness requirements](connected_cluster.md#sec-requirements) in `connected_cluster.md`).
+  Such data include completion tables, the routes of coset searches, and the tables of a connected-cluster search, and such decisions include those made after each layer or weight limit.
+- To debug, set `QLDPC_DISABLE_COMPILATION=1` before importing qLDPC to run its compiled code as plain Python; unlike `NUMBA_DISABLE_JIT=1`, it leaves other packages that use numba, such as galois, compiled.

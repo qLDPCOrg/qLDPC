@@ -107,11 +107,7 @@ def test_single_ppm_accepts_a_logical_times_a_stabilizer() -> None:
 
 @pytest.mark.parametrize("basis", [Pauli.X, Pauli.Z])
 def test_build_single_ppm_circuit_noiseless_no_detector_fires(basis: PauliXZ) -> None:
-    """Noiseless: NO detector fires (including the new final detectors).
-
-    The total detector count must equal: round-1 reliable + (rounds-1)*all_checks + final reliable.
-    Under noiseless conditions all of them must remain silent.
-    """
+    """Without noise, no detector fires, including those of the final readout."""
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
@@ -131,8 +127,8 @@ def test_build_single_ppm_circuit_noiseless_no_detector_fires(basis: PauliXZ) ->
 def test_ppm_logical_error_rate_grows_with_p(layout: str, pytestconfig: pytest.Config) -> None:
     """Circuit noise flips the decoded PPM outcome far more often at p=3e-2 than at p=1e-3.
 
-    The decoded logical error rate is about 1-4% at p=1e-3 and 25-50% at p=3e-2 for a Steane X̄ (or
-    X̄X̄) measurement with one round, so the thresholds below leave wide margins at 500 shots.
+    Each cutoff asserted below lies between the logical error rates of a one-round Steane X̄ or X̄X̄
+    measurement at p=1e-3 and at p=3e-2, several standard errors from each at 500 shots.
     """
     from qldpc import decoders
     from qldpc.circuits import DepolarizingNoiseModel
@@ -174,20 +170,23 @@ def test_ppm_logical_error_rate_grows_with_p(layout: str, pytestconfig: pytest.C
 def test_single_ppm_decoding_corrects_errors(pytestconfig: pytest.Config) -> None:
     """With repeated rounds, decoding lowers the logical error rate of a single PPM.
 
-    At p=1e-3 with three rounds, a Steane X̄ measurement flips its raw outcome in about 3% of shots,
-    while the decoded outcome is wrong in under 1% of shots.
+    For a Steane X̄ measurement with three rounds at p=1e-3, the cutoff asserted below lies between
+    the undecoded and decoded logical error rates, several standard errors from each at 2000 shots.
     """
     from qldpc import decoders
     from qldpc.circuits import DepolarizingNoiseModel
     from qldpc.experimental.surgery import build_gadget
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
 
+    # Sample a noisy X̄ measurement of the Steane code.
     code = codes.SteaneCode()
     logical = np.asarray(code.get_logical_ops(Pauli.X)[0], dtype=np.uint8)
     gadget = build_gadget(code, logical, basis=Pauli.X)
     circuit = build_single_ppm_circuit(gadget, rounds=3, noise_model=DepolarizingNoiseModel(1e-3))
     sampler = circuit.compile_detector_sampler(seed=pytestconfig.getoption("randomly_seed"))
     detectors, observables = sampler.sample(2000, separate_observables=True)
+
+    # Compare the logical error rates with and without decoding.
     decoder = decoders.bp_osd().build_observable_decoder(circuit.detector_error_model())
     assert isinstance(decoder, decoders.BatchObservableDecoder)
     predictions = np.asarray(decoder.decode_observables_batch(detectors))
@@ -205,6 +204,7 @@ def test_stitch_intercode_both_bases_commute_and_singletons_excluded(basis: Paul
     from qldpc.experimental.surgery.circuit import _stitch_intercode
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Stitch two Steane codes along the same logical.
     GF2 = galois.GF2
     code = codes.SteaneCode()
     if basis is Pauli.X:
@@ -215,11 +215,14 @@ def test_stitch_intercode_both_bases_commute_and_singletons_excluded(basis: Paul
     g_r = build_gadget(codes.SteaneCode(), x, basis=basis)
     bridge = build_bridge(g_l, g_r)
     merged = _stitch_intercode(g_l, g_r, bridge)
+
+    # The merged checks commute, and the merged code has dimension k_l + k_r - 1.
     HX = np.asarray(merged.matrix_x).astype(np.int_)
     HZ = np.asarray(merged.matrix_z).astype(np.int_)
     product = (HX @ HZ.T) % 2
     assert np.array_equal(product, np.zeros_like(product))
     assert merged.dimension == 2 * code.dimension - 1
+
     # The joint stabilizer (x_l, x_r, 0, ...) is in the rowspan of the check matrix that contains it
     # (HX for basis=X, HZ for Z), whereas the singletons (x_l, 0, ...) and (0, x_r, ...) are not.
     H_joint = HX if basis is Pauli.X else HZ
@@ -274,6 +277,7 @@ def test_stitch_intracode_both_bases_commute(basis: PauliXZ) -> None:
         build_gadget,
     )
 
+    # Stitch a Webster code along two distinct logicals.
     data = load_webster_seed_set(0)
     code = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
     if basis is Pauli.X:
@@ -288,6 +292,8 @@ def test_stitch_intracode_both_bases_commute(basis: PauliXZ) -> None:
     g_r = build_gadget(code, x2, basis=basis)
     bridge = build_bridge(g_l, g_r)
     merged = _stitch_intracode(g_l, g_r, bridge)
+
+    # The merged checks commute, and the merged code has one logical qubit fewer.
     HX = np.asarray(merged.matrix_x).astype(np.int_)
     HZ = np.asarray(merged.matrix_z).astype(np.int_)
     product = (HX @ HZ.T) % 2
@@ -296,7 +302,7 @@ def test_stitch_intracode_both_bases_commute(basis: PauliXZ) -> None:
 
 
 def test_build_joint_ppm_circuit_meas_check_ids_no_UB() -> None:
-    """build_joint_ppm_circuit's noiseless first sample has zero detectors firing."""
+    """build_joint_ppm_circuit's detectors never fire without noise."""
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -307,7 +313,6 @@ def test_build_joint_ppm_circuit_meas_check_ids_no_UB() -> None:
     g_r = build_gadget(codes.SteaneCode(), x, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
     circuit, _merged = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=2)
-    # noiseless: all detectors must NOT fire on first sample
     sampler = circuit.compile_detector_sampler()
     dets, _ = sampler.sample(8, separate_observables=True)
     assert dets.sum() == 0
@@ -376,6 +381,7 @@ def test_joint_xx_in_stabilizer_on_webster_intracode(code_index: int) -> None:
         build_gadget,
     )
 
+    # Stitch a Webster code along two distinct X-logicals.
     GF2 = galois.GF2
     data = load_webster_seed_set(code_index)
     code = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
@@ -385,6 +391,8 @@ def test_joint_xx_in_stabilizer_on_webster_intracode(code_index: int) -> None:
     g_r = build_gadget(code, x2, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
     merged = _stitch_intracode(g_l, g_r, bridge)
+
+    # The joint operator X̄_1 X̄_2 lies in the row space of the merged H_X.
     HX = np.asarray(merged.matrix_x).astype(np.int_)
     joint = np.zeros(HX.shape[1], dtype=np.int_)
     n = code.num_qudits
@@ -404,6 +412,7 @@ def test_build_joint_ppm_circuit_intracode_noiseless_observables_zero() -> None:
         build_gadget,
     )
 
+    # Bridge two distinct X-logicals of a Webster code.
     data = load_webster_seed_set(0)
     code = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
     x1 = _webster_x_bar_operator(data, "X_bar_1")
@@ -411,6 +420,8 @@ def test_build_joint_ppm_circuit_intracode_noiseless_observables_zero() -> None:
     g_l = build_gadget(code, x1, basis=Pauli.X)
     g_r = build_gadget(code, x2, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
+
+    # Without noise, the joint PPM circuit fires no detector and flips no observable.
     circuit, _ = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=2)
     sampler = circuit.compile_detector_sampler()
     dets, obs = sampler.sample(8, separate_observables=True)
@@ -436,10 +447,13 @@ def test_single_ppm_data_init_zero_random_outcome(pytestconfig: pytest.Config) -
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Measure X̄ of the Steane code on logical |0⟩, without noise.
     code = codes.SteaneCode()
     x = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
     g = build_gadget(code, x, basis=Pauli.X)
     circuit = build_single_ppm_circuit(g, rounds=3, noise_model=None, data_init="0")
+
+    # The observables are random but agree, and no detector fires.
     sampler = circuit.compile_detector_sampler(seed=pytestconfig.getoption("randomly_seed"))
     detectors, observables = sampler.sample(shots=4000, separate_observables=True)
     obs0, obs1 = observables[:, 0], observables[:, 1]
@@ -449,6 +463,8 @@ def test_single_ppm_data_init_zero_random_outcome(pytestconfig: pytest.Config) -
     assert 0.40 < rate1 < 0.60, f"obs1 flip rate {rate1:.2%} not in (40%, 60%)"
     assert agree == 1.0, f"obs0 vs obs1 disagree on {int((1 - agree) * 4000)} of 4000 shots"
     assert not detectors.any(), "complementary-basis init must not create random detectors"
+
+    # Stim builds no detector error model for a circuit with random observables.
     with pytest.raises(ValueError, match="non-deterministic observables"):
         circuit.detector_error_model()
 
@@ -500,6 +516,7 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Measure Z̄ ⊗ Z̄ on |0⟩ of one Steane code and |+⟩ of another, without noise.
     seed = pytestconfig.getoption("randomly_seed")
     c1, c2 = codes.SteaneCode(), codes.SteaneCode()
     z1 = np.asarray(c1.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
@@ -516,6 +533,8 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
         noise_model=None,
         data_init="0" * n + "+" * n,
     )
+
+    # No detector fires, and Stim rejects the random observables in a detector error model.
     detectors, _ = circuit.compile_detector_sampler(seed=seed).sample(
         shots=100,
         separate_observables=True,
@@ -523,6 +542,8 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
     assert not detectors.any(), "superposition init must not create random detectors"
     with pytest.raises(ValueError, match="non-deterministic observables"):
         circuit.detector_error_model()
+
+    # Read the observables from the measurement records.
     sampler = circuit.compile_sampler(seed=seed)
     raw = sampler.sample(shots=1000).astype(np.uint8)
     n_meas = raw.shape[1]
@@ -533,6 +554,8 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
         meas_idx = [n_meas + off for off in offsets]
         cols.append(np.bitwise_xor.reduce(raw[:, meas_idx], axis=1))
     obs = np.stack(cols, axis=1)
+
+    # The observables are random and agree on every shot.
     rate0 = float(obs[:, 0].mean())
     rate1 = float(obs[:, 1].mean())
     agree = float((obs[:, 0] == obs[:, 1]).mean())
@@ -547,6 +570,7 @@ def test_joint_ppm_data_init_tuple_per_qubit_entry() -> None:
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Bridge the Z-logicals of two Steane codes.
     c1, c2 = codes.SteaneCode(), codes.SteaneCode()
     z1 = np.asarray(c1.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     z2 = np.asarray(c2.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
@@ -554,6 +578,8 @@ def test_joint_ppm_data_init_tuple_per_qubit_entry() -> None:
     g2 = build_gadget(c2, z2, basis=Pauli.Z)
     bridge = build_bridge(g1, g2)
     n = c1.num_qudits
+
+    # A tuple of a per-qubit and a broadcast specification matches the equivalent string.
     spec_l = "0011010"
     spec_r = "+"
     c_tuple, _ = build_joint_ppm_circuit(
@@ -659,9 +685,14 @@ def test_data_init_validation(bad_init: object, error_substr: str) -> None:
 def test_qubit_coords_layout_steane() -> None:
     """Steane single-PPM circuit emits QUBIT_COORDS in 6 semantic lanes.
 
-    y=0 data (Steane ids 0..6), y=1 κ ancillas (3), y=2 data H_X ancillas (3), y=3 χ ancillas (3),
-    y=4 data H_Z ancillas (3), y=5 G ancilla (1).  Ordering chosen so y is monotonic in qubit ID for
-    basis=X.
+    - y=0: data (Steane ids 0..6);
+    - y=1: κ ancillas (3);
+    - y=2: data H_X ancillas (3);
+    - y=3: χ ancillas (3);
+    - y=4: data H_Z ancillas (3);
+    - y=5: G ancilla (1).
+
+    The lanes are ordered so that y is monotonic in qubit ID for basis=X.
     """
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -677,7 +708,7 @@ def test_qubit_coords_layout_steane() -> None:
     }
 
     expected = {
-        # data qubits on y=0 (unchanged)
+        # data qubits on y=0
         0: (0, 0),
         1: (1, 0),
         2: (2, 0),
@@ -710,13 +741,17 @@ def test_qubit_coords_layout_steane() -> None:
 def test_detector_coords_steane_round_1_reliable() -> None:
     """Steane single-PPM detector coordinates are (round, lane, check_id).
 
-    Round-1 reliable for a basis=X gadget: 3 data H_X checks (lane=2) + 1 G check (lane=5).  No χ or
-    data H_Z because those aren't deterministic on the protocol-default |+⟩ init.  The final readout
-    re-checks the same four after one SHIFT_COORDS, so they reappear at round 1.
+    Round 0 of a basis=X gadget has detectors for the 3 data H_X checks (lane 2) and the G check
+    (lane 5).  The χ and data H_Z checks have none, since they are random on the protocol-default
+    |+⟩ initialization.  The final readout re-checks the same four after one SHIFT_COORDS, so they
+    reappear at round 1.
 
-    Coordinate 0 is the round, which is the time index the sliding-window decoders read by default.
-    Coordinate 2 is the check ancilla's qubit id, and coordinate 1 is that ancilla's QUBIT_COORDS
-    lane.
+    The coordinates are:
+
+    - coordinate 0: the round, which is the time index that the sliding-window decoders read by
+      default;
+    - coordinate 1: the QUBIT_COORDS lane of the check's ancilla;
+    - coordinate 2: the qubit id of the check's ancilla.
     """
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -804,9 +839,9 @@ def test_detector_coords_basis_z_preserves_lane_semantics() -> None:
 def test_detector_round_coordinate_advances_once_per_round(joint: bool) -> None:
     """Coordinate 0 of every detector is its round, spanning 0 through ``rounds``.
 
-    Each builder advances it inside its repeat block, after that round's gates and measurements and
-    immediately before its detectors, and both share the advance before the final data readout, so
-    rounds is set above 1 to reach the repeat-block site.
+    Each builder advances it once in each of the rounds - 1 passes of its repeat block, and once
+    more before the final data readout, so rounds is set above 1 to reach the advance inside the
+    repeat block.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import (
@@ -833,8 +868,9 @@ def test_sliding_window_decoder_windows_a_surgery_circuit_by_round() -> None:
 
     SlidingWindowDecoder's default time index is coordinate 0 of each detector, which is the reason
     the round goes there.  This exercises that end to end -- through keep_only_observable and the
-    DEM conversion -- rather than reading the coordinates off the circuit.  Seven round values at
-    window_size=3, stride=1 give five windows sliding one round at a time.
+    DEM conversion -- rather than reading the coordinates off the circuit.  Six rounds give seven
+    round values, 0 through 6, which window_size=3, stride=1 cover in five windows that slide one
+    round at a time.
     """
     from qldpc.circuits.noise_model import DepolarizingNoiseModel
     from qldpc.decoders.sinter import SlidingWindowDecoder
@@ -983,14 +1019,10 @@ def test_logical_state_init_log_idx_out_of_range_raises(log_idx: int) -> None:
 
 @pytest.mark.parametrize("state,expected_obs0", [("0", 0), ("1", 1)])
 def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0: int) -> None:
-    """BBCode [[36, 8]] single-PPM (basis=Z): regression for even-weight Z̄.
+    """A single-PPM circuit on BBCode [[36, 8]] reads the state that logical_state_init prepares.
 
-    For BBCode (l=3, m=6) the chosen Z̄_0 has weight 8 (even), so naive broadcast `"1"*36` produces
-    logical |0⟩_L (NOT |1⟩_L) and obs0=0, silently failing any truth table that hardcodes expected=1
-    for "1".
-
-    The helper uses X̄_0 to flip the correct support, so obs0 tracks the textbook expectation.  If
-    this test ever returns obs0=0 for state="1", the helper has regressed to naive broadcast.
+    Z̄_0 has even weight here, so this code tells logical_state_init apart from preparing "1" on
+    every qubit, which would give |0⟩_L rather than |1⟩_L.
     """
     import sympy
 
@@ -1000,6 +1032,7 @@ def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0:
     )
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Measure Z̄_0 of the BBCode after preparing the logical state.
     xs, ys = sympy.symbols("x y")
     code = codes.BBCode({xs: 3, ys: 6}, xs**3 + ys + ys**2, ys**3 + xs + xs**2)
     z_bar = np.asarray(code.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
@@ -1011,6 +1044,8 @@ def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0:
         noise_model=None,
         data_init=logical_state_init(code, state, log_idx=0),
     )
+
+    # Observable 0 reads the prepared state on every shot.
     raw = circuit.compile_sampler().sample(shots=200).astype(np.uint8)
     n_meas = raw.shape[1]
     obs0_recs = []
@@ -1021,9 +1056,7 @@ def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0:
     obs0 = np.bitwise_xor.reduce(raw[:, [n_meas + off for off in obs0_recs]], axis=1)
     rate = float(obs0.mean())
     assert rate == float(expected_obs0), (
-        f"state={state!r}: obs0 rate {rate:.3f} != expected {expected_obs0}. "
-        f"This is the BBCode even-wt regression test — failure here means "
-        f"logical_state_init is no better than naive '{state}' * n broadcast."
+        f"state={state!r}: obs0 rate {rate:.3f} != expected {expected_obs0}"
     )
 
 
@@ -1032,11 +1065,10 @@ def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0:
 def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
     """obs0 reads the merged Z̄ eigenvalue independently of R.
 
-    Webster, Smith, Cohen arXiv:2511.15989 §II A gives the single-round identity
+    Webster, Smith, and Cohen, arXiv:2511.15989, §II A give the single-round identity
     Z̄ = ∏_{v ∈ support} A_v on the merged stabilizer group: the XOR of one round's meas-check
-    outcomes equals the eigenvalue bit of Z̄.
-
-    Therefore obs0 = int(state) for every R ≥ 1, since |0⟩_L gives Z̄ = +1 and |1⟩_L gives Z̄ = −1.
+    outcomes equals the eigenvalue bit of Z̄.  Therefore obs0 = int(state) for every R ≥ 1, since
+    |0⟩_L gives Z̄ = +1 and |1⟩_L gives Z̄ = −1.
 
     Any round-index drift in _surgery_qec_cycle, _surgery_observable, or
     MeasurementRecord.get_target_rec would break that invariance for some R.  Reading the observable
@@ -1049,6 +1081,7 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
     )
     from qldpc.experimental.surgery.gadget import build_gadget
 
+    # Measure Z̄ of the Steane code after preparing the logical state.
     code = codes.SteaneCode()
     z_bar = np.asarray(code.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     g = build_gadget(code, z_bar, basis=Pauli.Z)
@@ -1058,6 +1091,8 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
         noise_model=None,
         data_init=logical_state_init(code, state, log_idx=0),
     )
+
+    # Observable 0 reads the prepared state on every shot.
     raw = circuit.compile_sampler().sample(shots=200).astype(np.uint8)
     n_meas = raw.shape[1]
     obs0_recs = []
@@ -1078,16 +1113,16 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
 def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
     error_qubit: int,
 ) -> None:
-    """Inject X_ERROR(1.0) on data qubit ``error_qubit`` before the first QEC round.
+    """An X error fires the round-0 detectors of exactly the Z checks whose support contains it.
 
-    Injected between state prep and the first QEC round of the Steane basis=Z PPM, whose round-1
-    reliable Z-checks compare the measured syndrome to +1.  An X on data qubit i flips the parity of
-    every Z-stab whose support contains i, so exactly those detectors must fire, and the assertion
-    compares the fired set by row index rather than by count.
+    The error goes between state preparation and the first QEC round of the Steane basis=Z PPM,
+    whose round-0 detectors compare the measured Z syndrome with +1.  An X error on data qubit i
+    flips the parity of every Z stabilizer whose support contains i, so exactly those detectors must
+    fire, and the assertion compares the fired set by row index rather than by count.
 
-    X_ERROR rather than a data_init change because stim's detector sampler reports actual XOR
-    tableau-predicted: a prep-only change is already in the tableau prediction and fires nothing,
-    while a noise channel is not, so the affected detectors always deviate.
+    The error is X_ERROR(1.0) rather than a change of data_init, since stim's detector sampler
+    reports how each detector deviates from a noiseless reference: a change of the prepared state is
+    already in that reference and fires nothing, while a noise channel is not.
     """
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -1102,10 +1137,8 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
         data_init="0" * 7,
     )
 
-    # Splice X_ERROR(1.0) at the boundary between state prep and QEC.  _surgery_state_prep emits
-    # only R, RX, X, Z instructions (closed set) before the QEC cycle begins.  Scan for the LAST
-    # such op and insert immediately after — this is robust to future QEC ops (MPP, XCX, etc.) that
-    # an open-set heuristic would misclassify.
+    # insert X_ERROR(1.0) after the last instruction of state preparation, which uses only R, RX, X,
+    # and Z
     lines = str(clean_circuit).splitlines()
     prep_ops = ("R", "RX", "X", "Z")
     last_prep_idx = -1
@@ -1129,11 +1162,12 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
     )
     events = detection_events[0]
 
-    # Identify ROUND-1 reliable Z-side detectors from the clean reference: the deterministic-0
-    # detectors with round coordinate 0.  Only those are flipped by a prep-time X error; the
-    # post-SHIFT detectors compare the round-1 syndrome against the data-derived one and stay at 0.
-    # They are emitted in data-H_Z row order, set by _classify_reliable_round1_checks iterating
-    # qubit_ids.checks_z[:m_Z], so deterministic_zero_round1[j] corresponds to H_Z row j.
+    # Identify the round-0 detectors of the Z checks from the clean reference: the detectors with
+    # round coordinate 0 that never fire without noise.  Only those are flipped by an X error after
+    # state preparation: the final readout compares the data with round 0, and the error flips both,
+    # so its detectors stay silent.  They are emitted in the order of the check qubits, which lists
+    # the Z checks of the code in the order of the rows of H_Z, so deterministic_zero[j] belongs to
+    # row j.
     clean_sampler = clean_circuit.compile_detector_sampler()
     clean_events, _ = clean_sampler.sample(
         shots=256,
@@ -1149,10 +1183,9 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
     HZ = np.asarray(code.matrix_z).astype(int)
     n_reliable_z = HZ.shape[0]  # 3 for Steane
     assert len(deterministic_zero) == n_reliable_z, (
-        f"expected exactly {n_reliable_z} round-1 deterministic-zero "
+        f"expected exactly {n_reliable_z} round-0 deterministic-zero "
         f"detectors on clean Steane basis=Z PPM (rounds=1), got "
-        f"{len(deterministic_zero)} — reliable-check emission order may "
-        f"have changed"
+        f"{len(deterministic_zero)}"
     )
 
     # Steane Z-stabs touching error_qubit (row indices)
@@ -1161,22 +1194,18 @@ def test_single_qubit_x_error_triggers_only_neighboring_z_checks_steane(
     assert fired_z_stab_rows == z_stabs_touching, (
         f"X_ERROR on qubit {error_qubit}: expected Z-stab rows "
         f"{sorted(z_stabs_touching)} to fire, got "
-        f"{sorted(fired_z_stab_rows)}. This is the syndrome-extraction "
-        f"wiring regression: CX swap, wrong measurement basis, "
-        f"EdgeColoring schedule bug, or a stabilizer row that was "
-        f"reordered/replaced. The set comparison catches bugs that "
-        f"swap detector contents while preserving cardinality."
+        f"{sorted(fired_z_stab_rows)}"
     )
 
 
 def test_joint_ppm_even_rounds_truth_table() -> None:
-    """obs0 must encode logical X̄_l X̄_r parity correctly at EVEN rounds.
+    """obs0 encodes the parity of logical X̄_l X̄_r at an even number of rounds.
 
     _surgery_observable must read a single round's product of meas-check outcomes (Webster, Smith,
-    Cohen arXiv:2511.15989 §II A: Z̄ = ∏_v A_v).  XOR-ing across all R rounds instead would give
-    R · m_v ≡ 0 mod 2 at even R, so the parity would silently vanish exactly here.  Uses
-    ``compile_sampler`` + manual XOR to read the raw observable bit rather than stim's noiseless
-    flip, which is derived from the same prediction under test.
+    and Cohen, arXiv:2511.15989, §II A: Z̄ = ∏_v A_v).  XOR-ing across all R rounds instead would
+    give R · m_v ≡ 0 mod 2 at even R, so the parity would silently vanish exactly here.  The test
+    uses ``compile_sampler`` and a manual XOR to read the raw observable bit rather than stim's
+    noiseless flip, which is derived from the same prediction under test.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
@@ -1187,8 +1216,8 @@ def test_joint_ppm_even_rounds_truth_table() -> None:
     g_l = build_gadget(code, x, basis=Pauli.X)
     g_r = build_gadget(codes.SteaneCode(), x, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
-    # basis=X, so we sweep ("+", "+"), ("-", "+"), ("+", "-"), ("-", "-").  "-" on data flips X̄ to
-    # -1; X̄_l X̄_r = product → parity bit.
+    # basis=X, so the cases sweep "+" and "-" on each block.  "-" flips the sign of X̄ on its block,
+    # and the parity bit is that of the product X̄_l X̄_r.
     cases = [
         (("+", "+"), 0),
         (("-", "+"), 1),
@@ -1219,12 +1248,11 @@ def test_joint_ppm_even_rounds_truth_table() -> None:
 
 
 def test_single_ppm_even_rounds_truth_table() -> None:
-    """obs0 must encode single-patch X̄ (or Z̄) parity at EVEN rounds.
+    """obs0 encodes the single-patch X̄ (or Z̄) parity at an even number of rounds.
 
-    Same regression as test_joint_ppm_even_rounds_truth_table but for the single-patch PPM
-    construction.  Sweeps "+" and "-" data inits in basis=X and "0", "1" in basis=Z to expose the
-    cumulative-XOR bug at even rounds.  Uses compile_sampler + manual XOR for the same reason as
-    that test.
+    This is the single-patch counterpart of test_joint_ppm_even_rounds_truth_table.  It sweeps "+"
+    and "-" data inits in basis=X and "0" and "1" in basis=Z, and uses compile_sampler and a manual
+    XOR for the same reason as that test.
     """
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit, logical_state_init
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -1315,10 +1343,8 @@ def test_expand_joint_data_init_rejects_non_str_non_seq_type() -> None:
 def test_single_ppm_dem_ok_bb_36_8_with_boost() -> None:
     """Single-PPM DEM constructs cleanly on BB [[36, 8]] with boost.
 
-    Contract test: single-PPM does not call build_bridge / SkipTree, so nothing in the bridge's
-    handling of boosts or of duplicate weight-2 rows can reach it.  The fixture asserts both
-    conditions the bridge is sensitive to, so if a refactor ever routes single-PPM through bridge
-    code, stim's non-deterministic-detector rejection catches it here.
+    The gadget has both a boost and duplicate weight-2 rows, which joint PPMs handle in the bridge.
+    Building the DEM checks that every detector of the single-PPM circuit is still deterministic.
     """
     import sympy
 
@@ -1334,7 +1360,6 @@ def test_single_ppm_dem_ok_bb_36_8_with_boost() -> None:
     code = codes.BBCode({xs: 3, ys: 6}, xs**3 + ys + ys**2, ys**3 + xs + xs**2)
     z = np.asarray(code.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     g = build_gadget(code, z, basis=Pauli.Z)
-    # Premise: restricted incidence has duplicate weight-2 rows.
     assert g.incidence.shape[0] > np.unique(g.incidence, axis=0).shape[0], (
         "test premise broken: BB [[36, 8]] Z̄_0 restriction should have duplicate κ rows"
     )

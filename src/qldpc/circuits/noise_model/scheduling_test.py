@@ -182,6 +182,8 @@ def _get_effective_idle_slots(
     a reset, or after the last gate on its qubit if that gate measures it.  Runs end at gates that
     take time, which single-qubit unitary gates do not.
     """
+    # count the idle moments of each qubit from its X errors, and add each run that ends at a gate
+    # that takes time, other than a plain reset (``R``, ``RX``, ``RY``, or ``RZ``)
     noise_model = circuits.NoiseModel(idle_error={"X": 0.25}, scheduler=scheduler)
     num_slots = 0
     run_lengths: dict[int, int] = collections.defaultdict(int)  # by qubit
@@ -198,6 +200,8 @@ def _get_effective_idle_slots(
                     num_slots += run_lengths[target.value]
                 run_lengths[target.value] = 0
                 measured[target.value] = gate_data.produces_measurements
+
+    # add the run after the last gate on each qubit, unless that gate measures it
     for qubit, run_length in run_lengths.items():
         if not measured.get(qubit, False):
             num_slots += run_length
@@ -586,8 +590,7 @@ def test_schedules_are_immutable_values() -> None:
     untagged = circuits.TickScheduler().get_schedule(stim.Circuit("REPEAT 2 {\nH 0\n}"))
     assert tagged != untagged
     assert copy.deepcopy(tagged) == tagged
-    # This deserializes only the in-memory object constructed above, never untrusted external data.
-    assert pickle.loads(pickle.dumps(tagged)) == tagged  # noqa: S301
+    assert pickle.loads(pickle.dumps(tagged)) == tagged  # noqa: S301 - trusted in-memory round trip
 
 
 def test_built_in_schedulers() -> None:

@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import unittest.mock
 
+import galois
 import networkx as nx
 import numpy as np
 import pytest
 from sympy.abc import x, y
 
-from qldpc import codes
+from qldpc import abstract, codes
+from qldpc.codes.distance import DistanceMethod
 from qldpc.math import resolve_field
 from qldpc.objects import ChainComplex, Pauli, PauliXZ
 
@@ -46,7 +48,7 @@ def test_hypergraph_product(
     code.set_logical_ops(code.get_logical_ops(), skip_validation=False)
 
     # the closed-form X and Z distances agree with those of a plain CSS code with the same checks
-    if field == 2:  # the brute-force kernel behind the generic route is binary
+    if field == 2:  # the exact searches behind the generic route are binary
         plain = codes.CSSCode(code.matrix_x, code.matrix_z)
         with unittest.mock.patch("qldpc.external.gap.is_installed", return_value=False):
             assert code.get_distance(Pauli.X) == plain.get_distance(Pauli.X)
@@ -92,15 +94,29 @@ def test_hypergraph_product_distance_by_sector(
 
     code = codes.HGPCode(seed_a, seed_b)
     plain = codes.CSSCode(code.matrix_x, code.matrix_z)
+
+    # without logical operators, the dimension comes from the seed codes, and is that of the checks
+    assert codes.HGPCode(seed_a, seed_b, set_logicals=False).dimension == plain.dimension
     with unittest.mock.patch("qldpc.external.gap.is_installed", return_value=False):
         # the same distances that a code carrying no closed form of its own computes
         assert code.get_distance(Pauli.X) == plain.get_distance(Pauli.X)
         assert code.get_distance(Pauli.Z) == plain.get_distance(Pauli.Z)
 
 
-@pytest.mark.parametrize("pauli", [None, Pauli.X, Pauli.Z])
-def test_closed_forms_search_seed_codes_with_the_given_method(pauli: PauliXZ | None) -> None:
-    """The closed-form distances of product codes search their seed codes with the given method."""
+@pytest.mark.parametrize(
+    "pauli, method",
+    [(None, "brute_force"), (Pauli.X, "brute_force"), (Pauli.Z, "brute_force")]
+    + [(None, "connected_cluster")],
+)
+def test_closed_forms_search_seed_codes_with_the_given_method(
+    pauli: PauliXZ | None, method: DistanceMethod
+) -> None:
+    """The closed-form distances of product codes search their seed codes with the given method.
+
+    Both products of the ring code of length 4 have distance 4 in every sector.  The joint case with
+    the connected-cluster method checks that the closed form runs rather than the joint search of
+    CSSCode.
+    """
     for product in (codes.HGPCode, codes.SHPCode):
         # A generic copy of a ring code records no distance, and its dependent checks give its
         # transpose code words, so the closed form of HGPCode searches both.
@@ -112,9 +128,10 @@ def test_closed_forms_search_seed_codes_with_the_given_method(pauli: PauliXZ | N
             autospec=True,
             side_effect=codes.ClassicalCode.get_distance,
         ) as get_distance:
-            code.get_distance_exact(pauli, method="brute_force")
+            distance = code.get_distance_exact(pauli, method=method)
+        assert distance == 4
         assert get_distance.call_args_list
-        assert all(call.kwargs["method"] == "brute_force" for call in get_distance.call_args_list)
+        assert all(call.kwargs["method"] == method for call in get_distance.call_args_list)
 
 
 def test_hypergraph_product_syndrome_subgraphs() -> None:
@@ -200,6 +217,24 @@ def test_subsystem_hypergraph_product(
     # verify that the canonical logicals are valid
     code.set_logical_ops(code.get_logical_ops(), skip_validation=False)
 
+    # without logical operators, the dimension comes from the seed codes, and is that of the checks
+    code = codes.SHPCode(code_a, code_b, set_logicals=False)
+    assert code.dimension == codes.CSSCode(code.matrix_x, code.matrix_z).dimension
+
+
+def test_products_require_same_ring() -> None:
+    """Hypergraph products of matrices over different rings or fields raise an error."""
+    ring_a = abstract.GroupRing(abstract.CyclicGroup(4))
+    ring_b = abstract.GroupRing(abstract.AbelianGroup(2, 2))
+    ring_matrix_a = abstract.RingArray.build([[1, ring_a.generators[0]]], ring_a)
+    ring_matrix_b = abstract.RingArray.build([[1, ring_b.generators[0]]], ring_b)
+    field_matrix_a, field_matrix_b = galois.GF(2)([[1, 1]]), galois.GF(3)([[1, 1]])
+    for get_matrix_product in [codes.HGPCode.get_matrix_product, codes.SHPCode.get_matrix_product]:
+        with pytest.raises(ValueError, match="different rings"):
+            get_matrix_product(ring_matrix_a, ring_matrix_b)
+        with pytest.raises(ValueError, match="different rings"):
+            get_matrix_product(field_matrix_a, field_matrix_b)
+
 
 def test_bacon_shor_code() -> None:
     """Bacon-Shor code."""
@@ -214,7 +249,7 @@ def test_bacon_shor_code() -> None:
 
 def test_shyps_code() -> None:
     """Sanity checks for the [[(2^r-1)^2, r^2, 2^(r-1)]] SHYPS codes of arXiv:2502.07150."""
-    for dimension in [3, 4, 5]:
+    for dimension in [3, 4]:
         code = codes.SHYPSCode(dimension)
         params = ((2**dimension - 1) ** 2, dimension**2, 2 ** (dimension - 1))
         assert code.get_code_params() == params

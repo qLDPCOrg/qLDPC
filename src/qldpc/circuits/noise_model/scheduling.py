@@ -199,14 +199,18 @@ class Scheduler(abc.ABC):
 
     A :class:`~qldpc.circuits.NoiseModel` with idle noise uses its scheduler to find how long each
     qubit idles.  The built-in schedulers are :class:`TickScheduler`, :class:`ASAPScheduler`,
-    :class:`ALAPScheduler`, and :class:`MinIdleScheduler`.  Each places the gates of a circuit in
-    its own way, and the other operations in the same way.  A noise channel, or a Pauli target of an
-    observable, joins the latest moment of the operations before it on its qubits, or moment zero.
-    Other annotations, such as detectors and QUBIT_COORDS, join the moment of the last gate before
-    them, or moment zero.  An annotation joins a later moment if it must follow a measurement that
-    it reads.  A heralded noise channel records measurements, so it joins no earlier moment than the
-    measurement before it.  The coordinate annotations DETECTOR, QUBIT_COORDS, and SHIFT_COORDS also
-    keep their order, which sets the coordinates of detectors and qubits.
+    :class:`ALAPScheduler`, and :class:`MinIdleScheduler`.  They differ in how they place gates, and
+    all place the other operations as follows:
+
+    - A noise channel, or a Pauli target of an observable, joins the latest moment of the operations
+      before it on its qubits, or moment zero.
+    - Other annotations, such as detectors and QUBIT_COORDS, join the moment of the last gate before
+      them, or moment zero.
+    - An annotation joins a later moment if it must follow a measurement that it reads.
+    - A heralded noise channel records measurements, so it joins no earlier moment than the
+      measurement before it.
+    - The coordinate annotations DETECTOR, QUBIT_COORDS, and SHIFT_COORDS keep their order, which
+      sets the coordinates of detectors and qubits.
 
     A custom scheduler implements :meth:`get_schedule`, for example by laying a circuit out with
     TICKs and returning ``TickScheduler().get_schedule(timed_circuit)``.  A noise model can also use
@@ -515,11 +519,13 @@ def _place_annotations(
 
     The other nodes join moments as the :class:`Scheduler` docstring describes.
     """
+    # the moments of the operations so far, and the latest moments that later operations follow
     moments: list[int] = []
     last_moment: dict[int, int] = {}  # by qubit
     record_moments: list[int] = []  # the moment of each measurement record of the circuit
     gate_moment = 0  # the moment of the last gate
     coordinate_moment = 0  # the moment of the last coordinate annotation
+
     for node, group in itertools.groupby(zip(nodes, operations), key=operator.itemgetter(0)):
         # a node with a gate keeps its moment, and another node joins the latest moment of the
         # operations that it follows

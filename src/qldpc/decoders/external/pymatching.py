@@ -2,10 +2,10 @@
 
 """PyMatching decoder adapters and the MWPM decoder specification.
 
-qLDPC imports this integration module while initializing its public decoder API.  Importing
-PyMatching and ldpc eagerly adds roughly 0.18 seconds (about 25 percent) to ``import qldpc`` in
-fresh-process development benchmarks.  The error-decoder subclass is therefore created on first use
-by the file-internal helpers at the end of the decoder section.
+qLDPC imports this integration module while initializing its public decoder API.  Eagerly importing
+PyMatching would noticeably slow ``import qldpc``, so ``Matching``, qLDPC's subclass of
+``pymatching.Matching``, is created on first use by the code at the end of this module's "PyMatching
+decoders" section.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import stim
 
 from qldpc.math import IntegerArray
 
-from ..common import _erasure_bit_support
+from ..common import _erasure_bit_support, _reject_nonbinary_matrix
 from ..construction.specs import _is_default_value, decoder_spec
 from ..dems import DetectorErrorModelArrays
 from ..protocols import (
@@ -40,10 +40,13 @@ _FAULTS_MATRIX_MESSAGE = (
     " the detector error model"
 )
 
+# Declare the lazily created backend class, with its docstring, for type checkers and AutoAPI, which
+# read source statically.
 if TYPE_CHECKING:
     import pymatching
 
-    class Matching(pymatching.Matching, BatchErrorDecoder): ...
+    class Matching(pymatching.Matching, BatchErrorDecoder):
+        """A pymatching.Matching that is also a BatchErrorDecoder."""
 
 
 ####################################################################################################
@@ -139,11 +142,13 @@ def _get_matching_type() -> type[Matching]:
             def decode_errors_detailed(
                 matching: Any, syndrome: npt.NDArray[np.int_]
             ) -> ErrorDecodeResult:
+                """Decode one syndrome and report PyMatching's objective weight."""
                 return decode_errors_detailed_batch(matching, np.asarray(syndrome)[None, :])[0]
 
             def decode_errors_detailed_batch(
                 matching: Any, syndromes: npt.NDArray[np.int_]
             ) -> tuple[ErrorDecodeResult, ...]:
+                """Decode a batch and report PyMatching's objective weight for each syndrome."""
                 syndromes = np.asarray(syndromes)
                 if len(syndromes) == 0:
                     return ()
@@ -291,6 +296,9 @@ for a discussion of the matching options, the `PyMatching README
 <https://github.com/oscarhiggott/PyMatching#correlated-matching>`_ for correlated matching, and
 `arXiv:2105.13082 <https://arxiv.org/abs/2105.13082>`_.
 
+This decoder is only for binary matrices.  It raises a ValueError for a ``galois.FieldArray`` over
+another field.
+
 Args:
     enable_correlations: Use correlated matching for native observable prediction.  This mode
         cannot ``build`` an error decoder, and does not support other non-default options.
@@ -331,6 +339,7 @@ def _build_matching(
     **decoder_args: object,
 ) -> Any:
     """Build a Matching that predicts errors or, from a DEM, observable flips."""
+    _reject_nonbinary_matrix(pcm_or_dem, "MWPM")
     pymatching = _get_pymatching()
 
     backend_options = dict(backend_options or {})

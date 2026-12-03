@@ -219,6 +219,7 @@ def test_build_bridge_bb18_hyperedge_and_long_cycle() -> None:
     from qldpc.experimental.surgery import build_bridge, build_gadget
     from qldpc.experimental.surgery.circuit import _stitch_intracode
 
+    # Build gadgets on two distinct Z-logicals of bb_18.
     x, y = sympy.symbols("x y")
     code = codes.BBCode(
         {x: 31, y: 4},
@@ -230,15 +231,16 @@ def test_build_bridge_bb18_hyperedge_and_long_cycle() -> None:
     z1 = np.asarray(z_ops[1]).astype(np.uint8)  # distinct second logical
     g_l = build_gadget(code, z0, basis=Pauli.Z)
     g_r = build_gadget(code, z1, basis=Pauli.Z)
-    # Confirm the left gadget really does carry a hyperedge:
+
+    # The left gadget carries a hyperedge.
     row_weights = np.asarray(g_l.incidence.sum(axis=1)).ravel().astype(int).tolist()
     assert max(row_weights) >= 4, "fixture must carry a hyperedge (F row of weight >= 4)"
+
+    # Bridge the gadgets, and check the merged code.
     bridge = build_bridge(g_l, g_r)
-    # Merged code construction must succeed
     merged = _stitch_intracode(g_l, g_r, bridge)
     # Intra-code joint Z̄_1 ⊗ Z̄_2: k_merged == k_orig − 1
     assert merged.dimension == code.dimension - 1
-    # CSS commutation on merged code
     HX = np.asarray(merged.matrix_x).astype(np.int_)
     HZ = np.asarray(merged.matrix_z).astype(np.int_)
     assert not ((HX @ HZ.T) % 2).any(), "CSS commutation broken on merged code"
@@ -391,9 +393,10 @@ def test_canonical_H_R_rejects_w_below_2() -> None:
 
 
 def test_skip_tree_fullrank_defaults_edge_index_when_omitted() -> None:
-    """_skip_tree_fullrank with edge_index_verts=None builds the default index dict.
+    """_skip_tree_fullrank indexes edges by default in the order of the graph's ``edges()``.
 
-    Built from S.edges() order — matches the explicit-dict path.
+    With edge_index_verts=None, the result matches that of an explicit index in the order of
+    ``G_nx.edges()``.
     """
     import networkx as nx
 
@@ -509,7 +512,6 @@ def test_build_bridge_skiptree_invariant_holds_with_duplicate_incidence_rows() -
     z = np.asarray(code_l.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     g_l = build_gadget(code_l, z, basis=Pauli.Z)
     g_r = build_gadget(code_r, z, basis=Pauli.Z)
-    # Test premise: restricted incidence has duplicate rows
     inc = g_l.incidence.astype(np.int_)
     assert inc.shape[0] > np.unique(inc, axis=0).shape[0], (
         "test premise broken: BB [[36, 8]] restricted incidence should have duplicates"

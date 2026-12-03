@@ -103,11 +103,20 @@ class RotatedPauliString:
     phases, ``S[T]`` and ``S_DAG[T]`` stand for the T gate ``R_{π/4}(Z)`` and its inverse on each
     target qubit, and ``SPP[T]`` and ``SPP_DAG[T]`` stand for the rotation ``R_{π/4}(a)`` and its
     inverse about each target Pauli product ``a``.  Stim itself ignores tags, so it simulates these
-    instructions as the Clifford gates ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``.  Circuits may
-    contain only unitary gates and annotations such as ``TICK``.  Classically controlled gates,
-    and other tags on ``I``, ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``, which tsim uses for other
-    rotations, are rejected, as is a T tag on any other gate; other tags on other gates are
-    ignored.  Users of tsim can pass the ``stim_circuit`` of a tsim circuit.
+    instructions as the Clifford gates ``S``, ``S_DAG``, ``SPP``, and ``SPP_DAG``.  Users of tsim
+    can pass the ``stim_circuit`` of a tsim circuit.
+
+    ``after`` and ``before`` accept only unitary gates and annotations such as ``TICK``, and among
+    these they reject:
+
+    - classically controlled gates;
+    - Pauli products that repeat a qubit, such as ``SPP X0*Z0``;
+    - the tag ``T`` or ``T:<label>`` on any gate other than ``S``, ``S_DAG``, ``SPP``, and
+      ``SPP_DAG``;
+    - any tag other than ``T`` or ``T:<label>`` on ``I``, ``S``, ``S_DAG``, ``SPP``, and
+      ``SPP_DAG``, since tsim uses such tags for other rotations.
+
+    Other tags on other gates are ignored.
 
     Args:
         pauli: A Pauli string, whose sign does not matter.  Default: the identity on no qubits.

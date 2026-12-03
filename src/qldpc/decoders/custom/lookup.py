@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import collections
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from typing import TypeAlias, cast, overload
 
 import galois
@@ -30,6 +30,7 @@ _LOOKUP_CHUNK_SIZE = 4096
 _ErrorVector: TypeAlias = npt.NDArray[np.int_] | Sequence[int]
 _ErrorLogProbability: TypeAlias = Callable[[_ErrorVector], float]
 _ErrorChannel: TypeAlias = npt.NDArray[np.floating] | Sequence[float] | _ErrorLogProbability | None
+_Candidates: TypeAlias = tuple[tuple[npt.NDArray[np.int_], npt.NDArray[np.int_]], ...]
 
 
 ####################################################################################################
@@ -85,8 +86,17 @@ class LookupDecoder:
     def _remove_post_selected_bits(
         self, syndrome: npt.NDArray[np.int_]
     ) -> npt.NDArray[np.int_] | None:
-        """Drop post-selected bits from a syndrome, or return None if any of them is nonzero."""
+        """Drop post-selected bits from a syndrome, or return None if any of them is nonzero.
+
+        Raises:
+            ValueError: If the syndrome does not have one entry per detector.
+        """
         syndrome = syndrome.view(np.ndarray)
+        # a syndrome of another shape could otherwise decode silently as a stored or absent one
+        if syndrome.shape != (self.num_detectors,):
+            raise ValueError(
+                f"Expected a syndrome of shape ({self.num_detectors},), but got {syndrome.shape}"
+            )
         if self.syndrome_mask is None:
             return syndrome
         retained_syndrome = syndrome[self.syndrome_mask]
@@ -478,6 +488,26 @@ class ErrorLookupDecoder(_PackedLookupDecoder, ErrorDecoder):
 
     decode_batch = decode_errors_batch
 
+    @property
+    def syndrome_to_prediction(self) -> Mapping[tuple[int, ...], npt.NDArray[np.int_]]:
+        """The entries of this lookup table, as a read-only map from syndromes to errors.
+
+        Maps each syndrome that the table stores to the error that ``.decode`` returns for it.  If
+        this decoder has an erasure bit, each error ends with it, and it is 0.  Other syndromes,
+        such as those that a positive ``confidence_ratio`` leaves ambiguous, are absent, and
+        ``.decode`` returns ``self.default_correction`` for them.
+
+        Each syndrome is a tuple of integers, one for each detector (row of the parity check
+        matrix) that is not post-selected, in row order.  With ``post_select``,
+        ``self.syndrome_mask`` marks the detectors that syndromes keep.  To recover a full
+        syndrome, set ``full_syndrome = np.zeros(self.num_detectors, dtype=int)`` and
+        ``full_syndrome[self.syndrome_mask] = syndrome``.
+
+        The map is a view of the table rather than a copy, and it builds each syndrome and error
+        when they are accessed.  Errors are read-only arrays.
+        """
+        return _SyndromeToPredictionView(self)
+
 
 class ObservableLookupDecoder(_PackedLookupDecoder):
     """Decoder based on a lookup table that maps syndromes directly to observable flips.
@@ -612,6 +642,54 @@ class ObservableLookupDecoder(_PackedLookupDecoder):
         num_observable_bytes = -(-self.num_observables // 8)
         return np.column_stack([packed_predictions[:, :num_observable_bytes], erased])
 
+    @property
+    def syndrome_to_prediction(self) -> Mapping[tuple[int, ...], npt.NDArray[np.int_]]:
+        """The entries of this lookup table, as a read-only map from syndromes to observable flips.
+
+        Maps each syndrome that the table stores to the observable flips that
+        ``.decode_observables`` returns for it, as read-only arrays.  Otherwise, this map follows
+        ErrorLookupDecoder.syndrome_to_prediction; see its docstring.
+        """
+        return _SyndromeToPredictionView(self)
+
+
+class _SyndromeToPredictionView(Mapping[tuple[int, ...], npt.NDArray[np.int_]]):
+    """Read-only view of the packed table of a lookup decoder, which unpacks entries on access."""
+
+    def __init__(self, decoder: _PackedLookupDecoder) -> None:
+        self._decoder = decoder
+
+    def __getitem__(self, syndrome: tuple[int, ...]) -> npt.NDArray[np.int_]:
+        decoder = self._decoder
+        # reject keys that are not syndromes, some of which would pack to the bytes of a syndrome
+        order = decoder.field.order
+        try:
+            is_syndrome = (
+                isinstance(syndrome, tuple)
+                and len(syndrome) == decoder._syndrome_packer.vector_length
+                and all(0 <= entry < order and entry == int(entry) for entry in syndrome)
+            )
+        except (TypeError, ValueError):  # raised by entries that are not numbers
+            is_syndrome = False
+        if not is_syndrome:
+            raise KeyError(syndrome)
+        packed_prediction = decoder._packed_syndrome_to_prediction.get(
+            decoder._syndrome_packer.pack(np.array(syndrome, dtype=int))
+        )
+        if packed_prediction is None:
+            raise KeyError(syndrome)
+        prediction = decoder._prediction_packer.unpack(packed_prediction)
+        prediction.flags.writeable = False
+        return prediction
+
+    def __iter__(self) -> Iterator[tuple[int, ...]]:
+        unpack = self._decoder._syndrome_packer.unpack
+        for packed_syndrome in self._decoder._packed_syndrome_to_prediction:
+            yield tuple(unpack(packed_syndrome).tolist())
+
+    def __len__(self) -> int:
+        return len(self._decoder._packed_syndrome_to_prediction)
+
 
 class _FieldVectorPacker:
     """Pack fixed-length vectors over a finite field into compact, hashable bytes.
@@ -678,12 +756,6 @@ class WeightedLookupDecoder(LookupDecoder):
     """
 
 
-# defined before the classes below, whose method signatures use it as a default argument
-def _hamming_weight(vec: npt.NDArray[np.int_]) -> int:
-    """The number of nonzero entries of a vector, which is the default lookup-decoding penalty."""
-    return int(np.count_nonzero(vec))
-
-
 class _CandidateLookupDecoder(WeightedLookupDecoder):
     """Shared implementation of weighted lookup decoders, which store candidate errors by syndrome.
 
@@ -723,8 +795,8 @@ class _CandidateLookupDecoder(WeightedLookupDecoder):
         # Record all errors consistent with each syndrome, together with the output to return if
         # that error is selected: an observable-flip prediction if requested (else the error
         # itself), with a trivial erasure bit appended.  The output is precomputed here so that
-        # decode() only has to select the minimum-penalty candidate error.
-        self.syndrome_to_candidates: dict[
+        # decode() only has to select a candidate error.
+        self._syndrome_to_candidates: collections.defaultdict[
             tuple[int, ...], list[tuple[npt.NDArray[np.int_], npt.NDArray[np.int_]]]
         ] = collections.defaultdict(list)
         get_observable_flip = None
@@ -741,26 +813,27 @@ class _CandidateLookupDecoder(WeightedLookupDecoder):
                 if get_observable_flip is None
                 else get_observable_flip(error).astype(pcm.dtype)
             )
-            self.syndrome_to_candidates[tuple(syndrome.tolist())].append(
+            self._syndrome_to_candidates[tuple(syndrome.tolist())].append(
                 (error, self._maybe_add_erasure_bit(output))
             )
 
     def __len__(self) -> int:
         """The number of entries in this lookup table."""
-        return len(self.syndrome_to_candidates)
+        return len(self._syndrome_to_candidates)
 
     def _decode_weighted(
         self,
         syndrome: npt.NDArray[np.int_],
-        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = _hamming_weight,
+        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None,
     ) -> npt.NDArray[np.int_]:
-        """Look up the minimum-penalty configured prediction."""
+        """The output of a lightest candidate error, of least penalty if penalty_func is given."""
         key = self._get_syndrome_key(syndrome)
-        if key is None or key not in self.syndrome_to_candidates:
+        if key is None or key not in self._syndrome_to_candidates:
             return self.default_correction.copy()
 
-        candidates = self.syndrome_to_candidates[key]
+        candidates = self._syndrome_to_candidates[key]
         if penalty_func is None:
+            # candidates are recorded in order of decreasing weight, so the last is a lightest one
             output = candidates[-1][1]
         else:
             # an equal penalty resolves in favor of the lighter candidate error
@@ -792,8 +865,12 @@ class WeightedErrorLookupDecoder(_CandidateLookupDecoder, ErrorDecoder):
     max_weight`` that are consistent with each syndrome.  The WeightedErrorLookupDecoder then
     minimizes a penalty function that is provided to the ``.decode`` method.  A
     WeightedErrorLookupDecoder can thereby be initialized once, and subsequently asked to decode
-    with different penalty functions.  The default penalty function is the Hamming weight of an
-    error.
+    with different penalty functions.
+
+    Without a penalty function, decoding returns a lightest candidate error.  The weight of an error
+    is the number of bits or qudits that it addresses nontrivially.  With ``symplectic=True``, a
+    qudit with both an X and a Z part counts once.  With a penalty function, decoding returns a
+    lightest candidate error among those with the least penalty.
 
     The ``pcm_or_dem``, ``max_weight``, ``observable_flip_matrix``, ``post_select``,
     ``add_erasure_bit``, and ``symplectic`` options behave as they do for an ErrorLookupDecoder;
@@ -803,17 +880,29 @@ class WeightedErrorLookupDecoder(_CandidateLookupDecoder, ErrorDecoder):
     def decode_errors(
         self,
         syndrome: npt.NDArray[np.int_],
-        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = _hamming_weight,
+        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = None,
     ) -> npt.NDArray[np.int_]:
-        """Decode an error syndrome and return an inferred error."""
+        """Decode an error syndrome and return an inferred error.
+
+        Args:
+            syndrome: The error syndrome to decode.
+            penalty_func: A function of a candidate error to minimize, or None to return a lightest
+                candidate error (see help(WeightedErrorLookupDecoder)).  Default: None.
+        """
         return self._decode_weighted(syndrome, penalty_func)
 
     def decode_errors_batch(
         self,
         syndromes: npt.NDArray[np.int_],
-        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = _hamming_weight,
+        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = None,
     ) -> npt.NDArray[np.int_]:
-        """Decode a batch of syndromes, one per row, and return inferred errors."""
+        """Decode a batch of syndromes, one per row, and return inferred errors.
+
+        Args:
+            syndromes: The error syndromes to decode, one per row.
+            penalty_func: A function of a candidate error to minimize, or None to return a lightest
+                candidate error (see help(WeightedErrorLookupDecoder)).  Default: None.
+        """
         return self._stack_predictions(
             [self._decode_weighted(syndrome, penalty_func) for syndrome in syndromes]
         )
@@ -823,10 +912,25 @@ class WeightedErrorLookupDecoder(_CandidateLookupDecoder, ErrorDecoder):
     def decode(
         self,
         syndrome: npt.NDArray[np.int_],
-        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = _hamming_weight,
+        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = None,
     ) -> npt.NDArray[np.int_]:
         """Decode an error syndrome and return an inferred error (alias for decode_errors)."""
         return self.decode_errors(syndrome, penalty_func)
+
+    @property
+    def syndrome_to_candidates(
+        self,
+    ) -> Mapping[tuple[int, ...], tuple[tuple[npt.NDArray[np.int_], npt.NDArray[np.int_]], ...]]:
+        """The entries of this lookup table, as a read-only map from syndromes to candidate errors.
+
+        Maps each syndrome that the table stores to a tuple of ``(error, output)`` pairs, one for
+        each enumerated error with that syndrome, in order of decreasing weight.  The output is what
+        ``.decode`` returns if it selects that error.  It is the error, with the erasure bit
+        appended if this decoder has one, and that bit is 0.  Syndromes have the format that
+        ErrorLookupDecoder.syndrome_to_prediction describes; see its docstring.  The map and its
+        arrays are read-only.
+        """
+        return _SyndromeToCandidatesView(self)
 
 
 class WeightedObservableLookupDecoder(_CandidateLookupDecoder):
@@ -834,8 +938,8 @@ class WeightedObservableLookupDecoder(_CandidateLookupDecoder):
 
     A WeightedObservableLookupDecoder records the same candidate errors as a
     WeightedErrorLookupDecoder (see help(WeightedErrorLookupDecoder)).  Its ``.decode_observables``
-    method selects the candidate error that minimizes a provided penalty function, and returns the
-    observable flip that this error induces.  A WeightedObservableLookupDecoder is built from a
+    method selects a candidate error as WeightedErrorLookupDecoder.decode_errors does, and returns
+    the observable flip that this error induces.  A WeightedObservableLookupDecoder is built from a
     detector error model, or from a parity check matrix together with an ``observable_flip_matrix``.
     """
 
@@ -886,29 +990,88 @@ class WeightedObservableLookupDecoder(_CandidateLookupDecoder):
     def decode_observables(
         self,
         syndrome: npt.NDArray[np.int_],
-        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = _hamming_weight,
+        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = None,
     ) -> npt.NDArray[np.int_]:
-        """Decode a syndrome and return predicted observable flips."""
+        """Decode a syndrome and return predicted observable flips.
+
+        Args:
+            syndrome: The error syndrome to decode.
+            penalty_func: A function of a candidate error to minimize, or None to select a lightest
+                candidate error (see help(WeightedErrorLookupDecoder)).  Default: None.
+        """
         return self._decode_weighted(syndrome, penalty_func)
 
     def decode_observables_batch(
         self,
         syndromes: npt.NDArray[np.int_],
-        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = _hamming_weight,
+        penalty_func: Callable[[npt.NDArray[np.int_]], float] | None = None,
     ) -> npt.NDArray[np.int_]:
-        """Decode a batch of syndromes, one per row, and return predicted observable flips."""
+        """Decode a batch of syndromes, one per row, and return predicted observable flips.
+
+        Args:
+            syndromes: The error syndromes to decode, one per row.
+            penalty_func: A function of a candidate error to minimize, or None to select a lightest
+                candidate error (see help(WeightedErrorLookupDecoder)).  Default: None.
+        """
         return self._stack_predictions(
             [self._decode_weighted(syndrome, penalty_func) for syndrome in syndromes]
         )
+
+    @property
+    def syndrome_to_candidates(
+        self,
+    ) -> Mapping[tuple[int, ...], tuple[tuple[npt.NDArray[np.int_], npt.NDArray[np.int_]], ...]]:
+        """The entries of this lookup table, as a read-only map from syndromes to candidate errors.
+
+        Maps each syndrome to ``(error, output)`` pairs as
+        WeightedErrorLookupDecoder.syndrome_to_candidates does (see its docstring), except that each
+        output is the observable flips that its error induces, with a trivial erasure bit appended
+        if this decoder has one.  ``.decode_observables`` returns that output if it selects that
+        error.
+        """
+        return _SyndromeToCandidatesView(self)
+
+
+class _SyndromeToCandidatesView(Mapping[tuple[int, ...], _Candidates]):
+    """Read-only view of the candidates of a weighted lookup decoder.
+
+    Each value is a tuple of ``(error, output)`` pairs of read-only views of the stored arrays.  The
+    stored table and its arrays stay writeable, so that advanced users can modify its entries.
+    """
+
+    def __init__(self, decoder: _CandidateLookupDecoder) -> None:
+        self._decoder = decoder
+
+    def __getitem__(self, syndrome: tuple[int, ...]) -> _Candidates:
+        # unlike indexing, get() does not add an absent syndrome to the stored defaultdict
+        candidates = self._decoder._syndrome_to_candidates.get(syndrome)
+        if candidates is None:
+            raise KeyError(syndrome)
+        return tuple(
+            (_read_only_view(error), _read_only_view(output)) for error, output in candidates
+        )
+
+    def __iter__(self) -> Iterator[tuple[int, ...]]:
+        return iter(self._decoder._syndrome_to_candidates)
+
+    def __len__(self) -> int:
+        return len(self._decoder._syndrome_to_candidates)
+
+
+def _read_only_view(array: npt.NDArray[np.int_]) -> npt.NDArray[np.int_]:
+    """A read-only view of an array, which shares its data."""
+    view = array.view()
+    view.flags.writeable = False
+    return view
 
 
 def _error_weight(error: npt.NDArray[np.int_], symplectic: bool) -> int:
     """The weight of an error: the number of qudits, or of bits, that it addresses nontrivially.
 
-    This is the weight that ``iter_errors_and_syndromes`` enumerates by, so ranking errors by it
-    keeps the lighter of two that a penalty scores equally.  A symplectic error assigns both an X
-    and a Z component to each qudit, and a qudit carrying both counts once, so the number of nonzero
-    entries would count it twice.
+    This is the weight that ``iter_errors_and_syndromes`` enumerates by.  Weighted lookup decoders
+    select a candidate error of least weight, among those of least penalty if a decode method is
+    given a penalty function.  A symplectic error assigns both an X and a Z component to each qudit,
+    and a qudit carrying both counts once, so the number of nonzero entries would count it twice.
     """
     if symplectic:
         return int(math.symplectic_weight(np.asarray(error)))

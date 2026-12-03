@@ -37,12 +37,15 @@ def test_memory_experiment() -> None:
     assert detectors.shape[0] == observables.shape[0] == shots
     assert detectors.shape[1] == circuit.num_detectors == code.num_checks * (num_rounds + 1)
     assert observables.shape[1] == code.dimension * 2
+    assert circuits.DEFAULT_IMMUNE_QUBIT_TAG in str(circuit)
 
     # we can also ask for a noiseless circuit, and inject noise afterwards
     noiseless_circuit = circuits.get_memory_experiment(code, basis=None, num_rounds=num_rounds)
     dem_1 = circuit.detector_error_model()
     dem_2 = noise_model.noisy_circuit(noiseless_circuit).detector_error_model()
     assert dem_1 == dem_2
+    readout = circuits.get_memory_experiment_parts(code, basis=None).readout
+    assert circuits.DEFAULT_IMMUNE_OP_TAG not in str(readout)
     parts = circuits.get_memory_experiment_parts(rep_code, basis=Pauli.X, num_rounds=1)
     assembled = parts.initialization + parts.qec_cycle + parts.readout
     assert circuits.get_memory_experiment(
@@ -100,7 +103,7 @@ def test_memory_experiment() -> None:
     with pytest.raises(ValueError, match=r"Pauli\.X or Pauli\.Z"):
         circuits.get_memory_experiment(rep_code, basis=Pauli.Y)  # type:ignore[arg-type]
 
-    # non-CSS and subsystem codes are not always supported
+    # subsystem codes, and non-CSS codes in a fixed basis, are rejected
     with pytest.raises(ValueError, match=r"only support stabilizer \(non-subsystem\) codes"):
         circuits.get_memory_experiment(codes.BaconShorCode(2))
     with pytest.raises(TypeError, match=r"only support CSS codes"):
@@ -176,19 +179,21 @@ def test_errors() -> None:
         circuits.get_observables(codes.SteaneCode(), basis=None, on_measurements=True)
     with pytest.raises(ValueError, match=r"Pauli\.X or Pauli\.Z"):
         circuits.get_observables(codes.SteaneCode(), basis="y")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="only supported for qubit codes"):
+        circuits.get_observables(codes.SurfaceCode(2, field=3), basis=Pauli.X)
     with pytest.raises(ValueError, match="num_rounds"):
         circuits.get_memory_experiment_parts(codes.RepetitionCode(3), Pauli.X, num_rounds=0)
-    with pytest.raises(ValueError, match="one target per data qubit"):
+    with pytest.raises(ValueError, match=r"must contain 7 targets.*but contains 1"):
         circuits.get_observables(codes.SteaneCode(), data_qubits=[0], basis=Pauli.X)
-    with pytest.raises(ValueError, match="one target per data qubit"):
+    with pytest.raises(ValueError, match=r"must contain 7 targets.*but contains 1"):
         circuits.get_observables(
             codes.SteaneCode(), basis=Pauli.X, on_measurements=[stim.target_rec(-1)]
         )
-    with pytest.raises(ValueError, match="observable indices"):
+    with pytest.raises(ValueError, match=r"must contain 1 index.*but contains 2"):
         circuits.get_observables(codes.SteaneCode(), basis=Pauli.X, observable_indices=[0, 1])
-    with pytest.raises(ValueError, match="one target per data qubit"):
+    with pytest.raises(ValueError, match=r"must contain 7 targets.*but contains 1"):
         circuits.get_logical_bell_prep(codes.SteaneCode(), data_qubits=[0])
-    with pytest.raises(ValueError, match="one target per logical qubit"):
+    with pytest.raises(ValueError, match=r"must contain 1 target.*but contains 2"):
         circuits.get_logical_bell_prep(codes.SteaneCode(), reference_qubits=[0, 1])
     toric_code = codes.ToricCode(2)
     with pytest.raises(ValueError, match="either no reference qubits or exactly one reference"):

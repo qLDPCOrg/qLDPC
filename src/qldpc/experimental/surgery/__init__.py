@@ -10,11 +10,12 @@ joint-PPM "bridges" (universal adapters), a distance boost, and a stim circuit l
 individual modules for references.
 
 Public API:
-    build_gadget, GadgetLayout        — single-PPM gadget
-    build_bridge, Bridge              — joint-PPM adapter (bridge)
-    boost_gadget, cheeger_constant    — distance boost + boundary Cheeger check
-    build_single_ppm_circuit, build_joint_ppm_circuit,
-    logical_state_init, keep_only_observable   — stim circuit assembly
+
+- ``build_gadget``, ``GadgetLayout``: single-PPM gadget.
+- ``build_bridge``, ``Bridge``: joint-PPM adapter (bridge).
+- ``boost_gadget``, ``cheeger_constant``: distance boost and boundary Cheeger check.
+- ``build_single_ppm_circuit``, ``build_joint_ppm_circuit``, ``logical_state_init``,
+  ``keep_only_observable``: stim circuit assembly.
 """
 
 from __future__ import annotations

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 
+import galois
 import numpy as np
 import numpy.typing as npt
 import pytest
@@ -13,7 +14,8 @@ import sympy
 from sympy.abc import x, y
 
 from qldpc import abstract, codes
-from qldpc.codes.distance._search import automorphism_families
+from qldpc.abstract.monomials import get_coefficient_and_exponents
+from qldpc.codes.distance._information_sets import automorphism_families
 from qldpc.objects import Node
 
 from ..conftest import (
@@ -34,6 +36,16 @@ def test_two_block_code_error() -> None:
 
     # skipping validation builds the code, whose checks do not commute
     assert codes.TBCode(matrix_a, matrix_b, field=3, skip_validation=True).is_subsystem_code
+
+
+def test_two_block_code_field() -> None:
+    """Two-block codes take the field of finite-field matrices, which must agree."""
+    field = galois.GF(3)
+    code = codes.TBCode(field([[1]]), field([[1]]))
+    assert code.field is field
+    assert np.array_equal(code.matrix_z, [[1, 2]])
+    with pytest.raises(ValueError, match="different fields"):
+        codes.TBCode(field([[1]]), galois.GF(9)([[1]]), skip_validation=True)
 
 
 def test_gala_code_construction() -> None:
@@ -141,7 +153,7 @@ def test_gala_code_errors() -> None:
         codes.GALACode([one], [1], num_active_rows=1)  # type: ignore[list-item]
 
     other_ring = abstract.GroupRing(abstract.CyclicGroup(2))
-    with pytest.raises(ValueError, match="same group ring"):
+    with pytest.raises(ValueError, match="same group algebra"):
         codes.GALACode([one], [other_ring.one], num_active_rows=1)
 
     qutrit_ring = abstract.GroupRing(abstract.CyclicGroup(3), field=3)
@@ -221,6 +233,14 @@ def test_bivariate_bicycle_codes() -> None:
     assert str(poly_a.as_expr()) in code_string
     assert str(poly_b.as_expr()) in code_string
 
+    # exponent vectors are read only from integer powers of the symbols of the code
+    assert code.as_exponent_vector(x**3 / y**2) == (3, -2)
+    with pytest.raises(ValueError, match="not a product of integer powers of symbols"):
+        code.as_exponent_vector(sympy.sin(x))
+    for monomial in [z, x * z]:
+        with pytest.raises(ValueError, match="not a monomial in the symbols"):
+            code.as_exponent_vector(monomial)
+
     # [[144, 12, 12]] code in Table 3 and Figure 2 of arXiv:2308.07915
     orders = (12, 6)
     poly_a = x**3 + y + y**2
@@ -236,8 +256,8 @@ def test_bivariate_bicycle_codes() -> None:
     assert code.dimension == 8
     for orders, poly_a, poly_b in code.get_equivalent_toric_layout_code_data():
         # assert that the polynomials look like 1 + x + ... and 1 + y + ...
-        exponents_a = [abstract.get_coefficient_and_exponents(term)[1] for term in poly_a.args]
-        exponents_b = [abstract.get_coefficient_and_exponents(term)[1] for term in poly_b.args]
+        exponents_a = [get_coefficient_and_exponents(term)[1] for term in poly_a.args]
+        exponents_b = [get_coefficient_and_exponents(term)[1] for term in poly_b.args]
         assert [] in exponents_a and [(x, 1)] in exponents_a
         assert [] in exponents_b and [(y, 1)] in exponents_b
 
@@ -259,9 +279,29 @@ def test_bivariate_bicycle_codes() -> None:
     assert code.get_node_label(Node(0, is_data=False)) == ("X", 0, 0)
     assert code.get_node_label(Node(len(code) // 2, is_data=False)) == ("Z", 0, 0)
 
-    # codes with more than 2 symbols are unsupported
-    with pytest.raises(ValueError, match="should have exactly two"):
+    # a BBCode needs exactly two symbols and two orders; for fewer symbols, the suggested MBCode
+    # with the same arguments builds the code, which has two blocks of 3 * 3 qubits
+    with pytest.raises(ValueError, match="use MBCode with the same arguments"):
+        codes.BBCode((3, 3), 1 + x, 1 + x**2)
+    assert len(codes.MBCode((3, 3), 1 + x, 1 + x**2)) == 18
+    with pytest.raises(ValueError, match="use MBCode with the same arguments"):
+        codes.BBCode({x: 3, z: 3}, 1 + x, 1 + x**2)
+    assert len(codes.MBCode({x: 3, z: 3}, 1 + x, 1 + x**2)) == 18
+    with pytest.raises(ValueError, match="one cyclic group order for each symbol"):
+        codes.BBCode({y: 3, z: 3}, 1 + x, 1 + x**2)
+    with pytest.raises(ValueError, match="one cyclic group order for each symbol"):
         codes.BBCode({}, x, y + z)
+    with pytest.raises(ValueError, match="one cyclic group order for each symbol"):
+        codes.BBCode((3, 3), x, y + z)
+    assert len(codes.MBCode((3, 3, 3), x, y + z)) == 54
+    with pytest.raises(ValueError, match="one cyclic group order for each symbol"):
+        codes.BBCode({}, x, x**2)
+    with pytest.raises(ValueError, match="at least one cyclic group order"):
+        codes.BBCode({}, sympy.Integer(1), sympy.Integer(1))
+    with pytest.raises(ValueError, match=r"Give two orders, as in \{x: R_x, y: R_y\}"):
+        codes.BBCode((3, 3, 3), x, y)
+    with pytest.raises(ValueError, match="but 1 was given"):
+        codes.BBCode((3,), x, y)
 
     # fail to invert a system of equations
     orders = (3, 3)
@@ -346,9 +386,20 @@ def get_dist_l1(
 def test_multivariate_bicycle_codes() -> None:
     """Multivariate versions of the bicycle codes in arXiv:2308.07915 and arXiv:2311.16980."""
 
-    # not enough orders provided
-    with pytest.raises(ValueError, match=r"Provided .* symbols, but only .* orders"):
+    # each symbol in the polynomials needs a cyclic group order
+    with pytest.raises(
+        ValueError, match=r"Give one cyclic group order for each symbol, as in \{x:"
+    ):
         codes.MBCode([], x, y)
+    with pytest.raises(ValueError, match="No cyclic group order was given for the symbols y"):
+        codes.MBCode({x: 3, sympy.Symbol("z"): 3}, x, y)
+
+    # symbols that share a name are told apart in error messages
+    x_positive = sympy.Symbol("x", positive=True)
+    with pytest.raises(ValueError, match="positive=True"):
+        codes.MBCode({x: 3}, x_positive, x_positive)
+    with pytest.raises(ValueError, match=r"\{Symbol\('x-y'\): R_0\}"):
+        codes.MBCode([], sympy.Symbol("x-y"), sympy.Integer(1))
 
     # add placeholder symbols if necessary
     code = codes.MBCode([2, 1, 3], x, x * y)
@@ -391,7 +442,7 @@ def test_multivariate_bicycle_translations_preserve_checks() -> None:
     One cyclic factor of this code is trivial, so its group has fewer generators than symbols.
     """
     code = codes.MBCode([2, 1, 3], x + 1, x * y + 1)
-    assert_valid_translations(code, code._get_qudit_automorphisms(), group_order=6)
+    assert_valid_translations(code, code._get_permutation_automorphisms(), group_order=6)
 
 
 def test_gala_translations_preserve_checks() -> None:
@@ -401,7 +452,7 @@ def test_gala_translations_preserve_checks() -> None:
     code = codes.GALACode(
         generators_f=[ring.one, xx], generators_g=[xx**2, ring.one], num_active_rows=1
     )
-    translations = code._get_qudit_automorphisms()
+    translations = code._get_permutation_automorphisms()
     assert translations is not None and len(translations) == 1
     assert_valid_translations(code, translations, group_order=3)
 
@@ -409,6 +460,36 @@ def test_gala_translations_preserve_checks() -> None:
 def test_nonabelian_groups_give_no_block_translations() -> None:
     """Translations by the generators of a nonabelian group need not preserve a code."""
     assert _get_abelian_block_translations(abstract.DihedralGroup(3), 2) is None
+
+
+def test_abelian_block_translations_of_field_lifts() -> None:
+    """Lifts given as arrays over a finite field are read by their integer entries."""
+    field = galois.GF(2)
+
+    # a cyclic shift over GF(2) gives the translations of the permutation that it represents, as
+    # does the same shift over the integers, and they preserve a lifted product
+    shift = np.roll(np.eye(3, dtype=int), 1, axis=0)
+    group = abstract.Group.from_generating_mats(field(shift))
+    translations = _get_abelian_block_translations(group, 2)
+    integer_translations = _get_abelian_block_translations(
+        abstract.Group.from_generating_mats(shift), 2
+    )
+    assert translations is not None and integer_translations is not None
+    assert np.array_equal(translations, integer_translations)
+    ring = abstract.GroupRing(group)
+    code = codes.LPCode(abstract.RingArray.build([[ring.one + ring.generators[0], 1]], ring))
+    code_translations = code._get_permutation_automorphisms()
+    assert code_translations is not None
+    assert_valid_translations(code, code_translations, group_order=3)
+
+    # the all-ones matrix J minus the identity squares to the identity over GF(2), so it generates a
+    # group of order 2.  Every row and column of J - I sums to 1 over GF(2), but J - I is not a
+    # permutation matrix.
+    group = abstract.Group.from_generating_mats(
+        field(np.ones((4, 4), dtype=int) - np.eye(4, dtype=int))
+    )
+    assert group.order == 2
+    assert _get_abelian_block_translations(group, 2) is None
 
 
 @pytest.mark.parametrize(
@@ -449,7 +530,7 @@ def test_block_translations() -> None:
         assert np.array_equal(translation[blocks] - blocks[:, :1], [translation[:block_size]] * 3)
     for first, second in itertools.combinations(translations, 2):
         assert np.array_equal(first[second], second[first])
-    orbits = automorphism_families._get_orbits(translations, num_blocks * block_size)
+    orbits = automorphism_families.get_orbits(translations, num_blocks * block_size)
     assert [len(set(orbits[block])) for block in blocks] == [1] * num_blocks
     assert len(set(orbits)) == num_blocks
 
@@ -465,3 +546,11 @@ def test_multivariate_bicycle_syndrome_subgraphs_by_term_count(num_terms: int) -
     assert len(code.poly_b.terms()) == num_terms
     assert len(code.get_syndrome_subgraphs()) == 4 * num_terms
     assert_valid_subgraphs(code)
+
+
+def test_gala_requires_group_algebra() -> None:
+    """GALA codes are built from members of a group algebra."""
+    ring = abstract.MatrixRing(np.array([[0, 1], [1, 0]]))
+    generators = (ring.one + ring.generators[0],)
+    with pytest.raises(ValueError, match="same group algebra"):
+        codes.GALACode(generators, generators, num_active_rows=1)

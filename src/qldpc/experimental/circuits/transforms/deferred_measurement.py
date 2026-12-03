@@ -30,25 +30,29 @@ The following passes rewrite a circuit into this form, using the principle of de
 
 The function ``is_in_deferred_measurement_form`` checks whether a circuit is in this form.
 
-Each pass preserves the probability of every string of measurement records, and, conditioned on
-those records, the state of the qubits of its input that the pass does not measure or reset;
+Each pass preserves the probability of every string of measurement records.  Given those records, it
+also preserves the joint state of the qubits of its input that it does not measure or reset.  Only
 ``simplify_measurements`` changes the states of measured qubits after their measurements.  In
 particular, each pass preserves the detector error model of a Clifford circuit, and detectors and
 observables keep their meaning, since the passes keep the order of measurement records.
 
-All passes except ``split_measure_resets`` drop ``TICK``, ``QUBIT_COORDS``, and ``SHIFT_COORDS``,
-since deferral discards the layout in time and space that these annotations describe.  Detectors
-keep their coordinates, in absolute form.  Fresh ancilla qubits get indices after those of the
-input circuit.
+Every pass flattens the circuit, which unrolls ``REPEAT`` blocks, removes ``SHIFT_COORDS``, and
+writes the coordinates of detectors and of ``QUBIT_COORDS`` in absolute form.  All passes except
+``split_measure_resets`` also:
 
-Instructions keep their tags, and the gates that the passes add are untagged.  No pass depends on
-which unitary gates a circuit applies, so the passes also apply to the Clifford+T circuits of the
-tsim simulator, which encodes T gates in stim circuits as tagged instructions (``S[T]``,
-``SPP[T]``).
+- drop ``TICK`` and ``QUBIT_COORDS``, since deferral discards the layout in time and space that
+  these annotations describe;
+- give fresh ancilla qubits indices after those of the input circuit;
+- reject circuits with classically controlled gates, heralded noise, ``MPAD``,
+  ``ELSE_CORRELATED_ERROR``, or measurements of Pauli products that repeat a qubit, such as
+  ``MPP X0*Z0``.
 
-All passes except ``split_measure_resets`` reject circuits with classically controlled gates,
-heralded noise, ``MPAD``, ``ELSE_CORRELATED_ERROR``, or measurements of Pauli products that repeat
-a qubit, such as ``MPP X0*Z0``.
+Gates, noise, measurements, detectors, and observables keep their tags, as do the resets and
+annotations that a pass keeps.  The resets that ``split_measure_resets`` splits off from
+measure-resets, the gates that the passes add, and the X errors that replace readout errors are
+untagged.  No pass depends on which unitary gates a circuit applies, so the passes also apply to
+the Clifford+T circuits of the tsim simulator, which encodes T gates in stim circuits as tagged
+instructions (``S[T]``, ``SPP[T]``).
 """
 
 # Graduation plan: once the API of this module settles, it moves to
@@ -190,10 +194,10 @@ def defer_resets(circuit: stim.Circuit) -> stim.Circuit:
     """Defer each reset by swapping in a fresh ancilla qubit.
 
     A reset of a qubit that nothing has acted on yet becomes the gates that prepare the reset state.
-    A reset of any other qubit prepares that state on a fresh ancilla qubit and swaps it into the
-    reset qubit, whose previous state, with any error on it, moves to the ancilla, which nothing
-    acts on afterward.  Noise whose qubits are all reset next is removed, since the resets erase it.
-    Measure-resets are split first (see ``split_measure_resets``).
+    A reset of any other qubit prepares that state on a fresh ancilla qubit and swaps the two
+    qubits.  The previous state of the reset qubit, with any error on it, moves to the ancilla,
+    which nothing acts on afterward.  Noise whose qubits are all reset next is removed, since the
+    resets erase it.  Measure-resets are split first (see ``split_measure_resets``).
 
     Raises:
         ValueError: If the circuit has an unsupported instruction or a measurement of a Pauli
@@ -577,36 +581,13 @@ def _append_parity_gadget(
 ####################################################################################################
 # instructions as Python objects
 #
-# The deferral passes of this module work on lists of the following plain Python objects, rather
-# than on stim's instructions, because stim.Circuit.append and stim.CircuitInstruction convert each
-# target slowly, while stim parses the text of a circuit orders of magnitude faster.  The passes
-# therefore build each output circuit by parsing its text once (see _get_circuit).
+# The passes of this module work on lists of the following plain Python objects, rather than on
+# stim's instructions and targets.  Even where stim.Circuit.append is fast, as in stim 1.17, running
+# the passes on stim's objects takes about 10 times as long.
 #
-# The slow conversion in stim.Circuit.append is https://github.com/quantumlib/Stim/issues/1087.
-# The upstream fix, https://github.com/quantumlib/Stim/pull/1090, is pending release in stim 1.17,
-# and makes stim.Circuit.append about as fast as parsing text when it is given integer targets or
-# targets returned by stim.target_* functions, so that _get_circuit can then append instructions.
-# The fix leaves the constructors of stim.CircuitInstruction and stim.GateTarget slow, however, so
-# _GateTarget and _CircuitInstruction should stay: even with the fix, running the passes on stim's
-# own instructions and targets takes 5 to 11 times as long.
-#
-# Once qLDPC requires stim 1.17, build output circuits by appending rather than by parsing text, as
-# follows.  Do not do so before then: with stim 1.16, appending is about 30 times slower.
-#
-# 1. Make _GateTarget.to_stim return a plain, uninverted qubit as its index, an int, rather than as
-#    stim.GateTarget(index), whose constructor stays slow.
-# 2. Replace _CircuitInstruction.to_stim, which calls the slow constructor of
-#    stim.CircuitInstruction, by a method that appends the instruction to a circuit with
-#    circuit.append(name, targets, arguments, tag=tag), where the targets are those of
-#    _GateTarget.to_stim, with stim.target_combiner() between the targets of each Pauli product.
-# 3. Make _get_circuit append each instruction with that method, and remove its text path, its
-#    check for non-finite arguments, and the import of math at the top of this module.  Keep
-#    _CircuitInstruction.__str__ and _escape, which error messages use.
-# 4. Update this comment and the docstring of _get_circuit, which describe building circuits by
-#    parsing text, keeping the reason that _GateTarget and _CircuitInstruction stay, and remove
-#    this plan.
-# 5. Check that to_deferred_measurement_form is no slower than before on a noisy circuit with a few
-#    thousand instructions.
+# TEMPORARY until stim>=1.17: see circuits/stim_workarounds.md#sec-circuit-append.
+# The passes build each output circuit by parsing its text once (see _get_circuit), since stim 1.16
+# appends instructions slowly.
 
 
 class _GateTarget(NamedTuple):
@@ -646,6 +627,7 @@ class _GateTarget(NamedTuple):
             return stim.target_sweep_bit(self.value)
         if self.kind:
             return stim.target_pauli(self.value, self.kind, self.inverted)
+        # TEMPORARY until stim>=1.17: see circuits/stim_workarounds.md#sec-circuit-append.
         return stim.target_inv(self.value) if self.inverted else stim.GateTarget(self.value)
 
 
@@ -676,7 +658,10 @@ class _CircuitInstruction(NamedTuple):
         return self._replace(name=name)
 
     def to_stim(self) -> stim.CircuitInstruction:
-        """This instruction as a stim instruction, with combiners in Pauli products."""
+        """This instruction as a stim instruction, with combiners in Pauli products.
+
+        TEMPORARY until stim>=1.17: see circuits/stim_workarounds.md#sec-circuit-append.
+        """
         targets = []
         for group in self.groups:
             for index, target in enumerate(group):
@@ -734,6 +719,7 @@ def _get_circuit(instructions: list[_CircuitInstruction]) -> stim.Circuit:
     instead.  Both give the same circuit, since stim fuses consecutive compatible instructions both
     when parsing and when appending.
     """
+    # TEMPORARY until stim>=1.17: see circuits/stim_workarounds.md#sec-circuit-append.
     if all(math.isfinite(arg) for instruction in instructions for arg in instruction.arguments):
         return stim.Circuit("\n".join(map(str, instructions)))
     circuit = stim.Circuit()

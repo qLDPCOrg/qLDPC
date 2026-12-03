@@ -2,10 +2,10 @@
 
 """Decoder specifications for decoders provided by the ldpc package.
 
-qLDPC imports this integration module while initializing its public decoder API.  Importing ``ldpc``
-and PyMatching eagerly here adds roughly 0.18 seconds (about 25 percent) to ``import qldpc`` in
-fresh-process development benchmarks.  The protocol-compatible subclasses are therefore created on
-first use in the private lazy-backend section at the bottom of this module.
+qLDPC imports this integration module while initializing its public decoder API.  Eagerly importing
+``ldpc``, which imports PyMatching, would slow ``import qldpc`` by about 0.1 seconds, so qLDPC's
+subclasses of ``ldpc`` decoders are created on first use by the code in the "lazy backend classes"
+section at the bottom of this module.
 """
 
 from __future__ import annotations
@@ -23,22 +23,39 @@ from qldpc._deprecations.decoders import deprecate_error_rate_option
 from qldpc._utils import get_external_caller_stacklevel
 from qldpc.math import IntegerArray
 
-from ..common import _PLACEHOLDER_ERROR_RATE, _erasure_bit_support, _get_matrix_error_channel
+from ..common import (
+    _PLACEHOLDER_ERROR_RATE,
+    _erasure_bit_support,
+    _get_matrix_error_channel,
+    _reject_nonbinary_matrix,
+)
 from ..construction.specs import decoder_spec
 from ..dems import DetectorErrorModelArrays
 from ..protocols import ErrorDecoder, ErrorDecodeResult
 
 _PcmOrDem: TypeAlias = IntegerArray | stim.DetectorErrorModel
 
+# Declare the lazily created backend classes, with their docstrings, for type checkers and AutoAPI,
+# which read source statically.  AutoAPI documents only the first definition in each if block, so
+# each class has its own block.
 if TYPE_CHECKING:
     import ldpc
     import ldpc.bplsd_decoder
 
-    class BpOsdDecoder(ldpc.BpOsdDecoder, ErrorDecoder): ...
+    class BpOsdDecoder(ldpc.BpOsdDecoder, ErrorDecoder):
+        """An ldpc.BpOsdDecoder with qLDPC error-decoding protocols."""
 
-    class BpLsdDecoder(ldpc.bplsd_decoder.BpLsdDecoder, ErrorDecoder): ...
 
-    class BeliefFindDecoder(ldpc.BeliefFindDecoder, ErrorDecoder): ...
+if TYPE_CHECKING:
+
+    class BpLsdDecoder(ldpc.bplsd_decoder.BpLsdDecoder, ErrorDecoder):
+        """An ldpc.bplsd_decoder.BpLsdDecoder with qLDPC error-decoding protocols."""
+
+
+if TYPE_CHECKING:
+
+    class BeliefFindDecoder(ldpc.BeliefFindDecoder, ErrorDecoder):
+        """An ldpc.BeliefFindDecoder with qLDPC error-decoding protocols."""
 
 
 ####################################################################################################
@@ -63,6 +80,7 @@ def _get_decoder_bp_osd(
     error_rate: float | None = None,  # DEPRECATED: see qldpc._deprecations
 ) -> ErrorDecoder:
     """Build a BP+OSD decoder; see ``decoders.bp_osd`` for its options."""
+    _reject_nonbinary_matrix(pcm_or_dem, "BP_OSD")
     # DEPRECATED: see qldpc._deprecations
     pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate)
     return _build_ldpc_decoder(
@@ -105,6 +123,7 @@ def _get_decoder_bp_lsd(
     error_rate: float | None = None,  # DEPRECATED: see qldpc._deprecations
 ) -> ErrorDecoder:
     """Build a BP+LSD decoder; see ``decoders.bp_lsd`` for its options."""
+    _reject_nonbinary_matrix(pcm_or_dem, "BP_LSD")
     # DEPRECATED: see qldpc._deprecations
     pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate)
     _warn_unknown_bp_lsd_options(backend_options or {})
@@ -148,6 +167,7 @@ def _get_decoder_bf(
     error_rate: float | None = None,  # DEPRECATED: see qldpc._deprecations
 ) -> ErrorDecoder:
     """Build a belief-find decoder; see ``decoders.bf`` for its options."""
+    _reject_nonbinary_matrix(pcm_or_dem, "BF")
     # DEPRECATED: see qldpc._deprecations
     pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate)
     return _build_ldpc_decoder(
@@ -178,6 +198,9 @@ bp_osd = decoder_spec(
 See the `ldpc BP+OSD documentation
 <https://software.roffe.eu/ldpc/ldpc/bposd_decoder.html>`_ for a discussion of its options, as
 well as ``help(ldpc.BpOsdDecoder)`` and `arXiv:2005.07016 <https://arxiv.org/abs/2005.07016>`_.
+
+This decoder is only for binary matrices.  It raises a ValueError for a ``galois.FieldArray`` over
+another field.
 
 Args:
     error_channel: Matrix-column error probabilities, as one value or a vector.  Defaults to
@@ -212,6 +235,9 @@ See the `ldpc BP+LSD documentation
 <https://software.roffe.eu/ldpc/ldpc/bplsd_decoder.html>`_ for a discussion of its options, as
 well as ``help(ldpc.bplsd_decoder.BpLsdDecoder)`` and
 `arXiv:2406.18655 <https://arxiv.org/abs/2406.18655>`_.
+
+This decoder is only for binary matrices.  It raises a ValueError for a ``galois.FieldArray`` over
+another field.
 
 Args:
     error_channel: Matrix-column error probabilities, as one value or a vector.  Defaults to
@@ -252,6 +278,9 @@ as well as ``help(ldpc.BeliefFindDecoder)``,
 `arXiv:1709.06218 <https://arxiv.org/abs/1709.06218>`_,
 `arXiv:2103.08049 <https://arxiv.org/abs/2103.08049>`_, and
 `arXiv:2209.01180 <https://arxiv.org/abs/2209.01180>`_.
+
+This decoder is only for binary matrices.  It raises a ValueError for a ``galois.FieldArray`` over
+another field.
 
 Args:
     error_channel: Matrix-column error probabilities, as one value or a vector.  Defaults to
@@ -334,6 +363,7 @@ class _DetailedLdpcDecoderMixin(ErrorDecoder):
     """Snapshot stable BP diagnostics immediately after an ldpc decode."""
 
     def decode_errors_detailed(self, syndrome: npt.NDArray[np.int_]) -> ErrorDecodeResult:
+        """Decode one syndrome and report the decoder's belief-propagation state."""
         error = np.asarray(self.decode_errors(syndrome))
         diagnostics: dict[str, object] = {}
         for name in ("converge", "iterations", "log_prob_ratios"):

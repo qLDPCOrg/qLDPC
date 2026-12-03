@@ -18,16 +18,6 @@ from qldpc import _binary as binary
 # linear algebra of unpacked binary matrices
 
 
-@pytest.fixture(params=[False, True], ids=["compiled", "python"])
-def binary_kernels(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run the compiled functions, or their Python versions, which coverage can trace."""
-    if request.param:
-        for name in ("pack_bits", "unpack_bits", "row_reduce_packed", "get_rank_packed"):
-            monkeypatch.setattr(binary, name, getattr(binary, name).py_func)
-        monkeypatch.setattr(binary, "get_inverse", binary.get_inverse.py_func)
-
-
-@pytest.mark.usefixtures("binary_kernels")
 @pytest.mark.parametrize("height, width", [(5, 130), (0, 7), (3, 0)])
 def test_row_reduction_and_rank_match_galois(height: int, width: int) -> None:
     """In the default column order, row reduction gives the reduced row echelon form."""
@@ -42,7 +32,6 @@ def test_row_reduction_and_rank_match_galois(height: int, width: int) -> None:
     assert rank == np.count_nonzero(expected.any(axis=1))
 
 
-@pytest.mark.usefixtures("binary_kernels")
 @pytest.mark.parametrize("columns", ["subset", "repeated"])
 def test_row_reduction_over_selected_columns(columns: str) -> None:
     """Pivots come from the selected columns, and labels undergo the same row operations."""
@@ -87,11 +76,40 @@ def test_get_kernel(shape: tuple[int, int]) -> None:
     assert np.linalg.matrix_rank(galois.GF2(kernel)) == len(kernel)
 
 
+@pytest.mark.parametrize("shape, four_russians", [((5, 70, 4), False), ((1024, 9, 1024), True)])
+def test_binary_products(
+    shape: tuple[int, int, int], four_russians: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Binary products match products of integers, reduced modulo two.
+
+    The small product is computed in floats, and the large one by the Method of Four Russians.
+    Matrices whose inner dimensions differ cannot be multiplied by either.
+    """
+    calls: list[object] = []
+    multiply_packed = binary.multiply_packed
+
+    def record(*args: npt.NDArray[np.uint64]) -> npt.NDArray[np.uint64]:
+        calls.append(args)
+        return multiply_packed(*args)
+
+    monkeypatch.setattr(binary, "multiply_packed", record)
+    num_rows, num_inner, num_cols = shape
+    rng = np.random.default_rng(0)
+    left = rng.integers(2, size=(num_rows, num_inner), dtype=np.uint8)
+    # Callers often pass transposes, which are not C-ordered.
+    right = rng.integers(2, size=(num_cols, num_inner), dtype=np.uint8).T
+    product = binary.multiply_binary(left, right)
+    assert product.dtype == np.uint8
+    np.testing.assert_array_equal(product, left.astype(int) @ right.astype(int) % 2)
+    assert bool(calls) == four_russians
+    with pytest.raises(ValueError, match="Cannot multiply"):
+        binary.multiply_binary(left, right[1:])
+
+
 ####################################################################################################
 # compiled linear algebra
 
 
-@pytest.mark.usefixtures("binary_kernels")
 @pytest.mark.parametrize("width", [0, 64, 65, 130])
 def test_pack_bits(width: int) -> None:
     """Column j goes to bit j % 64 of word j // 64, and unpacking inverts packing."""
@@ -104,7 +122,25 @@ def test_pack_bits(width: int) -> None:
     np.testing.assert_array_equal(binary.unpack_bits(packed, width), matrix)
 
 
-@pytest.mark.usefixtures("binary_kernels")
+def test_multiply_packed() -> None:
+    """Packed products match products of integers, and ignore bits past the inner dimension.
+
+    The inner dimension ends inside a group of 8 rows, in the second word of the left rows.  Left
+    rows need a word for every 64 rows of the right matrix, which an exact multiple of 64 fills.
+    """
+    rng = np.random.default_rng(0)
+    left = rng.integers(0, 2, (5, 128), dtype=np.uint8)
+    right = rng.integers(0, 2, (70, 9), dtype=np.uint8)
+    product = binary.multiply_packed(binary.pack_bits(left), binary.pack_bits(right))
+    expected = left[:, :70].astype(int) @ right % 2
+    np.testing.assert_array_equal(binary.unpack_bits(product, 9), expected)
+    product = binary.multiply_packed(binary.pack_bits(left[:, :64]), binary.pack_bits(right[:64]))
+    expected = left[:, :64].astype(int) @ right[:64] % 2
+    np.testing.assert_array_equal(binary.unpack_bits(product, 9), expected)
+    with pytest.raises(ValueError, match="word for every 64 rows"):
+        binary.multiply_packed(binary.pack_bits(left[:, :64]), binary.pack_bits(right))
+
+
 def test_get_inverse() -> None:
     """The inverse of a product of unitriangular matrices and a permutation inverts it."""
     rng = np.random.default_rng(70)
@@ -122,6 +158,39 @@ def test_get_inverse() -> None:
         binary.get_inverse(matrix)
     with pytest.raises(ValueError, match="square"):
         binary.get_inverse(matrix[:-1])
+
+
+def test_rank_and_row_reduction_stop_at_max_rank() -> None:
+    """A rank is capped at ``max_rank``, and a reduction that it stops finds the first pivots."""
+    matrix = np.random.default_rng(6).integers(0, 2, (6, 70), dtype=np.uint8)
+    matrix[-1] = matrix[0] ^ matrix[1]
+    rank = np.linalg.matrix_rank(galois.GF2(matrix))
+    packed, labels, columns = binary.pack_bits(matrix), np.empty((6, 0), np.uint64), np.arange(70)
+    _, _, pivots = binary.row_reduce_packed(packed, labels, columns)
+    for max_rank in (0, 2, rank, rank + 1):
+        assert binary.get_rank_packed(packed, max_rank) == min(rank, max_rank)
+        _, _, first_pivots = binary.row_reduce_packed(packed, labels, columns, max_rank)
+        np.testing.assert_array_equal(first_pivots, pivots[:max_rank])
+
+
+####################################################################################################
+# packed rows as Python integers
+
+
+def test_rows_pack_into_integers_and_back(pytestconfig: pytest.Config) -> None:
+    """Entry ``j`` of a row is bit ``j`` of its integer, which splits back into its packed words.
+
+    A row of ``n`` bits packs into ``ceil(n / 64)`` words.
+    """
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    matrix = rng.integers(0, 2, (5, 130), dtype=np.uint8)
+    values = binary.row_ints(matrix)
+    assert values == tuple(sum(int(bit) << jj for jj, bit in enumerate(row)) for row in matrix)
+    packed = binary.pack_bits(matrix)
+    assert [binary.get_num_words(num_bits) for num_bits in (0, 1, 64, 65)] == [0, 1, 1, 2]
+    for row, value in zip(packed, values, strict=True):
+        assert binary.words_to_int(row) == value
+        np.testing.assert_array_equal(binary.int_to_words(value, packed.shape[1]), row)
 
 
 ####################################################################################################

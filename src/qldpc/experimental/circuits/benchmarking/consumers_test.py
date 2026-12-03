@@ -13,21 +13,30 @@ from typing import Any
 
 import numpy as np
 import pytest
+import scipy.linalg
 import scipy.stats
 import stim
 
 from qldpc import circuits, codes, decoders
 from qldpc.decoders.construction.specs import observable_decoder_spec
 from qldpc.experimental.circuits.benchmarking import consumers
-from qldpc.experimental.circuits.benchmarking.consumers import Consumer, ConsumerCalibration
+from qldpc.experimental.circuits.benchmarking.consumers import (
+    Consumer,
+    ConsumerCalibration,
+    get_steane_swap_consumer,
+)
 from qldpc.experimental.circuits.benchmarking.residual_weights import (
     ResidualWeightHistogram,
     estimate_residual_weight_histogram,
 )
-from qldpc.objects import Pauli
+from qldpc.objects import Pauli, PauliXZ
 
 _CODE = codes.SteaneCode()
 _NUM_QUBITS = len(_CODE)
+# the noise of the Steane-swap windows whose excess terms are compared
+_WINDOW_NOISE = circuits.DepolarizingNoiseModel(1e-3)
+# the step of the finite differences of scores
+_STEP = 1e-3
 
 
 def test_calibration_matches_brute_force() -> None:
@@ -41,6 +50,7 @@ def test_calibration_matches_brute_force() -> None:
     paired changes vanish exactly, but their standard errors stay positive.  No Z-type error on
     logical |0> has residual weight above one, so that row is unsampled.
     """
+    # calibrate the consumer at every fault weight
     error_rate, max_residual_weight, num_samples = 0.05, 2, 2_000
     consumer = _get_readout_consumer(error_rate)
     calibration = consumer.calibrate(
@@ -51,12 +61,15 @@ def test_calibration_matches_brute_force() -> None:
     assert calibration.excess_num_samples is not None
     assert calibration.baseline_standard_errors is not None
 
+    # find the failures by brute force, and how often the calibration samples each X-type error
     failures, residual_weights = _get_readout_failures()
     weights = _VECTORS.sum(axis=1)
     # each error weight w contributes num_samples uniformly random errors of weight w
     frequencies = (weights <= max_residual_weight + 1) / np.array(
         [math.comb(_NUM_QUBITS, w) for w in weights]
     )
+
+    # read the tables, and check the standard errors of the baselines
     excesses = np.asarray(calibration.excess_failure_probabilities[Pauli.X])
     errors = np.asarray(calibration.excess_standard_errors[Pauli.X])
     baseline = np.asarray(calibration.baseline_failure_probabilities)
@@ -66,6 +79,8 @@ def test_calibration_matches_brute_force() -> None:
     baseline_failures = np.round(baseline * num_baseline_samples)
     beta = scipy.stats.beta(baseline_failures + 0.5, num_baseline_samples - baseline_failures + 0.5)
     assert np.allclose(baseline_errors, beta.std())
+
+    # compare the baselines and the X-type excesses at each fault weight with brute force
     for fault_weight in range(_NUM_QUBITS + 1):
         consumer_faults = weights == fault_weight
         # the failure rate of each X-type block error with g random consumer faults
@@ -98,6 +113,7 @@ def test_calibration_matches_brute_force() -> None:
         excess, error = calibration.get_excess_failure_probability(x_histogram, z_histogram)
         assert abs(excess - expected) < 5 * error
 
+    # Z-type errors never change failure, and none has residual weight two
     excesses = np.asarray(calibration.excess_failure_probabilities[Pauli.Z])
     errors = np.asarray(calibration.excess_standard_errors[Pauli.Z])
     counts = np.asarray(calibration.excess_num_samples[Pauli.Z])
@@ -119,6 +135,7 @@ def test_certain_failures() -> None:
     fault, A occurs with probability odds(A) / (odds(A) + odds(B)).  Every sample of fault weight
     zero changes, and none of fault weight two does, but their standard errors stay positive.
     """
+    # calibrate the consumer for X-type block errors
     probability_a, probability_b = 0.05, 0.2
     circuit = stim.Circuit(
         f"""
@@ -135,6 +152,9 @@ def test_certain_failures() -> None:
     calibration = consumer.calibrate(2, 200, max_fault_weight=2, paulis=["X"], seed=0)
     assert calibration.excess_standard_errors is not None
     assert calibration.excess_num_samples is not None
+
+    # the block error of residual weight two changes the failure of every sample of fault weight
+    # zero, and of none of fault weight two
     excesses = np.asarray(calibration.excess_failure_probabilities[Pauli.X])[1]
     errors = np.asarray(calibration.excess_standard_errors[Pauli.X])[1]
     counts = np.asarray(calibration.excess_num_samples[Pauli.X])[1]
@@ -142,6 +162,7 @@ def test_certain_failures() -> None:
     assert errors[0] == pytest.approx(_get_dirichlet_deviation(counts[0], 0, 0))
     assert errors[2] == pytest.approx(_get_dirichlet_deviation(0, counts[2], 0))
 
+    # given one fault, the excess is the probability that A does not occur
     odds_a, odds_b = (p / (1 - p) for p in (probability_a, probability_b))
     mean = excesses[1]
     increases = round(mean * counts[1])
@@ -254,6 +275,7 @@ def test_hard_threshold_calibration() -> None:
     block error of residual weight m <= t adds the failures with t - m < g <= t.  A heavier error,
     beyond the table, makes every shot fail and adds the probability of g <= t.
     """
+    # build the calibration of a threshold consumer
     num_mechanisms, probability, correctable_weight, max_fault_weight = 300, 1e-4, 2, 3
     fault_weights = np.arange(max_fault_weight + 1)
     baseline = (fault_weights > correctable_weight).astype(float)
@@ -262,6 +284,8 @@ def test_hard_threshold_calibration() -> None:
     calibration = ConsumerCalibration(
         {"X": excesses}, baseline, np.full(num_mechanisms, probability)
     )
+
+    # compare the excesses with binomial probabilities, before and after rescaling
     for scale, scaled in [(1, calibration), (2, calibration.rescaled(2))]:
         distribution = scipy.stats.binom(num_mechanisms, scale * probability)
         for residual_weight in range(1, correctable_weight + 2):
@@ -271,6 +295,9 @@ def test_hard_threshold_calibration() -> None:
             expected = distribution.cdf(correctable_weight) - distribution.cdf(lowest - 1)
             assert value == pytest.approx(expected) and error == 0
         assert scaled.truncated_probability == pytest.approx(distribution.sf(max_fault_weight))
+
+    # rescaling notes the scale in the description, and needs mechanisms whose scaled
+    # probabilities stay at most one
     assert calibration.rescaled(2).description == "(consumer error probabilities scaled by 2)"
     with pytest.raises(ValueError):
         calibration.rescaled(1e5)
@@ -283,7 +310,8 @@ def test_excess_failure_matches_brute_force() -> None:
 
     The preparation flips each qubit of logical |0> with probability r, and also applies Z errors,
     which do not affect the readout consumer.  A correlated error that fires a post-selected flag
-    detector leaves a logical error, which post-selection removes.
+    detector leaves a logical error, which post-selection removes.  The ``pauli`` option keeps one
+    part of each error, and runs with the same seed share their shots.
     """
     error_rate, preparation_error_rate, num_samples = 0.05, 0.03, 40_000
     consumer = _get_readout_consumer(error_rate)
@@ -307,11 +335,524 @@ def test_excess_failure_matches_brute_force() -> None:
     expected = _get_error_probabilities(preparation_error_rate) @ changes
     assert 0 < error and abs(value - expected) < 5 * error
 
-    for pauli in (Pauli.X, Pauli.Z):
-        value, _ = consumer.estimate_excess_failure_probability(
+    values = {
+        pauli: consumer.estimate_excess_failure_probability(
             circuit, 1000, pauli=pauli, post_select=True, seed=0
+        )[0]
+        for pauli in (None, Pauli.X, Pauli.Z)
+    }
+    # runs with the same seed share their shots, and the readout consumer ignores Z errors, so
+    # keeping only the X part of each error leaves the estimate unchanged
+    assert values[Pauli.X] == values[None]
+    assert values[None] != 0
+    assert values[Pauli.Z] == 0
+
+    # a Steane-swap consumer reacts to Z errors, and these preparations leave only Z errors, so
+    # keeping only the Z part of each error leaves the estimate unchanged; the shots give about 36
+    # failures on average, so that a zero estimate is vanishingly unlikely on any platform
+    steane = get_steane_swap_consumer(_CODE, _WINDOW_NOISE)
+    preparation = _get_noisy_preparation(0, 0.01)
+    values = {}
+    for pauli in (None, Pauli.X, Pauli.Z):
+        values[pauli], _ = steane.estimate_excess_failure_probability(
+            preparation, 20_000, pauli=pauli, seed=1
         )
-        assert (value == 0) == (pauli is Pauli.Z)
+    assert values[Pauli.Z] == values[None]
+    assert values[None] != 0
+    assert values[Pauli.X] == 0
+
+
+def test_two_call_workflow() -> None:
+    """The two-call workflow scores a preparation in agreement with direct simulation.
+
+    The preparation applies a Z error with probability 0.1 to each qubit of logical |0> of the
+    Steane code.  The window decodes these errors twice, so they cause failures only together with
+    faults of the consumer, and the score depends on the calibrated cells of nonzero fault weight.
+    The consumer's noise of rate 0.01 makes the score large enough to resolve with few samples.  The
+    calibrated score agrees with a direct simulation of the consumer on the errors that the
+    preparation leaves.  The calibration rejects a preparation of logical |1>.
+    """
+    consumer = get_steane_swap_consumer(_CODE, circuits.DepolarizingNoiseModel(1e-2))
+    calibration = consumer.calibrate(num_samples=100, seed=0)
+    preparation = _get_noisy_preparation(0, 0.1)
+    phi, standard_error = calibration.estimate_excess_failure_probability(preparation, seed=0)
+    direct, direct_standard_error = consumer.estimate_excess_failure_probability(
+        preparation, 2_000, seed=1
+    )
+    assert phi > 5 * standard_error
+    assert abs(phi - direct) < 5 * math.hypot(standard_error, direct_standard_error)
+
+    logical_one = circuits.get_encoding_circuit(_CODE, only_zero=True)
+    logical_one.append("X", np.flatnonzero(_CODE.get_logical_ops(Pauli.X)[0]))
+    with pytest.raises(ValueError, match="ideal state of the block"):
+        calibration.estimate_excess_failure_probability(logical_one)
+
+
+@pytest.mark.parametrize("basis", [Pauli.Z, Pauli.X])
+def test_steane_swap_consumer(basis: PauliXZ) -> None:
+    """The Steane-swap window corrects single faults and fails on a logical error of its block.
+
+    Stim raises an error when building the detector error model of a circuit with a
+    nondeterministic detector or observable, so building the model of each window checks that its
+    detectors and observables are deterministic.  The default decoder predicts the observable flips
+    of every error mechanism, each of which is a fault of weight one.  The distance-3 surface code,
+    unlike the Steane code, has X-type and Z-type checks and logical operators with different
+    supports, so it catches X and Z exchanged by mistake.  The distance-4 toric code has two logical
+    qubits, so it catches mistakes in the layout of several logical operators.  A logical error on
+    the block under test (logical X on |0>, or logical Z on |+>) fires no detector.  It flips the
+    logical Z observables for a |0> block, and the logical X observables for a |+> block, so that
+    the default decoder, which sees no detector, mispredicts them.
+    """
+    model = circuits.DepolarizingNoiseModel(1e-3)
+    for code in (_CODE, codes.SurfaceCode(3), codes.ToricCode(4)):
+        _assert_decodes_single_faults(get_steane_swap_consumer(code, model, basis=basis))
+
+    noiseless = get_steane_swap_consumer(_CODE, circuits.DepolarizingNoiseModel(0), basis=basis)
+    assert noiseless.block_qubits is not None
+    support = np.flatnonzero(_CODE.get_logical_ops(basis.swap_xz())[0])
+    targets = " ".join(
+        f"{basis.swap_xz()}{noiseless.block_qubits[int(qubit)]}" for qubit in support
+    )
+    error = stim.Circuit(f"CORRELATED_ERROR(1) {targets}")
+    detectors, observables = _sample_once(noiseless.block_preparation + error + noiseless.circuit)
+    # the observables are the logical X operators, then the logical Z operators
+    assert not np.any(detectors)
+    assert observables.tolist() == ([0, 1] if basis is Pauli.Z else [1, 0])
+
+
+def test_steane_swap_decoder_specifications() -> None:
+    """Whole-window decoders see the code's own checks, so matching decodes every single fault.
+
+    The detectors of the window measure checks of the code, with their weight and locality.  Stim
+    decomposes the detector error model of the distance-3 surface-code window into graphlike errors,
+    so a matching decoder can be built from it, and that decoder predicts the observable flips of
+    every error mechanism.
+    """
+    spec = decoders.mwpm(decompose_errors=True)
+    consumer = get_steane_swap_consumer(
+        codes.SurfaceCode(3), _WINDOW_NOISE, decoder=spec, decoding="window"
+    )
+    model_of_window = consumers._get_decoding_model(consumer.block_preparation + consumer.circuit)
+    _assert_decodes_single_faults(consumer, spec.build_observable_decoder(model_of_window))
+
+
+def test_steane_swap_per_step_specifications(rng: np.random.Generator) -> None:
+    """Per-step decoders built from a specification agree with the default decoder.
+
+    The default decoder predicts the logical flips of a lightest error with each syndrome.  So does
+    a lookup decoder that covers every syndrome of a code's checks of one type, here for two copies
+    of the Steane code, and so does matching with equal weights, here for the distance-3 surface
+    code, whose qubits are each in at most two checks of each type.  On both codes, the lightest
+    errors with each syndrome have the same logical flips, so the decoders predict the same flips
+    for every syndrome of the window.  The two copies of the Steane code have two logical qubits,
+    which checks the layout of the flips of several logical operators.  For them, the specification
+    builds decoders without batch decoding, which covers the consumer's decoding of one syndrome at
+    a time.
+    """
+
+    def build_unbatched(dem: stim.DetectorErrorModel) -> decoders.ObservableDecoder:
+        # each copy of the Steane code needs a correction of weight at most one
+        decoder = decoders.lookup(max_weight=2).build_observable_decoder(dem)
+        return _UnbatchedDecoder(decoder.decode_observables)
+
+    unbatched = observable_decoder_spec("unbatched_lookup", build_unbatched)()
+    matrix_x, matrix_z = (matrix.view(np.ndarray) for matrix in (_CODE.matrix_x, _CODE.matrix_z))
+    two_copies = codes.CSSCode(
+        scipy.linalg.block_diag(matrix_x, matrix_x), scipy.linalg.block_diag(matrix_z, matrix_z)
+    )
+    for code, spec in [(two_copies, unbatched), (codes.SurfaceCode(3), decoders.mwpm())]:
+        default = get_steane_swap_consumer(code, _WINDOW_NOISE)
+        per_step = get_steane_swap_consumer(code, _WINDOW_NOISE, decoder=spec).decoder
+        assert isinstance(default.decoder, decoders.BatchObservableDecoder)
+        assert isinstance(per_step, decoders.BatchObservableDecoder)
+        syndromes = rng.integers(2, size=(500, default.circuit.num_detectors))
+        assert np.array_equal(
+            per_step.decode_observables_batch(syndromes),
+            default.decoder.decode_observables_batch(syndromes),
+        )
+
+
+def test_steane_swap_single_error_check() -> None:
+    """Per-step decoding requires a decoder that corrects every error of weight at most one.
+
+    On the Steane code, BP-OSD with its default options mispredicts a single-qubit error of each
+    type, while BP-OSD with more iterations of minimum-sum BP and exhaustive OSD corrects all of
+    them.  Without exhaustive OSD, whether it does depends on how OSD breaks ties between qubits,
+    which differs across platforms.  A lookup decoder that predicts a logical flip for the empty
+    syndrome mispredicts no error, here on a degenerate code, on which some decoder corrects every
+    single-qubit error although two of them share a syndrome.  A lookup decoder that signals erasure
+    predicts one flip too many.  The check applies only when the correctable weight is at least 1,
+    and also to the default decoder.  A rectangular surface code of distances 2 and 3 has a logical
+    operator of weight 2 of one Pauli type, so no decoder corrects every single-qubit error of that
+    type, and each orientation of the code fails the check for one type.  Whole-window decoding is
+    not checked.
+    """
+    model = circuits.DepolarizingNoiseModel(1e-3)
+    with pytest.raises(ValueError, match="mispredicts"):
+        get_steane_swap_consumer(_CODE, model, decoder=decoders.bp_osd())
+    get_steane_swap_consumer(_CODE, model, decoder=decoders.bp_osd(), correctable_weight=0)
+    get_steane_swap_consumer(_CODE, model, decoder=decoders.bp_osd(), decoding="window")
+    tuned = decoders.bp_osd(max_iter=50, bp_method="minimum_sum", osd_method="OSD_E", osd_order=4)
+    _assert_decodes_single_faults(get_steane_swap_consumer(_CODE, model, decoder=tuned))
+
+    def build_flipping(dem: stim.DetectorErrorModel) -> decoders.ObservableDecoder:
+        decoder = decoders.lookup(max_weight=1).build_observable_decoder(dem)
+        # flip every logical operator when the syndrome is empty
+        return _UnbatchedDecoder(
+            lambda syndrome: decoder.decode_observables(syndrome) ^ (not np.any(syndrome))
+        )
+
+    flipping = observable_decoder_spec("flipping_lookup", build_flipping)()
+    # Shor's [[9,1,3]] code, whose single-qubit Z errors in one triple share their syndrome
+    shor_x = [[1] * 6 + [0] * 3, [0] * 3 + [1] * 6]
+    shor_z = [[int(qubit in (pair, pair + 1)) for qubit in range(9)] for pair in (0, 1, 3, 4, 6, 7)]
+    with pytest.raises(ValueError, match="mispredicts"):
+        get_steane_swap_consumer(codes.CSSCode(shor_x, shor_z), model, decoder=flipping)
+    erasing = decoders.lookup(max_weight=1, add_erasure_bit=True)
+    with pytest.raises(ValueError, match=r"of shape \(\d+, 1\)"):
+        get_steane_swap_consumer(_CODE, model, decoder=erasing)
+
+    for code, decoder in [(codes.SurfaceCode(3, 2), None), (codes.SurfaceCode(2, 3), tuned)]:
+        with pytest.raises(ValueError, match="No decoder corrects"):
+            get_steane_swap_consumer(code, model, decoder=decoder, correctable_weight=1)
+
+
+def test_steane_swap_per_step_twice_decoded_errors() -> None:
+    """Per-step decoding with a specification keeps the cancellation of twice-decoded errors.
+
+    The window decodes the Z errors of a fresh |0> block twice.  BP-OSD corrects every single-qubit
+    error of the distance-4 toric code.  Built per step, it makes the same prediction in both
+    decodings, so no Z error of weight two on the block causes a failure without faults of the
+    consumer.  Built from the detector error model of the whole window, it decodes the two
+    syndromes together, and some of these errors cause a failure.
+    """
+    code, spec = codes.ToricCode(4), decoders.bp_osd()
+    per_step = get_steane_swap_consumer(code, _WINDOW_NOISE, decoder=spec)
+    window = get_steane_swap_consumer(code, _WINDOW_NOISE, decoder=spec, decoding="window")
+    full_circuit = window.block_preparation + window.circuit
+    for consumer, decoder, fails in [
+        (per_step, per_step.decoder, False),
+        (window, spec.build_observable_decoder(consumers._get_decoding_model(full_circuit)), True),
+    ]:
+        # without faults of the consumer, it fails only if the decoder mispredicts a block error
+        detectors, observables = _get_block_error_flips(consumer, Pauli.Z, (2,))
+        assert isinstance(decoder, decoders.BatchObservableDecoder)
+        predictions = np.asarray(decoder.decode_observables_batch(detectors)) % 2
+        assert np.any(predictions != observables) == fails
+
+
+@pytest.mark.parametrize("basis", [Pauli.Z, Pauli.X])
+def test_steane_swap_window(basis: PauliXZ) -> None:
+    """Errors on the block under test are detected only by the entry step and the next two steps.
+
+    A fresh |0> block enters by the third step (index 2), a Z-correction step.  Its CNOT copies a Z
+    error on the block onto the block that the step measures, and leaves the error in place.  The
+    next CNOT copies the error onto the next fresh block, which the fifth step (index 4) measures.
+    The fourth step (index 3) detects an X error on the block by measuring the block, with one
+    detector for each Z-type check of the code, in order.  The same holds with X and Z exchanged for
+    a fresh |+> block.  No error on the block under test reaches the first two steps or the final
+    noiseless readout.
+    """
+    consumer = get_steane_swap_consumer(_CODE, circuits.DepolarizingNoiseModel(0), basis=basis)
+    assert consumer.block_qubits is not None
+    # every step of the Steane-code window has three detectors, and the final readout has six;
+    # indices count the steps from zero, and index 5 is the final readout
+    boundaries = [0, 3, 6, 9, 12, 15, 21]
+    assert consumer.circuit.num_detectors == boundaries[-1]
+    for pauli in (Pauli.X, Pauli.Z):
+        expected = {3} if pauli is basis.swap_xz() else {2, 4}
+        # the checks of the Steane code are independent, so every check defines a detector
+        checks = (_CODE.matrix_z if pauli is Pauli.X else _CODE.matrix_x).view(np.ndarray)
+        for index, qubit in enumerate(consumer.block_qubits):
+            error = stim.Circuit(f"{pauli}_ERROR(1) {qubit}")
+            detectors, _ = _sample_once(consumer.block_preparation + error + consumer.circuit)
+            steps = np.searchsorted(boundaries, np.flatnonzero(detectors), side="right") - 1
+            assert set(steps.tolist()) == expected
+            if pauli is basis.swap_xz():
+                assert (
+                    detectors[boundaries[3] : boundaries[4]].tolist() == checks[:, index].tolist()
+                )
+
+
+def test_steane_swap_twice_decoded_errors() -> None:
+    """With the default decoder, twice-decoded errors cause no failure without consumer faults.
+
+    The window decodes the Z errors of a fresh |0> block twice.  The default decoder decodes each
+    step on its own, so the two decodings see the same syndrome and make the same prediction, and
+    both the predictions and the errors' flips of the measured logical outcomes cancel.  The window
+    decodes X errors once, so an X error of weight two, which the Steane code cannot correct, makes
+    the window fail.  By the symmetry that ``test_steane_swap_symmetry`` checks, the same holds with
+    X and Z exchanged for a fresh |+> block.
+    """
+    consumer = get_steane_swap_consumer(_CODE, _WINDOW_NOISE)
+    # the change in failure without faults of the consumer, for each X-type and then each Z-type
+    # error of weight one and then two
+    changes = _get_excess_terms_per_error(consumer, weights=(1, 2))[..., 0]
+    assert changes.tolist() == [[0] * 7 + [1] * 21, [0] * 28]
+
+
+def test_steane_swap_noise() -> None:
+    """The noise model applies to the measurements of the steps, and not to the final readout.
+
+    With only readout errors of probability p, each measurement of each of the five steps of the
+    Steane-code window is an error mechanism of probability p.  The syndromes of the qubits of the
+    Steane code are distinct and nonzero, so these mechanisms are distinct.  The noise model sees
+    each step on local qubits, with the measured block first, so readout errors on qubit 0 alone
+    give one mechanism in each step.
+    """
+    probability = 1e-3
+
+    def qubit_zero_readout(operation: stim.CircuitInstruction) -> circuits.NoiseRule | None:
+        if operation.name not in ("M", "MX"):
+            return None
+        on_qubit_zero = operation.targets_copy()[0].qubit_value == 0
+        return circuits.NoiseRule(readout_error=probability if on_qubit_zero else 0.0)
+
+    for noise_model, num_mechanisms in [
+        (circuits.NoiseModel(readout_error=probability), 5 * _NUM_QUBITS),
+        (circuits.NoiseModel(rule_func=qubit_zero_readout), 5),
+    ]:
+        consumer = get_steane_swap_consumer(_CODE, noise_model)
+        dem = decoders.DetectorErrorModelArrays(
+            consumer.block_preparation + consumer.circuit, simplify=False
+        )
+        assert len(dem.error_probs) == num_mechanisms
+        assert np.allclose(dem.error_probs, probability)
+
+
+def test_steane_swap_window_length() -> None:
+    """The window holds every step whose error mechanisms have a first-order effect on block errors.
+
+    Error mechanisms in the two steps before the entry step leave errors that the entry step or the
+    step after it decodes, together with the errors of the block under test.  Error mechanisms in
+    the two steps after the entry step can make the two decodings of the Z errors of a fresh |0>
+    block differ.  The exact excess of each block error is therefore the same to first order with a
+    further noisy step before or after the window, and so is that of each residual weight, which
+    averages over block errors.  By the symmetry that ``test_steane_swap_symmetry`` checks, the same
+    holds for a fresh |+> block.  ``test_steane_swap_distance_two`` checks that a further step on
+    either side can change these terms.
+    """
+    reference_terms = _get_excess_terms_per_error(get_steane_swap_consumer(_CODE, _WINDOW_NOISE))
+    for num_before, num_after in [(3, 2), (2, 3)]:
+        variant_terms = _get_excess_terms_per_error(
+            _get_window_variant(_CODE, num_before, num_after)
+        )
+        assert np.allclose(reference_terms, variant_terms, rtol=1e-9, atol=0)
+
+
+def test_steane_swap_per_step_window_length() -> None:
+    """Per-step decoders built from a specification keep the window's first-order terms.
+
+    BP-OSD corrects every single-qubit error of the distance-4 toric code.  Built per step, it
+    leaves the first-order term of the excess of each single-qubit block error unchanged with a
+    further noisy step, as the default decoder does.  With one step fewer before the entry step, the
+    term changes.  Block errors of weight one keep the test fast.
+    """
+    code, spec = codes.ToricCode(4), decoders.bp_osd()
+    reference = get_steane_swap_consumer(code, _WINDOW_NOISE, decoder=spec)
+    reference_terms = _get_excess_terms_per_error(reference, weights=(1,))
+    for num_before, num_after, same in [(2, 3, True), (1, 2, False)]:
+        variant = _get_window_variant(code, num_before, num_after, spec)
+        variant_terms = _get_excess_terms_per_error(variant, weights=(1,))
+        assert np.allclose(reference_terms[..., 0], variant_terms[..., 0], rtol=1e-9, atol=0)
+        assert (
+            np.allclose(reference_terms[..., 1], variant_terms[..., 1], rtol=1e-9, atol=0) == same
+        )
+
+
+def test_steane_swap_distance_two() -> None:
+    """For a code of distance 2, the excesses of the window can depend on its length.
+
+    The default decoder cannot correct every fault of weight one of the distance-2 surface code, so
+    a further noisy step before or after the window changes the first-order terms of the excesses.
+    """
+    code = codes.SurfaceCode(2)
+    reference = get_steane_swap_consumer(code, _WINDOW_NOISE)
+    dem = decoders.DetectorErrorModelArrays(reference.block_preparation + reference.circuit)
+    decoder = reference.decoder
+    assert isinstance(decoder, decoders.BatchObservableDecoder)
+    predictions = decoder.decode_observables_batch(dem.detector_flip_matrix.T.toarray())
+    assert not np.array_equal(predictions, dem.observable_flip_matrix.T.toarray())
+
+    reference_terms = _get_excess_terms_per_error(reference)
+    for num_before, num_after in [(3, 2), (2, 3)]:
+        variant_terms = _get_excess_terms_per_error(
+            _get_window_variant(code, num_before, num_after)
+        )
+        assert np.allclose(reference_terms[..., 0], variant_terms[..., 0], rtol=1e-9, atol=0)
+        assert not np.allclose(reference_terms[..., 1], variant_terms[..., 1], rtol=1e-9, atol=0)
+
+
+def test_steane_swap_symmetry() -> None:
+    """Transversal Hadamard gates relate the Steane-code consumers of a fresh |0> and |+> block.
+
+    The Steane code is self-dual, and transversal Hadamard gates leave depolarizing noise unchanged.
+    They map the window of a fresh |0> block to that of a fresh |+> block, exchange X and Z, and
+    map the default decoder of one window to that of the other.  The two consumers therefore have
+    the same probabilities of error mechanisms, and so the same distribution of the fault weight g.
+    An X-type error on some block qubits of the |0> block and a Z-type error on the same block
+    qubits of the |+> block have the same excess failure probability for every g.  This test
+    compares the exact excesses of each block error of weight at most three for g = 0 and to first
+    order in the error mechanisms.
+    """
+    zero, plus = (
+        get_steane_swap_consumer(_CODE, _WINDOW_NOISE, basis=basis) for basis in (Pauli.Z, Pauli.X)
+    )
+    probabilities = [
+        np.sort(decoders.DetectorErrorModelArrays(full, simplify=False).error_probs)
+        for full in (zero.block_preparation + zero.circuit, plus.block_preparation + plus.circuit)
+    ]
+    assert np.allclose(probabilities[0], probabilities[1], rtol=1e-12, atol=0)
+    zero_terms = _get_excess_terms_per_error(zero)
+    assert np.any(zero_terms[0]) and np.any(zero_terms[1])
+    # reversed, the terms of the |+> block are for Z-type and then X-type errors
+    assert np.allclose(zero_terms, _get_excess_terms_per_error(plus)[::-1], rtol=1e-9, atol=0)
+
+
+def test_steane_swap_redundant_checks() -> None:
+    """Redundant checks add no detectors, and the window still corrects every single fault.
+
+    Repeating a check of each type of the Steane code adds a dependent check without changing the
+    code.  The window measures only independent checks, so it has the 21 detectors of the Steane
+    code: three for each of its five steps, and six for the final readout.  The tables of the
+    default decoder therefore still have one entry for each syndrome that an error can have.
+    """
+    matrix_x = np.vstack([_CODE.matrix_x, _CODE.matrix_x[:1]]).view(np.ndarray)
+    matrix_z = np.vstack([_CODE.matrix_z, _CODE.matrix_z[:1]]).view(np.ndarray)
+    code = codes.CSSCode(matrix_x, matrix_z)
+    consumer = get_steane_swap_consumer(code, circuits.DepolarizingNoiseModel(1e-3))
+    assert consumer.circuit.num_detectors == 21
+    _assert_decodes_single_faults(consumer)
+
+
+def test_steane_swap_one_sided_code() -> None:
+    """The default decoder handles a code without checks of one type.
+
+    The three-qubit repetition code, as a CSS code with only Z-type checks, has one logical qubit
+    and distance one.  The window measures no X-type checks, and the table of the default decoder
+    for Z-type errors has only the empty syndrome.  Every single-qubit Z error flips the logical X
+    operator without a syndrome, so no decoder corrects it, and a correctable weight of 1 is
+    refused.
+    """
+    code = codes.CSSCode(np.zeros((0, 3), dtype=int), [[1, 1, 0], [0, 1, 1]])
+    model = circuits.DepolarizingNoiseModel(1e-3)
+    for basis in (Pauli.Z, Pauli.X):
+        consumer = get_steane_swap_consumer(code, model, basis=basis)
+        assert consumer.correctable_weight == 0
+        consumer.calibrate(num_samples=10, seed=0)
+    with pytest.raises(ValueError, match="No decoder corrects every Z error"):
+        get_steane_swap_consumer(code, model, correctable_weight=1)
+
+
+def test_steane_swap_correctable_weight() -> None:
+    """An explicit correctable weight is kept, and the default is (d - 1) // 2.
+
+    The distance-4 surface code corrects one error.
+    """
+    model = circuits.DepolarizingNoiseModel(0)
+    assert get_steane_swap_consumer(_CODE, model, correctable_weight=0).correctable_weight == 0
+    assert get_steane_swap_consumer(codes.SurfaceCode(4), model).correctable_weight == 1
+
+
+def test_steane_swap_decoders() -> None:
+    """A Steane-swap consumer keeps a whole-window specification, and rejects other decoders.
+
+    The consumer builds the circuit that its decoder decodes, so a decoder built for another circuit
+    is rejected, such as the default decoder of the other slot.  The default decoder decodes each
+    step on its own, so whole-window decoding needs a specification.  The descriptions of consumers
+    differ by code, decoder, decoding mode, type of noise model, and slot.
+    """
+    # the consumer keeps its decoder specification, and describes the decoder and decoding mode
+    model = circuits.DepolarizingNoiseModel(0)
+    spec = decoders.lookup(max_weight=1)
+    with_spec = get_steane_swap_consumer(_CODE, model, decoder=spec, decoding="window")
+    assert with_spec.decoder is spec
+    default = get_steane_swap_consumer(_CODE, model)
+    assert with_spec.description != default.description
+    per_step = get_steane_swap_consumer(_CODE, model, decoder=spec)
+    assert len({per_step.description, with_spec.description, default.description}) == 3
+
+    # the description also names the code, the type of noise model, and the slot
+    # this copy of the Steane code has the same [[n,k]] but another name
+    renamed = get_steane_swap_consumer(codes.CSSCode(_CODE.matrix_x, _CODE.matrix_z), model)
+    assert renamed.description != default.description
+    other_noise = get_steane_swap_consumer(_CODE, circuits.NoiseModel())
+    assert other_noise.description != default.description
+    assert get_steane_swap_consumer(_CODE, model, basis="X").description != default.description
+
+    # reject a decoder built for the other slot, and invalid decoders and decoding modes
+    prebuilt: Any = default.decoder
+    with pytest.raises(ValueError, match="prebuilt decoder"):
+        get_steane_swap_consumer(_CODE, model, basis="X", decoder=prebuilt)
+    not_a_decoder: Any = "mwpm"
+    with pytest.raises(TypeError, match="decoder specification"):
+        get_steane_swap_consumer(_CODE, model, decoder=not_a_decoder)
+    with pytest.raises(ValueError, match="needs a decoder specification"):
+        get_steane_swap_consumer(_CODE, model, decoding="window")
+    not_a_mode: Any = "per_block"
+    with pytest.raises(ValueError, match="decoding must be"):
+        get_steane_swap_consumer(_CODE, model, decoding=not_a_mode)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        codes.FiveQubitCode(),
+        codes.BaconShorCode(3),
+        codes.CSSCode([[1, 1, 0], [0, 1, 1]], [[1, 1, 1]]),
+        codes.SurfaceCode(2, field=3),
+    ],
+    ids=["not CSS", "subsystem", "no logical qubits", "qutrits"],
+)
+def test_steane_swap_codes(code: Any) -> None:
+    """Steane-swap consumers need CSS stabilizer codes on qubits with logical qubits."""
+    with pytest.raises(ValueError, match="CSS stabilizer code"):
+        get_steane_swap_consumer(code, circuits.DepolarizingNoiseModel(0))
+
+
+def test_min_weight_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Minimum-weight tables give each syndrome a lightest error, beyond weight one if needed.
+
+    Three checks on four bits need errors of weight two to cover every syndrome.  The error on bit 2
+    and the heavier error on bits 0 and 1 have the same syndrome but different logical flips, so the
+    test fails if a table keeps a heavier error.  Each table entry has the logical flips of some
+    lightest error with its syndrome.  With two independent checks of one qubit each, the syndrome
+    of both checks needs an error of weight two, as many as there are checks.  Without checks, the
+    table has only the empty syndrome.  A table is refused if it would have too many entries, and so
+    are the errors of a weight that it needs, before they are enumerated.  The size of a table grows
+    with the number of logical operators.
+    """
+    checks = np.array([[1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 0, 1]])
+    logicals = np.array([[1, 0, 0, 0], [0, 0, 1, 1]])
+    flips = consumers._get_min_weight_flips(checks, logicals)
+    vectors = np.array(list(itertools.product([0, 1], repeat=4)))
+    syndromes = vectors @ checks.T % 2 @ (1 << np.arange(3))
+    for syndrome, flip in enumerate(flips):
+        candidates = vectors[syndromes == syndrome]
+        lightest = candidates[candidates.sum(axis=1) == candidates.sum(axis=1).min()]
+        assert any(np.array_equal(flip, logicals @ error % 2) for error in lightest)
+    two_checks = consumers._get_min_weight_flips(np.eye(2, dtype=int), np.array([[1, 0]]))
+    assert two_checks.tolist() == [[0], [1], [0], [1]]
+    no_checks = consumers._get_min_weight_flips(np.zeros((0, 3), dtype=int), np.ones((1, 3), int))
+    assert no_checks.tolist() == [[0]]
+
+    # with one logical operator, the table has 8 entries, and the 6 errors of weight 2 have 12
+    # entries; with two logical operators, the table has 16 entries
+    monkeypatch.setattr(consumers, "_MAX_TABLE_ENTRIES", 15)
+    with pytest.raises(ValueError, match="syndromes"):
+        consumers._get_min_weight_flips(checks, logicals)
+    monkeypatch.setattr(consumers, "_MAX_TABLE_ENTRIES", 12)
+    assert np.array_equal(consumers._get_min_weight_flips(checks, logicals[:1]), flips[:, :1])
+    monkeypatch.setattr(consumers, "_MAX_TABLE_ENTRIES", 11)
+    with pytest.raises(ValueError, match="errors of weight 2"):
+        consumers._get_min_weight_flips(checks, logicals[:1])
+    # the Steane code needs tables of 8 entries, and only its errors of weight 1, which cover every
+    # syndrome; its 21 errors of weight 2 would have 42 entries
+    monkeypatch.setattr(consumers, "_MAX_TABLE_ENTRIES", 8)
+    get_steane_swap_consumer(_CODE, circuits.DepolarizingNoiseModel(0))
+    monkeypatch.setattr(consumers, "_MAX_TABLE_ENTRIES", 7)
+    with pytest.raises(ValueError, match="too large"):
+        get_steane_swap_consumer(_CODE, circuits.DepolarizingNoiseModel(0))
 
 
 def test_decoders() -> None:
@@ -344,6 +885,9 @@ def test_decoders() -> None:
         erasing.calibrate(1, 10)
     with pytest.raises(TypeError, match="must be an observable decoder"):
         Consumer(consumer.block_preparation, consumer.circuit, None)  # type: ignore[arg-type]
+    # a decoder class, rather than an instance of it, is rejected before it is used
+    with pytest.raises(TypeError, match="must be an observable decoder"):
+        Consumer(consumer.block_preparation, consumer.circuit, _BatchDecoder)  # type: ignore[arg-type]
 
 
 def test_prediction_shapes() -> None:
@@ -617,13 +1161,86 @@ def test_unsampled_cells() -> None:
     assert value == pytest.approx(0.3 * -0.1 + 0.2 * 0.89)
 
 
-def test_same_seed() -> None:
-    """The same seed gives the same sampled estimate."""
-    calibration = ConsumerCalibration({"X": [[0.5]], "Z": [[-0.5]]}, [0.5])
-    circuit = _get_flagged_bell_pair()
-    estimate = calibration.estimate_excess_failure_probability(circuit, 300, seed=0)
-    assert estimate == calibration.estimate_excess_failure_probability(circuit, 300, seed=0)
-    assert estimate[1] > 0
+def test_failure_probabilities() -> None:
+    """A calibration's response to each residual weight, and its fault-weight law, give its score.
+
+    With two mechanisms of probability 1/2, Pr[g] = 1/4, 1/2, and 1/4 for g = 0, 1, and 2, and the
+    calibration stops at G = 1.  So c(0) = 0.25 * 0.1 + 0.5 * 0.2 + 0.25 = 0.375, and
+    c_X(1) = c(0) + 0.25 * 0.2 + 0.5 * 0.4 = 0.625.  The Z table has no rows.
+    """
+    calibration = ConsumerCalibration({"X": [[0.2, 0.4]], "Z": []}, [0.1, 0.2], [0.5, 0.5])
+    np.testing.assert_allclose(calibration.fault_weight_probabilities, [0.25, 0.5])
+    assert calibration.truncated_probability == pytest.approx(0.25)
+    np.testing.assert_allclose(calibration.get_failure_probabilities("X"), [0.375, 0.625])
+    np.testing.assert_allclose(calibration.get_failure_probabilities(Pauli.Z), [0.375])
+
+    # residual weights beyond each table cost 1 - c(0)
+    value, _ = calibration.get_excess_failure_probability(
+        _get_histogram([0.5, 0.3, 0.2], "X"), _get_histogram([0.6, 0.4], "Z")
+    )
+    assert value == pytest.approx(0.3 * 0.25 + 0.2 * 0.625 + 0.4 * 0.625)
+
+    # estimated cells are not clipped to probabilities
+    noisy = ConsumerCalibration({"X": [[-0.2]]}, [0.1], excess_standard_errors={"X": [[0.1]]})
+    np.testing.assert_allclose(noisy.get_failure_probabilities("X"), [0.1, -0.1])
+    with pytest.raises(ValueError, match="no table"):
+        noisy.get_failure_probabilities("Z")
+
+
+def test_standard_error_parts_and_differences() -> None:
+    """The parts of a standard error, and the error of a difference, match independent oracles.
+
+    The histogram part is the standard error of the score without the errors of the calibration.
+    The calibration parts follow from finite differences of the score.  The cell (m, g) = (1, 1)
+    of the X table is unsampled, and X-type residual weight two lies beyond the table, so both use
+    the baselines.  Every positive fault weight of a histogram is sampled, not listed, so the
+    histogram parts are positive.
+    """
+    calibration = ConsumerCalibration(
+        {"X": [[0.2, 0.7]], "Z": [[0.4, 0.5]]},
+        [0.1, 0.3],
+        [0.25],
+        excess_standard_errors={"X": [[0.02, 0]], "Z": [[0.03, 0.05]]},
+        baseline_standard_errors=[0.01, 0.04],
+        excess_num_samples={"X": [[10, 0]], "Z": [[10, 10]]},
+    )
+    without_errors = dataclasses.replace(
+        calibration, excess_standard_errors=None, baseline_standard_errors=None
+    )
+    histograms, terms, parts, scores = {}, {}, {}, {}
+    for index, (name, x_rate, z_rate) in enumerate([("a", 0.2, 0.3), ("b", 0.25, 0.2)]):
+        circuit = stim.Circuit(f"H 2\nX_ERROR({x_rate}) 0 1\nZ_ERROR({z_rate}) 2")
+        histograms[name] = [
+            estimate_residual_weight_histogram(
+                circuit, 2, 200, output_qubits=range(3), pauli="X", max_exact_faults=0, seed=index
+            ),
+            estimate_residual_weight_histogram(
+                circuit,
+                1,
+                200,
+                output_qubits=range(3),
+                pauli="Z",
+                max_exact_faults=0,
+                seed=2 + index,
+            ),
+        ]
+        terms[name] = _get_numerical_error_terms(calibration, histograms[name])
+        parts[name] = calibration.get_standard_error_parts(*histograms[name])
+        scores[name] = calibration.get_excess_failure_probability(*histograms[name])
+        histogram_error = without_errors.get_excess_failure_probability(*histograms[name])[1]
+        assert parts[name] == pytest.approx((histogram_error, np.linalg.norm(terms[name])))
+        assert histogram_error > 0 and math.hypot(*parts[name]) == pytest.approx(scores[name][1])
+
+    difference, error = calibration.get_excess_failure_probability_difference(
+        histograms["a"], histograms["b"][::-1]
+    )
+    assert difference == pytest.approx(scores["a"][0] - scores["b"][0])
+    calibration_error = np.linalg.norm(terms["a"] - terms["b"])
+    assert error == pytest.approx(math.hypot(parts["a"][0], parts["b"][0], calibration_error))
+    with pytest.raises(ValueError, match="independently sampled"):
+        calibration.get_excess_failure_probability_difference(
+            histograms["a"], [histograms["a"][0], histograms["b"][1]]
+        )
 
 
 def test_independent_histograms_of_pauli_types() -> None:
@@ -631,13 +1248,14 @@ def test_independent_histograms_of_pauli_types() -> None:
 
     In the flagged Bell-pair circuit, the X-type and Z-type residual weights have the same
     distribution, and the histograms sample the heavier fault weights.  The two types have opposite
-    excesses, so shared samples would cancel up to the overflow probability of about 1e-10.
+    excesses, so shared samples would cancel up to the overflow probability of about 1e-10.  The
+    same seed gives the same estimate.
     """
     calibration = ConsumerCalibration({"X": [[0.5]], "Z": [[-0.5]]}, [0.5])
-    value, error = calibration.estimate_excess_failure_probability(
-        _get_flagged_bell_pair(), 300, seed=0
-    )
+    circuit = _get_flagged_bell_pair()
+    value, error = calibration.estimate_excess_failure_probability(circuit, 300, seed=0)
     assert abs(value) > 1e-6 and error > 0
+    assert calibration.estimate_excess_failure_probability(circuit, 300, seed=0) == (value, error)
 
 
 def test_serialization() -> None:
@@ -808,6 +1426,126 @@ _VECTORS = np.array(list(itertools.product([0, 1], repeat=_NUM_QUBITS)), dtype=i
 _VECTORS_INDEX = np.arange(len(_VECTORS))
 
 
+def _assert_decodes_single_faults(consumer: Consumer, decoder: object = None) -> None:
+    """A decoder predicts the observable flips of every single error mechanism of a consumer.
+
+    The decoder defaults to that of the consumer.
+    """
+    dem = decoders.DetectorErrorModelArrays(consumer.block_preparation + consumer.circuit)
+    detectors = dem.detector_flip_matrix.T.toarray()
+    observables = dem.observable_flip_matrix.T.toarray()
+    decoder = consumer.decoder if decoder is None else decoder
+    assert isinstance(decoder, decoders.BatchObservableDecoder)
+    assert np.array_equal(decoder.decode_observables_batch(detectors), observables)
+    # also decode one shot, of a mechanism that flips an observable
+    row = np.flatnonzero(observables.any(axis=1))[0]
+    assert np.array_equal(decoder.decode_observables(detectors[row]), observables[row])
+
+
+def _get_window_variant(
+    code: codes.CSSCode,
+    num_before: int,
+    num_after: int,
+    decoder: decoders.DecoderSpec[Any] | None = None,
+) -> Consumer:
+    """A Steane-swap consumer with given numbers of noisy steps before and after the entry step.
+
+    The block under test is a fresh |0> block, and the noise is ``_WINDOW_NOISE``.  The consumer
+    decodes each step on its own, with the default decoder or with decoders built from a decoder
+    specification, as ``get_steane_swap_consumer`` does.
+    """
+    preparation, circuit, qubits, bases = consumers._get_steane_swap_window(
+        code, _WINDOW_NOISE, Pauli.Z, num_before, num_after
+    )
+    per_step = consumers._SteaneSwapDecoder(code, bases, decoder)
+    return Consumer(preparation, circuit, per_step, block_qubits=qubits)
+
+
+def _get_excess_terms_per_error(
+    consumer: Consumer, weights: Sequence[int] = (1, 2, 3)
+) -> np.ndarray:
+    """Zeroth-order and first-order terms of the excess of each block error of given weights.
+
+    Entry ``[i, e, j]`` is for block error ``e`` of type X (``i = 0``) or Z (``i = 1``), with the
+    term of order ``j`` in the probabilities of the consumer's error mechanisms, as
+    ``_get_error_terms`` defines them.  The errors are those of each weight in turn.
+    """
+    return np.array([_get_error_terms(consumer, pauli, weights) for pauli in (Pauli.X, Pauli.Z)])
+
+
+def _get_error_terms(consumer: Consumer, pauli: PauliXZ, weights: Sequence[int]) -> np.ndarray:
+    """Exact terms of a consumer's excesses for each type-``pauli`` block error of given weights.
+
+    Row ``e`` is for block error ``e`` of ``_get_block_error_flips``.  Its first entry is the change
+    in failure that the error causes without faults of the consumer.  Its second entry is the
+    first-order term of the excess in the probabilities of the error mechanisms of the consumer.
+    This is the sum, over the mechanisms, of the probability of a mechanism times the amount by
+    which that mechanism alone changes the first entry.  The error mechanisms come from the detector
+    error model of the consumer.
+    """
+    decoder = consumer.decoder
+    assert isinstance(decoder, decoders.BatchObservableDecoder)
+    dem = decoders.DetectorErrorModelArrays(
+        consumer.block_preparation + consumer.circuit, simplify=False
+    )
+    # row 0 has no mechanism, and row j + 1 has mechanism j
+    mechanism_detectors = np.vstack(
+        [np.zeros(dem.num_detectors, dtype=int), dem.detector_flip_matrix.T.toarray()]
+    )
+    mechanism_observables = np.vstack(
+        [np.zeros(dem.num_observables, dtype=int), dem.observable_flip_matrix.T.toarray()]
+    )
+
+    def get_failures(detectors: np.ndarray, observables: np.ndarray) -> np.ndarray:
+        predictions = np.asarray(decoder.decode_observables_batch(detectors)) % 2
+        return np.any(predictions != observables, axis=-1).astype(int)
+
+    # the terms of an error depend only on its flips, so compute them once for each distinct flips
+    error_flips, inverse = np.unique(
+        np.hstack(_get_block_error_flips(consumer, pauli, weights)), axis=0, return_inverse=True
+    )
+    error_detectors = error_flips[:, : dem.num_detectors]
+    error_observables = error_flips[:, dem.num_detectors :]
+    detectors = mechanism_detectors[:, None, :] ^ error_detectors[None, :, :]
+    observables = mechanism_observables[:, None, :] ^ error_observables[None, :, :]
+    failures = get_failures(
+        detectors.reshape(-1, dem.num_detectors), observables.reshape(-1, dem.num_observables)
+    ).reshape(len(mechanism_detectors), len(error_detectors))
+    # entry [j, e] is the change in failure that error e causes together with mechanism j - 1
+    changes = failures - get_failures(mechanism_detectors, mechanism_observables)[:, None]
+    terms = np.stack([changes[0], dem.error_probs @ (changes[1:] - changes[0])], axis=1)
+    return terms[inverse.reshape(-1)]
+
+
+def _get_block_error_flips(
+    consumer: Consumer, pauli: PauliXZ, weights: Sequence[int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """The detector and observable flips of each type-``pauli`` block error of given weights.
+
+    The errors are those of each weight in turn.  For each weight, row ``e`` is for the ``e``-th
+    support of that weight on the block, in lexicographic order.  The flips come from noiseless
+    simulation of the consumer.
+    """
+    assert consumer.block_qubits is not None
+    noiseless = consumer.circuit.without_noise()
+    responses = [
+        _sample_once(
+            consumer.block_preparation + stim.Circuit(f"{pauli}_ERROR(1) {qubit}") + noiseless
+        )
+        for qubit in consumer.block_qubits
+    ]
+    qubit_detectors = np.array([detectors for detectors, _ in responses], dtype=int)
+    qubit_observables = np.array([observables for _, observables in responses], dtype=int)
+    supports = np.array(
+        [
+            np.eye(len(consumer.block_qubits), dtype=int)[list(support)].sum(axis=0)
+            for weight in weights
+            for support in itertools.combinations(range(len(consumer.block_qubits)), weight)
+        ]
+    )
+    return supports @ qubit_detectors % 2, supports @ qubit_observables % 2
+
+
 def _get_histogram(distribution: Sequence[float], pauli: Any) -> ResidualWeightHistogram:
     """An exact histogram with given probabilities of residual weights 0, 1, ... and overflow."""
     weight_sums = np.array([[0.0, *distribution]])
@@ -822,6 +1560,55 @@ def _get_histogram(distribution: Sequence[float], pauli: Any) -> ResidualWeightH
         np.ones(1, dtype=bool),
         pauli,
     )
+
+
+def _get_numerical_error_terms(
+    calibration: ConsumerCalibration, histograms: Sequence[ResidualWeightHistogram]
+) -> np.ndarray:
+    """The derivative of Φ by each sampled cell and each baseline, times its standard error.
+
+    The derivatives are finite differences, which are exact up to rounding, since Φ is linear in
+    the cells and the baselines.  A cell with a sample count of zero moves with its baseline, and
+    has no term of its own.
+    """
+    data = calibration.to_dict()
+    excesses = {
+        pauli: np.array(table) for pauli, table in data["excess_failure_probabilities"].items()
+    }
+    counts = {pauli: np.array(table) for pauli, table in data["excess_num_samples"].items()}
+    baseline = np.array(data["baseline_failure_probabilities"])
+
+    def get_score(cell: tuple[str, int, int] | None, fault_weight: int | None) -> float:
+        """Φ after a change of one cell, or of one baseline."""
+        new_baseline = baseline + _STEP * (np.arange(len(baseline)) == fault_weight)
+        tables = {
+            pauli: np.where(counts[pauli], table, 1 - new_baseline)
+            for pauli, table in excesses.items()
+        }
+        if cell is not None:
+            tables[cell[0]][cell[1:]] += _STEP
+        changed = ConsumerCalibration.from_dict(
+            data
+            | {
+                "excess_failure_probabilities": tables,
+                "baseline_failure_probabilities": new_baseline,
+            }
+        )
+        return changed.get_excess_failure_probability(*histograms)[0]
+
+    score = get_score(None, None)
+    terms = [
+        (get_score((pauli, row, column), None) - score)
+        / _STEP
+        * data["excess_standard_errors"][pauli][row][column]
+        for pauli in excesses
+        for row, column in zip(*np.nonzero(counts[pauli]))
+    ]
+    terms += [
+        (get_score(None, fault_weight) - score) / _STEP * error
+        for fault_weight, error in enumerate(data["baseline_standard_errors"])
+    ]
+    return np.array(terms)
 
 
 def _get_noisy_preparation(x_rate: float, z_rate: float) -> stim.Circuit:

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from qldpc import _deprecations
 
-from .balanced_product import BPCode
+from .balanced_product import BalancedProductCode
 from .hypergraph_product import (
     BaconShorCode,
     CHGPCode,
@@ -34,7 +34,7 @@ from .named import (
     TwoGrossCode,
 )
 from .pair_partition import PairPartitionCode
-from .quantum_tanner import QTCode
+from .quantum_tanner import LQTCode, QTCode
 from .self_orthogonal import (
     IcebergCode,
     ManyHypercubeCode,
@@ -47,8 +47,8 @@ from .two_block import BBCode, GALACode, MBCode, TBCode
 
 __all__ = [
     "BBCode",
-    "BPCode",
     "BaconShorCode",
+    "BalancedProductCode",
     "C4Code",
     "C6Code",
     "CHGPCode",
@@ -63,6 +63,7 @@ __all__ = [
     "HGPCode",
     "IcebergCode",
     "LPCode",
+    "LQTCode",
     "MBCode",
     "ManyHypercubeCode",
     "PairPartitionCode",

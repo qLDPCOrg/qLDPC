@@ -7,8 +7,9 @@ from __future__ import annotations
 import functools
 import itertools
 import operator
+import typing
 from collections.abc import Collection, Sequence
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -16,7 +17,7 @@ import pytest
 import stim
 
 from qldpc import circuits
-from qldpc.codes.distance._search.coset_leader_search import MinWeightBound
+from qldpc.codes.distance import CosetMethod, MinWeightBound
 
 from . import fault_propagation
 
@@ -76,6 +77,8 @@ def _assert_valid_counterexample(
     circuit: stim.Circuit,
 ) -> None:
     """Check a counterexample against the returned DEM and a brute-force minimum, not the search."""
+    # Recompute the detection events of the fault from the DEM, and check that the fault passes
+    # post-selection and has the reported output syndrome.
     failure = certificate.counterexample
     assert failure is not None and not certificate.certified
     detectors = _primitive_fault_detectors(certificate)
@@ -88,9 +91,14 @@ def _assert_valid_counterexample(
         for jj in range(len(certificate.state_stabilizers))
     )
     assert syndrome == failure.output_syndrome
+
+    # Check that ``output_pauli`` has this syndrome.
     pauli = failure.output_pauli
     stabilizers = certificate.state_stabilizers
     assert tuple(int(not pauli.commutes(ss)) for ss in stabilizers) == failure.output_syndrome
+
+    # Check that the lower bound on the residual weight exceeds the fault weight, and is at most the
+    # residual weight that brute force finds.
     assert failure.residual_weight_lower_bound > failure.fault_weight
     minimum = _true_minimum(certificate.state_stabilizers, syndrome, certificate.css_weight)
     assert failure.residual_weight_lower_bound <= minimum
@@ -99,9 +107,10 @@ def _assert_valid_counterexample(
 def _assert_matches_brute_force(certificate: circuits.BoundedFaultPropagationCertificate) -> None:
     """Check a certificate against brute force over the accepted faults of its DEM.
 
-    A smallest violating accepted fault is irreducible, and an irreducible accepted fault has at
-    most one more error mechanism than there are post-selection detectors, so checking every
-    accepted fault up to that fault weight decides the certificate.
+    It checks the faults of fault weight at most the number of post-selection detectors plus one,
+    which suffices by ``fault_propagation.md#sec-irreducible-faults`` and
+    ``fault_propagation.md#sec-fault-weight-bound``, since ``P`` has one row per post-selection
+    detector.
     """
     detectors = _primitive_fault_detectors(certificate)
     selected = set(certificate.post_selection_detectors)
@@ -141,16 +150,15 @@ def test_counterexample_lists_indices_in_increasing_order() -> None:
 def test_ghz_preparation_matches_brute_force_over_primitive_faults(
     num_qubits: int, css_weight: bool
 ) -> None:
-    """Fanning out a GHZ state certifies for three qubits but not for four.
-
-    X on a set of GHZ qubits is equivalent to X on the complement, so only a two-qubit X error on
-    four qubits has no equivalent error of lower Pauli weight.  Without post-selection,
-    ``max_weight`` does not change the result.
-    """
+    """A fanned-out GHZ state certifies for three qubits but not four, for any ``max_weight``."""
+    # Prepare a GHZ state by fanning out CX gates, each followed by two-qubit depolarizing noise.
     circuit = stim.Circuit("H 0")
     for target in range(1, num_qubits):
         circuit.append("CX", [0, target])
         circuit.append("DEPOLARIZE2", [0, target], 0.01)
+
+    # Certify the circuit with and without a limit on the fault weight.  Nothing is post-selected,
+    # so ``max_weight`` does not matter.
     max_weights = (1, None)
     results = [
         circuits.certify_bounded_fault_propagation(
@@ -158,9 +166,15 @@ def test_ghz_preparation_matches_brute_force_over_primitive_faults(
         )
         for max_weight in max_weights
     ]
+
+    # Find the residual weight of each primitive fault by brute force.  X on a set of GHZ qubits is
+    # equivalent to X on the complement, so only a two-qubit X error on four qubits has residual
+    # weight two.
     syndromes = _primitive_fault_syndromes(results[0], circuit)
     minima = [_true_minimum(results[0].state_stabilizers, ss, css_weight) for ss in syndromes]
     heavy = any(minimum > 1 for minimum in minima)
+
+    # Check that the certificates agree with each other and with brute force.
     assert [result.max_weight for result in results] == list(max_weights)
     assert all(result.certified == (not heavy) == (num_qubits == 3) for result in results)
     assert all(result.counterexample == results[0].counterexample for result in results)
@@ -272,32 +286,69 @@ def test_exclusive_errors_count_as_separate_primitive_faults() -> None:
     _assert_valid_counterexample(result, circuit)
 
 
-def test_tags_do_not_change_primitive_fault_signatures() -> None:
+def test_primitive_fault_signatures_follow_the_targets_of_error_mechanisms() -> None:
     """The flags and syndrome of an error mechanism come from its targets, not from its tag.
 
-    Stim escapes "]" and line feeds in tags, but writes other line breaks, such as a form feed, as
-    they are.
+    Flag bit ``j`` is for the ``j``-th selected detector, even one that measures a stabilizer, and
+    syndrome bit ``j`` for stabilizer ``j``, also past 64 bits.  Other targets add nothing.
     """
+
+    def get_signatures(
+        circuit: stim.Circuit, stabilizers: Sequence[stim.PauliString], selected: Sequence[int]
+    ) -> list[tuple[int, int]]:
+        """Get the signatures, and check them against those from Stim's target objects."""
+        qubits = range(len(stabilizers))
+        _, dem, flags, syndromes = fault_propagation._get_primitive_fault_signatures(
+            circuit, stabilizers, qubits, selected
+        )
+        expected = []
+        for instruction in dem:
+            if instruction.type == "error":
+                events = {
+                    target.val
+                    for target in instruction.targets_copy()
+                    if target.is_relative_detector_id()
+                }
+                flag = sum(1 << jj for jj, detector in enumerate(selected) if detector in events)
+                syndrome = sum(
+                    1 << (detector - circuit.num_detectors)
+                    for detector in events
+                    if detector >= circuit.num_detectors
+                )
+                expected.append((flag, syndrome))
+        assert list(zip(flags, syndromes, strict=True)) == expected
+        return sorted(expected)
+
+    # TEMPORARY until reading a DEM's targets through stim's Python API is as fast as parsing its
+    # text: see circuits/stim_workarounds.md#sec-dem-targets.
+    # Stim escapes "]" and line feeds in tags, but not other line breaks, such as a form feed.
+    # Detector 0 flags qubit 2, and detectors 1 and 2 measure the stabilizers Z0 and Z1.
     circuit = stim.Circuit("R 0 1 2")
     targets = [stim.target_x(0), stim.target_x(2)]
     circuit.append("CORRELATED_ERROR", targets, 0.1, tag="a]b) D1 (")
     circuit.append("X_ERROR", [1], 0.1, tag=" D0\x0cerror(0.1) D2 ")
     circuit += stim.Circuit("M 2\nDETECTOR rec[-1]")
     stabilizers = [stim.PauliString("Z_"), stim.PauliString("_Z")]
-    _, dem, flags, syndromes = fault_propagation._get_primitive_fault_signatures(
-        circuit, stabilizers, [0, 1], [0]
-    )
-    # Detector 0 flags qubit 2, and detectors 1 and 2 measure the stabilizers Z0 and Z1.
-    expected = [
-        (int(0 in events), sum(1 << (detector - 1) for detector in events if detector >= 1))
-        for events in (
-            {target.val for target in instruction.targets_copy()}
-            for instruction in dem
-            if instruction.type == "error"
-        )
+    assert get_signatures(circuit, stabilizers, [0]) == [(0, 0b10), (1, 0b01)]
+
+    # Qubits 0 to 64 hold |0>, with stabilizers Z0 to Z64.  Ancillas 65 to 76 give detectors 0 to
+    # 11, and ancilla 77 gives observable 0.  Detectors 12 to 76 measure the stabilizers.  The
+    # selected detectors 2, 10, 11, and 76 take flag bits 0 to 3, and detector 76 also measures Z64.
+    circuit = stim.Circuit()
+    circuit.append("R", range(78))
+    circuit += stim.Circuit("CORRELATED_ERROR(0.1) X0 X64 X76\nX_ERROR(0.1) 75 67 65 77")
+    circuit.append("M", range(65, 77))
+    for jj in range(-12, 0):
+        circuit.append("DETECTOR", [stim.target_rec(jj)])
+    circuit += stim.Circuit("M 77\nOBSERVABLE_INCLUDE(0) rec[-1]")
+    stabilizers = [stim.PauliString("_" * jj + "Z" + "_" * (64 - jj)) for jj in range(65)]
+    assert get_signatures(circuit, stabilizers, [2, 10, 11, 76]) == [
+        (0, 0),
+        (0, 0),
+        (0b1, 0),
+        (0b10, 0),
+        (0b1100, 1 + 2**64),
     ]
-    assert list(zip(flags, syndromes, strict=True)) == expected
-    assert sorted(expected) == [(0, 0b10), (1, 0b01)]
 
 
 def test_existing_detectors_do_not_enter_the_syndrome() -> None:
@@ -358,10 +409,7 @@ def test_circuit_without_error_mechanisms_certifies() -> None:
 
 
 def test_post_selection_can_accept_a_damaging_fault() -> None:
-    """Two primitive faults that each flip the detector do not fire it together.
-
-    Their fault is accepted and damages four outputs.
-    """
+    """Two primitive faults that each fire the detector pass together, and damage four outputs."""
     circuit = stim.Circuit("""
         I 0 1 2 3 4
         CORRELATED_ERROR(0.01) X0 X1 X4
@@ -499,11 +547,10 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
 
 
 def test_flagged_circuit_with_permuted_signed_outputs() -> None:
-    """Many flags, a signed Y stabilizer, and permuted outputs.
-
-    The counterexample's ``fault_indices`` index the error instructions of the DEM.
-    """
+    """With many flags, a signed Y stabilizer, and permuted outputs, only a damaging fault fails."""
     for damaging in (False, True):
+        # Build a circuit whose errors each flip two of the outputs 0 to 2 and a nonempty set of the
+        # flag qubits 5 to 8, plus the damaging fault in the damaging case.
         circuit = stim.Circuit()
         circuit.append("I", range(9))
         for flag in range(1, 16):
@@ -513,10 +560,14 @@ def test_flagged_circuit_with_permuted_signed_outputs() -> None:
                 circuit.append("CORRELATED_ERROR", targets, 0.001)
         if damaging:  # also flips the outputs on qubits 3 and 4, with the flag on qubit 5
             circuit.append("CORRELATED_ERROR", [stim.target_x(jj) for jj in (3, 4, 5)], 0.001)
+
+        # Rotate the outputs to give a signed Y stabilizer, and measure the flags into detectors.
         circuit += stim.Circuit("H 0 1 2\nS 0 2\nX 0")
         circuit.append("M", range(5, 9))
         for jj in range(4):
             circuit.append("DETECTOR", [stim.target_rec(jj - 4)])
+
+        # Certify the circuit, post-selecting on every flag.
         result = circuits.certify_bounded_fault_propagation(
             circuit, output_qubits=[2, 0, 4, 1, 3], post_select=range(4), max_weight=3
         )
@@ -524,6 +575,7 @@ def test_flagged_circuit_with_permuted_signed_outputs() -> None:
         assert any(ss.sign == -1 for ss in result.state_stabilizers)
         assert result.certified != damaging
         if damaging:
+            # The counterexample's fault_indices index the error instructions of the DEM.
             _assert_valid_counterexample(result, circuit)
 
 
@@ -547,17 +599,22 @@ def test_steane_preparation_meets_css_weight_but_not_physical_weight() -> None:
             circuit, output_qubits=range(7), post_select=[0], css_weight=css_weight
         )
 
+    # By default, the certificate of this CSS state preparation uses CSS weight, for which the
+    # preparation meets the bound.
     css = certify(None)
     _assert_matches_brute_force(css)
     assert css.certified and css.css_weight is True
     # The default outputs are qubits 0-6: the flag qubit 7 is measured.
     assert circuits.certify_bounded_fault_propagation(circuit, post_select=[0]) == css
+
+    # For physical weight, it violates the bound.
     physical = certify(False)
     _assert_matches_brute_force(physical)
     assert physical.css_weight is False
     _assert_valid_counterexample(physical, circuit)
     failure = physical.counterexample
     assert failure is not None
+
     # Every Pauli of Pauli weight at most one has a different syndrome, so every error with this
     # syndrome has Pauli weight above one.
     stabilizers = physical.state_stabilizers
@@ -566,6 +623,59 @@ def test_steane_preparation_meets_css_weight_but_not_physical_weight() -> None:
         candidate[qubit] = pauli
         syndrome = tuple(int(not candidate.commutes(ss)) for ss in stabilizers)
         assert syndrome != failure.output_syndrome
+
+
+def test_the_connected_cluster_method_finds_the_same_fault() -> None:
+    """The connected-cluster search finds the fault that the Brouwer-Zimmermann search finds."""
+    # Two primitive faults that each fire the detector pass only together, so the search must
+    # combine them.
+    circuit = stim.Circuit("""
+        I 0 1 2 3 4
+        CORRELATED_ERROR(0.01) X0 X1 X4
+        CORRELATED_ERROR(0.01) X2 X3 X4
+        M 4
+        DETECTOR rec[-1]
+    """)
+    brouwer_zimmermann, automatic, connected_cluster = (
+        circuits.certify_bounded_fault_propagation(
+            circuit, output_qubits=[0, 1, 2, 3], post_select=[0], css_weight=False, method=method
+        )
+        for method in ("brouwer_zimmermann", "auto", "connected_cluster")
+    )
+    assert automatic == brouwer_zimmermann
+    _assert_valid_counterexample(connected_cluster, circuit)
+    bz_counterexample = brouwer_zimmermann.counterexample
+    cc_counterexample = connected_cluster.counterexample
+    assert bz_counterexample is not None and cc_counterexample is not None
+    assert cc_counterexample.fault_indices == bz_counterexample.fault_indices == (0, 1)
+    assert cc_counterexample.residual_weight_lower_bound == cc_counterexample.fault_weight + 1
+
+    # The +1 eigenstate of Y is not CSS, so the connected-cluster search cannot weigh its errors by
+    # CSS weight, but the Brouwer-Zimmermann search, which "auto" takes, can.  This shows that
+    # ``method`` reaches the coset searches.
+    y_state = stim.Circuit("H 0\nS 0")
+    with pytest.raises(ValueError, match="only on CSS states"):
+        circuits.certify_bounded_fault_propagation(
+            y_state, css_weight=True, method="connected_cluster"
+        )
+    assert circuits.certify_bounded_fault_propagation(
+        y_state, css_weight=True, method="auto"
+    ).certified
+
+
+def test_the_method_is_checked_before_the_circuit_and_accepts_every_coset_method() -> None:
+    """Every coset method passes the method check, and other names fail it before the circuit.
+
+    The output qubit of this circuit is entangled with a measured qubit, so the analysis of the
+    circuit finds no definite state.
+    """
+    circuit = stim.Circuit("H 0\nCX 0 1\nM 1")
+    for method in typing.get_args(CosetMethod):
+        with pytest.raises(ValueError, match="definite pure"):
+            circuits.certify_bounded_fault_propagation(circuit, method=method)
+    # A distance method is not a coset method.
+    with pytest.raises(ValueError, match="coset"):
+        circuits.certify_bounded_fault_propagation(circuit, method=cast(Any, "brute_force"))
 
 
 def test_added_flags_match_explicit_flag_detectors() -> None:

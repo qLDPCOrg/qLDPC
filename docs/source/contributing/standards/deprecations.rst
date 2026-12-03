@@ -9,6 +9,7 @@ Making the same call silently behave differently, as when a default changes, is 
 
 * Add a shim only for a name that was public in a released version, at its released path: listed in a package ``__all__``, or used in released examples or docs.
   Names added since the last release may change without one.
+  A release is a final version, such as 0.4.1; development builds, such as 0.4.2.dev20261023, promise no compatibility, even when published.
 * Deprecation code lives in the private package ``qldpc/_deprecations/``, whose module docstrings explain its mechanics: register renamed and moved names in ``ALIASES``, deprecated functions that warn when called in ``SILENT_ALIASES``, and deprecated methods in ``install_deprecated_methods``.
   Code in that package may use other subpackages' underscore names, to reproduce old behavior.
 * Elsewhere, handle deprecated arguments, modes, and calling conventions, and future changes, in small blocks that call ``_deprecations`` helpers such as ``warn_deprecated``, ``warn_future_change``, and ``defunct``, and move any substantial logic into ``qldpc/_deprecations/``.
@@ -20,7 +21,7 @@ Making the same call silently behave differently, as when a default changes, is 
 * A future change takes three steps, at least one minor release apart:
 
   1. Give the keyword that selects the behavior (a new keyword, or the one whose default changes) a default of ``None`` that keeps the old behavior and warns; explicit values select the old or the new behavior without a warning.
-     Describe both behaviors in the docstring, and the change in a "Future changes" section of the :doc:`library map </library_map>`, which is added when needed and removed when empty.
+     Describe both behaviors in the docstring, and the change in a "Future changes" section of the `library map <../../library_map.rst>`__, which is added when needed and removed when empty.
   2. Make ``None`` select the new behavior without a warning, keep the old value working with a ``FutureWarning`` that it will be removed, update the docstring, and remove the library-map entry.
   3. Make the old value raise ``_deprecations.defunct(...)``, mark the block ``DEPRECATED``, and rename its tests ``test_deprecated_*``.
      If the new value is the only one left, also deprecate the keyword.

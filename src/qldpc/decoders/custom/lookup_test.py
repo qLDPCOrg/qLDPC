@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import collections
+import itertools
 
 import galois
 import numpy as np
@@ -24,7 +25,7 @@ from qldpc.decoders.custom.lookup import (
 
 
 def test_lookup(toy_problem: ToyProblem) -> None:
-    """Lookup decoding should be straightforward."""
+    """A lookup decoder recovers the toy error from its syndrome, given a matrix or a DEM."""
     matrix, error, syndrome = toy_problem
 
     decoder = _get_decoder_lookup(matrix, max_weight=2)
@@ -119,9 +120,29 @@ def test_quantum_lookup_decoding(surface_code_problem: SurfaceCodeProblem) -> No
     assert np.array_equal(syndrome, code.matrix @ math.symplectic_conjugate(decoded_error[:-1]))
     assert decoder.decode(np.ones_like(syndrome))[-1] == 1
 
-    # passing penalty_func=None returns the last-recorded (lowest-weight) consistent candidate
-    decoded_error = decoder.decode(syndrome, penalty_func=None).view(code.field)
-    assert np.array_equal(syndrome, code.matrix @ math.symplectic_conjugate(decoded_error[:-1]))
+
+def test_weighted_lookup_without_penalty() -> None:
+    """Without a penalty function, weighted lookup decoders return a lightest candidate error.
+
+    With symplectic=True, Y0 Y1 (weight 2) is lighter than X0 X1 X2 (weight 3), although it has more
+    nonzero entries.  These are the only candidates for the syndrome of Y0 Y1, since Z0 Z1 X2 is the
+    only nontrivial error that the checks below do not detect.
+    """
+    field = galois.GF(2)
+    checks = field([math.symplectic_conjugate(field([0, 0, 1, 1, 1, 0]))]).null_space()
+    y0_y1, x0_x1_x2 = field([1, 1, 0, 1, 1, 0]), field([1, 1, 1, 0, 0, 0])
+    syndrome = (checks @ math.symplectic_conjugate(y0_y1)).view(np.ndarray)
+
+    decoder = decoders.custom.WeightedErrorLookupDecoder(checks, max_weight=3, symplectic=True)
+    assert np.array_equal(decoder.decode(syndrome), y0_y1)
+    assert np.array_equal(decoder.decode(syndrome, np.count_nonzero), x0_x1_x2)
+    assert np.array_equal(decoder.decode_errors_batch(syndrome[None], np.count_nonzero), [x0_x1_x2])
+
+    # an observable that Y0 Y1 flips and X0 X1 X2 does not
+    observable_decoder = decoders.custom.WeightedObservableLookupDecoder(
+        checks, max_weight=3, observable_flip_matrix=field([[1, 0, 0, 0, 0, 0]]), symplectic=True
+    )
+    assert np.array_equal(observable_decoder.decode_observables(syndrome), [1])
 
 
 @pytest.mark.parametrize("field", [galois.GF(2), galois.GF(3)])
@@ -180,6 +201,20 @@ def test_lookup_batch_validation() -> None:
     )
     with pytest.raises(ValueError, match=r"only available over GF\(2\)"):
         nonbinary.decode_shots_bit_packed(np.array([[1]], dtype=np.uint8))
+
+
+def test_lookup_syndrome_validation() -> None:
+    """Lookup decoders reject a syndrome that does not have one entry per detector."""
+    matrix = np.eye(2, dtype=int)
+    lookup_decoders: list[decoders.ErrorDecoder] = [
+        decoders.custom.ErrorLookupDecoder(matrix, max_weight=1),
+        decoders.custom.WeightedErrorLookupDecoder(matrix, max_weight=1),
+    ]
+    for decoder in lookup_decoders:
+        # without validation, an ErrorLookupDecoder would look up each syndrome as [1, 0]
+        for syndrome in [[1], [[1, 0]]]:
+            with pytest.raises(ValueError, match="Expected a syndrome of shape"):
+                decoder.decode_errors(np.array(syndrome, dtype=int))
 
 
 def test_lookup_post_selection_violation() -> None:
@@ -293,15 +328,14 @@ def test_observable_lookup_decoding() -> None:
     )
     assert np.array_equal(observable_decoder.decode_observables(syndrome), [1])
 
-    # The above example is "trivial" in the sense that simplifying the DEM is sufficient to predict
-    # the correct observable flips....
+    # here, simplifying the DEM suffices to predict the observable flip
     dem_arrays = decoders.DetectorErrorModelArrays(dem, simplify=True)
     pcm, obs_matrix, error_probs = dem_arrays.get_arrays()
     decoder = decoders.custom.ErrorLookupDecoder(pcm, max_weight=1, error_channel=error_probs)
     assert np.array_equal(obs_matrix @ decoder.decode(syndrome), [1])
 
-    # However, sometimes simplifying is not enough.  Consider the following DEM, in which each error
-    # has a unique (detector, observable) pattern, so simplifying changes nothing:
+    # simplifying is not always enough: in this DEM, each error has a unique (detector, observable)
+    # pattern, so simplifying changes nothing
     dem = stim.DetectorErrorModel("""
         error(0.04) D0 D1  # E0: syndrome (1, 1), obs_flip=0
         error(0.25) D0     # E1: syndrome (1, 0), obs_flip=0
@@ -325,7 +359,6 @@ def test_observable_lookup_decoding() -> None:
     weighted_observable = decoders.custom.WeightedObservableLookupDecoder(dem, max_weight=2)
     # the min-weight error E0 has obs_flip=0
     assert np.array_equal(weighted_observable.decode_observables(syndrome), [0])
-    assert np.array_equal(weighted_observable.decode_observables(np.array([0, 1], dtype=int)), [0])
     # a table hit carries the dtype that a table miss falls back to
     predicted_flip = weighted_observable.decode_observables(syndrome)
     assert predicted_flip.dtype == weighted_observable.default_correction.dtype
@@ -341,7 +374,8 @@ def test_observable_lookup_decoding() -> None:
     decoder = decoders.custom.ErrorLookupDecoder(dem, max_weight=2, post_select=[0])
     assert np.array_equal(obs_matrix @ decoder.decode(np.array([0, 1], dtype=int)), [1])  # E4
     weighted = decoders.custom.WeightedErrorLookupDecoder(dem, max_weight=2, post_select=[0])
-    assert np.array_equal(obs_matrix @ weighted.decode(np.array([0, 1], dtype=int)), [0])  # E2: D1
+    error = weighted.decode(np.array([0, 1], dtype=int))  # E2 or E4, which are equally light
+    assert np.count_nonzero(error) == 1 and np.array_equal(pcm @ error % 2, [0, 1])
 
     # grouping errors by observable flip requires a way to weigh errors against each other
     with pytest.raises(ValueError, match="DetectorErrorModel or error_channel"):
@@ -384,6 +418,123 @@ def test_lookup_decoder_types() -> None:
     ]:
         assert issubclass(weighted_class, custom.WeightedLookupDecoder)
     assert issubclass(custom.WeightedLookupDecoder, custom.LookupDecoder)
+
+
+@pytest.mark.parametrize("field", [galois.GF(2), galois.GF(3)])
+def test_syndrome_to_prediction(field: type[galois.FieldArray]) -> None:
+    """An error lookup table maps the syndrome of each enumerated error to its decoded error."""
+    matrix = field([[1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 1, 1]])
+    decoder = decoders.custom.ErrorLookupDecoder(matrix, max_weight=1, add_erasure_bit=True)
+    table = decoder.syndrome_to_prediction
+
+    # the table holds the syndromes of all errors of weight <= 1, and no others
+    errors = [np.zeros(4, dtype=int)] + [
+        value * np.eye(4, dtype=int)[index] for index in range(4) for value in range(1, field.order)
+    ]
+    syndromes = {tuple((matrix @ field(error)).tolist()) for error in errors}
+    assert set(table) == syndromes and len(table) == len(syndromes)
+
+    # each value is the decoded error, with a trivial erasure bit
+    for syndrome, error in table.items():
+        assert np.array_equal(error, decoder.decode(np.array(syndrome, dtype=int)))
+        assert tuple((matrix @ field(error[:-1])).tolist()) == syndrome
+        assert error[-1] == 0 and not error.flags.writeable
+
+    # keys equal to a stored syndrome are present, and other keys are absent, even those that would
+    # pack to the bytes of a stored syndrome
+    for key in [(1, 0, 0), (np.int64(1), 0, 0), (1.0, 0, 0)]:
+        assert key in table
+    absent_keys: list[object] = [
+        (0, 1, 0),
+        (1, 0),
+        (1, 0, 0, 0),
+        (field.order, 0, 0),
+        [1, 0, 0],
+        (0.5, 0, 0),
+        ("1", 0, 0),
+        (np.ones(2), 0, 0),
+    ]
+    for absent_key in absent_keys:
+        assert absent_key not in table
+    with pytest.raises(TypeError):
+        table[0, 0, 0] = np.zeros(5, dtype=int)  # type: ignore[index]
+
+
+def test_observable_syndrome_to_prediction() -> None:
+    """An observable lookup table omits the syndromes that a confidence_ratio leaves ambiguous."""
+    # the two weight-1 errors are equally likely and share a syndrome, but not an observable flip
+    decoder = decoders.custom.ObservableLookupDecoder(
+        np.array([[1, 1]], dtype=int),
+        max_weight=1,
+        observable_flip_matrix=np.array([[1, 0]], dtype=int),
+        error_channel=[0.1, 0.1],
+        confidence_ratio=2,
+    )
+    table = decoder.syndrome_to_prediction
+    assert list(table) == [(0,)]
+    assert np.array_equal(table[0,], [0, 0])  # no observable flip, and a trivial erasure bit
+    assert np.array_equal(decoder.decode_observables(np.array([1], dtype=int)), [0, 1])
+
+
+def test_syndrome_to_candidates() -> None:
+    """A weighted lookup table maps each syndrome to every enumerated error with that syndrome."""
+    matrix = np.array([[1, 1, 0], [0, 1, 1]], dtype=int)
+    errors = [np.array(error) for error in itertools.product([0, 1], repeat=3) if sum(error) <= 2]
+    decoder = decoders.custom.WeightedErrorLookupDecoder(matrix, max_weight=2, add_erasure_bit=True)
+    table = decoder.syndrome_to_candidates
+    assert set(table) == {tuple(matrix @ error % 2) for error in errors}
+
+    # each syndrome has all of its errors, in order of decreasing weight, with their outputs
+    for syndrome, candidates in table.items():
+        assert isinstance(candidates, tuple)
+        assert sorted(tuple(error) for error, _ in candidates) == sorted(
+            tuple(error) for error in errors if tuple(matrix @ error % 2) == syndrome
+        )
+        weights = [np.count_nonzero(error) for error, _ in candidates]
+        assert weights == sorted(weights, reverse=True)
+        for error, output in candidates:
+            assert np.array_equal(output, [*error, 0])
+            assert not error.flags.writeable and not output.flags.writeable
+
+    # the table is read-only, and looking up an absent key raises a KeyError without adding the key
+    with pytest.raises(TypeError):
+        table[0, 0] = ()  # type: ignore[index]
+    with pytest.raises(KeyError):
+        table[1, 1, 1]
+    assert len(decoder) == len(table) == 4
+
+    # an observable table's outputs are the observable flips of its errors
+    observable_decoder = decoders.custom.WeightedObservableLookupDecoder(
+        matrix, max_weight=2, observable_flip_matrix=np.array([[1, 0, 0]], dtype=int)
+    )
+    for candidates in observable_decoder.syndrome_to_candidates.values():
+        for error, output in candidates:
+            assert np.array_equal(output, [error[0]])
+
+
+def test_lookup_tables_with_post_selection() -> None:
+    """Under post-selection, lookup tables omit post-selected bits from their syndromes."""
+    matrix = np.array([[1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 1, 1]], dtype=int)
+    decoder = decoders.custom.ErrorLookupDecoder(matrix, max_weight=1, post_select=[2])
+    weighted_decoder = decoders.custom.WeightedErrorLookupDecoder(
+        matrix, max_weight=1, post_select=[2]
+    )
+    assert decoder.syndrome_mask is not None
+
+    # the errors of weight <= 1 whose syndromes are trivial on detector 2 have syndromes 000, 100,
+    # and 110, and each table maps their retained bits, in row order, to those errors
+    syndromes = {(0, 0), (1, 0), (1, 1)}
+    assert set(decoder.syndrome_to_prediction) == syndromes
+    assert set(weighted_decoder.syndrome_to_candidates) == syndromes
+    syndromes_and_errors = list(decoder.syndrome_to_prediction.items()) + [
+        (syndrome, error)
+        for syndrome, candidates in weighted_decoder.syndrome_to_candidates.items()
+        for error, _ in candidates
+    ]
+    for syndrome, error in syndromes_and_errors:
+        full_syndrome = np.zeros(decoder.num_detectors, dtype=int)
+        full_syndrome[decoder.syndrome_mask] = syndrome
+        assert np.array_equal(matrix @ error % 2, full_syndrome)
 
 
 def test_deprecated_direct_construction() -> None:
@@ -614,11 +765,13 @@ def test_observable_flip_matrix_arithmetic() -> None:
     """An observable flip matrix is read over the field of the parity check matrix.
 
     A plain integer matrix names the same operators as the galois.FieldArray holding them, and so
-    predicts the same flips.  galois stores a small field in a narrow dtype, whose wrap-around at
-    256 does not commute with reducing modulo an odd order, so the product needs a wider one.  And
-    an extension field is not the integers modulo its order -- over GF(4), 2 * 2 is 3 rather than 0
-    -- so the product there has to be taken with field arithmetic, which reports flips that an
-    integer product does not.
+    predicts the same flips.  Two cases need care:
+
+    - galois stores a small field in a narrow dtype, whose wrap-around at 256 does not commute with
+      reducing modulo an odd order, so the product needs a wider one.
+    - An extension field is not the integers modulo its order (over GF(4), 2 * 2 is 3 rather than
+      0), so the product there has to be taken with field arithmetic, which reports flips that an
+      integer product does not.
     """
     # A syndrome of (16, 0) over GF(17) is induced by the single error [16, 0, 0], so the flip that
     # the observable [16, 0, 0] takes from it is 16 * 16 = 1.  Every entry is in the field, and the

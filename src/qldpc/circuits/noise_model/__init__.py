@@ -4,13 +4,15 @@
 
 The main components of this package are:
 
-- PauliChannel: A sparse Pauli channel on one or more qubits.
-- NoiseRule: Defines how to add noise to individual operations.
-- NoiseModel: Defines how to add noise to circuits.
-- Built-in noise models: DepolarizingNoiseModel and the superconducting-inspired SI1000NoiseModel.
-- Scheduler: Places the operations of circuits in moments, which set idle noise.
-- Schedule: The moments of the operations of a circuit.
-- Built-in schedulers: TickScheduler, ASAPScheduler, ALAPScheduler, and MinIdleScheduler.
+- ``PauliChannel``: A sparse Pauli channel on one or more qubits.
+- ``NoiseRule``: Defines how to add noise to individual operations.
+- ``NoiseModel``: Defines how to add noise to circuits.
+- Built-in noise models: ``DepolarizingNoiseModel`` and the superconducting-inspired
+  ``SI1000NoiseModel``.
+- ``Scheduler``: Places the operations of circuits in moments, which set idle noise.
+- ``Schedule``: The moments of the operations of a circuit.
+- Built-in schedulers: ``TickScheduler``, ``ASAPScheduler``, ``ALAPScheduler``, and
+  ``MinIdleScheduler``.
 
 Examples of basic usage with a predefined noise model::
 
@@ -40,8 +42,8 @@ Examples of basic usage with a predefined noise model::
 
 
 ``clifford_nq_error`` sets the noise of unitary Clifford gates by their number of qubits.  Each
-Pauli product of an SPP or SPP_DAG gate counts as a gate on its qubits.  :class:`NoiseModel` lists
-the forms that this noise can take::
+Pauli product of an SPP or SPP_DAG gate counts as a gate on its qubits.  ``NoiseModel`` lists the
+forms that this noise can take::
 
     from qldpc.circuits.noise_model import NoiseModel, PauliChannel
 
@@ -53,6 +55,11 @@ the forms that this noise can take::
             4: {"XXXX": 1e-4, "ZZZZ": 2e-4},         # a sparse four-qubit channel
         }
     )
+
+Stim needs ``approximate_disjoint_errors=True`` to turn some Pauli channels into a detector error
+model, such as the ``E`` / ``ELSE_CORRELATED_ERROR`` chains that encode channels on three or more
+qubits (see ``PauliChannel.to_circuit``).  qLDPC passes this option where it makes detector error
+models, and callers who make their own may need to pass it too.
 
 A rule can target one Pauli product of an MPP, SPP, or SPP_DAG gate.  Its key names the product,
 as in ``"MXYZ"`` for ``MPP X*Y*Z`` and ``"SXY_DAG"`` for ``SPP_DAG X*Y``::
@@ -66,11 +73,6 @@ as in ``"MXYZ"`` for ``MPP X*Y*Z`` and ``"SXY_DAG"`` for ``SPP_DAG X*Y``::
             "SXYZ": NoiseRule(after=PauliChannel.depolarizing(3, 1e-2)),  # for SPP X*Y*Z
         },
     )
-
-Stim needs ``approximate_disjoint_errors=True`` to turn some Pauli channels into a detector error
-model, such as the ``E`` / ``ELSE_CORRELATED_ERROR`` chains that encode channels on three or more
-qubits.  qLDPC passes this option where it makes detector error models, and callers who make their
-own may need to pass it too.
 
 ``rule_func`` sets noise that depends on the qubits of each gate.  It takes precedence over all
 other rules, and returns None to fall back on them::
@@ -93,20 +95,18 @@ other rules, and returns None to fall back on them::
     circuit = stim.Circuit("H 7 \\n CX 0 1 2 7")
     noisy_circuit = noise_model.noisy_circuit(circuit)
 
-.. rubric:: Idle noise
-
-The idle errors of a noise model depend on how long qubits idle.  Its ``scheduler`` places the
-operations of a circuit in moments to find this.  The default ``ASAPScheduler()`` places gates as
-early as possible, and then resets as late as the other gates allow.  See :class:`NoiseModel` for
-idle runs, :class:`Schedule` for moments, and the :doc:`noise-model notebook
-</examples/noise_models>` for examples.
+Idle noise.  The idle errors of a noise model depend on how long qubits idle.  Its ``scheduler``
+places the operations of a circuit in moments to find this.  The default ``ASAPScheduler()`` places
+gates as early as possible, and then resets as late as the other gates allow.  See ``NoiseModel``
+for idle runs, ``Schedule`` for moments, and the noise-model notebook,
+https://qldpc.readthedocs.io/examples/noise_models.html, for examples.
 
 TICKs can set the timing of circuits in two ways.  With ``scheduler=TickScheduler()``, the TICKs of
 each circuit set its moments.  With ``scheduler=schedule``, for a schedule of a circuit with TICKs,
 a noise model takes the moments of each circuit from that schedule.  A circuit that noise is added
 to may then order operations differently from the scheduled circuit, for example to measure qubits
 earlier.  It must have the same REPEAT blocks, with the same repeat counts.  In each part of the
-circuit (see :class:`Schedule`), it must have the same operations on each qubit, in the same order,
+circuit (see ``Schedule``), it must have the same operations on each qubit, in the same order,
 apart from their measurement-record targets.  The noisy circuit keeps the order of its input::
 
     from qldpc.circuits.noise_model import NoiseModel, TickScheduler
@@ -128,21 +128,12 @@ For a channel with several Paulis, the axis may change from one idle run to the 
 a compiler changes the frame of a qubit.  The channel then sets the mean squared components of the
 axis.  The model treats idle runs as independent, and all moments as equally long.
 
-.. rubric:: Attribution and license
-
-This package was originally taken and modified from::
-
-    https://github.com/tqec/tqec/blob/main/src/tqec/utils/noise_model.py
-
-which itself was taken from::
-
-    https://zenodo.org/records/7487893
-
-and licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/legalcode).
-
-The original code was written for the paper at "Inplace Access to the Surface Code Y Basis", at::
-
-    https://quantum-journal.org/papers/q-2024-04-08-1310.
+Attribution and license.  This package was originally taken and modified from
+https://github.com/tqec/tqec/blob/main/src/tqec/utils/noise_model.py, which itself was taken from
+https://zenodo.org/records/7487893 and licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/legalcode).  The original code was written for the
+paper of Craig Gidney, "Inplace Access to the Surface Code Y Basis", Quantum 8, 1310 (2024),
+https://quantum-journal.org/papers/q-2024-04-08-1310.
 
 Portions copyright the original authors, licensed under CC BY 4.0 — see above.
 """

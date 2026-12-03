@@ -3,9 +3,7 @@ qLDPC documentation
 
 ``qLDPC`` is a Python toolkit for constructing and analyzing finite-size `quantum low-density parity-check codes <https://errorcorrectionzoo.org/c/qldpc>`_, as well as `stabilizer <https://errorcorrectionzoo.org/c/stabilizer>`_ and `subsystem <https://errorcorrectionzoo.org/c/oecc>`_ codes more broadly.
 It provides shared implementations and scientific conventions that researchers and their AI assistants can inspect, combine, and extend.
-The `project goals <https://github.com/qLDPCOrg/qLDPC/blob/main/README.md#-goals>`_ guide its support for exploration, scientific clarity, checking and reproduction, and learning.
-
-Use the :doc:`library map <library_map>` to understand qLDPC's data model and package structure, the :doc:`examples <examples/index>` to learn concepts and adapt complete workflows, and the :doc:`API reference <autoapi/index>` for exact signatures and construction-specific literature.
+The `project goals <../../README.md#sec-goals>`__ guide its support for exploration, scientific clarity, checking and reproduction, and learning.
 
 Installation
 ------------
@@ -16,7 +14,8 @@ Installation
 
    python -m pip install qldpc
 
-See the :doc:`installation guide <installation>` for optional decoders, GAP integration, GPU distance estimation, and troubleshooting.
+The standard installation includes the ``ldpc`` and ``pymatching`` decoders.
+See the `installation guide <installation.rst>`__ for optional decoders, GAP integration, matrix automorphisms, and GPU distance estimation with ``sqetch``.
 
 Quickstart
 ----------
@@ -27,24 +26,26 @@ Quickstart
 
    from qldpc import codes
 
-   # build the bivariate bicycle "gross code" with parameters [[144, 12, 12]]
+   # the [[144, 12, 12]] bivariate bicycle "gross code", which codes.GrossCode() also builds
    code = codes.BBCode({x: 12, y: 6}, x**3 + y + y**2, y**3 + x + x**2)
 
    print(code)                              # a human-readable summary of the code
    print("physical qubits:", len(code))     # number of physical qubits, n
    print("logical qubits:", code.dimension) # number of logical qubits, k
 
-The gross code is also available as the named construction, ``codes.GrossCode()``.
-
 Where to go next
 ----------------
 
-* :doc:`Installation <installation>` explains the standard setup and optional tools for specific tasks.
-* :doc:`Library map <library_map>` explains how qLDPC represents codes, what each package does, common tasks, and current limitations.
-* :doc:`Decoders <decoders/index>` explains how to choose a decoder, use it in decoding workflows, or use a decoder of your own.
-* :doc:`Examples <examples/index>` walk from code construction through code-capacity and circuit-level simulations to exact fault-tolerance certificates.
-* :doc:`API reference <autoapi/index>` documents every public class and function.
-* :doc:`Contributing <contributing/index>` explains the development workflow and the standards that a change must satisfy.
+* `Library map <library_map.rst>`__ shows what each package does and how the packages connect.
+* To keep each exact search on one thread when many run at once, see ``help(qldpc)`` (the reference of `qldpc`); to choose a method when a search is slow, see `qldpc.codes.distance.DistanceMethod`.
+* `Decoders <decoders/index.rst>`__ explains how to choose and use a decoder, or use one of your own.
+* `Examples <examples/index.rst>`__ walk from code construction through code-capacity and circuit-level simulations to exact fault-tolerance certificates.
+* The `qldpc` API reference documents every public class and function.
+* `Contributing <contributing/index.rst>`__ explains how to make a change and the standards that it must satisfy.
+* `Reviewing changes <contributing/reviewing.rst>`__ describes the maintainer workflow for reviewing changes.
+* `Decisions and recommendations <contributing/decisions.rst>`__ describes the maintainer workflow for recommending and making decisions.
+
+.. github display off
 
 .. toctree::
    :maxdepth: 2
@@ -65,6 +66,14 @@ Where to go next
 .. toctree::
    :maxdepth: 2
    :hidden:
+   :caption: Maintainer workflow
+
+   contributing/reviewing
+   contributing/decisions
+
+.. toctree::
+   :maxdepth: 2
+   :hidden:
    :caption: Examples
 
    examples/index
@@ -75,3 +84,5 @@ Where to go next
    :caption: API Reference
 
    autoapi/index
+
+.. github display on

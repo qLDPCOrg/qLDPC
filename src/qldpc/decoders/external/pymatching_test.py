@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import inspect
 import pickle
 import sys
 import threading
@@ -21,6 +22,7 @@ import stim
 
 from qldpc import decoders
 from qldpc.conftest import fail_import
+from qldpc.decoders.conftest import get_type_checking_class_docstrings
 from qldpc.decoders.external import pymatching
 from qldpc.decoders.external.pymatching import (
     _get_decoder_mwpm,
@@ -43,6 +45,8 @@ def test_mwpm_error_builders() -> None:
         assert np.array_equal(matrix @ decoded % 2, syndrome)
 
     assert _get_decoder_mwpm(matrix).decode(syndrome).shape == (3,)
+    with pytest.raises(ValueError, match="binary"):
+        _get_decoder_mwpm(galois.GF(3)(matrix))
     with pytest.raises(ValueError, match="cannot infer errors"):
         _get_decoder_mwpm(matrix, enable_correlations=True)
     # the erasure-bit guard of every builder accepts add_erasure_bit, and rejects a True value
@@ -54,11 +58,15 @@ def test_mwpm_error_builders() -> None:
 
 def test_mwpm_observable_builders() -> None:
     """Ordinary and correlated matching predict DEM observable flips."""
+    # ordinary matching predicts the observable flips of a syndrome
     dem = stim.DetectorErrorModel("error(0.1) D0 L0\nerror(0.2) D1 L1")
     syndromes = np.array([[1, 0], [0, 1]], dtype=int)
     observable_decoder = _get_observable_decoder_mwpm(dem)
     assert np.array_equal(observable_decoder.decode_observables(syndromes[0]), syndromes[0])
     assert isinstance(observable_decoder, decoders.BatchDetailedObservableDecoder)
+
+    # detailed predictions report the weights of the matchings, and an empty batch gives no
+    # predictions
     detailed = observable_decoder.decode_observables_detailed_batch(syndromes)
     assert [result.observable_flips.tolist() for result in detailed] == [[1, 0], [0, 1]]
     weights = [result.diagnostics["pymatching.objective_weight"] for result in detailed]
@@ -66,9 +74,12 @@ def test_mwpm_observable_builders() -> None:
     single = observable_decoder.decode_observables_detailed(syndromes[1])
     assert single.diagnostics["pymatching.objective_weight"] == pytest.approx(np.log(4))
     assert observable_decoder.decode_observables_detailed_batch(syndromes[:0]) == ()
+
+    # the batch method predicts the observable flips of each syndrome
     batch_decoder = cast(decoders.BatchObservableDecoder, observable_decoder)
     assert np.array_equal(batch_decoder.decode_observables_batch(syndromes), syndromes)
 
+    # correlated matching predicts observable flips, without diagnostics
     correlated_dem = stim.DetectorErrorModel("""
         error(0.02) D0 D1 ^ D2 D3
         error(0.3) D2 L0
@@ -164,10 +175,12 @@ def test_matching_backend_option_validation() -> None:
 
 def test_matching_protocol_adapter() -> None:
     """The error-mode matching is a PyMatching decoder with qLDPC batch methods."""
+    # the module loads the adapter class by name, and raises an error for any other name
     assert pymatching.__getattr__("Matching") is pymatching.Matching
     with pytest.raises(AttributeError, match="has no attribute"):
         pymatching.__getattr__("NotAMatchingDecoder")
 
+    # the decoder of a matrix is a PyMatching decoder with qLDPC's batch methods
     matrix = np.array([[1, 1, 0], [0, 1, 1]], dtype=int)
     syndromes = np.array([[1, 0], [1, 1]], dtype=int)
     decoder = _get_decoder_mwpm(matrix)
@@ -175,6 +188,8 @@ def test_matching_protocol_adapter() -> None:
     assert isinstance(decoder, pymatching_package.Matching)
     assert isinstance(decoder, decoders.BatchErrorDecoder)
     assert np.array_equal(decoder.decode_errors_batch(syndromes), decoder.decode_batch(syndromes))
+
+    # detailed decodings match plain ones, and report the weights of the matchings
     assert isinstance(decoder, decoders.BatchDetailedErrorDecoder)
     detailed = decoder.decode_errors_detailed_batch(syndromes)
     assert np.array_equal([result.error for result in detailed], decoder.decode_batch(syndromes))
@@ -182,7 +197,17 @@ def test_matching_protocol_adapter() -> None:
     single = decoder.decode_errors_detailed(syndromes[0])
     assert np.array_equal(single.error, decoder.decode(syndromes[0]))
     assert decoder.decode_errors_detailed_batch(syndromes[:0]) == ()
-    assert pickle.loads(pickle.dumps(pymatching.Matching)) is pymatching.Matching  # noqa: S301
+
+    # the adapter class pickles by reference
+    pickled = pickle.dumps(pymatching.Matching)
+    assert pickle.loads(pickled) is pymatching.Matching  # noqa: S301 - trusted in-memory round trip
+
+
+def test_matching_protocol_adapter_declaration() -> None:
+    """AutoAPI documents the adapter class from its declaration, with its runtime docstring."""
+    assert get_type_checking_class_docstrings(pymatching) == {
+        "Matching": inspect.getdoc(pymatching.Matching)
+    }
 
 
 def test_pymatching_protocol_adapter_is_created_once(monkeypatch: pytest.MonkeyPatch) -> None:

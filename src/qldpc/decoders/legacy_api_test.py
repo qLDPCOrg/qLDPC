@@ -147,7 +147,8 @@ def test_tagged_root_names_are_importable() -> None:
     namespace: dict[str, object] = {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
-        exec(f"from qldpc.decoders import {', '.join(names)}", namespace)  # noqa: S102
+        statement = f"from qldpc.decoders import {', '.join(names)}"
+        exec(statement, namespace)  # noqa: S102 - trusted import statement
     assert set(names) <= namespace.keys()
 
 
@@ -155,7 +156,7 @@ def test_root_star_import() -> None:
     """A star import of the package root resolves every name in its __all__, without warning."""
     namespace: dict[str, object] = {}
     # a star import is only valid at module level, so execute it in a fresh namespace
-    exec("from qldpc.decoders import *", namespace)  # noqa: S102
+    exec("from qldpc.decoders import *", namespace)  # noqa: S102 - trusted import statement
     assert set(qldpc.decoders.__all__) <= namespace.keys()
 
 
@@ -186,6 +187,7 @@ def test_historical_root_class_has_qualified_import(name: str, qualified_name: s
 
 def test_tagged_root_function_signatures() -> None:
     """Keep the legacy calling forms, even if a shim supplies their implementation."""
+    # get_decoder and decode keep their parameters
     root = qldpc.decoders
     # type checkers reject deprecated names, so retrieve them dynamically
     get_decoder, decode = (getattr(root, name) for name in ["get_decoder", "decode"])
@@ -198,6 +200,8 @@ def test_tagged_root_function_signatures() -> None:
     assert inspect.signature(get_decoder).parameters["decoder_args"].kind is (
         inspect.Parameter.VAR_KEYWORD
     )
+
+    # each builder takes a matrix or detector error model, and keyword arguments for the decoder
     for name in [
         "get_decoder_BP_OSD",
         "get_decoder_BP_LSD",
@@ -213,14 +217,18 @@ def test_tagged_root_function_signatures() -> None:
         signature = inspect.signature(builder)
         assert "pcm_or_dem" in signature.parameters
         assert signature.parameters["decoder_args"].kind is inspect.Parameter.VAR_KEYWORD
+
+    # each uppercase alias names the same builder as its lowercase counterpart
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
-        # each uppercase alias names the same builder as its lowercase counterpart
         for suffix in ["BF", "BP_LSD", "BP_OSD", "GUF", "ILP", "MWPM", "RBP"]:
             alias = getattr(root, f"get_decoder_{suffix}")
             assert alias is getattr(root, f"get_decoder_{suffix.lower()}")
+
     # the last alias, get_decoder_RBP, accepts error priors
     assert "error_priors" in inspect.signature(alias).parameters
+
+    # resolve_decoder and resolve_observable_decoder warn, and keep their parameters
     for name, first_parameter in [
         ("resolve_decoder", "pcm_or_dem"),
         ("resolve_observable_decoder", "dem"),

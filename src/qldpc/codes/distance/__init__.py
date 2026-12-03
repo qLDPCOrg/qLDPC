@@ -1,43 +1,40 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Exact binary distance calculations, logical-operator counts, and distance method selectors.
+"""Exact distances of binary codes, counts of their logical operators, and coset-leader searches.
 
-The inner loops of the exact searches are compiled by numba the first time that they are used, and
-the compiled code is cached on disk.  The cache is a directory named ``qldpc-<hash>``, where the
-hash is of the Python source files of qLDPC.  It is inside the directory of the
-``NUMBA_CACHE_DIR`` environment variable if that is set, and otherwise inside the ``qldpc/numba``
-directory of the user's cache directory.  A change to those source files selects a new directory, so
-outdated code is never loaded, and each import of qLDPC deletes the directories of earlier versions
-of its own source files that no import has used for more than 7 days.  If the directory cannot be
-used, qLDPC warns, and compiles again in every process.  Set ``NUMBA_CACHE_DIR`` to a writable
-directory, such as one that many jobs share, to avoid this.
+The functions and classes of this package take plain binary arrays rather than code objects.  Most
+users instead call the ``get_distance`` method of a code in ``qldpc.codes``, which calls these
+functions for binary codes.
 
-:func:`~qldpc.codes.distance.compile_search_setup` also compiles the code that sets those loops up,
-in the current process only, for programs that count the logical operators of very many similar
-codes.
+Matrices are binary: NumPy arrays, nested lists, ``galois`` arrays over GF(2), or SciPy sparse
+matrices.  A single vector is treated as one row.  A Pauli string on ``n`` qubits is a row
+``[P_x|P_z]`` of ``2 n`` entries, the supports of its X and Z parts.  The ``method`` argument takes
+a ``DistanceMethod`` for distance searches, a ``CosetMethod`` for the coset-leader search, and a
+``LogicalCountMethod`` for counts.  Each type lists only the methods that its problem supports, and
+its ``"auto"`` value chooses among them.
 
-Exact distance searches and logical-operator counts choose between routes, such as exhaustive
-enumeration and searches of overlapping information sets, by cost models with thresholds.  These
-thresholds affect how long a search takes, but not its exact result, and the defaults suit typical
-searches.  Experienced users of very costly searches can change them within a ``with`` block, by
-``use_tuning`` of ``qldpc.codes.distance._tuning``.  The docstrings of that module describe each
-threshold and what a tuning can and cannot change.  The API reference omits that private module, so
-read them with ``help(qldpc.codes.distance._tuning)`` or in the source.  Its names, fields, and
-defaults can change in any release, without a deprecation period or any other warning, so code that
-uses it should pin the exact version of qLDPC that it was written for.
+Distance searches other than brute force, and the batch queries of ``CosetLeaderSearch``, run their
+costly parts on several threads.  qLDPC caches the compiled code of its searches on disk.  For
+both, see ``help(qldpc)``.  Programs that count the logical operators of very many similar codes
+can call ``compile_search_setup`` first, so that each count runs faster.
 
-Contributors can find a map of the modules in the README.md of this directory.
+Contributors: see https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/codes/distance/README.md,
+which maps the package's modules.
 """
 
 from typing import TYPE_CHECKING
 
 from qldpc import _deprecations
 
-from .core import (
-    DistanceBackend,
+from .coset_leaders import CosetLeaderSearch, CosetMethod
+from .distances import (
+    NO_DISTANCE,
     DistanceMethod,
-    get_distance_classical,
-    get_distance_quantum,
+    NoDistance,
+    get_distance_css,
+    get_distance_from_checks,
+    get_distance_from_generators,
+    get_distance_pauli,
 )
 from .logical_counts import (
     CSSLogicalCounter,
@@ -46,17 +43,24 @@ from .logical_counts import (
     compile_search_setup,
     count_logical_ops_css,
 )
+from .min_weight_bounds import MinWeightBound
 
 __all__ = [
+    "NO_DISTANCE",
     "CSSLogicalCounter",
     "CSSLogicalCounts",
-    "DistanceBackend",
+    "CosetLeaderSearch",
+    "CosetMethod",
     "DistanceMethod",
     "LogicalCountMethod",
+    "MinWeightBound",
+    "NoDistance",
     "compile_search_setup",
     "count_logical_ops_css",
-    "get_distance_classical",
-    "get_distance_quantum",
+    "get_distance_css",
+    "get_distance_from_checks",
+    "get_distance_from_generators",
+    "get_distance_pauli",
 ]
 
 if not TYPE_CHECKING:  # DEPRECATED: see qldpc._deprecations

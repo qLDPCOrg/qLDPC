@@ -15,7 +15,7 @@ import sympy
 
 from qldpc import abstract
 
-from ..common import CSSCode
+from ..common import CSSCode, _mark_read_only
 from .two_block import _get_block_translations
 
 ####################################################################################################
@@ -46,21 +46,21 @@ class PairPartitionCode(CSSCode):
     disjoint supports, so this block vanishes over ``F_2`` if and only if the ``L`` block columns
     of the parity check matrices split into pairs ``{u, v}`` that satisfy the paired-difference
     equation ``d_{ju} - e_{iu} = d_{jv} - e_{iv}`` (mod ``P``).  The two CPMs of each pair then
-    coincide and cancel.  A ``J x J`` array of such pair partitions, one for each pair of block rows
-    ``(i, j)``, is called a pair-partition array.  PairPartitionCode.from_pair_partition_array
-    builds codes from a pair-partition array.
+    coincide and cancel.  A ``J x J`` array of such pair partitions, one for each block row ``i`` of
+    ``matrix_x`` and block row ``j`` of ``matrix_z``, is called a pair-partition array.
+    PairPartitionCode.from_pair_partition_array builds codes from a pair-partition array.
 
-    The relabelings ``e_{il} -> e_{il} + tau_l + alpha_i`` and ``d_{jl} -> d_{jl} + tau_l + beta_j``
-    preserve the paired-difference equations, and change the code only by permuting qubits and
-    parity checks.  Two further properties of the exponents are heuristics for better
-    belief-propagation decoding.  The first is the absence of 4-cycles in the Tanner graphs of
-    ``matrix_x`` and ``matrix_z`` (see PairPartitionCode.has_4_cycles).  The second is
-    mixed-distinctness, which makes every X-type check overlap every Z-type check on zero or two
-    qubits (see PairPartitionCode.is_mixed_distinct).
+    Two properties of the exponents are heuristics for better belief-propagation decoding:
+
+    - the absence of 4-cycles in the Tanner graphs of ``matrix_x`` and ``matrix_z`` (see
+      PairPartitionCode.has_4_cycles), and
+    - mixed-distinctness, which makes every X-type check overlap every Z-type check on zero or two
+      qubits (see PairPartitionCode.is_mixed_distinct).
 
     Translating every block column of qubits by the same cyclic shift maps the checks of each type
-    onto themselves.  Exact distance searches use these translations to search less if the optional
-    pybliss package is not installed, or finds no symmetries of the code.
+    onto themselves, so PairPartitionCode.get_known_permutation_automorphism_group includes these
+    translations.  Relabeling the exponents as in PairPartitionCode.solve_pair_partition_array
+    changes the code only by permuting qubits and parity checks.
 
     PairPartitionCode does not record a code distance.  The ``[[276, 98, 14]]`` code below has
     ``(J, L, P) = (4, 12, 23)``, and is instance ``qc_276_98_14`` in the repository of
@@ -121,8 +121,8 @@ class PairPartitionCode(CSSCode):
         if lift_size < 1:
             raise ValueError(f"The lift size must be positive (got {lift_size})")
         self.lift_size = lift_size
-        self.exponents_x = self._validate_exponents(exponents_x, "X") % lift_size
-        self.exponents_z = self._validate_exponents(exponents_z, "Z") % lift_size
+        self.exponents_x = _mark_read_only(self._validate_exponents(exponents_x, "X") % lift_size)
+        self.exponents_z = _mark_read_only(self._validate_exponents(exponents_z, "Z") % lift_size)
         if self.exponents_x.shape != self.exponents_z.shape:
             raise ValueError(
                 "The X-type and Z-type exponent arrays of a PairPartitionCode must have the same"
@@ -210,7 +210,9 @@ class PairPartitionCode(CSSCode):
         the equations over the field ``F_P``.  Codes with a composite lift size can be constructed
         by passing exponents to PairPartitionCode directly.
 
-        The relabelings in help(qldpc.codes.PairPartitionCode) account for ``2 * J + L - 1``
+        The relabelings ``e_{il} -> e_{il} + tau_l + alpha_i`` and
+        ``d_{jl} -> d_{jl} + tau_l + beta_j`` preserve the paired-difference equations, and change
+        the code only by permuting qubits and parity checks.  They account for ``2 * J + L - 1``
         dimensions of the solution space.  If ``fix_gauge`` is True, this method removes them by
         imposing ``e_{0l} = 0`` for all ``l`` (as in arXiv:2609.30069), ``e_{i0} = 0`` for all
         ``i``, and ``d_{j0} = 0`` for all ``j``.  Every solution is then related by a relabeling to
@@ -312,7 +314,7 @@ class PairPartitionCode(CSSCode):
         exponents_x, exponents_z = np.array(exponents.reshape(basis.shape[1:]), dtype=int)
         return cls(exponents_x, exponents_z, lift_size)
 
-    def _get_qudit_automorphisms(self) -> npt.NDArray[np.int_]:
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_]:
         """Translations of every block column of qubits by the generator of the cyclic group Z_P.
 
         The X-type check in row ``r`` of block row ``i`` addresses qubit ``r - e_{il}`` of each

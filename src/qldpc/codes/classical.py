@@ -5,15 +5,17 @@
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Sequence
+from typing import Any
 
 import galois
+import networkx as nx
 import numpy as np
 import numpy.typing as npt
 import sympy
 
 from qldpc import abstract
-from qldpc._utils import networkx as nx
 from qldpc.math import resolve_field
 
 from .common import ClassicalCode
@@ -28,11 +30,12 @@ class RepetitionCode(ClassicalCode):
     """
 
     def __init__(self, bits: int, field: int | type[galois.FieldArray] | None = None) -> None:
-        self._field = resolve_field(field)
-        self._matrix = self.field.Zeros((bits - 1, bits))
+        field = resolve_field(field)
+        matrix = field.Zeros((bits - 1, bits))
         for row in range(bits - 1):
-            self._matrix[row, row] = 1
-            self._matrix[row, row + 1] = -self.field(1)
+            matrix[row, row] = 1
+            matrix[row, row + 1] = -field(1)
+        super().__init__(matrix)
 
         self._dimension = 1
         self._distance = bits
@@ -50,11 +53,12 @@ class RingCode(ClassicalCode):
     """
 
     def __init__(self, bits: int, field: int | type[galois.FieldArray] | None = None) -> None:
-        self._field = resolve_field(field)
-        self._matrix = self.field.Zeros((bits, bits))
+        field = resolve_field(field)
+        matrix = field.Zeros((bits, bits))
         for row in range(bits):
-            self._matrix[row, row] += self.field(1)
-            self._matrix[row, (row + 1) % bits] -= self.field(1)
+            matrix[row, row] += field(1)
+            matrix[row, (row + 1) % bits] -= field(1)
+        super().__init__(matrix)
 
         self._dimension = 1
         self._distance = bits
@@ -87,6 +91,15 @@ class CyclicCode(ClassicalCode):
         symbols = dict(zip(poly.free_symbols, group.generators))
         matrix = ring.eval(poly, symbols).lift().T  # transpose the lift by convention
         super().__init__(matrix, field)
+
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_]:
+        """The cyclic shift and, if it permutes the bits, the Frobenius multiplier of this code.
+
+        The parity check matrix lifts an element of the group algebra of the cyclic group, so it is
+        circulant, and its row space and kernel are cyclic codes (see
+        ``_get_cyclic_automorphisms``).
+        """
+        return _get_cyclic_automorphisms(len(self), self.field.order)
 
 
 class GolayCode(CyclicCode):
@@ -121,9 +134,10 @@ class HammingCode(ClassicalCode):
     """Classical Hamming code.
 
     When working over the binary field (0s and 1s), the parity check matrix of the HammingCode is
-    built by stacking together (as columns) all nonzero bitstrings.  More generally, the parity
-    check matrix is built from a maximal set of linearly independent nonzero vectors over a finite
-    field; equivalently, from all vectors whose first nonzero element is a 1.
+    built by stacking together (as columns) all nonzero bitstrings.  More generally, over a field
+    F_q, the columns of the parity check matrix are one nonzero vector of F_q^m (with m = ``size``)
+    from each line through the origin: namely, all nonzero vectors whose first nonzero element
+    is a 1.
 
     References:
 
@@ -135,23 +149,42 @@ class HammingCode(ClassicalCode):
         """Construct a Hamming code of a given rank."""
         if size < 2:
             raise ValueError(f"Hamming codes require a rank of at least 2 (provided: {size})")
-        self._field = resolve_field(field)
-        if self.field is galois.GF2:
+        field = resolve_field(field)
+        if field is galois.GF2:
             # collect all nonzero bitstrings
             bitstrings = list(itertools.product([0, 1], repeat=size))
-            self._matrix = self.field(bitstrings[1:]).T
+            matrix: galois.FieldArray = field(bitstrings[1:]).T
 
         else:
             # collect all nonzero vectors whose first nonzero element is a 1
             vectors = [
                 (0,) * top_row + (1,) + rest
                 for top_row in range(size - 1, -1, -1)
-                for rest in itertools.product(range(self.field.order), repeat=size - top_row - 1)
+                for rest in itertools.product(range(field.order), repeat=size - top_row - 1)
             ]
-            self._matrix = self.field(vectors).T
+            matrix = field(vectors).T
 
+        super().__init__(matrix)
         self._dimension = len(self) - len(self._matrix)
         self._distance = 3
+
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_] | None:
+        """Generators of the general linear group, which permutes the bits of a binary code.
+
+        Bit ``j`` of a binary Hamming code of rank ``m`` is the nonzero point ``j + 1`` of
+        ``F_2^m``, written in binary as column ``j`` of the parity check matrix ``H``.  An
+        invertible matrix ``A`` maps the columns of ``H`` to a permutation of them, so it permutes
+        the bits.  Since ``A H`` spans the row space of ``H``, the permutation maps that row space
+        onto itself.  ``_get_point_permutations`` gives generators of the group of these matrices.
+        Nonbinary Hamming codes return None.
+        """
+        if self.field is not galois.GF2:
+            return None
+        size = len(self._matrix)
+        return np.array(
+            [permutation[1:] - 1 for permutation in _get_point_permutations(size, affine=False)],
+            dtype=int,
+        )
 
 
 class ExtendedHammingCode(ClassicalCode):
@@ -179,6 +212,17 @@ class ExtendedHammingCode(ClassicalCode):
         self._dimension = len(self) - len(self._matrix)
         self._distance = 4
 
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_]:
+        """Generators of the affine group of ``F_2^m``, which permutes the bits of this code.
+
+        Bit ``j`` of this code is the point of ``F_2^m`` written in binary as ``j``, with bit ``0``
+        the origin.  The rows of the parity check matrix span the evaluations, at these points, of
+        the affine functions of ``F_2^m``.  An affine map of ``F_2^m`` composes with affine
+        functions to give affine functions, so its permutation of the bits maps the row space onto
+        itself.  ``_get_point_permutations`` gives generators of the group of these maps.
+        """
+        return _get_point_permutations(len(self._matrix) - 1, affine=True)
+
 
 class ReedMullerCode(ClassicalCode):
     """Classical Reed-Muller code.
@@ -205,8 +249,7 @@ class ReedMullerCode(ClassicalCode):
         self._size = size
 
         generator = ReedMullerCode.get_generator(order, size)
-        self._matrix = ClassicalCode(generator, field).generator
-        self._field = resolve_field(field)
+        super().__init__(ClassicalCode(generator, field).generator)
 
         self._dimension = len(generator)
         self._distance = 2 ** (size - order)
@@ -235,6 +278,27 @@ class ReedMullerCode(ClassicalCode):
         mat_b = ReedMullerCode.get_generator(order - 1, size - 1)
         mat_z = np.zeros_like(mat_b)
         return np.block([[mat_a, mat_a], [mat_z, mat_b]]).astype(int)
+
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_] | None:
+        """Generators of the affine group of ``F_2^m``, which permutes the bits of this code.
+
+        The recursion of ``get_generator`` builds ``RM(r, m)`` from words ``(u, u + v)`` for ``u``
+        in ``RM(r, m - 1)`` and ``v`` in ``RM(r - 1, m - 1)``, which evaluate a polynomial
+        ``f(x) = g(x') + x_top h(x')`` of degree at most ``r`` at the points ``x = (x', x_top)`` of
+        ``F_2^m``.  So bit ``j`` is the point written in binary as ``j``, with ``x_top`` the
+        highest bit.  An affine map of ``F_2^m`` maps a polynomial of degree at most ``r`` to
+        another, so it maps ``RM(r, m)`` onto itself, and also its dual, whose generators are the
+        parity checks of this code.  ``_get_point_permutations`` gives generators of the group of
+        these maps.
+
+        Over any field, this code is spanned by the rows of ``get_generator``.  In characteristic 2,
+        that span holds their sums modulo 2, which are the binary words of ``RM(r, m)``, so the
+        same permutations preserve it.  Over another field it need not hold them, so this method
+        returns None.
+        """
+        if self.field.characteristic != 2:
+            return None
+        return _get_point_permutations(self.size, affine=True)
 
     @staticmethod
     def _assert_valid_params(order: int, size: int) -> None:
@@ -286,6 +350,15 @@ class BCHCode(ClassicalCode):
         bch = galois.BCH(length, dimension, field=field, extension_field=extension_field)
         super().__init__(bch.H)
         self._dimension = dimension
+
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_]:
+        """The cyclic shift and, if it permutes the bits, the Frobenius multiplier of this code.
+
+        A BCH code is a cyclic code, and galois orders its bits by the descending powers of ``x``
+        (see ``_get_cyclic_automorphisms``).  Its parity check matrix holds only some shifts of the
+        check polynomial, so bliss finds neither of these permutations.
+        """
+        return _get_cyclic_automorphisms(len(self), self.field.order)
 
     @staticmethod
     def _is_valid_bch_length(length: int, field_order: int) -> bool:
@@ -400,6 +473,16 @@ class SimplexCode(ClassicalCode):
             "Suitable primitive polynomial not found.  This should not be possible."
         )  # pragma: no cover
 
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_] | None:
+        """The cyclic shift and the Frobenius multiplier of a binary simplex code, or None.
+
+        The cyclic presentation of a binary simplex code (see ``get_defining_polynomial``) is a
+        cyclic code (see ``_get_cyclic_automorphisms``).  Nonbinary simplex codes return None.
+        """
+        if self.field is not galois.GF2:
+            return None
+        return _get_cyclic_automorphisms(len(self), 2)
+
 
 class TannerCode(ClassicalCode):
     """Classical Tanner code.
@@ -408,27 +491,44 @@ class TannerCode(ClassicalCode):
     [1] A bipartite "half-regular" graph G.  That is, a graph...
 
         ... with two sets of nodes, V and W.
-        ... in which all nodes in V have degree n.
+        ... in which all nodes in V have degree n, counting parallel edges separately.
 
     [2] A classical code C on n bits.
 
     For convenience, we make G directed, with edges directed from V to W.  The node sets V and W can
-    then be identified, respectively, by the sources and sinks of G.
+    then be identified, respectively, by the sources and sinks of G.  Nodes without edges are sinks,
+    and hence bits.  Every other node must be a source or a sink.
 
     The Tanner code ``T(G,C)`` is defined on ``|W|`` bits.  A ``|W|``-bit string x is a code word of
-    ``T(G,C)`` iff, for every node v in V, the bits of x incident to v are a code word of C.
+    ``T(G,C)`` iff, for every node v in V, the bits of x incident to v are a code word of C.  If G
+    has parallel edges (as a MultiDiGraph), a bit appears at several positions of the word that v
+    checks, and the columns of the parity check matrix of C at those positions add.
 
     This construction requires an ordering of the edges E(v) adjacent to each vertex v.  This class
     sorts E(v) by the value of the "sort" attribute attached to each edge.  If there is no "sort"
-    attribute, its value is treated as the corresponding neighbor of v.
+    attribute, its value is taken from the "sort" attribute of the corresponding neighbor of v, or
+    else is the neighbor itself.  The nodes in V and W, which index the checks and bits of the code,
+    are likewise sorted by their "sort" attributes, or else by the nodes themselves.  Nodes that are
+    only partially ordered, such as frozensets, should have "sort" attributes, since sorting them by
+    their own order can depend on the order in which they were added to G.  Within each of V, W,
+    and each E(v), give "sort" attributes to all members or to none, since sorting otherwise
+    compares values of different kinds.
 
     Tanner codes can similarly be defined on regular (undirected) graphs ``G' = (V',E')`` by placing
-    checks on V' and bits on E'.
+    checks on V' and bits on E'.  Every node in V', including isolated nodes, must then have degree
+    n.  No node in V' may equal a node that as_directed_subgraph uses to represent an edge.  Bits
+    are ordered as G' lists its edges, and checks by the nodes in V' themselves.  The "sort"
+    attribute of an edge (v,w) in E', if any, is a dictionary that maps each of v and w to the sort
+    value of the edge at that node.  Parallel edges (in a MultiGraph) are distinct bits.  As is
+    standard, a self-loop at v adds 2 to the degree of v.  Its bit therefore appears at two
+    positions of the word that v checks.  Both positions take the sort value of the self-loop at v.
 
     Notes:
 
     - If the subcode C has m checks, its parity matrix has shape ``(m,n)``.
-    - The code ``T(G,C)`` has ``|W|`` bits and ``|V|m`` checks.
+    - The code ``T(G,C)`` has ``|W|`` bits and ``|V|m`` checks.  If n = 0, no node may have edges,
+      so the code has no checks.  The nodes of a directed graph G are then its bits, whereas the
+      code on an undirected graph G' has no bits.
 
     References:
 
@@ -441,45 +541,153 @@ class TannerCode(ClassicalCode):
     def __init__(self, subgraph: nx.Graph, subcode: ClassicalCode) -> None:
         """Construct a classical Tanner code."""
         if not isinstance(subgraph, nx.DiGraph):
+            # check isolated nodes here, since the directed graph leaves them out
+            for node in nx.isolates(subgraph):
+                TannerCode._check_degree(node, 0, len(subcode))
             subgraph = TannerCode.as_directed_subgraph(subgraph)
 
         self.subgraph = subgraph
         self.subcode = subcode
-        sources = [node for node in subgraph if subgraph.in_degree(node) == 0]
+
+        # every node must be a check (source) or a bit (sink), so none has both incoming and
+        # outgoing edges
+        for node in subgraph:
+            if subgraph.in_degree(node) and subgraph.out_degree(node):
+                raise ValueError(
+                    f"Node {node} of the subgraph of this Tanner code has both incoming and"
+                    " outgoing edges, so it is neither a check (source) nor a bit (sink)"
+                )
+
+        # nodes without edges are bits (sinks), rather than checks (sources)
         sinks = [node for node in subgraph if subgraph.out_degree(node) == 0]
-        sink_indices = {sink: idx for idx, sink in enumerate(sorted(sinks))}
+        sources = [node for node in subgraph if subgraph.out_degree(node) > 0]
+        sink_indices = {
+            sink: idx for idx, sink in enumerate(sorted(sinks, key=self._get_node_sort_key))
+        }
 
         num_bits = len(sinks)
         num_checks = len(sources) * subcode.num_checks
         matrix = np.zeros((num_checks, num_bits), dtype=int)
-        for idx, source in enumerate(sorted(sources)):
+        for idx, source in enumerate(sorted(sources, key=self._get_node_sort_key)):
             checks = range(subcode.num_checks * idx, subcode.num_checks * (idx + 1))
             bits = [sink_indices[sink] for sink in self._get_sorted_neighbors(source)]
-            if len(bits) != len(subcode):
-                raise ValueError(
-                    f"Node {source} has degree {len(bits)}, but the subcode of this Tanner code is"
-                    f" defined on {len(subcode)} bits.  Every source node of the subgraph must have"
-                    " degree equal to the block length of the subcode."
-                )
-            matrix[np.ix_(checks, bits)] = subcode.matrix
+            TannerCode._check_degree(source, len(bits), len(subcode))
+            if len(set(bits)) == len(bits):
+                # usually, a node sees each bit once, so skip the slower field addition below
+                matrix[np.ix_(checks, bits)] = subcode.matrix
+            else:
+                # add the columns of the subcode's parity check matrix at the positions of each bit
+                distinct_bits, columns = np.unique(bits, return_inverse=True)
+                block = subcode.field.Zeros((subcode.num_checks, len(distinct_bits)))
+                for position, column in enumerate(columns):
+                    block[:, column] += subcode.matrix[:, position]
+                matrix[np.ix_(checks, distinct_bits)] = block
         super().__init__(matrix, subcode.field)
 
     @staticmethod
     def as_directed_subgraph(subgraph: nx.Graph) -> nx.DiGraph:
-        """Convert an undirected graph for a Tanner code into a directed graph for the same code."""
-        directed_subgraph = nx.DiGraph()
-        for node_a, node_b, edge_data in subgraph.edges(data=True):
-            edge = frozenset([node_a, node_b])
-            directed_subgraph.add_edge(node_a, edge)
-            directed_subgraph.add_edge(node_b, edge)
-            if (sort_data := edge_data.get("sort")) is not None:
-                directed_subgraph[node_a][edge]["sort"] = sort_data[node_a]
-                directed_subgraph[node_b][edge]["sort"] = sort_data[node_b]
+        """Convert an undirected graph for a Tanner code into a directed graph for the same code.
+
+        Each edge (v,w) of the undirected graph becomes a node, frozenset({v,w}), whose "sort"
+        attribute numbers the edges in the order in which the undirected graph lists them.  In a
+        MultiGraph, the node of an edge is instead (frozenset({v,w}), key), with the key that
+        distinguishes parallel edges.  A self-loop at v becomes two parallel edges from v to the
+        node of the self-loop.  The directed graph is therefore a MultiDiGraph if the undirected
+        graph is a MultiGraph or has self-loops, and a DiGraph otherwise.  Isolated nodes are left
+        out.  If a node of the undirected graph equals the node of an edge, this method raises a
+        ValueError, since the directed graph could not tell the node from the edge.
+        """
+        is_multigraph = subgraph.is_multigraph()
+        directed_subgraph: nx.DiGraph = (
+            nx.MultiDiGraph() if is_multigraph or nx.number_of_selfloops(subgraph) else nx.DiGraph()
+        )
+        edges = subgraph.edges(keys=True, data=True) if is_multigraph else subgraph.edges(data=True)
+        # keys holds the key that tells apart parallel edges of a MultiGraph, and is otherwise empty
+        for index, (node_a, node_b, *keys, edge_data) in enumerate(edges):
+            edge_node: object = frozenset([node_a, node_b])
+            if is_multigraph:
+                edge_node = (edge_node, *keys)
+            if edge_node in subgraph:
+                raise ValueError(
+                    f"The node {edge_node} that represents an edge of the subgraph of this Tanner"
+                    " code is also a node of the subgraph"
+                )
+            directed_subgraph.add_node(edge_node, sort=index)
+            sort_data = edge_data.get("sort")
+            for node in [node_a, node_b]:
+                edge_attributes = {} if sort_data is None else {"sort": sort_data[node]}
+                directed_subgraph.add_edge(node, edge_node, **edge_attributes)
         return directed_subgraph
 
+    def _get_node_sort_key(self, node: object) -> Any:
+        """Key by which to sort a node: its "sort" attribute, or else the node itself."""
+        return self.subgraph.nodes[node].get("sort", node)
+
     def _get_sorted_neighbors(self, node: object) -> Sequence[object]:
-        """Sorted neighbors of the given node."""
-        return sorted(
-            self.subgraph.neighbors(node),
-            key=lambda neighbor: self.subgraph[node][neighbor].get("sort", neighbor),
-        )
+        """Sorted neighbors of the given node, with one entry for each edge to a neighbor."""
+
+        def get_sort_key(edge: tuple[object, object, dict[str, object]]) -> Any:
+            _, neighbor, edge_data = edge
+            return edge_data.get("sort", self._get_node_sort_key(neighbor))
+
+        edges = sorted(self.subgraph.out_edges(node, data=True), key=get_sort_key)
+        return [neighbor for _, neighbor, _ in edges]
+
+    @staticmethod
+    def _check_degree(node: object, degree: int, block_length: int) -> None:
+        """Check that a node has one edge for each bit of the subcode of a Tanner code."""
+        if degree != block_length:
+            raise ValueError(
+                f"Node {node} has degree {degree}, but the subcode of this Tanner code is defined on"
+                f" {block_length} bits.  Every check node must have degree equal to the block length"
+                " of the subcode."
+            )
+
+
+def _get_cyclic_automorphisms(num_bits: int, field_order: int) -> npt.NDArray[np.int_]:
+    """Generators of bit permutations that preserve every cyclic code of a length over a field.
+
+    A cyclic code ``C`` of length ``n`` over ``F_q`` is an ideal of ``F_q[x] / (x^n - 1)``, in which
+    bit ``i`` is the coefficient of ``x^i``.  Multiplication by ``x`` shifts the bits cyclically,
+    ``i -> i + 1``, and maps ``C`` onto itself.  If ``gcd(n, q) = 1``, the Frobenius multiplier
+    ``i -> q i (mod n)`` permutes the bits, and maps ``c(x)`` to ``c(x^q) = c(x)^q``, since the
+    Frobenius map fixes the coefficients in ``F_q``, and ``c(x)^q`` is in the ideal ``C``.  So it
+    maps ``C`` onto itself too.  The dual code is cyclic, so both permutations also map the row
+    space of a parity check matrix of ``C`` onto itself.
+
+    If the bits are instead the coefficients of ``x^(n - 1 - i)``, the shift becomes the inverse
+    shift, and the multiplier becomes ``i -> q i + c (mod n)`` for a constant ``c``, the product of
+    the multiplier and a shift.  So these two permutations generate the same group.
+
+    Returns:
+        An array whose row ``p`` maps bit ``i`` to bit ``p[i]``: the shift, and the multiplier if
+        ``gcd(n, q) = 1``.  Rows can be the identity, when ``n = 1`` or ``q = 1 (mod n)``.
+    """
+    bits = np.arange(num_bits)
+    generators = [(bits + 1) % num_bits]
+    if math.gcd(num_bits, field_order) == 1:
+        generators.append(bits * field_order % num_bits)
+    return np.array(generators, dtype=int)
+
+
+def _get_point_permutations(size: int, *, affine: bool) -> npt.NDArray[np.int_]:
+    """Generators of the linear or affine group of ``F_2^size``, as permutations of its points.
+
+    Point ``j`` is the vector of the binary digits of ``j``.  For ``size >= 2``, the generators
+    include the transvection that adds digit 0 to digit 1, and the cyclic rotation of the digits.
+    The rotation conjugates the transvection to those of neighboring digits, whose commutators give
+    every elementary transvection.  These generate ``SL(size, 2)``, which is ``GL(size, 2)``.  If
+    ``affine`` is True, the generators also include the translation by the vector of digit 0,
+    which together with ``GL(size, 2)`` generates the affine group.
+
+    Returns:
+        An array whose row ``p`` maps point ``j`` to point ``p[j]``.  It can have no rows.
+    """
+    points = np.arange(2**size)
+    generators = []
+    if size >= 2:
+        generators.append(points ^ ((points & 1) << 1))
+        generators.append(((points << 1) | (points >> (size - 1))) & (2**size - 1))
+    if affine and size >= 1:
+        generators.append(points ^ 1)
+    return np.array(generators, dtype=int).reshape(-1, 2**size)

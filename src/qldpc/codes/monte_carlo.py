@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, overload
 
 import numpy as np
 import numpy.typing as npt
-import scipy.special
 
 from qldpc import _deprecations, math
 
@@ -166,7 +165,7 @@ class ErrorRateFunc:
 
     @property
     def infidelities(self) -> npt.NDArray[np.floating]:
-        """Mean infidelity at each error weight: the failure rate among its kept samples.
+        """Mean infidelity at each error weight, that is, the failure rate among its kept samples.
 
         This is the observed failure rate.  The posterior whose variance infidelity_variances
         reports sits above it, by 1/(2n + 2) at a weight with n kept samples and no observed
@@ -229,14 +228,18 @@ class ErrorRateFunc:
 
         Returns:
             The rate and its statistical uncertainty: two floats for one physical error rate, or two
-            one-dimensional arrays with one entry per physical error rate.  The logical error rate
-            is taken among kept shots (see help(ErrorRateFunc)), so if every shot is discarded at a
-            physical error rate, the logical error rate and its uncertainty are both NaN there, as
-            in qldpc.circuits.get_logical_error_and_discard_rate.
+            arrays with one entry per physical error rate, which are 0-d for a 0-d array.  The
+            logical error rate is taken among kept shots (see help(ErrorRateFunc)), so if every shot
+            is discarded at a physical error rate, the logical error rate and its uncertainty are
+            both NaN there, as in qldpc.circuits.get_logical_error_and_discard_rate.
 
         Raises:
             ValueError: If a physical error rate exceeds max_error_rate.
         """
+        if isinstance(error_rate, np.ndarray) and error_rate.ndim == 0:
+            # a 0-d array is an Iterable that cannot be iterated
+            values, errors = self(error_rate.reshape(1), discard_rate=discard_rate)
+            return values.reshape(()), errors.reshape(())
         if isinstance(error_rate, Iterable):
             results = [self(rate, discard_rate=discard_rate) for rate in error_rate]
             return (
@@ -294,8 +297,11 @@ class ErrorRateFunc:
         itself without discards.  It is also the most by which the reported rate can exceed the true
         rate, which it does if every such error is in fact kept and decoded correctly.  Takes one
         physical error rate or an iterable of them, and returns one bound or an array of them to
-        match, as the constructed function itself does.
+        match, which is 0-d for a 0-d array, as the constructed function itself does.
         """
+        if isinstance(error_rate, np.ndarray) and error_rate.ndim == 0:
+            # a 0-d array is an Iterable that cannot be iterated
+            return self.truncation_error_bound(error_rate.reshape(1)).reshape(())
         if isinstance(error_rate, Iterable):
             values = [self.truncation_error_bound(rate) for rate in error_rate]
             return np.array(values)
@@ -326,6 +332,8 @@ class ErrorRateFunc:
 
             ``sum_(j=k+1)^(n) (n choose j) p**j (1-p)**(n-j) = I_p(k + 1, n - k)``.
         """
+        import scipy.special  # imported on first use, to keep "import qldpc" fast
+
         if self.max_error_weight >= self.num_error_locations:
             # no error is heavier than the number of error locations, so nothing is truncated.  The
             # closed form cannot be relied on to say so, because its second parameter is zero here:

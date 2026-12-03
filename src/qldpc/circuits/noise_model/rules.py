@@ -42,8 +42,8 @@ class NoiseRule:
         after: Noise applied after each gate of a matching operation, on the qubits of that gate.
             It may be any of the following:
 
-            - ``PauliChannel``: a Pauli channel on ``k`` qubits, which
-              :meth:`PauliChannel.to_circuit` emits after each block of ``k`` targets.
+            - ``PauliChannel``: a Pauli channel on ``k`` qubits, applied to each block of ``k``
+              targets.
             - ``PauliChannelSequence``: a sequence of independent Pauli-string error mechanisms.
             - ``Mapping[str, float]``: a ``PauliChannel``, given by its probabilities.  A Mapping
               whose probabilities are all zero adds no noise.
@@ -278,6 +278,7 @@ def _normalize_clifford_nq_error(
         return {}
     result: dict[int, NoiseRule] = {}
     for num_qubits, entry in error.items():
+        # check the entry and make it a rule, skipping an entry that adds no noise
         if num_qubits < 1:
             raise ValueError(f"clifford_nq_error key {num_qubits} must be >= 1")
         if isinstance(entry, (NoiseRule, AbstractPauliChannel, Mapping)):
@@ -296,6 +297,8 @@ def _normalize_clifford_nq_error(
             if entry == 0:
                 continue
             rule = NoiseRule(after=PauliChannel.depolarizing(num_qubits, entry))
+
+        # check that the rule fits unitary gates on that many qubits, and keep it if it adds noise
         _validate_rule_for_arity(rule, num_qubits, f"clifford_nq_error[{num_qubits}]")
         if rule:
             result[num_qubits] = rule

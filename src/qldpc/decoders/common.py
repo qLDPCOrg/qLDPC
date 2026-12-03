@@ -109,6 +109,16 @@ def _erasure_bit_support(
     return decorator
 
 
+def _reject_nonbinary_matrix(pcm_or_dem: _PcmOrDem, display_name: str) -> None:
+    """Reject a field array over a field other than GF(2), as binary decoders would misread it."""
+    if isinstance(pcm_or_dem, galois.FieldArray) and type(pcm_or_dem).order != 2:
+        raise ValueError(
+            f"The {display_name} decoder only supports binary parity-check matrices, but received a"
+            f" matrix over {type(pcm_or_dem).name}.  For a code over another field, use a decoder"
+            " that supports it, such as decoders.guf()"
+        )
+
+
 def _to_pcm(pcm_or_dem: _PcmOrDem) -> IntegerArray:
     """Return a parity-check matrix, densifying a detector error model."""
     if isinstance(pcm_or_dem, stim.DetectorErrorModel):

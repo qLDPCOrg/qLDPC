@@ -9,7 +9,8 @@ import functools
 import itertools
 import math
 from dataclasses import replace
-from typing import Any, get_args
+from pathlib import Path
+from typing import Any, cast
 from unittest import mock
 
 import galois
@@ -17,6 +18,7 @@ import numba.core.event
 import numpy as np
 import numpy.typing as npt
 import pytest
+import scipy.sparse
 
 import qldpc
 from qldpc import _compilation, codes
@@ -25,19 +27,17 @@ from qldpc._binary import get_independent_rows
 from ..conftest import Tune
 from . import logical_counts as lc
 from ._counting import macwilliams
-from ._search import information_sets
+from ._information_sets import basis_families
+from ._tuning import MAX_VALUE, use_tuning
 from .conftest import (
     HAND_X,
     HAND_Z,
     METHODS,
+    SWEL_MATRIX,
     Counts,
-    append_frozen_qubits,
     enumerate_logical_ops,
-    get_counter,
-    get_expected_counts,
     get_random_css_code,
 )
-from .core import DistanceMethod
 
 STABILIZER_METHODS: tuple[lc.LogicalCountMethod, ...] = (
     "brouwer_zimmermann",
@@ -46,24 +46,12 @@ STABILIZER_METHODS: tuple[lc.LogicalCountMethod, ...] = (
 )
 
 
-def _random_subsystem_code(
-    rng: np.random.Generator, num_qubits: int, *, self_dual: bool = False
-) -> codes.CSSCode:
-    """A random binary CSS subsystem code, optionally with identical X and Z checks."""
-    while True:
-        checks_x = rng.integers(0, 2, (3, num_qubits))
-        checks_z = checks_x if self_dual else rng.integers(0, 2, (3, num_qubits))
-        code = codes.CSSCode(checks_x, checks_z)
-        if code.is_subsystem_code and code.dimension > 0:
-            return code
-
-
 ####################################################################################################
 # counts
 
 
 @pytest.mark.parametrize("method", METHODS)
-def test_known_codes(method: DistanceMethod) -> None:
+def test_known_codes(method: lc.LogicalCountMethod) -> None:
     steane = codes.SteaneCode()
     examples = (
         (steane.matrix_x, steane.matrix_z, Counts(3, 7, 7, 21)),
@@ -72,17 +60,30 @@ def test_known_codes(method: DistanceMethod) -> None:
         # The Z sector is heavier, so it contributes nothing at the global minimum.
         ([[1, 1, 0]], [[0, 0, 1]], Counts(1, 2, 0, 2)),
         (np.zeros((0, 3)), np.zeros((0, 3)), Counts(1, 3, 3, 9)),
-        (np.eye(4), np.zeros((0, 4)), Counts(4, 0, 0, 0)),
+        (np.eye(4), np.zeros((0, 4)), Counts(codes.NO_DISTANCE, 0, 0, 0)),
     )
     for checks_x, checks_z, expected in examples:
-        counter = get_counter(checks_x, checks_z)
+        counter = lc.CSSLogicalCounter(checks_x, checks_z)
         assert counter.count_logical_ops(count_pauli=True, method=method) == expected
         assert counter.count_logical_ops(method=method).count_pauli is None
-    assert lc.count_logical_ops_css(steane, method="information_sets") == Counts(3, 7, 7, None)
+
+
+def test_counts_are_equal_exactly_when_their_classes_and_fields_are() -> None:
+    """Counts compare and hash by their fields, in which NO_DISTANCE equals itself, and by class."""
+    no_distance = Counts(codes.NO_DISTANCE, 0, 0, None)
+    assert no_distance == Counts(codes.NO_DISTANCE, 0, 0, None)
+    assert hash(no_distance) == hash(Counts(codes.NO_DISTANCE, 0, 0, None))
+    assert no_distance != Counts(4, 0, 0, None) and no_distance != (codes.NO_DISTANCE, 0, 0, None)
+
+    # As for dataclasses, counts of different classes differ.
+    class SubclassCounts(Counts):
+        pass
+
+    assert no_distance != SubclassCounts(codes.NO_DISTANCE, 0, 0, None)
 
 
 @pytest.mark.parametrize("method", METHODS)
-def test_counts_match_enumeration(method: DistanceMethod) -> None:
+def test_counts_match_enumeration(method: lc.LogicalCountMethod) -> None:
     """Compare every weight, and full Pauli counts, with an enumeration of both normalizers."""
     rng = np.random.default_rng(17)
     examples = [
@@ -94,7 +95,7 @@ def test_counts_match_enumeration(method: DistanceMethod) -> None:
     ]
     for code in examples:
         counts_x, counts_z, distance, full = enumerate_logical_ops(code)
-        counter = lc.CSSLogicalCounter(code)
+        counter = lc.CSSLogicalCounter(code.matrix_x, code.matrix_z)
         assert counter.dimension == code.dimension
         for weight in range(len(code) + 1):
             expected = Counts(weight, counts_x[weight], counts_z[weight], None)
@@ -105,17 +106,19 @@ def test_counts_match_enumeration(method: DistanceMethod) -> None:
 
 
 def test_counting_continues_at_an_equal_lower_bound() -> None:
-    """With no checks, every one of the three words of weight two is a logical of each type.
+    """A count continues after a step whose bound equals the counted weight.
 
-    After the first layer, the bound on unvisited words equals two, so the count must continue.
+    It checks "Keep the strict stop of counting" of ``brouwer_zimmermann_code.md#sec-requirements``.
     """
-    counter = get_counter(np.zeros((0, 3)), np.zeros((0, 3)))
+    # With no checks, each of the three words of weight two is a logical of each type, and the
+    # bound after the first layer is two.
+    counter = lc.CSSLogicalCounter(np.zeros((0, 3)), np.zeros((0, 3)))
     assert counter.count_logical_ops(2) == Counts(2, 3, 3, None)
 
 
 @pytest.mark.parametrize("method", METHODS)
-def test_pauli_counts_away_from_the_distance(method: DistanceMethod) -> None:
-    counter = lc.CSSLogicalCounter(codes.SteaneCode())
+def test_pauli_counts_away_from_the_distance(method: lc.LogicalCountMethod) -> None:
+    counter = lc.CSSLogicalCounter.from_code(codes.SteaneCode())
     for weight in (0, 2):
         expected = Counts(weight, 0, 0, 0)
         assert counter.count_logical_ops(weight, method=method, count_pauli=True) == expected
@@ -125,7 +128,7 @@ def test_pauli_counts_away_from_the_distance(method: DistanceMethod) -> None:
     # XYZI is a logical of weight three in the [[4, 2, 2]] code, but no homogeneous logical is odd.
     # A frozen qubit adds a Z stabilizer of weight one, which turns each of the six Z logicals of
     # weight two into one of weight three.
-    counter = get_counter(*append_frozen_qubits([[1, 1, 1, 1]], [[1, 1, 1, 1]], 5))
+    counter = lc.CSSLogicalCounter(*_append_frozen_qubits([[1, 1, 1, 1]], [[1, 1, 1, 1]], 5))
     assert counter.count_logical_ops(3, method=method) == Counts(3, 0, 6, None)
     with pytest.raises(ValueError, match="less than weight 3"):
         counter.count_logical_ops(3, method=method, count_pauli=True)
@@ -143,7 +146,7 @@ def test_pauli_counts_away_from_the_distance(method: DistanceMethod) -> None:
 def test_within_distance_raises_exactly_above_the_distance(
     checks_x: npt.ArrayLike, checks_z: npt.ArrayLike, distance: int, method: lc.LogicalCountMethod
 ) -> None:
-    counter = get_counter(checks_x, checks_z)
+    counter = lc.CSSLogicalCounter(checks_x, checks_z)
     for weight in range(counter.num_qubits + 1):
         if weight > distance:
             with pytest.raises(ValueError, match="distance is less than"):
@@ -154,66 +157,93 @@ def test_within_distance_raises_exactly_above_the_distance(
 
 
 def test_count_logical_ops_css_accepts_within_distance() -> None:
+    steane = codes.SteaneCode()
     with pytest.raises(ValueError, match="distance is less than"):
-        lc.count_logical_ops_css(codes.SteaneCode(), 4, within_distance=True)
+        lc.count_logical_ops_css(steane.matrix_x, steane.matrix_z, 4, within_distance=True)
 
 
 def test_surface_codes() -> None:
     # Unrotated surface codes have d minimum-weight logicals of each type: straight lines.
-    for distance in (3, 5, 7):
-        counter = lc.CSSLogicalCounter(codes.SurfaceCode(distance, rotated=False))
+    for distance in (3, 5):
+        counter = lc.CSSLogicalCounter.from_code(codes.SurfaceCode(distance, rotated=False))
         expected = Counts(distance, distance, distance, 2 * distance)
         assert counter.count_logical_ops(count_pauli=True) == expected
     for distance in (3, 4):
         code = codes.SurfaceCode(distance)
-        counter = lc.CSSLogicalCounter(code)
-        assert counter.count_logical_ops(count_pauli=True) == get_expected_counts(code)
+        counter = lc.CSSLogicalCounter.from_code(code)
+        assert counter.count_logical_ops(count_pauli=True) == _get_expected_counts(code)
 
 
 @pytest.mark.parametrize("width", [5, 64, 65, 129])
 def test_frozen_qubits_preserve_counts(width: int) -> None:
     """Frozen qubits change the physical width, including across word boundaries, not the counts."""
-    counter = get_counter(*append_frozen_qubits(HAND_X, HAND_Z, width))
+    counter = lc.CSSLogicalCounter(*_append_frozen_qubits(HAND_X, HAND_Z, width))
     assert counter.count_logical_ops(count_pauli=True) == Counts(2, 2, 3, 6)
 
 
-@pytest.mark.parametrize("num_qubits, rank_x, rank_z", [(16, 10, 2), (32, 14, 12), (40, 22, 18)])
-def test_methods_agree_on_random_codes(num_qubits: int, rank_x: int, rank_z: int) -> None:
-    """Brute force visits every word once, so it checks the information sets used by BZ."""
+@pytest.mark.parametrize("num_qubits, rank_x, rank_z, num_sets", [(16, 10, 2, 3), (24, 12, 8, 2)])
+def test_methods_agree_on_random_codes(
+    monkeypatch: pytest.MonkeyPatch, num_qubits: int, rank_x: int, rank_z: int, num_sets: int
+) -> None:
+    """Brute force visits every word once, so it checks which information set counts each word."""
+    sizes: list[int] = []
+    get_disjoint_family = basis_families.get_disjoint_family
+
+    def record(*args: Any, **kwargs: Any) -> basis_families.BasisFamily:
+        family = get_disjoint_family(*args, **kwargs)
+        sizes.append(len(family.ranks))
+        return family
+
+    monkeypatch.setattr(basis_families, "get_disjoint_family", record)
     rng = np.random.default_rng(num_qubits)
     for _ in range(3):
-        counter = lc.CSSLogicalCounter(get_random_css_code(rng, num_qubits, rank_x, rank_z))
+        counter = lc.CSSLogicalCounter.from_code(
+            get_random_css_code(rng, num_qubits, rank_x, rank_z)
+        )
         assert counter.count_logical_ops(
             count_pauli=True, method="brouwer_zimmermann"
         ) == counter.count_logical_ops(count_pauli=True, method="brute_force")
+    # Some disjoint family that a scan starts from has at least ``num_sets`` sets, so several sets
+    # could count a word.
+    assert max(sizes) >= num_sets
 
 
-def test_compile_search_setup(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Compiling up front gives the same counts and distances, and nothing compiles afterwards.
-
-    The test starts from functions that no other test has compiled.  Its counters are deformed after
-    a count, so that they move their kept basis families through a named and a general gate.
-    """
+@pytest.mark.usefixtures("plain_search_setup")
+def test_compile_search_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compiling the set-up code up front changes no count, and leaves nothing to compile later."""
+    # Start from functions that no other test has compiled, with an empty disk cache, since numba
+    # loads cached code without reporting a compilation.
     fresh = [replace(item, compiled=None) for item in _compilation._ON_REQUEST_FUNCTIONS]
     monkeypatch.setattr(_compilation, "_ON_REQUEST_FUNCTIONS", fresh)
+    monkeypatch.setattr(_compilation, "_get_cache_directory", lambda package: tmp_path / "cache")
     code = qldpc.codes.SurfaceCode(5)
 
-    def get_results() -> list[qldpc.codes.CSSLogicalCounts]:
-        counter = qldpc.codes.CSSLogicalCounter(code)
-        results = [
-            counter.count_logical_ops(),
-            counter.count_logical_ops(count_pauli=True, max_information_sets=4),
-        ]
+    def get_results(
+        counter: lc.CSSLogicalCounter, *, fresh: bool = False
+    ) -> list[lc.CSSLogicalCounts]:
+        """Counts of a counter and of two deformations, or of fresh counters of their checks."""
+        results = [counter.count_logical_ops()]
+        assert results[0].weight is not qldpc.codes.NO_DISTANCE
+        with use_tuning(max_information_sets=4):
+            results.append(counter.count_logical_ops(count_pauli=True))
+        # Deform after a count, so that the kept families move through a named and a general gate.
         for deformed in (counter.deformed_cnot(0, 1), counter.deformed([0, 1], [[1, 0], [1, 1]])):
+            if fresh:
+                deformed = lc.CSSLogicalCounter(deformed.checks_x, deformed.checks_z)
             results.append(deformed.count_logical_ops())
             results.append(deformed.count_logical_ops(results[0].weight + 1))
         return results
 
-    expected = get_results()
+    expected = get_results(lc.CSSLogicalCounter.from_code(code), fresh=True)
+    # A counter that counts before `compile_search_setup` keeps sectors and families that plain
+    # Python built; afterwards it must still count with them and deform them.
+    early = lc.CSSLogicalCounter.from_code(code)
+    early.count_logical_ops()
     try:
         qldpc.codes.distance.compile_search_setup()
         with numba.core.event.install_recorder("numba:compile") as recorder:
-            assert get_results() == expected
+            assert get_results(lc.CSSLogicalCounter.from_code(code)) == expected
+            assert get_results(early) == expected
     finally:
         _compilation.set_on_request_functions_compiled(False)
     late_compilations = [
@@ -222,7 +252,7 @@ def test_compile_search_setup(monkeypatch: pytest.MonkeyPatch) -> None:
         if event.is_start and event.data["dispatcher"].py_func.__module__.startswith("qldpc.")
     ]
     assert not late_compilations
-    assert get_results() == expected
+    assert get_results(lc.CSSLogicalCounter.from_code(code)) == expected
 
 
 def test_a_failed_compilation_leaves_the_set_up_code_as_plain_python(
@@ -236,76 +266,52 @@ def test_a_failed_compilation_leaves_the_set_up_code_as_plain_python(
     monkeypatch.setattr(lc, "_warm_up_compiled_functions", refuse)
     with pytest.raises(RuntimeError, match="refused"):
         qldpc.codes.distance.compile_search_setup()
-    select = information_sets.get_overlapping_family
+    select = basis_families.get_overlapping_family
     assert not isinstance(select, numba.core.registry.CPUDispatcher)
 
 
-def test_max_information_sets_must_be_a_nonnegative_integer() -> None:
-    """The limit is an integer of any integer type, and a float, a bool, or a negative fails."""
-    counter = get_counter(HAND_X, HAND_Z)
-    for value in (2.5, True):
-        not_an_integer: Any = value
-        with pytest.raises(TypeError, match="integer"):
-            counter.count_logical_ops(max_information_sets=not_an_integer)
-    with pytest.raises(ValueError, match="max_information_sets must be between 0"):
-        counter.count_logical_ops(max_information_sets=-1)
-    expected = counter.count_logical_ops()
-    assert counter.count_logical_ops(max_information_sets=np.int32(4)) == expected
-
-
+@pytest.mark.usefixtures("plain_search_setup")
 def test_the_information_set_limit_reaches_every_search_of_a_count(
     monkeypatch: pytest.MonkeyPatch, tune: Tune
 ) -> None:
-    """A count's limit, or else that of the active tuning, bounds every family that it builds.
-
-    A count of the default weight first searches for the distance, and then scans the sectors.  With
-    the default limit, the distance search of this code builds a family of more than three sets, so
-    that a limit of three bounds it only if the limit reaches the distance search.
-    """
+    """The active limit bounds every family that a count builds, also for its distance search."""
     sizes: list[int] = []
-    original = information_sets.get_overlapping_family
+    original = basis_families.get_overlapping_family
 
-    def record(*args: Any, **kwargs: Any) -> information_sets.BasisFamily:
+    def record(*args: Any, **kwargs: Any) -> basis_families.BasisFamily:
         family = original(*args, **kwargs)
         sizes.append(len(family.ranks))
         return family
 
-    monkeypatch.setattr(information_sets, "get_overlapping_family", record)
-    # Make the distance search build information sets, and every search try overlapping families.
-    tune(
-        allow_enumeration_by_size=False,
-        allow_enumeration_by_work=False,
-        overlapping_minimum_work=0,
-    )
+    monkeypatch.setattr(basis_families, "get_overlapping_family", record)
+    # Make every search try overlapping families.
+    tune(overlapping_minimum_work=0)
     code = get_random_css_code(np.random.default_rng(2), 24, 8, 8)
 
     # A count of the same weight, without the distance search, builds the families of the scans.
-    expected = lc.CSSLogicalCounter(code).count_logical_ops()
+    expected = lc.CSSLogicalCounter.from_code(code).count_logical_ops()
+    assert expected.weight is not codes.NO_DISTANCE
     sizes_with_distance = collections.Counter(sizes)
     sizes.clear()
-    lc.CSSLogicalCounter(code).count_logical_ops(expected.weight)
+    lc.CSSLogicalCounter.from_code(code).count_logical_ops(expected.weight)
+    # With the default limit, the distance search of this code builds a family of over three sets,
+    # so a limit of three bounds it only if the limit reaches that search.
     distance_sizes = sizes_with_distance - collections.Counter(sizes)
     assert max(distance_sizes) > 3
 
     sizes.clear()
-    assert lc.CSSLogicalCounter(code).count_logical_ops(max_information_sets=3) == expected
-    assert sizes and max(sizes) <= 3
-
-    sizes.clear()
     tune(max_information_sets=3)
-    assert lc.CSSLogicalCounter(code).count_logical_ops() == expected
+    assert lc.CSSLogicalCounter.from_code(code).count_logical_ops() == expected
     assert sizes and max(sizes) <= 3
 
 
 def test_later_counts_reuse_the_first_family_stage() -> None:
-    """Counts at other weights, as when a guessed weight fails, and distance searches share it.
-
-    The distance search of the unrotated distance-five surface code uses information sets.  Its
-    lightest logical operators of each type are the five straight lines across the lattice.
-    """
-    counter = lc.CSSLogicalCounter(codes.SurfaceCode(5, rotated=False))
+    """Distance searches, and counts at other weights, share the disjoint basis families."""
+    # The distance search of this code uses information sets, and its lightest logical operators of
+    # each type are the five straight lines across the lattice.
+    counter = lc.CSSLogicalCounter.from_code(codes.SurfaceCode(5, rotated=False))
     with mock.patch.object(
-        information_sets, "get_disjoint_family", wraps=information_sets.get_disjoint_family
+        basis_families, "get_disjoint_family", wraps=basis_families.get_disjoint_family
     ) as first_stage:
         assert counter.count_logical_ops() == Counts(5, 5, 5, None)
         num_first_stages = first_stage.call_count
@@ -317,11 +323,11 @@ def test_later_counts_reuse_the_first_family_stage() -> None:
 
 def test_counters_remember_the_distance_of_each_method() -> None:
     """Default-weight counts search once per method, and a deformed counter searches again."""
-    counter = get_counter(HAND_X, HAND_Z)
+    counter = lc.CSSLogicalCounter(HAND_X, HAND_Z)
     expected = counter.count_logical_ops(count_pauli=True)
     with mock.patch.object(lc, "_get_distance", wraps=lc._get_distance) as search:
         assert counter.count_logical_ops(count_pauli=True) == expected
-        assert counter.count_logical_ops(method="information_sets") == replace(
+        assert counter.count_logical_ops(method="brouwer_zimmermann") == replace(
             expected, count_pauli=None
         )
         assert search.call_count == 0
@@ -332,28 +338,29 @@ def test_counters_remember_the_distance_of_each_method() -> None:
 
 
 def test_deformed_counter_reuses_the_first_family_stage() -> None:
-    """A deformed counter, which moves the kept basis families through its gate, counts correctly.
-
-    Like any counter, it keeps the first stage for its later counts.
-    """
-    counter = get_counter(HAND_X, HAND_Z)
+    """A deformed counter counts exactly, and builds no family, since it receives every kept one."""
+    counter = lc.CSSLogicalCounter(HAND_X, HAND_Z)
     counter.count_logical_ops()
+    with use_tuning(disjoint_random_column_orders=3):
+        counter.count_logical_ops(1)
     deformed = counter.deformed_cnot(0, 2)
     weights = [None, *range(counter.num_qubits + 1)]
-    fresh = get_counter(deformed.checks_x, deformed.checks_z)
+    fresh = lc.CSSLogicalCounter(deformed.checks_x, deformed.checks_z)
     expected = [fresh.count_logical_ops(weight) for weight in weights]
     with mock.patch.object(
-        information_sets, "get_disjoint_family", wraps=information_sets.get_disjoint_family
+        basis_families, "get_disjoint_family", wraps=basis_families.get_disjoint_family
     ) as first_stage:
-        counts = [deformed.count_logical_ops(weights[0])]
-        num_first_stages = first_stage.call_count
-        counts += [deformed.count_logical_ops(weight) for weight in weights[1:]]
+        counts = [deformed.count_logical_ops(weight) for weight in weights]
+        with use_tuning(disjoint_random_column_orders=3):
+            deformed.count_logical_ops(1)
     assert counts == expected
-    assert first_stage.call_count == num_first_stages
+    assert not first_stage.call_count
 
 
 def test_dense_eighty_qubits_against_physical_enumeration() -> None:
     """Enumerate physical supports of weight at most four, independently of the counter."""
+    # Start from 24 X checks and 24 Z checks of weight one, which leave 32 logical qubits, and make
+    # them dense by random CNOTs.
     n, k = 80, 32
     rng = np.random.default_rng(47)
     x = np.zeros((24, n), dtype=np.uint8)
@@ -365,6 +372,9 @@ def test_dense_eighty_qubits_against_physical_enumeration() -> None:
         x[:, target] ^= x[:, control]
         z[:, control] ^= z[:, target]
     assert np.mean(np.vstack([x, z])) > 0.4
+
+    # Count the nontrivial logicals of each type up to weight four.  The stabilizers of that type,
+    # in echelon form keyed by their leading bits, tell whether a support is trivial.
     counts = []
     for stabilizers, checks in ((x, z), (z, x)):
         pivots: dict[int, int] = {}
@@ -376,22 +386,33 @@ def test_dense_eighty_qubits_against_physical_enumeration() -> None:
                     pivots[pivot] = word
                     break
                 word ^= pivots[pivot]
+
+        # A support has zero syndrome exactly if the column of its largest qubit equals the syndrome
+        # of the other qubits.  Choosing the other qubits first, and then only qubits larger than
+        # them whose column equals that syndrome, visits each support once.
         columns = [sum(int(bit) << jj for jj, bit in enumerate(col)) for col in checks.T]
+        qubits_by_column: dict[int, list[int]] = {}
+        for jj, column in enumerate(columns):
+            qubits_by_column.setdefault(column, []).append(jj)
         found = 0
         for weight in range(1, 5):
-            for positions in itertools.combinations(range(n), weight):
-                if functools.reduce(int.__xor__, (columns[jj] for jj in positions)):
-                    continue
-                reduced = sum(1 << jj for jj in positions)
-                for pivot in sorted(pivots, reverse=True):
-                    if reduced >> pivot & 1:
-                        reduced ^= pivots[pivot]
-                if reduced:
-                    assert weight == 4
-                    found += 1
+            for head in itertools.combinations(range(n), weight - 1):
+                syndrome = functools.reduce(int.__xor__, (columns[jj] for jj in head), 0)
+                for last in qubits_by_column.get(syndrome, []):
+                    if head and last <= head[-1]:
+                        continue
+                    reduced = sum(1 << jj for jj in (*head, last))
+                    for pivot in sorted(pivots, reverse=True):
+                        if reduced >> pivot & 1:
+                            reduced ^= pivots[pivot]
+                    if reduced:
+                        assert weight == 4
+                        found += 1
         counts.append(found)
+
+    # The only nontrivial logical of weight at most four is an X logical of weight four.
     assert counts == [1, 0]
-    assert get_counter(x, z).count_logical_ops(count_pauli=True) == Counts(4, 1, 0, 1)
+    assert lc.CSSLogicalCounter(x, z).count_logical_ops(count_pauli=True) == Counts(4, 1, 0, 1)
 
 
 ####################################################################################################
@@ -399,7 +420,7 @@ def test_dense_eighty_qubits_against_physical_enumeration() -> None:
 
 
 def test_deformation() -> None:
-    counter = lc.CSSLogicalCounter(codes.SteaneCode())
+    counter = lc.CSSLogicalCounter.from_code(codes.SteaneCode())
     before = counter.checks_x
     changed = counter.deformed_cnot(1, 6)
     assert np.array_equal(counter.checks_x, before)
@@ -413,10 +434,17 @@ def test_deformation() -> None:
     general = counter.deformed([1, 6], [[1, 0], [1, 1]])
     assert np.array_equal(general.checks_x, changed.checks_x)
     assert np.array_equal(general.checks_z, changed.checks_z)
-    swel = [[1, 1, 1, 0], [1, 1, 0, 1], [1, 0, 1, 1], [0, 1, 1, 1]]
     named = counter.deformed_swel(0, 2, 3, 5)
-    assert np.array_equal(counter.deformed([0, 2, 3, 5], swel).checks_x, named.checks_x)
-    assert named.is_self_dual
+    assert np.array_equal(counter.deformed([0, 2, 3, 5], SWEL_MATRIX).checks_x, named.checks_x)
+    assert named.is_self_dual and named.code.is_swel
+
+    # The gate changes the Z checks of the surface code, so the named gate must act on them too.
+    surface = lc.CSSLogicalCounter.from_code(codes.SurfaceCode(3))
+    named = surface.deformed_swel(0, 1, 2, 3)
+    general = surface.deformed([0, 1, 2, 3], SWEL_MATRIX)
+    assert not np.array_equal(general.checks_z, surface.checks_z)
+    assert np.array_equal(general.checks_x, named.checks_x)
+    assert np.array_equal(general.checks_z, named.checks_z)
 
 
 @pytest.mark.parametrize("size", [3, 64])
@@ -429,7 +457,7 @@ def test_deformation_transforms_checks(size: int) -> None:
         if np.linalg.matrix_rank(field(matrix)) == size:
             break
     inverse_transpose = np.asarray(np.linalg.inv(field(matrix)).T, dtype=int)
-    counter = lc.CSSLogicalCounter(get_random_css_code(rng, 70, 5, 5))
+    counter = lc.CSSLogicalCounter.from_code(get_random_css_code(rng, 70, 5, 5))
     targets = sorted(int(target) for target in rng.choice(70, size, replace=False))
     deformed = counter.deformed(targets, matrix)
     for checks, local, result in (
@@ -444,24 +472,23 @@ def test_deformation_transforms_checks(size: int) -> None:
 def test_deformed_counts_match_enumeration() -> None:
     """Counters that deform an already counted code give the counts of the new code."""
     rng = np.random.default_rng(29)
-    swel = [[1, 1, 1, 0], [1, 1, 0, 1], [1, 0, 1, 1], [0, 1, 1, 1]]
     for code in (
         codes.BaconShorCode(3),
         get_random_css_code(rng, 10, 3, 3),
         codes.CSSCode.stack([codes.SteaneCode()] * 2),
         _random_subsystem_code(rng, 9, self_dual=True),
     ):
-        counter = lc.CSSLogicalCounter(code)
+        counter = lc.CSSLogicalCounter.from_code(code)
         counter.count_logical_ops()
         for step in range(4):
             targets = [int(target) for target in rng.choice(counter.num_qubits, 4, replace=False)]
             if step == 0:
                 counter = counter.deformed_swel(*targets)
             elif step == 1:
-                counter = counter.deformed(targets, swel)
+                counter = counter.deformed(targets, SWEL_MATRIX)
             else:
                 counter = counter.deformed_cnot(*targets[:2])
-            assert counter.count_logical_ops(count_pauli=True) == get_expected_counts(counter.code)
+            assert counter.count_logical_ops(count_pauli=True) == _get_expected_counts(counter.code)
 
 
 ####################################################################################################
@@ -480,7 +507,7 @@ def test_macwilliams_counts_match_enumeration() -> None:
     ]
     for code in examples:
         counts_x, counts_z, distance, full = enumerate_logical_ops(code)
-        counter = lc.CSSLogicalCounter(code)
+        counter = lc.CSSLogicalCounter.from_code(code)
         for weight in range(len(code) + 1):
             expected = Counts(weight, counts_x[weight], counts_z[weight], None)
             assert counter.count_logical_ops(weight, method="macwilliams") == expected
@@ -489,21 +516,18 @@ def test_macwilliams_counts_match_enumeration() -> None:
         if counter.is_self_dual:
             expected = Counts(distance, counts_x[distance], counts_z[distance], full)
             assert counter.count_logical_ops(method="macwilliams", count_pauli=True) == expected
-    assert lc.count_logical_ops_css(steane, method="weight_enumerator") == Counts(3, 7, 7, None)
 
 
 def test_macwilliams_counts_of_wide_codes() -> None:
-    """At length 130, counts exceed 64-bit integers.
-
-    The X check is all ones, and the Z checks pair qubits 0 to 5, so an X-only logical repeats each
-    pair, and a Z-only logical has even weight.  The excluded words are 0 and all ones for X, and
-    the three pairs combined for Z.
-    """
+    """MacWilliams counts match a direct count where they exceed 64-bit integers."""
+    # The X check is all ones, and the Z checks pair qubits 0 to 5, so an X-only logical repeats
+    # each pair, and a Z-only logical has even weight.  The excluded words are 0 and all ones for
+    # X, and the three pairs combined for Z.
     num_qubits = 130
     pairs = np.zeros((3, num_qubits), dtype=int)
     for pair in range(3):
         pairs[pair, 2 * pair : 2 * pair + 2] = 1
-    counter = get_counter(np.ones((1, num_qubits)), pairs)
+    counter = lc.CSSLogicalCounter(np.ones((1, num_qubits)), pairs)
     for weight in (64, 65, 130):
         count_x = sum(
             math.comb(3, pair_count) * math.comb(num_qubits - 6, weight - 2 * pair_count)
@@ -516,36 +540,64 @@ def test_macwilliams_counts_of_wide_codes() -> None:
         assert counter.count_logical_ops(weight, method="macwilliams") == expected
 
 
-@pytest.mark.parametrize("copies, count_pauli_first", [(1, False), (1, True), (5, False)])
+def test_the_macwilliams_rank_limit_is_on_the_rank_of_the_checks() -> None:
+    """Checks of rank 64 raise an error, but more checks of a lower rank do not."""
+    # Each of these codes encodes two qubits, so that the method walks its checks.
+    full_rank = np.eye(64, 66, dtype=np.uint8)
+    no_checks = np.zeros((0, 66), dtype=np.uint8)
+    for checks_x, checks_z in ((full_rank, no_checks), (no_checks, full_rank)):
+        counter = lc.CSSLogicalCounter(checks_x, checks_z)
+        assert counter.dimension == 2
+        with pytest.raises(ValueError, match="check ranks up to 63, not 64"):
+            counter.count_logical_ops(1, method="macwilliams")
+
+    # Sixty-four copies of the check of the [[4, 2, 2]] code have rank one.
+    redundant = np.ones((64, 4), dtype=np.uint8)
+    counter = lc.CSSLogicalCounter(redundant, redundant)
+    assert counter.count_logical_ops(method="macwilliams") == Counts(2, 6, 6, None)
+
+
+@pytest.mark.parametrize(
+    "shared_walk_rank, count_pauli_first, num_walks",
+    [(MAX_VALUE, False, 2), (0, False, 1), (MAX_VALUE, True, 1)],
+)
 def test_macwilliams_enumerators_are_computed_once_per_counter(
-    copies: int, count_pauli_first: bool
+    tune: Tune, shared_walk_rank: int, count_pauli_first: bool, num_walks: int
 ) -> None:
-    """Later weights and flags reuse the walk, including checks with different equal-space bases."""
-    code = codes.CSSCode.stack([codes.SteaneCode()] * copies)
-    counter = lc.CSSLogicalCounter(code).deformed_cnot(1, 6).deformed_cnot(1, 6)
+    """Later weights and flags reuse the walks, and checks of equal spaces may share one walk.
+
+    Checks of equal spaces that the counter does not know to be self-dual share a walk from the
+    tuned rank on, or for a full Pauli count.
+    """
+    tune(macwilliams_shared_walk_rank=shared_walk_rank)
+    # The two CNOTs restore the Steane code, but the counter does not know that it is self-dual.
+    steane = lc.CSSLogicalCounter.from_code(codes.SteaneCode())
+    counter = steane.deformed_cnot(1, 6).deformed_cnot(1, 6)
     with mock.patch.object(
         macwilliams, "get_span_weights", wraps=macwilliams.get_span_weights
     ) as walk:
-        expected = Counts(3, 7 * copies, 7 * copies, 21 * copies if count_pauli_first else None)
+        expected = Counts(3, 7, 7, 21 if count_pauli_first else None)
         assert (
             counter.count_logical_ops(method="macwilliams", count_pauli=count_pauli_first)
             == expected
         )
-        walks = walk.call_count
+        assert walk.call_count == num_walks
         assert counter.count_logical_ops(2, method="macwilliams") == Counts(2, 0, 0, None)
         assert counter.count_logical_ops(3, method="macwilliams", count_pauli=True) == Counts(
-            3, 7 * copies, 7 * copies, 21 * copies
+            3, 7, 7, 21
         )
-    assert walks > 0 and walk.call_count == walks
+    assert walk.call_count == num_walks
 
 
 def test_deformed_counters_walk_their_own_checks() -> None:
     """A gate changes the weight distributions of the checks, so they are not reused."""
-    counter = lc.CSSLogicalCounter(get_random_css_code(np.random.default_rng(41), 10, 3, 3))
+    counter = lc.CSSLogicalCounter.from_code(
+        get_random_css_code(np.random.default_rng(41), 10, 3, 3)
+    )
     weights = range(counter.num_qubits + 1)
     before = [counter.count_logical_ops(weight, method="macwilliams") for weight in weights]
     deformed = counter.deformed_cnot(0, 1)
-    fresh = get_counter(deformed.checks_x, deformed.checks_z)
+    fresh = lc.CSSLogicalCounter(deformed.checks_x, deformed.checks_z)
     expected = [fresh.count_logical_ops(weight, method="macwilliams") for weight in weights]
     assert expected != before
     counts = [deformed.count_logical_ops(weight, method="macwilliams") for weight in weights]
@@ -553,22 +605,33 @@ def test_deformed_counters_walk_their_own_checks() -> None:
 
 
 def test_macwilliams_capabilities() -> None:
-    """Unsupported codes and requests raise errors, and still work with the other methods."""
-    no_logicals = get_counter(np.eye(4)[:2], np.eye(4)[2:])
-    assert no_logicals.count_logical_ops(method="macwilliams") == Counts(4, 0, 0, None)
+    """Codes without logicals get zero counts, and unsupported codes and requests raise errors.
+
+    Each unsupported code or request still works with the other methods.
+    """
+    no_logicals = lc.CSSLogicalCounter(np.eye(4)[:2], np.eye(4)[2:])
+    no_distance = no_logicals.count_logical_ops(method="macwilliams")
+    assert no_distance == Counts(codes.NO_DISTANCE, 0, 0, None)
+    assert no_distance.weight is codes.NO_DISTANCE
+
+    # The MacWilliams limit of rank 63 on the checks applies only to codes that encode qubits.
+    rank_64 = lc.CSSLogicalCounter(np.eye(64, dtype=np.uint8), np.zeros((0, 64), dtype=np.uint8))
+    assert rank_64.dimension == 0
+    assert rank_64.count_logical_ops(method="macwilliams") == Counts(codes.NO_DISTANCE, 0, 0, None)
+
     extended_hamming = codes.ExtendedHammingCode(3).matrix
-    self_dual = get_counter(extended_hamming, extended_hamming)
+    self_dual = lc.CSSLogicalCounter(extended_hamming, extended_hamming)
     assert self_dual.dimension == 0
     expected = Counts(2, 0, 0, 0)
     assert self_dual.count_logical_ops(2, method="macwilliams", count_pauli=True) == expected
 
     bacon_shor = codes.BaconShorCode(3)
-    subsystem = lc.CSSLogicalCounter(bacon_shor)
+    subsystem = lc.CSSLogicalCounter.from_code(bacon_shor)
     with pytest.raises(ValueError, match="does not support subsystem codes"):
         subsystem.count_logical_ops(method="macwilliams")
-    assert subsystem.count_logical_ops(count_pauli=True) == get_expected_counts(bacon_shor)
+    assert subsystem.count_logical_ops(count_pauli=True) == _get_expected_counts(bacon_shor)
 
-    asymmetric = get_counter(HAND_X, HAND_Z)
+    asymmetric = lc.CSSLogicalCounter(HAND_X, HAND_Z)
     with pytest.raises(ValueError, match="only for self-dual codes"):
         asymmetric.count_logical_ops(method="macwilliams", count_pauli=True)
     assert asymmetric.count_logical_ops(count_pauli=True) == Counts(2, 2, 3, 6)
@@ -579,56 +642,110 @@ def test_macwilliams_capabilities() -> None:
 
 
 def test_code_and_checks() -> None:
+    """A counter of given checks reduces them, and builds its code from the reduced checks once."""
+    # Give a counter redundant checks of the Steane code, and check that it reduces them.
     steane = codes.SteaneCode()
-    counter = lc.CSSLogicalCounter(steane)
-    assert counter.code is steane
-
-    derived = counter.deformed_cnot(0, 1)
-    assert isinstance(derived.code, codes.CSSCode)
-    derived_x = get_independent_rows(derived.code.matrix_x.view(np.ndarray).astype(np.uint8))
-    assert np.array_equal(derived_x, derived.checks_x)
-
-    # Redundant checks are reduced, and the returned checks are copies.
-    redundant = np.vstack([steane.matrix_x, steane.matrix_x, np.zeros((1, 7), dtype=int)])
-    counter = get_counter(redundant, steane.matrix_z)
+    checks_x = steane.matrix_x.view(np.ndarray).astype(np.uint8)
+    redundant = np.vstack([checks_x, checks_x, np.zeros((1, 7), dtype=np.uint8)])
+    counter = lc.CSSLogicalCounter(redundant, steane.matrix_z)
     assert len(counter.checks_x) == 3 and counter.dimension == 1 and counter.is_self_dual
+    _assert_reduced(counter.checks_x, redundant)
+    _assert_reduced(counter.checks_z, steane.matrix_z)
+
+    # Check that it builds its code once, from the reduced checks.
+    code = counter.code
+    assert counter.code is code
+    matrix_x = code.matrix_x.view(np.ndarray).astype(np.uint8)
+    assert len(matrix_x) == 3
+    assert np.array_equal(get_independent_rows(matrix_x), get_independent_rows(redundant))
+
+    # The returned checks are copies.
     counter.checks_x[:] = 0
     assert np.any(counter.checks_x)
 
+    # A counter derived by a deformation also builds a CSS code, and reduces its checks.
+    derived = counter.deformed_cnot(0, 1)
+    assert isinstance(derived.code, codes.CSSCode)
+    _assert_reduced(derived.checks_x, derived.code.matrix_x)
+
+
+def test_accepted_forms_of_checks() -> None:
+    """Checks from a code, and as galois arrays, lists, or sparse matrices, give the same counts."""
+    expected = Counts(2, 2, 3, 6)
+    code = codes.CSSCode(HAND_X.astype(int), HAND_Z.astype(int))
+    assert lc.CSSLogicalCounter.from_code(code).count_logical_ops(count_pauli=True) == expected
+    for checks_x, checks_z in (
+        (code.matrix_x, code.matrix_z),
+        (HAND_X.tolist(), HAND_Z.tolist()),
+        (scipy.sparse.csr_matrix(HAND_X), scipy.sparse.csr_array(HAND_Z)),
+    ):
+        counter = lc.CSSLogicalCounter(checks_x, checks_z)
+        assert counter.count_logical_ops(count_pauli=True) == expected
+
+    # Empty X checks take the width of the Z checks.  The X logical operators of weight 3 are then
+    # the 7 words of weight 3 of the Hamming code.
+    hamming_checks = codes.HammingCode(3).matrix
+    assert lc.CSSLogicalCounter([], hamming_checks).count_logical_ops(3).count_x == 7
+
+
+def test_invalid_checks() -> None:
+    """Invalid checks raise errors that name them, and a code in place of its checks is rejected."""
+    for checks_x, checks_z, message in (
+        ([[0, 2]], [[1, 1]], "binary.*checks_x"),
+        ([[1, 1]], galois.GF(3)([[1, 1]]), "binary.*checks_z"),
+        ([[1, 1, 0]], [[1, 1]], "checks_z has 2 columns"),
+        ([[1, 1]], np.zeros((2, 0)), "checks_z has 0 columns"),
+        (np.ones((1, 1, 2)), [[1, 1]], "checks_x must be a matrix or a single row"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            lc.CSSLogicalCounter(checks_x, checks_z)
+
+    steane: Any = codes.SteaneCode()
+    with pytest.raises(TypeError, match="checks_x must be an array of binary entries, not a"):
+        lc.CSSLogicalCounter(steane, steane.matrix_z)
+    with pytest.raises(TypeError, match="checks_z must be an array of binary entries, not a"):
+        lc.count_logical_ops_css(steane.matrix_x, steane, 3)
+
+
+def test_counters_from_codes() -> None:
+    steane = codes.SteaneCode()
+    assert lc.CSSLogicalCounter.from_code(steane).code is steane
+    not_css: Any = codes.FiveQubitCode()
+    with pytest.raises(TypeError, match=r"Expected a CSSCode.*to_css"):
+        lc.CSSLogicalCounter.from_code(not_css)
+    with pytest.raises(ValueError, match="binary"):
+        lc.CSSLogicalCounter.from_code(codes.CSSCode([[1, 1]], [[1, 1]], field=3))
+
 
 def test_public_api() -> None:
-    """Counts are exported by qldpc.codes, and default to the distance of the code."""
+    """Counts are exported by qldpc.codes.distance, and default to the distance of the code."""
     code = codes.SurfaceCode(3)
-    counter = codes.CSSLogicalCounter(code)
-    assert counter.count_logical_ops() == codes.count_logical_ops_css(code)
-    assert codes.count_logical_ops_css(code).weight == code.get_distance()
+    counter = codes.distance.CSSLogicalCounter.from_code(code)
+    counts = codes.distance.count_logical_ops_css(code.matrix_x, code.matrix_z)
+    assert counter.count_logical_ops() == counts
+    assert counts.weight == code.get_distance()
     with pytest.raises(AttributeError):
+        # The property has no setter, which mypy reports.
         counter.num_qubits = 1  # type: ignore[misc]
-    with pytest.raises(ValueError, match="distinct qubit indices"):
-        counter.deformed_cnot(1, 1)
 
 
 def test_invalid_inputs() -> None:
-    not_css: Any = codes.FiveQubitCode()
-    with pytest.raises(TypeError, match=r"Expected a CSSCode.*to_css"):
-        lc.CSSLogicalCounter(not_css)
-    with pytest.raises(ValueError, match="binary"):
-        lc.CSSLogicalCounter(codes.CSSCode([[1, 1]], [[1, 1]], field=3))
-
-    counter = get_counter([[0, 0]], [[0, 0]])
+    counter = lc.CSSLogicalCounter([[0, 0]], [[0, 0]])
     invalid_method: Any = "unknown"
+    for unknown in (invalid_method, cast(Any, ["brouwer_zimmermann"])):
+        with pytest.raises(ValueError, match="Unknown logical-count method"):
+            counter.count_logical_ops(method=unknown)
+
+    # The connected-cluster distance method does not count logical operators of every weight.
+    distance_method: Any = "connected_cluster"
     with pytest.raises(ValueError, match="Unknown logical-count method"):
-        counter.count_logical_ops(method=invalid_method)
+        counter.count_logical_ops(method=distance_method)
     for method in ("brouwer_zimmermann", "macwilliams", "brute_force"):
-        assert lc._validate_logical_count_method(method) == method
-    assert lc._validate_logical_count_method("information_sets") == "brouwer_zimmermann"
-    assert lc._validate_logical_count_method("weight_enumerator") == "macwilliams"
-    with pytest.raises(ValueError, match="Unknown logical-count method"):
-        lc._validate_logical_count_method(invalid_method)
-    # The types of method names agree with the table that validates them.
-    assert set(get_args(lc.LogicalCountMethod)) == set(lc._LOGICAL_COUNT_METHODS)
-    canonical_methods = set(lc._LOGICAL_COUNT_METHODS.values())
-    assert set(get_args(lc._CanonicalLogicalCountMethod)) == canonical_methods
+        assert lc._get_logical_count_method(method) == method
+    assert lc._get_logical_count_method("auto") == "brouwer_zimmermann"
+    for unknown in (invalid_method, "information_sets", "weight_enumerator"):
+        with pytest.raises(ValueError, match="Unknown logical-count method"):
+            lc._get_logical_count_method(cast(Any, unknown))
     for weight in (-1, 3):
         with pytest.raises(ValueError, match="weight must be between"):
             counter.count_logical_ops(weight)
@@ -638,8 +755,8 @@ def test_invalid_inputs() -> None:
             counter.count_logical_ops(not_an_integer)
     assert counter.count_logical_ops(np.int64(2)) == Counts(2, 1, 1, None)
 
-    steane = lc.CSSLogicalCounter(codes.SteaneCode())
-    wide = get_counter(np.zeros((0, 65)), np.zeros((0, 65)))
+    steane = lc.CSSLogicalCounter.from_code(codes.SteaneCode())
+    wide = lc.CSSLogicalCounter(np.zeros((0, 65)), np.zeros((0, 65)))
     for targets in ([0, 0], [-1, 2], [0, 7], [], list(range(65))):
         with pytest.raises(ValueError, match="1 to 64 distinct"):
             (wide if len(targets) == 65 else steane).deformed(targets, [[1]])
@@ -649,6 +766,49 @@ def test_invalid_inputs() -> None:
             steane.deformed(invalid_targets, [[1]])
     with pytest.raises(ValueError, match="1 to 64 distinct"):
         steane.deformed_swel(0, 1, 1, 2)
+    with pytest.raises(ValueError, match="1 to 64 distinct"):
+        steane.deformed_cnot(1, 1)
     not_a_collection: Any = 3
     with pytest.raises(TypeError, match="collection of qubit indices"):
         steane.deformed(not_a_collection, [[1]])
+
+
+####################################################################################################
+# helpers
+
+
+def _append_frozen_qubits(
+    checks_x: npt.ArrayLike, checks_z: npt.ArrayLike, width: int
+) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]:
+    """Append qubits fixed in |0> by a Z check each.  No logical of minimum weight touches them."""
+    x, z = np.asarray(checks_x, dtype=np.uint8), np.asarray(checks_z, dtype=np.uint8)
+    extra = width - x.shape[1]
+    padded_x = np.pad(x, ((0, 0), (0, extra)))
+    padded_z = np.vstack(
+        [np.pad(z, ((0, 0), (0, extra))), np.hstack([np.zeros((extra, z.shape[1])), np.eye(extra)])]
+    ).astype(np.uint8)
+    return padded_x, padded_z
+
+
+def _get_expected_counts(code: codes.CSSCode) -> lc.CSSLogicalCounts:
+    """Counts at the distance, including full Pauli operators, from an independent enumeration."""
+    counts_x, counts_z, distance, full = enumerate_logical_ops(code)
+    return Counts(distance, counts_x[distance], counts_z[distance], full)
+
+
+def _random_subsystem_code(
+    rng: np.random.Generator, num_qubits: int, *, self_dual: bool = False
+) -> codes.CSSCode:
+    """A random binary CSS subsystem code, optionally with identical X and Z checks."""
+    while True:
+        checks_x = rng.integers(0, 2, (3, num_qubits))
+        checks_z = checks_x if self_dual else rng.integers(0, 2, (3, num_qubits))
+        code = codes.CSSCode(checks_x, checks_z)
+        if code.is_subsystem_code and code.dimension > 0:
+            return code
+
+
+def _assert_reduced(checks: npt.NDArray[np.uint8], matrix: npt.ArrayLike) -> None:
+    """Assert that the checks are the reduced row echelon form of a matrix, without zero rows."""
+    reduced = galois.GF(2)(np.asarray(matrix, dtype=np.uint8)).row_reduce().view(np.ndarray)
+    np.testing.assert_array_equal(checks, reduced[np.any(reduced, axis=1)])

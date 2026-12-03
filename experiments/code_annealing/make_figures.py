@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Simulate the best codes in ``data/`` of the results directory, and plot the figures.
+
+Run with ``python -m experiments.code_annealing.make_figures [options]``.  The figures go to
+``figures/`` of the results directory, and the simulations to ``cache/``, where later runs reuse
+them.  The simulations take most of the time, and ``--workers N`` runs them in N processes.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from .baseline.run_random import find_random_code_sizes
+from .core.cli import (
+    add_results_dir_argument,
+    add_test_argument,
+    get_results_dir,
+    make_parser,
+    run_step,
+)
+from .core.paths import find_code_files, get_cache_dir, get_half_supports_file, get_logs_dir
+from .figures import (
+    plot_error_estimates,
+    plot_error_rates,
+    plot_error_rates_by_code_type,
+    plot_random_histogram,
+)
+from .figures.common import DEFAULT_NUM_SAMPLES, load_annealed_codes, simulate_codes
+
+_TEST_NUM_SAMPLES = 1000
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Save every figure of the experiment."""
+    parser = make_parser(__doc__)
+    parser.add_argument(
+        "--max-qubits", type=int, help="skip codes with more qubits, for a quick look"
+    )
+    parser.add_argument(
+        "--num-samples",
+        type=int,
+        help=f"errors to sample for each code (default: {DEFAULT_NUM_SAMPLES}, or"
+        f" {_TEST_NUM_SAMPLES} with --test); a small number gives a quick look",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="processes that simulate the codes in parallel (default: %(default)s)",
+    )
+    add_results_dir_argument(parser)
+    add_test_argument(parser)
+    args = parser.parse_args(argv)
+
+    results_dir = get_results_dir(args)
+    # Stop before any simulation if collect_data has not written the code files.
+    find_code_files(results_dir)
+    half_supports_file = get_half_supports_file(results_dir)
+    if not half_supports_file.exists():
+        parser.error(f"{half_supports_file} does not exist: run collect_data first")
+    if args.workers < 1:
+        parser.error("--workers must be at least 1")
+
+    # The options of the plotting scripts that simulate the codes.
+    options = ["--results-dir", str(results_dir)]
+    simulation_options = [*options]
+    if args.max_qubits is not None:
+        simulation_options += ["--max-qubits", str(args.max_qubits)]
+    num_samples = args.num_samples
+    if num_samples is None and args.test:
+        num_samples = _TEST_NUM_SAMPLES
+    if num_samples is not None:
+        simulation_options += ["--num-samples", str(num_samples)]
+    # Simulate in parallel first, if asked, so that the plotting scripts find every simulation.
+    if args.workers > 1:
+        entries_by_code_type = load_annealed_codes(results_dir, max_qubits=args.max_qubits)
+        simulate_codes(
+            [entry for entries in entries_by_code_type.values() for entry in entries],
+            DEFAULT_NUM_SAMPLES if num_samples is None else num_samples,
+            cache_dir=get_cache_dir(results_dir),
+            workers=args.workers,
+        )
+    # Plot the figures of the annealed codes, and a histogram for each size of random codes.
+    run_step("plot_error_rates", plot_error_rates.main, simulation_options)
+    run_step(
+        "plot_error_rates_by_code_type", plot_error_rates_by_code_type.main, simulation_options
+    )
+    run_step("plot_error_estimates", plot_error_estimates.main, simulation_options)
+    for code_type, num_qubits, num_logicals in find_random_code_sizes(get_logs_dir(results_dir)):
+        histogram_options = [str(num_qubits), str(num_logicals), "--code-type", code_type, *options]
+        run_step("plot_random_histogram", plot_random_histogram.main, histogram_options)
+
+
+if __name__ == "__main__":
+    main()

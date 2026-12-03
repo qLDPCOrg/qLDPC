@@ -51,13 +51,25 @@ def test_reed_muller_css_brute_force_agreement() -> None:
     for (order, size), dist in [((0, 2), 2), ((1, 4), 4)]:
         code = codes.QuantumReedMullerCode(order, size)
         assert code.get_distance() == dist
-        assert codes.CSSCode(code.matrix_x, code.matrix_z).get_distance() == dist
+        plain = codes.CSSCode(code.matrix_x, code.matrix_z)
+        assert plain.get_distance(method="brute_force") == dist
 
 
 def test_iceberg_code_requires_an_even_length() -> None:
     """Iceberg codes are only defined for even block lengths."""
     with pytest.raises(ValueError, match="even block lengths"):
         codes.IcebergCode(3)
+
+
+def test_quantum_hamming_code_fields() -> None:
+    """Quantum Hamming codes reject the fields and ranks whose checks do not commute."""
+    code = codes.QuantumHammingCode(2, field=3)
+    assert not np.any(code.matrix_x @ code.matrix_z.T)
+    assert code.dimension == 0
+
+    for size, field in [(2, 2), (3, 4), (2, 9)]:
+        with pytest.raises(ValueError, match="Quantum Hamming codes require"):
+            codes.QuantumHammingCode(size, field)
 
 
 def test_cached_parameters_are_genuine() -> None:
@@ -69,6 +81,7 @@ def test_cached_parameters_are_genuine() -> None:
             (codes.IcebergCode(8), (8, 6, 2)),
             (codes.QuantumHammingCode(3), (7, 1, 3)),
             (codes.QuantumHammingCode(4), (15, 7, 3)),
+            (codes.QuantumHammingCode(3, field=3), (13, 7, 3)),
             (codes.ManyHypercubeCode(1), (6, 4, 2)),
             (codes.ManyHypercubeCode(2), (36, 16, 4)),
         ]

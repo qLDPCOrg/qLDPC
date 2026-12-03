@@ -24,6 +24,36 @@ COLLAPSED_LIST_PATTERN = re.compile(r"(?:^|\n)\s*(?:[-+*]|[0-9]+[.)])\s+\S")
 MALFORMED_CONTINUATION_PATTERN = re.compile(r"<li>\s*<dl", re.DOTALL)
 
 
+def run(*args: str, exit_on_failure: bool = False) -> int:
+    """Build the docs strictly from scratch, then check the API pages for malformed docstrings.
+
+    This deletes ``docs/build`` first, since an incremental build hides the warnings of unchanged
+    pages and leaves stale API pages for the docstring check.  Given ``--skip build_docs``, it does
+    nothing.
+
+    Args:
+        *args: Command-line arguments, as ``checks_superstaq.build_docs.run`` takes them.
+        exit_on_failure: Whether to exit, rather than return, on failure.
+
+    Returns:
+        0 if the docs build and their docstrings pass, and a failing exit code otherwise.
+    """
+    parser = checks.check_utils.get_check_parser(no_files=True)
+    parser.description = __doc__
+    parsed_args, _ = parser.parse_known_intermixed_args(args)
+    if "build_docs" in parsed_args.skip:
+        return 0
+
+    try:
+        shutil.rmtree(pathlib.Path(__file__).parents[1] / "docs" / "build")
+    except FileNotFoundError:
+        pass
+    result = checks.build_docs.run(*args) or validate_rendered_docstrings()
+    if exit_on_failure and result:
+        sys.exit(result)
+    return result
+
+
 def ensure_sphinx_on_path() -> None:
     """Prefer the sphinx-build installed alongside the active Python interpreter."""
     scripts_dir = sysconfig.get_path("scripts")
@@ -32,12 +62,10 @@ def ensure_sphinx_on_path() -> None:
 
 
 def ensure_pandoc_on_path() -> None:
-    """Make a bundled pandoc discoverable, if the system provides none.
+    """If PATH has no pandoc, add the directory of the one that pypandoc finds.
 
-    nbsphinx renders the example notebooks through pandoc, which it locates by searching PATH.  The
-    pypandoc-binary distribution ships a pandoc executable inside its own package directory but
-    installs no console script, so that copy is invisible to a PATH search until it is added here.
-    A system pandoc, if present, takes precedence and this is a no-op.
+    nbsphinx finds pandoc only on PATH, but pypandoc also finds copies outside it, such as the one
+    bundled by pypandoc-binary.
     """
     if shutil.which("pandoc"):
         return
@@ -53,7 +81,11 @@ def ensure_pandoc_on_path() -> None:
 
 
 def validate_rendered_docstrings() -> int:
-    """Reject editor-oriented docstring structures that Sphinx silently renders as plain prose."""
+    """Return 1 if ``docs/build/html/autoapi`` has no API pages or one shows a malformed docstring.
+
+    Sphinx renders some malformed docstrings without a warning, as when it renders a list or a note
+    as a plain paragraph.  This prints each problem.
+    """
     api_docs = pathlib.Path(__file__).parents[1] / "docs" / "build" / "html" / "autoapi"
     problems: list[str] = []
     pages = sorted(api_docs.rglob("*.html"))
@@ -80,8 +112,11 @@ def validate_rendered_docstrings() -> int:
             problems.append(f"{location}: list continuation rendered as a definition list")
 
         for heading in HEADING_PATTERN.finditer(rendered_page):
+            # drop the link icon, U+F0C1, that the theme appends to each heading
             text = (
-                html.unescape(HTML_TAG_PATTERN.sub("", heading.group(2))).replace("", "").strip()
+                html.unescape(HTML_TAG_PATTERN.sub("", heading.group(2)))
+                .replace("\uf0c1", "")
+                .strip()
             )
             if text.endswith(":"):
                 line_number = rendered_page.count("\n", 0, heading.start()) + 1
@@ -100,5 +135,4 @@ def validate_rendered_docstrings() -> int:
 if __name__ == "__main__":
     ensure_sphinx_on_path()
     ensure_pandoc_on_path()
-    build_result = checks.build_docs.run(*sys.argv[1:])
-    sys.exit(build_result or validate_rendered_docstrings())
+    sys.exit(run(*sys.argv[1:]))

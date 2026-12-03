@@ -55,10 +55,12 @@ class ConsumerProfile:
 
     The constructors ``hard``, ``from_downstream_fault_weights``, and ``poisson`` model a consumer
     that succeeds exactly when ``m + g <= correctable_weight``, where ``g`` is the fault weight of
-    its own fault.  This is the guarantee of a fault-tolerant consumer for a code that corrects
-    every Pauli error of Pauli weight at most ``correctable_weight``, and it is pessimistic for a
-    decoder that also corrects many heavier Pauli errors.  Failure probabilities that were measured
-    for a real consumer and decoder can be passed to the class directly instead.
+    its own fault and ``m`` is the residual weight of the whole error, as in a histogram of
+    ``estimate_residual_weight_histogram`` with ``pauli=None``, the default.  This is the guarantee
+    of a fault-tolerant consumer for a code that corrects every Pauli error of Pauli weight at most
+    ``correctable_weight``, and it is pessimistic for a decoder that also corrects many heavier
+    Pauli errors.  Failure probabilities that were measured for a real consumer and decoder can be
+    passed to the class directly instead.
 
     Attributes:
         failure_probabilities: The failure probabilities ``c(0), c(1), ...``, each in [0, 1].
@@ -346,11 +348,13 @@ def _get_mean_error_rates(circuit: stim.Circuit) -> tuple[float | None, float | 
     See ``estimate_downstream_fault_weight`` for how each is read.  An entry is None if the circuit
     has no operation of that kind.
     """
+    # count the operations of each kind, and sum their error probabilities
     num_gates = num_measurements = num_resets = 0
     gate_noise = measurement_noise = reset_noise = 0.0
     # reset qubits that no noise channel or other operation has acted on since their reset
     fresh_resets: set[int] = set()
     for instruction in circuit.flattened():
+        # read the arguments and qubits of the instruction, skipping annotations
         name = instruction.name
         if name in _ANNOTATIONS:
             continue
@@ -360,16 +364,24 @@ def _get_mean_error_rates(circuit: stim.Circuit) -> tuple[float | None, float | 
             for target in instruction.targets_copy()
             if target.qubit_value is not None
         ]
+
+        # attribute single-qubit noise on a fresh reset to the reset, and skip other such noise
         if name in _SINGLE_QUBIT_NOISE:
             for qubit in qubits:
                 if qubit in fresh_resets:
                     reset_noise += sum(args)
                     fresh_resets.discard(qubit)
             continue
+
+        # qubits that any other operation acts on are no longer fresh, and two-qubit noise adds to
+        # gate noise
         fresh_resets.difference_update(qubits)
         if name in _TWO_QUBIT_NOISE:
             gate_noise += sum(args) * (len(qubits) // 2)
             continue
+
+        # count two-qubit gates, measurements with their noise, and resets, whose qubits become
+        # fresh
         gate_data = stim.gate_data(name)
         if gate_data.is_two_qubit_gate and gate_data.is_unitary:
             num_gates += len(qubits) // 2
@@ -379,6 +391,8 @@ def _get_mean_error_rates(circuit: stim.Circuit) -> tuple[float | None, float | 
         if name in _RESETS:
             num_resets += len(qubits)
             fresh_resets.update(qubits)
+
+    # average the error probabilities over the operations of each kind
     return (
         gate_noise / num_gates if num_gates else None,
         measurement_noise / num_measurements if num_measurements else None,

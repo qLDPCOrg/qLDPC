@@ -14,9 +14,10 @@ import operator
 import random
 import warnings
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from typing import Any, Self
+from typing import Any, Literal, Self, TypeVar, get_args
 
 import galois
+import networkx as nx
 import numpy as np
 import numpy.typing as npt
 import scipy.linalg
@@ -24,13 +25,13 @@ import scipy.sparse
 import stim
 
 from qldpc import _deprecations, abstract, decoders, external, math
+from qldpc._binary import get_independent_rows, get_rank_packed, multiply_binary, pack_bits
 from qldpc._deprecations.decoders import (
     merge_legacy_css_decoder_args,
     merge_legacy_decoder_args,
     selects_legacy_decoder,
 )
 from qldpc._utils import format_docstring, get_external_caller_stacklevel
-from qldpc._utils import networkx as nx
 from qldpc.decoders._capabilities import is_prebuilt_decoder, is_prebuilt_observable_decoder
 from qldpc.decoders._resolution import build_error_decoder, reject_prebuilt_decoder
 from qldpc.external import _bliss, _codes
@@ -47,20 +48,32 @@ from qldpc.objects import (
 
 from ._code_capacity import CodeCapacityDecoder, get_code_capacity_decoder
 from .distance import (
-    DistanceBackend,
+    NO_DISTANCE,
     DistanceMethod,
-    get_distance_classical,
-    get_distance_quantum,
+    NoDistance,
+    get_distance_css,
+    get_distance_from_checks,
+    get_distance_from_generators,
+    get_distance_pauli,
 )
-from .distance.core import (
-    _get_distance_css_brouwer_zimmermann,
-    _get_distance_quantum,
-    _validate_distance_backend,
-    _validate_distance_method,
+from .distance._code_matrices import (
+    get_css_stabilizers,
+    get_pauli_stabilizers,
+    infer_field,
 )
+from .distance.distances import _get_coset_weight, _validate_distance_method
 from .monte_carlo import ErrorRateFunc
 
 Slice = slice | npt.NDArray[np.int_] | list[int]
+
+DistanceBackend = Literal["auto", "decoder", "gap", "sqetch"]
+"""The backends with which the ``get_distance_bound`` methods of codes bound a distance from above.
+
+- ``"auto"``, the default: an available backend that the code supports.
+- ``"decoder"``: a decoder, which classical codes and CSS codes support.
+- ``"gap"``: the QDistRnd package of GAP, which quantum codes support.
+- ``"sqetch"``: the optional GPU estimator sqetch, which binary CSS codes support.
+"""
 
 _GAP_DISTANCE_BOUND_KWARGS = frozenset({"maxav"})
 _SQETCH_DISTANCE_BOUND_KWARGS = frozenset({"d_target", "k_sub", "batch_size", "seed", "device"})
@@ -73,18 +86,16 @@ _CLASSICAL_DISTANCE_BOUND_REASON = (
     " generators of the code"
 )
 _CSS_DISTANCE_BOUND_REASON = (
-    "decoder-based distance bounds decode an internal effective check matrix that stacks the checks"
-    " and logical operators of the code"
-)
-_REDUCE_LOGICAL_OP_REASON = (
-    "logical operators are found by decoding an internal effective check matrix that stacks the"
-    " checks and dual logical operators of the code"
+    "decoder-based distance bounds decode an internal effective check matrix that stacks the"
+    " stabilizers and logical operators of the code"
 )
 _QUDIT_SYNDROME_MATRIX_REASON = "errors are decoded against an internal syndrome matrix"
 
 
 # a decoder, a check matrix, and a syndrome for the decoder to decode
 _DecodingProblem = tuple[decoders.ErrorDecoder, galois.FieldArray, galois.FieldArray]
+
+_ArrayT = TypeVar("_ArrayT", bound=npt.NDArray[Any])
 
 # the number of spare decoding problems that a randomized decoder search draws to replace failed
 # ones, an arbitrary limit that keeps a hopeless search finite
@@ -101,14 +112,35 @@ _DECODING_FAILURE_MESSAGE = (
 
 
 class AbstractCode(abc.ABC):
-    """Base class for error-correcting codes."""
+    """Base class for error-correcting codes.
+
+    The base field is ``field`` if given.  Otherwise, it is the field of ``matrix`` if that is a
+    code or a finite-field array, and ``F_2`` if not.  An explicit field must match the field of a
+    code.  The field of a finite-field array must be the base field or its prime subfield.  Rows
+    over a finite field that are given in a list or tuple, possibly nested, follow the same rule,
+    with their field read from the first row.  Unlike finite-field arrays, such rows need an
+    explicit field unless they are over ``F_2``.  The code keeps a copy of an array that it is
+    given, so later changes to the array do not change the code.  Over a field whose order is not
+    prime, such as ``F_4``, an integer entry names a field element by its ``galois`` integer
+    representation.  Arithmetic is that of the field, not of integers modulo the field order: in
+    ``F_4``, ``galois.GF(4)(2) * galois.GF(4)(2) == 3``.  So transform a code's matrix as an array
+    of its ``galois`` field, not as an integer array.  Make each scalar an element of that field
+    too: over ``F_4``, ``matrix * 2`` adds ``matrix`` to itself, which gives zero.
+
+    Some built-in families and online lookups, such as :meth:`QuditCode.from_qecdb_id
+    <qldpc.codes.common.QuditCode.from_qecdb_id>`, record a distance known from their construction
+    or source.  A code-distance calculation returns a recorded distance without verifying it.  To
+    compute a distance afresh, first call ``forget_distance``, which discards recorded distances and
+    bounds.
+    """
 
     _name: str
     _matrix: galois.FieldArray
     _field: type[galois.FieldArray]
     _dimension: int | None = None
-    _distance: int | float | None = None
-    _distance_bound: int | float | None = None  # best known upper bound on distance
+    _distance: int | Literal[NoDistance.NAN] | None = None
+    # the best known upper bound on distance
+    _distance_bound: int | Literal[NoDistance.NAN] | None = None
 
     _is_canonicalized: bool = False
 
@@ -117,11 +149,7 @@ class AbstractCode(abc.ABC):
         matrix: AbstractCode | IntegerArray | Sequence[Sequence[int]],
         field: int | type[galois.FieldArray] | None = None,
     ) -> None:
-        """Construct a code from a parity check matrix over a finite field.
-
-        The base field is taken to be ``F_2`` by default.  If ``matrix`` is a finite-field array, an
-        explicit field may either match its field or canonically extend its prime field.
-        """
+        """Construct a code from a parity check matrix over a finite field."""
         if isinstance(matrix, AbstractCode):
             self._matrix = getattr(matrix, "_matrix", matrix.matrix)
             self._field = matrix._field
@@ -142,7 +170,7 @@ class AbstractCode(abc.ABC):
             matrix_field = type(matrix)
             self._field = resolve_field(field) if field is not None else type(matrix)
             if self._field is matrix_field:
-                self._matrix = matrix.view(self._field)
+                self._matrix = matrix.copy()
             elif (
                 matrix_field.degree == 1
                 and matrix_field.characteristic == self._field.characteristic
@@ -157,13 +185,38 @@ class AbstractCode(abc.ABC):
 
         else:
             self._field = resolve_field(field)
+            # NumPy drops the field of listed rows, so check it as for finite-field arrays above
+            rows_field = infer_field(matrix) or self._field
+            if rows_field is not self._field and (
+                rows_field.degree > 1 or rows_field.characteristic != self._field.characteristic
+            ):
+                raise ValueError(
+                    f"The rows of the matrix are over GF({rows_field.order}), which is incompatible"
+                    f" with the field GF({self._field.order}) of this code; pass the field of the"
+                    " rows as the field argument"
+                )
             if scipy.sparse.issparse(matrix):
                 matrix = matrix.todense()  # type:ignore[union-attr]  # issparse does not narrow
-            array = np.asanyarray(matrix)
-            if array.dtype == bool:
-                # galois rejects bool dtypes, so treat booleans as 0/1 integers
-                array = array.astype(np.uint8)
+            array = np.array(matrix)
+            if array.dtype == bool or not array.size:
+                # galois rejects bool dtypes and the float dtype that NumPy gives empty lists, so
+                # cast booleans and empty arrays to an integer dtype of the field
+                array = array.astype(self._field.dtypes[0])
             self._matrix = array.view(self.field)
+
+        if self._matrix.ndim != 2:
+            raise ValueError(
+                f"A parity check matrix must be two-dimensional, not of shape {self._matrix.shape};"
+                " pass one row per check or, for no checks, an array of shape (0, n) with n columns"
+            )
+        _mark_read_only(self._matrix)
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Restore a copied or unpickled code, and mark its parity check matrix read-only again."""
+        self.__dict__.update(state)
+        for name in ("_matrix", "matrix"):  # CSSCode caches its matrix as the property "matrix"
+            if name in state:
+                _mark_read_only(state[name])
 
     @property
     def name(self) -> str:
@@ -210,16 +263,21 @@ class AbstractCode(abc.ABC):
     def equiv(code_a: AbstractCode, code_b: AbstractCode) -> bool:
         """Are the two codes equivalent?
 
-        Do they have the same parity checks?
+        Two codes are equivalent if they are over the same field, and the rows of their parity check
+        matrices span the same space, even if their parity checks differ.  Codes that differ by a
+        permutation of their (qu)dits, which the literature also calls equivalent, need not be
+        equivalent in this sense.
         """
         return code_a.field is code_b.field and np.array_equal(
             code_a.canonicalized.matrix, code_b.canonicalized.matrix
         )
 
     def is_equiv_to(self, other: AbstractCode) -> bool:
-        """Are the two codes equivalent?
+        """Is this code equivalent to another, as the equiv method of its class decides?
 
-        Do they have the same parity checks?
+        By default, two codes are equivalent if they are over the same field, and the rows of their
+        parity check matrices span the same space, even if their parity checks differ (see
+        AbstractCode.equiv).
         """
         return self.equiv(self, other)
 
@@ -260,6 +318,11 @@ class AbstractCode(abc.ABC):
         self._distance = self._distance_bound = None
         return self
 
+    def _reject_nonbinary_connected_cluster(self, method: DistanceMethod) -> None:
+        """Raise an error if the method is ``"connected_cluster"``, and this code is not binary."""
+        if method == "connected_cluster" and self.field is not galois.GF2:
+            raise ValueError("The 'connected_cluster' distance method is only for binary codes")
+
 
 ####################################################################################################
 # classical codes
@@ -268,9 +331,9 @@ class AbstractCode(abc.ABC):
 class ClassicalCode(AbstractCode):
     """Classical linear error-correcting code over a finite field ``F_q``.
 
-    A classical binary code ``C = {x}`` is a set of vectors x (with entries in ``F_q``) called code
-    words.  We consider only linear codes, for which any linear combination of code words is also
-    code word.
+    A classical code ``C = {x}`` is a set of vectors x (with entries in ``F_q``) called code words.
+    We consider only linear codes, for which any linear combination of code words is also a code
+    word.
 
     Operationally, we define a classical code by a parity check matrix H with dimensions
     (num_checks, num_bits).  Each row of H represents a linear constraint (a "check") that code
@@ -319,7 +382,7 @@ class ClassicalCode(AbstractCode):
         """The same code with its parity matrix in reduced row echelon form."""
         if self._is_canonicalized:
             return self
-        matrix = self.matrix.row_space()
+        matrix = _get_row_space(self.matrix)
         code = ClassicalCode(matrix, self.field)
         code._dimension = len(self) - len(matrix)
         code._distance = self._distance
@@ -346,11 +409,11 @@ class ClassicalCode(AbstractCode):
     @functools.cached_property
     def graph(self) -> TannerGraph:
         """Tanner graph of this code."""
-        return TannerGraph.from_matrix(self.matrix)
+        return nx.freeze(TannerGraph.from_matrix(self.matrix))
 
     def get_weight(self) -> int:
-        """Compute the weight of the largest parity check."""
-        return int(np.max(np.count_nonzero(self.matrix.view(np.ndarray), axis=1)))
+        """Compute the weight of the largest parity check, or 0 if there are no parity checks."""
+        return int(np.max(np.count_nonzero(self.matrix.view(np.ndarray), axis=1), initial=0))
 
     @functools.cached_property
     def dimension(self) -> int:
@@ -361,14 +424,18 @@ class ClassicalCode(AbstractCode):
 
     @property
     def generator(self) -> galois.FieldArray:
-        """Generator of this code: a matrix whose rows form a basis for all code words."""
+        """Generator of this code, a matrix whose rows span this code.
+
+        Its rows need not be linearly independent.  This code keeps a matrix given to set_generator
+        or from_generator as is, so it can have more rows than the dimension of this code.
+        """
         if self._generator is None:
             self._generator = self.matrix.null_space()
-        return self._generator
+        return _mark_read_only(self._generator)
 
     def set_generator(self, generator: npt.NDArray[np.int_] | Sequence[Sequence[int]]) -> Self:
         """Set the generator matrix of this code."""
-        generator = np.asanyarray(generator).view(self.field)
+        generator = np.array(generator).view(self.field)
         if np.any(self.matrix @ generator.T):
             raise ValueError("Provided generator matrix has nontrivial syndromes")
 
@@ -383,13 +450,17 @@ class ClassicalCode(AbstractCode):
         return self
 
     def iter_words(self, skip_zero: bool = False) -> Iterator[galois.FieldArray]:
-        """Iterate over the code words of this code."""
-        vectors = itertools.product(self.field.elements, repeat=self.generator.shape[0])
+        """Iterate over the code words of this code, each once."""
+        # combinations of linearly dependent rows of the generator would list words more than once
+        generator = self.generator
+        if len(generator) > self.dimension:
+            generator = generator.row_reduce()[: self.dimension]
+        vectors = itertools.product(self.field.elements, repeat=len(generator))
         if skip_zero:
             # skip the all-0 vector
             next(vectors)
         for vector in vectors:
-            yield self.field(vector) @ self.generator
+            yield self.field(vector) @ generator
 
     def get_random_word(self, *, seed: int | None = None) -> galois.FieldArray:
         """Random code word: a sum of all generating words with random field coefficients."""
@@ -433,7 +504,7 @@ class ClassicalCode(AbstractCode):
         bound: int | bool | None = None,
         decoder: decoders.DeferredErrorDecoderInput = None,
         **bound_kwargs: Any,
-    ) -> tuple[int, int, int | float]:
+    ) -> tuple[int, int, int | Literal[NoDistance.NAN]]:
         """Compute the parameters of this code: ``[n,k,d]``.
 
         Args:
@@ -444,10 +515,11 @@ class ClassicalCode(AbstractCode):
             **bound_kwargs: Keyword arguments to pass to get_distance_bound.
 
         Returns:
-            A tuple of integers, ``(n, k, d)``, where:
+            A tuple ``(n, k, d)``, where:
                 - n is the number of data bits
                 - k is the number of encoded ("logical") bits
-                - d is the code distance (or an upper bound on code distance).
+                - d is the code distance (or an upper bound on code distance), an integer, or
+                  ``NO_DISTANCE`` if the code encodes nothing.
         """
         dimension = self.dimension
         distance = self.get_distance(bound=bound, vector=None, decoder=decoder, **bound_kwargs)
@@ -459,9 +531,9 @@ class ClassicalCode(AbstractCode):
         bound: int | bool | None = None,
         vector: Sequence[int] | npt.NDArray[np.int_] | None = None,
         decoder: decoders.ErrorDecoderInput = None,
-        method: DistanceMethod = "brouwer_zimmermann",
+        method: DistanceMethod = "auto",
         **bound_kwargs: Any,
-    ) -> int | float:
+    ) -> int | Literal[NoDistance.NAN]:
         """Compute (or upper bound) the minimum Hamming weight of nontrivial code words.
 
         Args:
@@ -471,16 +543,21 @@ class ClassicalCode(AbstractCode):
             vector: If not None, rather than computing the code distance, compute the minimum
                 Hamming distance between this vector and a code word.  Default: None.
             decoder: Decoder input used to bound distance; see help(get_distance_bound).
-            method: Binary exact-distance method, unused when bounding the distance.
-                ``"brouwer_zimmermann"`` is the default, with alias ``"information_sets"``;
-                ``"brute_force"`` enumerates every nonzero code word.  Nonbinary and vector-distance
-                calculations always use exhaustive enumeration.
+            method: The exact-distance method for a binary code (see
+                :data:`~qldpc.codes.distance.DistanceMethod`), also used for vector distances, but
+                not when bounding the distance.  Nonbinary calculations use exhaustive enumeration,
+                and reject ``"connected_cluster"``.
             **bound_kwargs: Keyword arguments to pass to get_distance_bound.
 
         Returns:
-            An integer distance (or bound) if it is defined, and np.nan otherwise.
+            An integer distance (or bound) if it is defined, and ``NO_DISTANCE`` otherwise.
+
+        Raises:
+            ValueError: If the method is unknown, or is ``"connected_cluster"`` for a nonbinary
+                code.
         """
         method = _validate_distance_method(method)
+        self._reject_nonbinary_connected_cluster(method)
         if not bound:
             if decoder is not None or bound_kwargs:
                 warnings.warn(
@@ -497,36 +574,60 @@ class ClassicalCode(AbstractCode):
         *,
         vector: Sequence[int] | npt.NDArray[np.int_] | None = None,
         cutoff: int = 1,
-        method: DistanceMethod = "brouwer_zimmermann",
-    ) -> int | float:
+        method: DistanceMethod = "auto",
+    ) -> int | Literal[NoDistance.NAN]:
         """Compute the exact minimum Hamming weight of nontrivial code words.
 
         The cost of this computation generally grows exponentially with the size of the code.  The
         computed code distance is remembered for later calls unless cutoff is greater than 1.
+        Vector distances are never remembered.  The Brouwer-Zimmermann and connected-cluster
+        searches of the distance of a binary code can use the known bit permutations that preserve
+        it (see :meth:`get_known_permutation_automorphism_group`) to search less.
 
         Args:
             vector: If not None, rather than computing the code distance, compute the minimum
                 Hamming distance between this vector and a code word.  Default: None.
             cutoff: Exit and return once an upper bound on distance falls to or below this cutoff.
-                With a cutoff greater than 1, a result at or below the cutoff may therefore be only
-                an upper bound on distance, and no result is remembered.
-            method: Binary exact-distance method.  ``"brouwer_zimmermann"`` is the default, with
-                alias ``"information_sets"``; ``"brute_force"`` enumerates every nonzero code word.
-                Nonbinary and vector-distance calculations always use exhaustive enumeration.
+                Deprecated: a float or a bool warns, and acts as its floor or its integer; pass an
+                integer instead.
+            method: The exact-distance method for a binary code (see
+                :data:`~qldpc.codes.distance.DistanceMethod`), also used for vector distances.
+                Nonbinary calculations use exhaustive enumeration, and reject
+                ``"connected_cluster"``.
 
         Returns:
-            An integer distance if it is defined, or np.nan otherwise.
+            An integer distance if it is defined, or ``NO_DISTANCE`` otherwise.  With a cutoff
+            greater than 1, a result at or below the cutoff may be only an upper bound on distance,
+            while a result above it is exact.
+
+        Raises:
+            ValueError: If the method is unknown, or is ``"connected_cluster"`` for a nonbinary
+                code.
         """
+        cutoff = _deprecations.as_integer_cutoff(cutoff)  # DEPRECATED: see qldpc._deprecations
         method = _validate_distance_method(method)
+        self._reject_nonbinary_connected_cluster(method)
         if (known_distance := self.get_distance_if_known(vector)) is not None:
             return known_distance
 
         # we do not know the exact distance, so compute it
-        if self.field is galois.GF2 and vector is None:
-            distance = get_distance_classical(
+        distance: int | Literal[NoDistance.NAN]
+        if vector is None and method == "connected_cluster":
+            distance = get_distance_from_checks(
+                self.matrix,
+                cutoff=cutoff,
+                method=method,
+                automorphisms=lambda: self._known_permutation_automorphisms,
+            )
+            if cutoff <= 1:
+                self._distance = int(distance)
+
+        elif self.field is galois.GF2 and vector is None:
+            distance = get_distance_from_generators(
                 self.generator,
                 cutoff=cutoff,
                 method=method,
+                automorphisms=lambda: self._known_permutation_automorphisms,
             )
             if cutoff <= 1:
                 self._distance = int(distance)
@@ -541,9 +642,21 @@ class ClassicalCode(AbstractCode):
                 self._distance = int(distance)
 
         else:
+            # The distance of the vector from the code is the least weight of its coset.  It is zero
+            # for a code word.  Otherwise a search of the coset finds it for a binary code, and an
+            # enumeration of the code words for any other field.  The search of the coset needs a
+            # vector with a nonzero syndrome.
             vector = np.asanyarray(vector).view(self.field)
             if not np.any(self.matrix @ vector):
                 return 0
+            if self.field is galois.GF2:
+                return _get_coset_weight(
+                    self.matrix.view(np.ndarray).astype(np.uint8),
+                    self.generator.view(np.ndarray).astype(np.uint8),
+                    vector.view(np.ndarray).astype(np.uint8),
+                    cutoff=cutoff,
+                    method=method,
+                )
             distance = int(np.count_nonzero(vector))
             for word in self.iter_words(skip_zero=True):
                 distance = min(distance, int(np.count_nonzero(word - vector)))
@@ -554,7 +667,7 @@ class ClassicalCode(AbstractCode):
 
     def get_distance_if_known(
         self, vector: Sequence[int] | npt.NDArray[np.int_] | None = None
-    ) -> int | float | None:
+    ) -> int | Literal[NoDistance.NAN] | None:
         """Retrieve a distance, or None if it is not known.
 
         Args:
@@ -566,7 +679,7 @@ class ClassicalCode(AbstractCode):
 
         # the distance of dimension-0 codes is undefined
         if self.dimension == 0:
-            self._distance = np.nan
+            self._distance = NO_DISTANCE
 
         return self._distance
 
@@ -579,7 +692,7 @@ class ClassicalCode(AbstractCode):
         decoder: decoders.ErrorDecoderInput = None,
         backend: DistanceBackend = "auto",
         **decoder_kwargs: Any,  # DEPRECATED: see qldpc._deprecations
-    ) -> int | float:
+    ) -> int | Literal[NoDistance.NAN]:
         """Use a randomized algorithm to compute an upper bound on code distance.
 
         The code distance is the minimum Hamming distance between two code words, or equivalently
@@ -619,10 +732,10 @@ class ClassicalCode(AbstractCode):
                 ``decoder=`` instead.
 
         Returns:
-            An upper bound on distance if it is defined, or np.nan otherwise.  If the exact distance
-            is already known, it is returned.  When bounding code distance, the returned bound is
-            never worse than the best bound already known for this code, and the best bound is
-            remembered for later calls.
+            An upper bound on distance if it is defined, or ``NO_DISTANCE`` otherwise.  If the exact
+            distance is already known, it is returned.  When bounding code distance, the returned
+            bound is never worse than the best bound already known for this code, and the best bound
+            is remembered for later calls.
 
         Raises:
             TypeError: If num_trials is not an integer or None.
@@ -680,7 +793,15 @@ class ClassicalCode(AbstractCode):
 
         Reject any code with trivial checks or unchecked bits, identified by an all-zero row or
         column in the code's parity check matrix.
+
+        Raises:
+            ValueError: If exactly one of bits and checks is zero, so that every code has trivial
+                checks or unchecked bits.
         """
+        if (bits == 0) != (checks == 0):
+            raise ValueError(
+                f"A random code needs both bits and checks, or neither (bits={bits}, checks={checks})"
+            )
         field = resolve_field(field)
 
         def nontrivial(matrix: galois.FieldArray) -> bool:
@@ -695,23 +816,25 @@ class ClassicalCode(AbstractCode):
         generator: npt.NDArray[np.int_] | Sequence[Sequence[int]],
         field: int | type[galois.FieldArray] | None = None,
     ) -> ClassicalCode:
-        """Construct a ClassicalCode from a generator matrix."""
-        return ~ClassicalCode(generator, field)
+        """Construct a ClassicalCode from a generator matrix, which it keeps as its generator."""
+        dual_code = ClassicalCode(generator, field)
+        return (~dual_code).set_generator(dual_code.matrix)
 
     @staticmethod
     def from_name(name: str, *, refresh: bool = False) -> ClassicalCode:
         """Named code in the GAP computer algebra system.
 
         The name is a GAP expression that constructs a code with GAP's GUAVA package, such as
-        ``"HammingCode(3, GF(2))"``.  Retrieving the code runs GAP: in process if
-        ``passagemath-gap`` is installed, or else in a subprocess that calls the ``gap`` executable.
-        If GUAVA is missing, this method asks for confirmation on standard input and then downloads
-        and installs GUAVA, which requires network access.  If GAP cannot be called at all, this
-        method asks on standard input whether to proceed manually, and if so prints the GAP
-        commands, copies them to the system clipboard, and reads GAP's output from standard input.
-        Retrieved codes are cached on disk, in qLDPC's user cache directory, so they persist between
-        sessions: later calls with the same name return the cached code without running GAP, unless
-        they pass ``refresh=True``.  See help(qldpc.external.gap.get_output) and
+        ``"HammingCode(3, GF(2))"``.  Retrieving the code runs GAP in process if ``passagemath-gap``
+        is installed, and otherwise as a separate program that qLDPC starts as
+        help(qldpc.external.gap) describes.  If GUAVA is missing, this method asks for confirmation
+        on standard input and then downloads and installs GUAVA, which requires network access.  If
+        GAP cannot be called at all, this method asks on standard input whether to proceed manually.
+        If so, it prints GAP statements, first to check for GUAVA and then to retrieve the code,
+        copies them to the system clipboard, and reads GAP's output from standard input.  Retrieved
+        codes are cached on disk, in qLDPC's user cache directory, so they persist between sessions:
+        later calls with the same name return the cached code without running GAP, unless they pass
+        ``refresh=True``.  See help(qldpc.external.gap.get_output) and
         help(qldpc.external.gap.require_package) for details and the errors that GAP can raise.
 
         Args:
@@ -726,40 +849,58 @@ class ClassicalCode(AbstractCode):
         code._name = name
         return code
 
-    def get_automorphism_group(self, *, with_magma: bool = False) -> abstract.Group:
-        """Get the automorphism group of this code.
+    def get_permutation_automorphism_group(self, *, with_magma: bool = False) -> abstract.Group:
+        """Get the permutation automorphism group of this code.
 
-        The automorphism group of a classical linear code is the group of permutations of bits that
-        preserve the code space.
+        The permutation automorphism group of a classical linear code is the group of permutations
+        of bits that preserve the code space.  For a binary code, it is the automorphism group of
+        the code.  For a nonbinary code, it is a subgroup of the automorphism group, which also
+        contains maps that multiply bits by nonzero field elements.
 
-        This computation may run GAP, install GAP packages, access GroupNames.org, or prompt on
-        standard input, or with ``with_magma=True`` prompt for MAGMA output on standard input; see
-        help(qldpc.abstract.Group.from_name).
+        This computation may take a long time.  It may run GAP, install GAP packages, access
+        GroupNames.org, or prompt on standard input, or with ``with_magma=True`` prompt for MAGMA
+        output on standard input; see help(qldpc.abstract.Group.from_name).
         """
-        matrix_str = self.canonicalized.matrix_as_string()
+        matrix = self.canonicalized.matrix.view(np.ndarray)
+
+        def get_matrix_str(elements: Sequence[str]) -> str:
+            """The parity check matrix, with each entry v written as elements[v]."""
+            rows = ("[" + ",".join(elements[value] for value in row) + "]" for row in matrix)
+            return "[" + ",".join(rows) + "]"
+
+        # GAP and MAGMA read integers by conventions that differ from those of galois outside prime
+        # fields, so write the elements of other fields as these systems do
         if with_magma:
-            rows, cols = self.canonicalized.matrix.shape
-            magma_matrix = f"Matrix(GF({self.field.order}), {rows}, {cols}, {matrix_str})"
-            magma_group = f"AutomorphismGroup(LinearCode({magma_matrix}));"
+            definition, field_name, elements = _codes.get_magma_field(self.field)
+            magma_matrix = f"Matrix({field_name}, {len(matrix)}, {matrix.shape[1]}, "
+            magma_matrix += get_matrix_str(elements) + ")"
+            # MAGMA's AutomorphismGroup of a nonbinary code is its monomial automorphism group,
+            # which acts on n * (q - 1) points, so ask for its PermutationGroup, on n points
+            magma_group = f"{definition}PermutationGroup(LinearCode({magma_matrix}));"
             return abstract.Group.from_name(magma_group, from_magma=True)
 
         warning = (
-            "Attempting to compute an automorphism group with GAP, which may take a long time."
-            "  If this calculation takes too long, try computing the automorphism group with MAGMA"
-            ' by passing the argument "with_magma=True" to the method that needs to compute the'
-            " automorphism group."
+            "Attempting to compute a permutation automorphism group with GAP, which may take a long"
+            " time.  If this calculation takes too long, try computing the group with MAGMA by"
+            ' passing the argument "with_magma=True" to the method that needs to compute the group.'
         )
 
-        code_str = f"CheckMatCode({matrix_str}, GF({self.field.order}))"
+        gap_elements = (
+            [str(value) for value in range(self.field.order)]
+            if self.field.degree == 1
+            else _codes.get_gap_field_elements(self.field)
+        )
+        code_str = f"CheckMatCode({get_matrix_str(gap_elements)}, GF({self.field.order}))"
 
         def get_group(gap_function: str) -> abstract.Group:
-            """Compute the automorphism group of this code with a GAP/GUAVA function."""
+            """Compute the permutation automorphism group of this code with a GAP/GUAVA function."""
             return abstract.Group.from_name(
                 f"{gap_function}({code_str})", warning_to_raise_if_calling_gap=warning
             )
 
-        # For a binary code, try GAP/GUAVA's AutomorphismGroup method, and fall back to its
-        # PermutationAutomorphismGroup method if GAP fails to compute that group.
+        # For a binary code, the automorphism group is the permutation automorphism group, so try
+        # GAP/GUAVA's AutomorphismGroup method, which handles only binary codes, and fall back to
+        # its PermutationAutomorphismGroup method if GAP fails to compute that group.
         if self.field is galois.GF2:
             try:
                 return get_group("AutomorphismGroup")
@@ -773,17 +914,50 @@ class ClassicalCode(AbstractCode):
         An automorphism of an ``m × n`` parity check matrix ``H`` is a permutation ``p`` of the
         ``m`` checks and ``n`` bits (in that order) that leaves ``H`` invariant, in the sense that
         ``H[p_checks][:, p_bits] == H`` for ``p_checks = p.array_form[:m]`` and
-        ``p_bits = [bit - m for bit in p.array_form[m:]]``.  Unlike the automorphism group of a code
-        (see :meth:`get_automorphism_group`), the automorphism group of a parity check matrix
-        depends on the choice of parity checks.  Its members are symmetries of this code, which
-        :class:`~qldpc.codes.quantum.balanced_product.BPCode` uses to construct balanced product
-        codes.  Computing this group requires the optional ``pybliss`` package, which can be
-        installed with ``pip install 'qldpc[bliss]'``.
+        ``p_bits = [bit - m for bit in p.array_form[m:]]``.  Unlike the permutation automorphism
+        group of a code (see :meth:`get_permutation_automorphism_group`), the automorphism group of
+        a parity check matrix depends on the choice of parity checks.  The bit permutations of its
+        members are permutation automorphisms of this code, and
+        :class:`~qldpc.codes.quantum.balanced_product.BalancedProductCode` uses its members to
+        construct balanced product codes.  Computing this group requires the optional ``pybliss``
+        package, which can be installed with ``pip install 'qldpc[bliss]'``.
         """
         generators = _bliss.get_matrix_automorphism_generators(self.matrix)
         size = sum(self.matrix.shape)
         return abstract.Group(
             *[abstract.GroupMember(perm) for perm in generators or [list(range(size))]]
+        )
+
+    def get_known_permutation_automorphism_group(self) -> abstract.Group:
+        """Get a group of bit permutations that preserve this code.
+
+        The group is generated by the bit permutations that this code knows:
+
+        - with the optional pybliss package (``pip install 'qldpc[bliss]'``), the bit permutations
+          of the automorphisms of the parity check matrix (see
+          :meth:`get_matrix_automorphism_group`); and
+        - permutations that the construction of this code provides, if any, such as the cyclic
+          shifts of a cyclic code.
+
+        Each of these permutations maps the row space of the parity check matrix onto itself, so it
+        preserves the code.  For binary codes, the Brouwer-Zimmermann and connected-cluster
+        searches of exact distances can use the same permutations to search less.
+
+        The group can be a proper subgroup of the permutation automorphism group of the code, which
+        :meth:`get_permutation_automorphism_group` computes with GAP or MAGMA.  Bliss finds only
+        permutations that map the parity checks onto themselves, so it can miss permutations of the
+        construction, and the group can depend on the parity checks and on whether pybliss is
+        installed.
+
+        Returns:
+            A group of permutations of the bits ``range(len(self))``, in which a member p maps bit
+            j to bit ``p(j)``.  The group is trivial if this code knows no permutations.
+        """
+        generators = self._known_permutation_automorphisms
+        if generators is None:
+            return abstract.Group(abstract.GroupMember(list(range(len(self)))))
+        return abstract.Group(
+            *[abstract.GroupMember(generator.tolist()) for generator in generators]
         )
 
     @staticmethod
@@ -804,7 +978,7 @@ class ClassicalCode(AbstractCode):
         """Delete the specified bits from a code.
 
         To delete bits from a code, we can remove the corresponding columns from its generator
-        matrix (whose rows form a basis for the code space).
+        matrix (whose rows span the code).
 
         Puncturing a code is equivalent to shortening its dual code (Prop. 2.5 of arXiv:2308.15746).
         Shortening a code at a bit keeps only the code words that are zero at that bit.  To shorten
@@ -967,6 +1141,47 @@ class ClassicalCode(AbstractCode):
             min_error_weight,
         )
 
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_] | None:
+        """Generators of a group of bit permutations that preserve this code, if known.
+
+        Subclasses whose construction comes with such a group return an array of its generators.
+        Row ``i`` of the array maps bit ``j`` to bit ``row[j]``.  Each generator maps the row space
+        of the parity check matrix onto itself.  Together with the permutations that bliss finds
+        (see ``_known_permutation_automorphisms``), these generators generate the group of
+        :meth:`get_known_permutation_automorphism_group`.  Exact distance searches of binary codes
+        can use the same permutations to search less.
+        """
+        return None
+
+    @functools.cached_property
+    def _known_permutation_automorphisms(self) -> npt.NDArray[np.int_] | None:
+        """Generators of a group of bit permutations that preserve this code, or None.
+
+        With the optional pybliss package, bliss finds the automorphisms of the parity check matrix,
+        each of which permutes the checks and the bits and leaves the matrix unchanged.  So its bit
+        permutation maps the row space of the parity check matrix onto itself.
+
+        The result holds these bit permutations, followed by the generators from
+        ``_get_permutation_automorphisms``, without repeats or the identity, in an array whose row
+        ``i`` maps bit ``j`` to bit ``row[j]``.  The result is None if there are no generators.
+
+        Raises:
+            ValueError: If a generator from ``_get_permutation_automorphisms`` does not map the row
+                space of the parity check matrix onto itself.
+        """
+        found = []
+        if _bliss.is_installed():
+            matrix = self.matrix.view(np.ndarray).astype(int)
+            if bliss_generators := _bliss.get_matrix_automorphism_generators(matrix):
+                found.append(np.array(bliss_generators, dtype=int)[:, len(matrix) :] - len(matrix))
+        return _combine_automorphisms(
+            found,
+            self._get_permutation_automorphisms(),
+            self.matrix,
+            len(self),
+            f"{type(self).__name__}._get_permutation_automorphisms",
+        )
+
     def _sample_failure_and_discard_counts(
         self,
         error_weight: int,
@@ -1033,6 +1248,13 @@ class QuditCode(AbstractCode):
     symplectic inner product ``⟨P,Q⟩_s = P_x @ Q_z - P_z @ Q_x = P @ symplectic_conjugate(Q)`` is
     the space of logical Pauli operators of the QuditCode.
 
+    ``is_subsystem_code`` records whether the parity checks fail to commute, making this a subsystem
+    code.  If omitted, it is computed when first needed.  An explicit ``True`` is a trusted hint,
+    not verified.  A stabilizer code treated as a subsystem code has no gauge qudits and the same
+    distances, but functions and methods that reject subsystem codes, such as memory experiments,
+    reject it too.  An explicit ``False`` is verified, and raises a ValueError if some parity checks
+    do not commute.
+
     References:
 
     - https://errorcorrectionzoo.org/c/galois_into_galois
@@ -1053,14 +1275,7 @@ class QuditCode(AbstractCode):
         *,
         is_subsystem_code: bool | None = None,
     ) -> None:
-        """Construct a qudit code from a parity check matrix over a finite field.
-
-        ``is_subsystem_code`` records whether the parity checks fail to commute, making this a
-        subsystem code.  If omitted, it is computed when first needed.  An explicit ``True`` is a
-        trusted hint, which is safe even if wrong: a stabilizer code treated as a subsystem code
-        just has no gauge qudits.  An explicit ``False`` is verified, and raises a ValueError if
-        some parity checks do not commute.
-        """
+        """Construct a qudit code from a parity check matrix over a finite field."""
         super().__init__(matrix, field)
 
         if isinstance(matrix, QuditCode):
@@ -1109,14 +1324,19 @@ class QuditCode(AbstractCode):
     @functools.cached_property
     def canonicalized(self) -> QuditCode:
         """The same code with its parity matrix in reduced row echelon form."""
+        # Row-reduce the parity matrix, unless it is already reduced, and record the subsystem flag
+        # and, for a stabilizer code, the dimension, which the rank gives.
         if self._is_canonicalized:
             return self
         is_subsystem_code = self.is_subsystem_code
-        matrix = self.matrix.row_space()
+        matrix = _get_row_space(self.matrix)
         code = QuditCode(matrix, self.field)
         code._is_subsystem_code = is_subsystem_code  # known, so not re-verified
         if not is_subsystem_code:
             code._dimension = len(code) - len(matrix)
+
+        # Keep the known distance, distance bound, and operators, which row reduction leaves
+        # unchanged, and mark the code as reduced.
         code._distance = self._distance
         code._distance_bound = self._distance_bound
         code._stabilizer_ops = self._stabilizer_ops
@@ -1128,13 +1348,14 @@ class QuditCode(AbstractCode):
     @functools.cached_property
     def graph(self) -> TannerGraph:
         """Tanner graph of this code."""
-        return TannerGraph.from_matrix(self.matrix, symplectic=True)
+        return nx.freeze(TannerGraph.from_matrix(self.matrix, symplectic=True))
 
     def maybe_to_css(self) -> QuditCode:
         """Try to convert this QuditCode into a CSSCode.
 
         Return self if we fail.
         """
+        # Split the checks into X and Z checks, unless some check has both.
         matrix_x = self.matrix[:, : len(self)]
         matrix_z = self.matrix[:, len(self) :]
         xs = np.any(matrix_x, axis=1)
@@ -1142,6 +1363,8 @@ class QuditCode(AbstractCode):
         if np.any(xs & zs):
             return self
         code = CSSCode(matrix_x[xs], matrix_z[zs])
+
+        # Keep the known subsystem flag, dimension, distance, and distance bound.
         code._is_subsystem_code = self._is_subsystem_code  # known, so not re-verified
         code._dimension = self._dimension
         code._distance = self._distance
@@ -1368,10 +1591,10 @@ class QuditCode(AbstractCode):
         return len(self)
 
     def get_weight(self) -> int:
-        """Compute the weight of the largest parity check."""
+        """Compute the weight of the largest parity check, or 0 if there are no parity checks."""
         matrix_x = self.matrix[:, : len(self)].view(np.ndarray)
         matrix_z = self.matrix[:, len(self) :].view(np.ndarray)
-        return int(np.max(np.count_nonzero(matrix_x | matrix_z, axis=1)))
+        return int(np.max(np.count_nonzero(matrix_x | matrix_z, axis=1), initial=0))
 
     def get_logical_ops(
         self, pauli: PauliXZLike | None = None, *, recompute: bool = False, symplectic: bool = True
@@ -1400,21 +1623,26 @@ class QuditCode(AbstractCode):
 
         For a subsystem code, logical operators are constructed as a symplectic basis of the gauge
         group's centralizer, whose symplectic radical is the stabilizer group.  These logical
-        operators make no guarantees on their physical support.
+        operators make no guarantees on their physical support.  They are bare: they commute with
+        every gauge operator, so they can be heavier than the distance, which is dressed (see
+        get_distance).
 
         The symplectic argument is provided for compatibility with CSSCode.get_logical_ops, and must
-        always be True for a non-CSS code.
+        always be True for a non-CSS code.  CSSCode defaults it to False, which keeps only the
+        columns of the given Pauli type, so callers that may receive a CSSCode should pass
+        ``symplectic=True`` to get symplectic vectors from any code.
         """
         _require_symplectic(symplectic)
         pauli = None if pauli is None else Pauli.coerce_xz(pauli)
 
         # if requested, retrieve logical operators of one type only
         if pauli is not None:
-            return self.get_logical_ops(recompute=recompute).reshape(2, -1, 2 * len(self))[pauli]
+            ops = self.get_logical_ops(recompute=recompute)
+            return ops.reshape(2, len(ops) // 2, 2 * len(self))[pauli]
 
         # return logical operators if known and not asked to recompute
         if not (self._logical_ops is None or recompute):
-            return self._logical_ops
+            return _mark_read_only(self._logical_ops)
 
         # For a subsystem code, extract the logical operators as a symplectic basis of the gauge
         # group's centralizer C(G): the operators commuting with every gauge generator.  The
@@ -1426,7 +1654,7 @@ class QuditCode(AbstractCode):
                 centralizer, promise_full_rank=True
             )
             self._logical_ops = logical_ops
-            return self._logical_ops
+            return _mark_read_only(self._logical_ops)
 
         # construct the standard-form parity check matrix
         (
@@ -1461,12 +1689,12 @@ class QuditCode(AbstractCode):
 
         # move qudits back to their original locations
         permutation = np.argsort(qudit_locs)
-        logicals_x = logicals_x.reshape(-1, len(self))[:, permutation].reshape(-1, 2 * len(self))
-        logicals_z = logicals_z.reshape(-1, len(self))[:, permutation].reshape(-1, 2 * len(self))
+        logicals_x = _permute_qudits(logicals_x, permutation, len(self))
+        logicals_z = _permute_qudits(logicals_z, permutation, len(self))
         logical_ops = np.vstack([logicals_x, logicals_z]).view(self.field)
 
         self._logical_ops = logical_ops
-        return logical_ops
+        return _mark_read_only(logical_ops)
 
     def get_standard_form_data(
         self,
@@ -1538,7 +1766,7 @@ class QuditCode(AbstractCode):
         skip_validation: bool = False,
     ) -> Self:
         """Set the logical operators of this code to the provided logical operators."""
-        logical_ops = np.asanyarray(logical_ops).view(self.field)
+        logical_ops = np.array(logical_ops).view(self.field)
         if not skip_validation:
             dimension = len(logical_ops) // 2
             # A valid logical basis has symplectic Gram matrix equal to the block anti-diagonal
@@ -1657,7 +1885,9 @@ class QuditCode(AbstractCode):
         generators of a canonical generating set, and the Pauli.X generators are the remainder.
 
         The symplectic argument is provided for compatibility with CSSCode.get_stabilizer_ops, and
-        must always be True for a non-CSS code.
+        must always be True for a non-CSS code.  CSSCode defaults it to False, which keeps only the
+        columns of the given Pauli type, so callers that may receive a CSSCode should pass
+        ``symplectic=True`` to get symplectic vectors from any code.
         """
         _require_symplectic(symplectic)
         pauli = None if pauli is None else Pauli.coerce_xz(pauli)
@@ -1674,17 +1904,28 @@ class QuditCode(AbstractCode):
             return self.canonicalized.matrix if canonicalized else self.matrix
 
         if self._stabilizer_ops is None or recompute:
-            # keep gauge combinations that commute with every gauge as stabilizers
-            stabs_and_gauges = self.canonicalized.matrix
-            stabs_and_logs = math.symplectic_conjugate(stabs_and_gauges).null_space()
-            stabs_and_gauges_and_logs = np.vstack([stabs_and_gauges, stabs_and_logs])
-            assert isinstance(stabs_and_gauges_and_logs, galois.FieldArray)
-            self._stabilizer_ops = math.symplectic_conjugate(stabs_and_gauges_and_logs).null_space()
+            if self.field.order == 2:
+                # the bit-packed GF(2) routines are much faster than galois
+                matrix = self.matrix
+                stabilizers = get_pauli_stabilizers(matrix.view(np.ndarray).astype(np.uint8))
+                # a hinted stabilizer code gets back its checks, which may be redundant
+                self._stabilizer_ops = (
+                    get_independent_rows(stabilizers).astype(matrix.dtype).view(self.field)
+                )
+            else:
+                # keep gauge combinations that commute with every gauge as stabilizers
+                stabs_and_gauges = self.canonicalized.matrix
+                stabs_and_logs = math.symplectic_conjugate(stabs_and_gauges).null_space()
+                stabs_and_gauges_and_logs = np.vstack([stabs_and_gauges, stabs_and_logs])
+                assert isinstance(stabs_and_gauges_and_logs, galois.FieldArray)
+                self._stabilizer_ops = math.symplectic_conjugate(
+                    stabs_and_gauges_and_logs
+                ).null_space()
 
         if canonicalized and not _is_row_reduced(self._stabilizer_ops):
             self._stabilizer_ops = self.get_stabilizer_ops(recompute=True)
 
-        return self._stabilizer_ops
+        return _mark_read_only(self._stabilizer_ops)
 
     def get_gauge_ops(
         self,
@@ -1696,11 +1937,14 @@ class QuditCode(AbstractCode):
         """Basis of nontrivial logical Pauli operators for the gauge qudits of this code.
 
         Nontrivial logical Pauli operators for the gauge qudits are organized similarly to the
-        logical Pauli operators computed by QuditCode.get_logical_ops.  If ``recompute is True``,
-        recompute these operators rather than returning cached values.
+        logical Pauli operators computed by QuditCode.get_logical_ops.  If passed a Pauli, return
+        only the operators of that type.  If ``recompute is True``, recompute these operators rather
+        than returning cached values.
 
         The symplectic argument is provided for compatibility with CSSCode.get_gauge_ops, and must
-        always be True for a non-CSS code.
+        always be True for a non-CSS code.  CSSCode defaults it to False, which keeps only the
+        columns of the given Pauli type, so callers that may receive a CSSCode should pass
+        ``symplectic=True`` to get symplectic vectors from any code.
         """
         _require_symplectic(symplectic)
         pauli = None if pauli is None else Pauli.coerce_xz(pauli)
@@ -1710,11 +1954,12 @@ class QuditCode(AbstractCode):
 
         # if requested, retrieve gauge operators of one type only
         if pauli is not None:
-            return self.get_gauge_ops(recompute=recompute).reshape(2, -1, 2 * len(self))[pauli]
+            ops = self.get_gauge_ops(recompute=recompute)
+            return ops.reshape(2, len(ops) // 2, 2 * len(self))[pauli]
 
         if self._gauge_ops is None or recompute:
             self._gauge_ops = self.dual().get_logical_ops(recompute=recompute)
-        return self._gauge_ops
+        return _mark_read_only(self._gauge_ops)
 
     def get_destabilizer_ops(
         self, pauli: PauliXZLike | None = None, *, symplectic: bool = True
@@ -1733,7 +1978,9 @@ class QuditCode(AbstractCode):
         stabilizers, and Pauli.Z those dual to the X-type stabilizers.
 
         The symplectic argument is provided for compatibility with CSSCode.get_destabilizer_ops, and
-        must always be True for a non-CSS code.
+        must always be True for a non-CSS code.  CSSCode defaults it to False, which keeps only the
+        columns of the given Pauli type, so callers that may receive a CSSCode should pass
+        ``symplectic=True`` to get symplectic vectors from any code.
         """
         _require_symplectic(symplectic)
         pauli = None if pauli is None else Pauli.coerce_xz(pauli)
@@ -1823,7 +2070,7 @@ class QuditCode(AbstractCode):
             return len(self._logical_ops) // 2
         if not self.is_subsystem_code:
             return len(self) - self.rank
-        num_stabs = len(self.get_stabilizer_ops().row_space())
+        num_stabs = len(_get_row_space(self.get_stabilizer_ops()))
         return len(self) - (self.rank + num_stabs) // 2
 
     @functools.cached_property
@@ -1831,12 +2078,12 @@ class QuditCode(AbstractCode):
         """The number of gauge qudits in this code."""
         if not self.is_subsystem_code:
             return 0
-        num_stabs = len(self.get_stabilizer_ops().row_space())
+        num_stabs = len(_get_row_space(self.get_stabilizer_ops()))
         return (self.rank - num_stabs) // 2
 
     def get_code_params(
         self, *, bound: int | bool | None = None, **bound_kwargs: Any
-    ) -> tuple[int, int, int | float]:
+    ) -> tuple[int, int, int | Literal[NoDistance.NAN]]:
         """Compute the parameters of this code: ``[n,k,d]``.
 
         Args:
@@ -1846,10 +2093,12 @@ class QuditCode(AbstractCode):
             **bound_kwargs: Keyword arguments to pass to get_distance_bound.
 
         Returns:
-            A tuple of integers, ``(n, k, d)``, where:
+            A tuple ``(n, k, d)``, where:
                 - n is the number of data qudits
                 - k is the number of encoded ("logical") qudits
-                - d is the code distance (or an upper bound on code distance).
+                - d is the code distance (or an upper bound on code distance), an integer, or
+                  ``NO_DISTANCE`` if the code encodes nothing.  For a subsystem code, it is dressed
+                  (see :meth:`get_distance`).
         """
         dimension = self.dimension
         distance = self.get_distance(bound=bound, **bound_kwargs)
@@ -1859,25 +2108,34 @@ class QuditCode(AbstractCode):
         self,
         *,
         bound: int | bool | None = None,
-        method: DistanceMethod = "brouwer_zimmermann",
+        method: DistanceMethod = "auto",
         **bound_kwargs: Any,
-    ) -> int | float:
+    ) -> int | Literal[NoDistance.NAN]:
         """Compute (or upper bound) the minimum weight of nontrivial logical operators.
+
+        For a subsystem code, logical operators are dressed: they may be multiplied by gauge
+        operators.  :func:`~qldpc.codes.distance.get_distance_from_checks` says how to find the bare
+        distance instead, if the code is binary.
 
         Args:
             bound: If False, 0, or None (the default), compute the exact code distance.  Otherwise,
                 compute an upper bound on code distance by minimizing over int(bound) independent
                 randomized upper bounds; see help(get_distance_bound).
-            method: Binary exact-distance method, unused when bounding the distance.
-                ``"brouwer_zimmermann"`` is the default, with alias ``"information_sets"``;
-                ``"brute_force"`` enumerates every nontrivial logical operator.  Nonbinary
-                calculations always use exhaustive enumeration.
+            method: The exact-distance method for a binary code (see
+                :data:`~qldpc.codes.distance.DistanceMethod`), unused when bounding the distance.
+                Nonbinary calculations use exhaustive enumeration, and reject
+                ``"connected_cluster"``.
             **bound_kwargs: Keyword arguments to pass to get_distance_bound.
 
         Returns:
-            An integer distance (or bound) if it is defined, and np.nan otherwise.
+            An integer distance (or bound) if it is defined, and ``NO_DISTANCE`` otherwise.
+
+        Raises:
+            ValueError: If the method is unknown, or is ``"connected_cluster"`` for a nonbinary
+                code.
         """
         method = _validate_distance_method(method)
+        self._reject_nonbinary_connected_cluster(method)
         if not bound:
             if bound_kwargs:
                 warnings.warn(
@@ -1891,44 +2149,48 @@ class QuditCode(AbstractCode):
         self,
         *,
         cutoff: int = 1,
-        method: DistanceMethod = "brouwer_zimmermann",
-    ) -> int | float:
+        method: DistanceMethod = "auto",
+    ) -> int | Literal[NoDistance.NAN]:
         """Compute the exact minimum weight of nontrivial logical operators.
 
         The weight of an operator is the number of qudits on which it acts nontrivially.  For a
         subsystem code, logical operators are dressed: they may be multiplied by gauge operators.
-        The cost of this computation generally grows exponentially with the size of the code.  The
-        computed distance is remembered for later calls unless cutoff is greater than 1.
+        :func:`~qldpc.codes.distance.get_distance_from_checks` says how to find the bare distance
+        instead, if the code is binary.  The cost of this computation generally grows exponentially
+        with the size of the code.  The computed distance is remembered for later calls unless
+        cutoff is greater than 1.
 
         Args:
             cutoff: Exit and return once an upper bound on distance falls to or below this cutoff.
-                With a cutoff greater than 1, a result at or below the cutoff may therefore be only
-                an upper bound on distance, and no result is remembered.
-            method: Binary exact-distance method.  ``"brouwer_zimmermann"`` is the default, with
-                alias ``"information_sets"``; ``"brute_force"`` enumerates every nontrivial logical
-                operator.  Nonbinary calculations always use exhaustive enumeration.
+                Deprecated: a float or a bool warns, and acts as its floor or its integer; pass an
+                integer instead.
+            method: The exact-distance method for a binary code (see
+                :data:`~qldpc.codes.distance.DistanceMethod`).  Nonbinary calculations use
+                exhaustive enumeration, and reject ``"connected_cluster"``.
 
         Returns:
-            An integer distance if it is defined, or np.nan otherwise.
+            An integer distance if it is defined, or ``NO_DISTANCE`` otherwise.  With a cutoff
+            greater than 1, a result at or below the cutoff may be only an upper bound on distance,
+            while a result above it is exact.
+
+        Raises:
+            ValueError: If the method is unknown, or is ``"connected_cluster"`` for a nonbinary
+                code.
         """
+        cutoff = _deprecations.as_integer_cutoff(cutoff)  # DEPRECATED: see qldpc._deprecations
         method = _validate_distance_method(method)
+        self._reject_nonbinary_connected_cluster(method)
         if (known_distance := self.get_distance_if_known()) is not None:
             return known_distance
 
         # we do not know the exact distance, so compute it
-        logical_ops = self.get_logical_ops()
-        stabilizers = self.get_stabilizer_ops(canonicalized=True)
-        if self.is_subsystem_code:
-            stabilizers = np.vstack([stabilizers, self.get_gauge_ops()]).view(self.field)
-
+        distance: int | Literal[NoDistance.NAN]
         if self.field is galois.GF2:
-            distance = _get_distance_quantum(
-                logical_ops,
-                stabilizers,
+            distance = get_distance_pauli(
+                self.matrix,
                 cutoff=cutoff,
-                homogeneous=False,
                 method=method,
-                get_automorphisms=lambda: self._found_qudit_automorphisms,
+                automorphisms=lambda: self._known_permutation_automorphisms,
             )
 
         else:
@@ -1936,6 +2198,7 @@ class QuditCode(AbstractCode):
                 "Computing the exact distance of a non-binary code may take a (very) long time",
                 stacklevel=get_external_caller_stacklevel(),
             )
+            logical_ops, stabilizers = self._get_logical_ops_and_trivial_ops()
             distance = len(self)
             code_logical_ops = ClassicalCode.from_generator(logical_ops)
             code_stabilizers = ClassicalCode.from_generator(stabilizers)
@@ -1954,14 +2217,14 @@ class QuditCode(AbstractCode):
             self._distance = int(distance)
         return distance
 
-    def get_distance_if_known(self) -> int | float | None:
+    def get_distance_if_known(self) -> int | Literal[NoDistance.NAN] | None:
         """Retrieve a distance, if known.
 
         Otherwise, return None.
         """
         # the distance of dimension-0 codes is undefined
         if self.dimension == 0:
-            self._distance = np.nan
+            self._distance = NO_DISTANCE
 
         return self._distance
 
@@ -1973,48 +2236,52 @@ class QuditCode(AbstractCode):
         cutoff: int | None = None,
         backend: DistanceBackend = "auto",
         **bound_kwargs: Any,
-    ) -> int | float:
+    ) -> int | Literal[NoDistance.NAN]:
         """Use a randomized algorithm to compute an upper bound on code distance.
 
-        Specifically, use GAP's QDistRnd package to compute a distance bound.  By default,
-        ``backend="auto"`` uses GAP only if a GAP binding or executable can be called (see
-        :func:`qldpc.external.gap.is_callable`), and raises an error otherwise.  An explicit
-        ``backend="gap"`` instead falls back to a manual workflow when GAP cannot be called: after
-        asking on standard input whether to proceed, it prints GAP commands, copies them to the
-        system clipboard, and reads GAP's output from standard input (see
+        With ``backend="auto"`` or ``"gap"``, use GAP's QDistRnd package to bound the distance of a
+        stabilizer code.  By default, ``backend="auto"`` uses GAP only if a GAP binding or
+        executable can be called (see :func:`qldpc.external.gap.is_callable`), and raises an error
+        otherwise.  An explicit ``backend="gap"`` instead falls back to a manual workflow when GAP
+        cannot be called: after asking on standard input whether to proceed, it prints GAP commands,
+        copies them to the system clipboard, and reads GAP's output from standard input (see
         :func:`qldpc.external.gap.get_output`).  With either backend, GAP may ask on standard input
         before installing a missing GUAVA or QDistRnd package.
+
+        A subsystem code is CSS if X-type and Z-type operators generate its gauge group, even if its
+        checks mix X and Z.  This method bounds a CSS subsystem code with
+        :meth:`CSSCode.get_distance_bound <qldpc.codes.common.CSSCode.get_distance_bound>`, whose
+        ``backend="auto"`` can also choose sqetch or a decoder.
 
         Args:
             num_trials: Minimize over this many independent upper bounds.  If ``None`` (the
                 default), return the best known upper bound on distance, or compute a single upper
                 bound if no bound is known.
             cutoff: Exit early once the upper bound falls to or below this cutoff.
-            backend: Distance-bound backend.  ``"auto"`` (the default) and ``"gap"`` use
-                GAP/QDistRnd as described above; ``"decoder"`` and ``"sqetch"`` require a CSSCode
-                and are rejected here.
-            **bound_kwargs: Keyword arguments to pass to GAP/QDistRnd.  Recognized options are
-                {gap_options}; see https://qec-pages.github.io/QDistRnd/doc/chap4.html.
+            backend: Distance-bound backend.  ``"auto"`` (the default) and ``"gap"`` work as
+                described above.  ``"decoder"`` and ``"sqetch"`` bound the code with
+                ``CSSCode.get_distance_bound``, and need X-type and Z-type operators to generate the
+                group of its checks.
+            **bound_kwargs: Keyword arguments to pass to GAP/QDistRnd, or to
+                ``CSSCode.get_distance_bound`` with ``"decoder"`` or ``"sqetch"``.  Recognized GAP
+                options are {gap_options}; see https://qec-pages.github.io/QDistRnd/doc/chap4.html.
 
         Returns:
-            An upper bound on distance if it is defined, or np.nan otherwise.  The returned bound is
-            never worse than the best bound already known for this code, and the best bound is
-            remembered for later calls.
+            An upper bound on distance if it is defined, or ``NO_DISTANCE`` otherwise.  The returned
+            bound is never worse than the best bound already known for this code, and the best bound
+            is remembered for later calls.
 
         Raises:
-            NotImplementedError: If GAP cannot be called with ``backend="auto"``, or if the manual
-                workflow is declined with ``backend="gap"``.
+            NotImplementedError: If GAP cannot be called with ``backend="auto"`` for a stabilizer
+                code, or if the manual workflow is declined with ``backend="gap"``.
             TypeError: If num_trials is not an integer or None.
-            ValueError: If backend is ``"decoder"`` or ``"sqetch"``, if given options that
-                GAP/QDistRnd does not recognize, or if given options for GAP with
-                ``backend="auto"`` when GAP cannot be called.
+            ValueError: If backend is unknown, if given options that the backend does not
+                recognize, if given options for GAP with ``backend="auto"`` when GAP cannot be
+                called, or if X-type and Z-type operators do not generate the group of the checks,
+                and the code is a subsystem code or backend is ``"decoder"`` or ``"sqetch"``.
         """
         _validate_distance_backend(backend)
         _validate_num_trials(num_trials)
-        if backend not in ("auto", "gap"):
-            raise ValueError(
-                f"The {backend!r} distance backend is only available for CSSCode instances."
-            )
         if (known_distance := self.get_distance_if_known()) is not None:
             return known_distance
         known_bound = self._distance_bound
@@ -2025,28 +2292,90 @@ class QuditCode(AbstractCode):
         if num_trials == 0 or (cutoff is not None and best_bound <= cutoff):
             return best_bound
 
-        if unknown_gap := sorted(set(bound_kwargs) - _GAP_DISTANCE_BOUND_KWARGS):
+        # Check GAP's options here, and leave those of the decoder and sqetch backends to
+        # CSSCode.get_distance_bound.
+        css_only_backend = backend in ("decoder", "sqetch")
+        if not css_only_backend and (
+            unknown_gap := sorted(set(bound_kwargs) - _GAP_DISTANCE_BOUND_KWARGS)
+        ):
             raise ValueError(f"Arguments not recognized by GAP/QDistRnd: {unknown_gap}")
+
+        # Bound a subsystem code, and any code with the decoder or sqetch backend, as a CSSCode,
+        # which needs checks that generate a CSS group.  They do exactly if the ranks of their X and
+        # Z parts add up to theirs.
+        if css_only_backend or self.is_subsystem_code:
+            matrix_x, matrix_z = self.matrix[:, : len(self)], self.matrix[:, len(self) :]
+            if self.rank != np.linalg.matrix_rank(matrix_x) + np.linalg.matrix_rank(matrix_z):
+                if css_only_backend:
+                    raise ValueError(
+                        f"The {backend!r} distance backend needs checks that generate a CSS group"
+                    )
+                raise ValueError(
+                    "No distance-bound backend supports a subsystem code whose gauge group is not"
+                    " CSS; get_distance_exact computes its exact distance"
+                )
+            css_code = CSSCode(
+                matrix_x, matrix_z, self.field, is_subsystem_code=self._is_subsystem_code
+            )
+            bound = css_code.get_distance_bound(
+                num_trials, cutoff=cutoff, backend=backend, **bound_kwargs
+            )
+            self._distance_bound = min(best_bound, bound)
+            return self._distance_bound
+
         if _resolve_distance_backend(backend, bound_kwargs, is_binary=False) != "gap":
             raise NotImplementedError(
-                "Bounding the code distance of non-CSS codes requires GAP/QDistRnd, but GAP cannot"
-                ' be called; pass backend="gap" to use GAP manually'
+                'With backend="auto", bounding the distance of a QuditCode that is not a CSSCode'
+                ' requires GAP/QDistRnd, but GAP cannot be called; pass backend="gap" to use GAP'
+                ' manually, or backend="decoder" if its checks generate a CSS group'
             )
         if not external.gap.is_installed():
             raise NotImplementedError(
-                "Bounding the code distance of non-CSS codes without GAP is not supported"
+                'Bounding the distance of a QuditCode that is not a CSSCode with backend="gap" is'
+                " not supported without GAP"
             )
 
         maxav = bound_kwargs.get("maxav", "fail")
         bound = _codes.get_qdistrnd_distance_bound(
-            self.matrix,
-            num_trials,
-            is_subsystem_code=self.is_subsystem_code,
-            cutoff=cutoff,
-            maxav=maxav,
+            self.matrix, num_trials, cutoff=cutoff, maxav=maxav
         )
         self._distance_bound = min(best_bound, bound)
         return self._distance_bound
+
+    def get_known_permutation_automorphism_group(self) -> abstract.Group:
+        """Get a group of qudit permutations that preserve this code.
+
+        The group is generated by the qudit permutations that this code knows:
+
+        - with the optional pybliss package (``pip install 'qldpc[bliss]'``), automorphisms of the
+          Tanner graph of the parity checks, in which each edge is colored by the Pauli operator of
+          its check on its qudit;
+        - with pybliss, automorphisms of the Tanner graphs of other sets of checks that span the
+          same space, if the class of this code supplies any, such as the canonical local checks of
+          a QTCode; and
+        - permutations that the construction of this code provides, if any, such as the translations
+          of a group-algebra code.
+
+        Each of these permutations maps the row space of the parity check matrix onto itself, so it
+        preserves the stabilizer group (or, for a subsystem code, the gauge group).  For binary
+        codes, the Brouwer-Zimmermann and connected-cluster searches of exact distances can use the
+        same permutations to search less.
+
+        The group can be a proper subgroup of the group of all qudit permutations that preserve the
+        code.  Bliss finds only permutations that map a set of checks that it searches onto itself,
+        so it can miss permutations of the construction, and the group can depend on the sets of
+        checks that bliss searches and on whether pybliss is installed.
+
+        Returns:
+            A group of permutations of the qudits ``range(len(self))``, in which a member p maps
+            qudit j to qudit ``p(j)``.  The group is trivial if this code knows no permutations.
+        """
+        generators = self._known_permutation_automorphisms
+        if generators is None:
+            return abstract.Group(abstract.GroupMember(list(range(len(self)))))
+        return abstract.Group(
+            *[abstract.GroupMember(generator.tolist()) for generator in generators]
+        )
 
     def conjugated(self, qudits: slice | Sequence[int] | None = None) -> QuditCode:
         """Apply local Fourier transforms, swapping X-type and Z-type operators.
@@ -2393,7 +2722,7 @@ class QuditCode(AbstractCode):
         rows_gx = rows_gz = cols_gx = cols_gz = slice(0)
 
         return (
-            matrix.reshape(-1, 2, len(self)),
+            matrix.reshape(len(matrix), 2, len(self)),
             qudit_locs,
             (rows_sx, rows_gx, rows_sz, rows_gz),
             (cols_sx, cols_gx, cols_lx, cols_sz, cols_gz, cols_lz),
@@ -2424,7 +2753,8 @@ class QuditCode(AbstractCode):
             (rows_sx, _, rows_sz, _),
             (cols_sx, _, _, cols_sz, _, cols_gl),
         ) = code.get_standard_form_data()
-        stabilizers_x = standard_stabilizer_ops[rows_sx].reshape(-1, 2 * len(self))
+        stabilizers_x = standard_stabilizer_ops[rows_sx]
+        stabilizers_x = stabilizers_x.reshape(len(stabilizers_x), 2 * len(self))
         stabilizers_z = standard_stabilizer_ops[rows_sz, 1, :]
         cols_gl = _join_slices(cols_gl)  # convert into an indexable array
 
@@ -2473,11 +2803,26 @@ class QuditCode(AbstractCode):
         cols_lz = [qq for qq in cols_gl if qq not in cols_gz]
 
         return (
-            matrix.reshape(-1, 2, len(self)),
+            matrix.reshape(len(matrix), 2, len(self)),
             qudit_locs,
             (rows_sx, rows_gx, rows_sz, rows_gz),
             (cols_sx, cols_gx, cols_lx, cols_sz, cols_gz, cols_lz),
         )
+
+    def _get_logical_ops_and_trivial_ops(
+        self, pauli: PauliXZ | None = None
+    ) -> tuple[galois.FieldArray, galois.FieldArray]:
+        """The logical operators, and the operators that act trivially on the logical qudits.
+
+        The trivial operators are the stabilizers, and the gauge operators of a subsystem code, so
+        that the logical operators are dressed.  Pass ``pauli`` only for a CSS code, to restrict
+        both to operators of that type.
+        """
+        logical_ops = self.get_logical_ops(pauli)
+        stabilizers = self.get_stabilizer_ops(pauli, canonicalized=True)
+        if self.is_subsystem_code:
+            stabilizers = np.vstack([stabilizers, self.get_gauge_ops(pauli)]).view(self.field)
+        return logical_ops, stabilizers
 
     def _validate_logical_ops_shape(self, logical_ops: galois.FieldArray) -> None:
         """Require a 2D matrix with one row per logical qudit."""
@@ -2554,38 +2899,108 @@ class QuditCode(AbstractCode):
 
         return outer, inner
 
-    def _get_qudit_automorphisms(self) -> npt.NDArray[np.int_] | None:
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_] | None:
         """Generators of a group of qudit permutations that preserve this code, if known.
 
         Subclasses whose construction comes with such a group return an array of its generators.
         Row ``i`` of the array maps qudit ``j`` to qudit ``row[j]``.  Each generator maps the row
         space of the parity check matrix onto itself.  For a CSS code, a generator does so if it
-        maps the row spaces of both ``matrix_x`` and ``matrix_z`` onto themselves.  Exact distance
-        searches use these generators when bliss finds none (see ``_found_qudit_automorphisms``).
+        maps the row spaces of both ``matrix_x`` and ``matrix_z`` onto themselves.  Together with
+        the permutations that bliss finds (see ``_known_permutation_automorphisms``), these
+        generators generate the group of :meth:`get_known_permutation_automorphism_group`.  Exact
+        distance searches of binary codes can use the same permutations to search less.
         """
         return None
 
+    def _get_permutation_automorphism_search_matrices(self) -> tuple[galois.FieldArray, ...]:
+        """Sets of checks, whose Tanner graphs bliss searches for permutation automorphisms.
+
+        By default, the only matrix is the parity check matrix.  Bliss finds only qudit permutations
+        that map the rows of a matrix onto themselves.  A permutation automorphism of this code maps
+        the row space of the parity check matrix onto itself, but it can map parity checks to other
+        words of that space, and then bliss cannot find it among the parity checks.  A subclass can
+        let bliss find such permutation automorphisms by adding a set of checks that the structure
+        of the code determines, rather than a choice of basis, such as the canonical local checks of
+        a QTCode.
+
+        Each matrix must meet two requirements:
+
+        - It has as many columns as the parity check matrix, in the same layout, so that each of its
+          rows is a check.
+        - Its rows span the row space of the parity check matrix, no more and no less.  A qudit
+          permutation that maps these rows onto themselves then maps the row space onto itself, so
+          it preserves this code.
+
+        ``_known_permutation_automorphisms`` checks each qudit permutation that bliss finds in a
+        matrix other than the parity check matrix, as it checks the permutations of
+        ``_get_permutation_automorphisms``, and raises a ValueError if one does not map the row
+        space of the parity check matrix onto itself.  Bliss searches each matrix, so return few.
+        """
+        return (self.matrix,)
+
     @functools.cached_property
-    def _found_qudit_automorphisms(self) -> npt.NDArray[np.int_] | None:
+    def _known_permutation_automorphisms(self) -> npt.NDArray[np.int_] | None:
         """Generators of a group of qudit permutations that preserve this code, or None.
 
-        With the optional pybliss package, bliss finds the automorphisms of the Tanner graph of this
-        code, whose edges are colored by the Pauli operators of the checks.  Each automorphism
-        permutes the checks and the qudits, and leaves the parity check matrix unchanged.  The
-        result holds the qudit permutations of the generators that bliss returns.  Without pybliss,
-        or if bliss finds no automorphisms, the result holds the generators from
-        ``_get_qudit_automorphisms``.  Exact distance searches verify these generators before they
-        use them.
+        With the optional pybliss package, bliss searches each matrix of checks from
+        ``_get_permutation_automorphism_search_matrices``, which by default is the parity check
+        matrix of this code.  It finds the automorphisms of the Tanner graph of the matrix, whose
+        edges are colored by the Pauli operators of the checks.  Each automorphism permutes the
+        checks and the qudits, and leaves the matrix unchanged.  So its qudit permutation maps the
+        row space of the matrix onto itself, which for the parity check matrix means that it
+        preserves this code.  The permutations that bliss finds in other matrices are checked
+        against the parity check matrix.
+
+        The result holds these qudit permutations, followed by the generators from
+        ``_get_permutation_automorphisms``, without repeats or the identity, in an array whose row
+        ``i`` maps qudit ``j`` to qudit ``row[j]``.  The result is None if there are no generators.
+
+        Raises:
+            ValueError: If a generator from ``_get_permutation_automorphisms``, or a permutation
+                that bliss finds in a matrix other than the parity check matrix, does not map the
+                row space of the parity check matrix onto itself.
         """
+        # check permutations against the parity check matrix, computing its rank at most once
+        get_rank = functools.cache(lambda: _get_rank(self.matrix))
+
+        found = []
         if _bliss.is_installed():
-            # value each entry by its Pauli operator, x + q z for the field order q, so that the
-            # values of X, Z, and Y on qubits are 1, 2, and 3
-            matrix = self.matrix.view(np.ndarray).astype(int)
-            paulis = matrix[:, : len(self)] + self.field.order * matrix[:, len(self) :]
-            generators = _bliss.get_matrix_automorphism_generators(paulis)
-            if generators:
-                return np.array(generators, dtype=int)[:, len(paulis) :] - len(paulis)
-        return self._get_qudit_automorphisms()
+            for search_matrix in self._get_permutation_automorphism_search_matrices():
+                # value each entry by its Pauli operator, x + q z for the field order q, so that the
+                # values of X, Z, and Y on qubits are 1, 2, and 3
+                matrix = search_matrix.view(np.ndarray).astype(int)
+                paulis = matrix[:, : len(self)] + self.field.order * matrix[:, len(self) :]
+
+                # find the automorphisms of the Tanner graph, and keep their qudit permutations,
+                # which bliss numbers after the checks
+                bliss_generators = _bliss.get_matrix_automorphism_generators(paulis)
+                if not bliss_generators:
+                    continue
+                qudit_generators = np.array(bliss_generators, dtype=int)[:, len(paulis) :]
+                qudit_generators -= len(paulis)
+
+                # Permutations found in another matrix preserve the code only if that matrix spans
+                # the row space of the parity check matrix, so check them.  Matrices are compared by
+                # value, since a subclass can return the parity check matrix at any position.
+                if not np.array_equal(search_matrix, self.matrix):
+                    for generator in qudit_generators:
+                        if not _preserves_row_space(self.matrix, generator, len(self), get_rank()):
+                            raise ValueError(
+                                "A qudit permutation that bliss found in a matrix from"
+                                f" {type(self).__name__}."
+                                "_get_permutation_automorphism_search_matrices is not an"
+                                " automorphism of the code, so the rows of that matrix do not span"
+                                " the row space of the parity check matrix"
+                            )
+                found.append(qudit_generators)
+        return _combine_automorphisms(
+            found,
+            self._get_permutation_automorphisms(),
+            self.matrix,
+            len(self),
+            f"{type(self).__name__}._get_permutation_automorphisms",
+            get_rank,
+        )
 
     def _sample_failure_and_discard_counts(
         self,
@@ -2647,6 +3062,21 @@ class CSSCode(QuditCode):
     column per qudit, whereas a QuditCode only supports ``symplectic=True``, which returns matrices
     with two columns per qudit.
 
+    ``is_subsystem_code`` records whether some X-type and Z-type parity checks fail to commute,
+    making this a subsystem code.  If omitted, it is computed when first needed.  An explicit
+    ``True`` is a trusted hint, not verified.  A stabilizer code treated as a subsystem code has no
+    gauge qudits and the same distances, but functions that reject subsystem codes, such as memory
+    experiments, reject it too.  An explicit ``False`` is verified, and raises a ValueError if some
+    parity checks do not commute.
+
+    If ``promise_equal_distance_xz is True``, the X-type and Z-type logical operators are assumed to
+    have equal minimum weight, which lets the code distance be computed from one type alone.  This
+    promise is trusted rather than verified: passing ``True`` when it does not hold makes
+    get_distance return an incorrect (and compute-order-dependent) distance.
+
+    The checks of one type may be an empty list or tuple, which takes the number of qudits and the
+    field of the checks of the other type.
+
     References:
 
     - https://errorcorrectionzoo.org/c/galois_subsystem_css
@@ -2655,10 +3085,10 @@ class CSSCode(QuditCode):
 
     _code_x: ClassicalCode
     _code_z: ClassicalCode
-    _distance_x: int | float | None = None
-    _distance_z: int | float | None = None
-    _distance_bound_x: int | float | None = None
-    _distance_bound_z: int | float | None = None
+    _distance_x: int | Literal[NoDistance.NAN] | None = None
+    _distance_z: int | Literal[NoDistance.NAN] | None = None
+    _distance_bound_x: int | Literal[NoDistance.NAN] | None = None
+    _distance_bound_z: int | Literal[NoDistance.NAN] | None = None
 
     _equal_distance_xz: bool  # are the X and Z distances promised to be equal?
 
@@ -2674,19 +3104,11 @@ class CSSCode(QuditCode):
         is_subsystem_code: bool | None = None,
         promise_equal_distance_xz: bool = False,  # do X and Z logicals have equal minimum weight?
     ) -> None:
-        """Build a CSSCode from classical subcodes that specify X-type and Z-type parity checks.
-
-        ``is_subsystem_code`` records whether some X-type and Z-type parity checks fail to commute,
-        making this a subsystem code.  If omitted, it is computed when first needed.  An explicit
-        ``True`` is a trusted hint, which is safe even if wrong: a stabilizer code treated as a
-        subsystem code just has no gauge qudits.  An explicit ``False`` is verified, and raises a
-        ValueError if some parity checks do not commute.
-
-        If ``promise_equal_distance_xz is True``, the X-type and Z-type logical operators are
-        assumed to have equal minimum weight, which lets the code distance be computed from one type
-        alone.  This promise is trusted rather than verified: passing ``True`` when it does not hold
-        makes get_distance return an incorrect (and compute-order-dependent) distance.
-        """
+        """Build a CSSCode from classical subcodes that specify X-type and Z-type parity checks."""
+        if isinstance(code_x, list | tuple) and not code_x:
+            code_x = ClassicalCode(code_z, field).matrix[:0]
+        if isinstance(code_z, list | tuple) and not code_z:
+            code_z = ClassicalCode(code_x, field).matrix[:0]
         self._code_x = ClassicalCode(code_x, field)  # X-type parity checks, measuring Z-type errors
         self._code_z = ClassicalCode(code_z, field)  # Z-type parity checks, measuring X-type errors
         self._field = self.code_x.field
@@ -2765,7 +3187,8 @@ class CSSCode(QuditCode):
     @functools.cached_property
     def matrix(self) -> galois.FieldArray:
         """Overall parity check matrix."""
-        return scipy.linalg.block_diag(self.matrix_x, self.matrix_z).view(self.field)
+        matrix = scipy.linalg.block_diag(self.matrix_x, self.matrix_z).view(self.field)
+        return _mark_read_only(matrix)
 
     @property
     def graph_x(self) -> nx.DiGraph:
@@ -2853,14 +3276,22 @@ class CSSCode(QuditCode):
         That is, do some parity checks fail to commute with each other?
         """
         if self._is_subsystem_code is None:
-            self._is_subsystem_code = bool(np.any(self.matrix_x @ self.matrix_z.T))
+            if self.field.order == 2:
+                # multiply_binary is much faster than galois
+                matrix_x = self.matrix_x.view(np.ndarray).astype(np.uint8)
+                matrix_z = self.matrix_z.view(np.ndarray).astype(np.uint8)
+                overlaps = multiply_binary(matrix_x, matrix_z.T)
+            else:
+                overlaps = self.matrix_x @ self.matrix_z.T
+            self._is_subsystem_code = bool(np.any(overlaps))
         return self._is_subsystem_code
 
     @property
     def is_self_dual(self) -> bool:
         """Is this code self-dual?
 
-        That is, are its X-type and Z-type stabilizers equivalent?
+        That is, do its X-type and Z-type parity checks span the same space?  For a stabilizer code,
+        these are its stabilizers, and for a subsystem code, its gauge generators.
         """
         return np.array_equal(self.canonicalized.matrix_x, self.canonicalized.matrix_z)
 
@@ -2915,6 +3346,8 @@ class CSSCode(QuditCode):
     @functools.cached_property
     def canonicalized(self) -> CSSCode:
         """The same code with its parity matrices in reduced row echelon form."""
+        # Row-reduce the parity matrices, unless they are already reduced, and record the
+        # subsystem flag and, for a stabilizer code, the dimension, which the ranks give.
         if self._is_canonicalized:
             return self
         is_subsystem_code = self.is_subsystem_code
@@ -2922,6 +3355,9 @@ class CSSCode(QuditCode):
         code._is_subsystem_code = is_subsystem_code  # known, so not re-verified
         if not is_subsystem_code:
             code._dimension = len(self) - code.num_checks
+
+        # Keep the known distances, distance bounds, and operators, which row reduction leaves
+        # unchanged, and mark the code as reduced.
         code._distance = self._distance
         code._distance_x = self._distance_x
         code._distance_z = self._distance_z
@@ -2938,7 +3374,9 @@ class CSSCode(QuditCode):
     def equiv(code_a: AbstractCode, code_b: AbstractCode) -> bool:
         """Are the two codes equivalent?
 
-        Do they have the same parity checks?
+        Two CSS codes are equivalent if they are over the same field, the rows of their X-type
+        parity check matrices span the same space, and so do the rows of their Z-type parity check
+        matrices.  Other codes are equivalent as AbstractCode.equiv decides.
         """
         if isinstance(code_a, CSSCode) and isinstance(code_b, CSSCode):
             return ClassicalCode.equiv(code_a.code_x, code_b.code_x) and ClassicalCode.equiv(
@@ -2994,12 +3432,15 @@ class CSSCode(QuditCode):
         Logical X-type operators only address physical qudits by physical X-type operators, and
         logical Z-type operators only address physical qudits by physical Z-type operators.
 
-        Logical operators are constructed with the method similar to that in Section 4.1 of
+        Logical operators are constructed with a method similar to that in Section 4.1 of
         Gottesman's thesis (arXiv:9705052), generalized for subsystem qudit codes.  The basic
         strategy is to fix the values of the logical operator matrix in the GL sector of the parity
         check matrix when written in standard form (see QuditCode.get_standard_form_data), and then
         fill in the remaining entries of the logical operator matrix as required by parity check
         constraints.
+
+        For a subsystem code, these logical operators are bare: they commute with every gauge
+        operator, so they can be heavier than the distance, which is dressed (see get_distance).
         """
         pauli = None if pauli is None else Pauli.coerce_xz(pauli)
 
@@ -3021,7 +3462,7 @@ class CSSCode(QuditCode):
 
         # return logical operators if known and not asked to recompute
         if not (self._logical_ops is None or recompute):
-            return self._logical_ops
+            return _mark_read_only(self._logical_ops)
 
         # construct the standard-form parity check matrices
         (
@@ -3076,7 +3517,7 @@ class CSSCode(QuditCode):
         logical_ops = scipy.linalg.block_diag(logicals_x.T, logicals_z.T).view(self.field)
 
         self._logical_ops = logical_ops
-        return logical_ops
+        return _mark_read_only(logical_ops)
 
     def get_standard_form_data_xz(
         self,
@@ -3306,29 +3747,46 @@ class CSSCode(QuditCode):
 
         If ``canonicalized is True``, guarantee that the stabilizer matrix is canonicalized (i.e.,
         row-reduced) such that its rows are a minimal generating set for the stabilizer group.
+
+        If passed a Pauli (Pauli.X or Pauli.Z), return only the generators of that type, with
+        ``len(self)`` columns by default, or ``2 * len(self)`` if ``symplectic=True``.
         """
         pauli = None if pauli is None else Pauli.coerce_xz(pauli)
         if self._stabilizer_ops is None and self.is_subsystem_code:
-            # keep gauge combinations in each sector that commute with the opposite sector
-            stabs_and_gauges_x = self.canonicalized.get_matrix(Pauli.X)
-            stabs_and_gauges_z = self.canonicalized.get_matrix(Pauli.Z)
-            stabs_and_logs_x = stabs_and_gauges_z.null_space()
-            stabs_and_logs_z = stabs_and_gauges_x.null_space()
-            stabs_and_gauges_and_logs_x = np.vstack([stabs_and_gauges_x, stabs_and_logs_x])
-            stabs_and_gauges_and_logs_z = np.vstack([stabs_and_gauges_z, stabs_and_logs_z])
-            assert isinstance(stabs_and_gauges_and_logs_x, galois.FieldArray)
-            assert isinstance(stabs_and_gauges_and_logs_z, galois.FieldArray)
+            if self.field.order == 2:
+                # the bit-packed GF(2) routines are much faster than galois
+                stabs_x, stabs_z = get_css_stabilizers(
+                    self.matrix_x.view(np.ndarray).astype(np.uint8),
+                    self.matrix_z.view(np.ndarray).astype(np.uint8),
+                )
+                # a hinted stabilizer code gets back its checks, which may be redundant
+                stabilizer_ops = scipy.linalg.block_diag(
+                    get_independent_rows(stabs_x), get_independent_rows(stabs_z)
+                )
+                dtype = np.result_type(self.matrix_x.dtype, self.matrix_z.dtype)
+                self._stabilizer_ops = stabilizer_ops.astype(dtype).view(self.field)
+            else:
+                # keep gauge combinations in each sector that commute with the opposite sector
+                stabs_and_gauges_x = self.canonicalized.get_matrix(Pauli.X)
+                stabs_and_gauges_z = self.canonicalized.get_matrix(Pauli.Z)
+                stabs_and_logs_x = stabs_and_gauges_z.null_space()
+                stabs_and_logs_z = stabs_and_gauges_x.null_space()
+                stabs_and_gauges_and_logs_x = np.vstack([stabs_and_gauges_x, stabs_and_logs_x])
+                stabs_and_gauges_and_logs_z = np.vstack([stabs_and_gauges_z, stabs_and_logs_z])
+                assert isinstance(stabs_and_gauges_and_logs_x, galois.FieldArray)
+                assert isinstance(stabs_and_gauges_and_logs_z, galois.FieldArray)
 
-            stabs_x = stabs_and_gauges_and_logs_z.null_space()
-            stabs_z = stabs_and_gauges_and_logs_x.null_space()
-            self._stabilizer_ops = scipy.linalg.block_diag(stabs_x, stabs_z).view(self.field)
+                stabs_x = stabs_and_gauges_and_logs_z.null_space()
+                stabs_z = stabs_and_gauges_and_logs_x.null_space()
+                self._stabilizer_ops = scipy.linalg.block_diag(stabs_x, stabs_z).view(self.field)
 
         stabilizer_ops = QuditCode.get_stabilizer_ops(
             self, pauli, recompute=recompute, canonicalized=canonicalized
         )
         if symplectic or pauli is None:
             return stabilizer_ops
-        return stabilizer_ops.reshape(-1, 2, len(self))[:, pauli, :].view(self.field)
+        num_ops = len(stabilizer_ops)
+        return stabilizer_ops.reshape(num_ops, 2, len(self))[:, pauli, :].view(self.field)
 
     def get_gauge_ops(
         self, pauli: PauliXZLike | None = None, *, recompute: bool = False, symplectic: bool = False
@@ -3336,13 +3794,15 @@ class CSSCode(QuditCode):
         """Basis of nontrivial logical Pauli operators for the gauge qudits of this code.
 
         Nontrivial logical Pauli operators for the gauge qudits are organized similarly to the
-        logical Pauli operators computed by CSSCode.get_logical_ops.
+        logical Pauli operators computed by CSSCode.get_logical_ops.  If passed a Pauli, return only
+        the operators of that type, with ``len(self)`` columns by default, or ``2 * len(self)`` if
+        ``symplectic=True``.
         """
         pauli = None if pauli is None else Pauli.coerce_xz(pauli)
         gauge_ops = QuditCode.get_gauge_ops(self, pauli, recompute=recompute)
         if symplectic or pauli is None:
             return gauge_ops
-        return gauge_ops.reshape(-1, 2, len(self))[:, pauli, :].view(self.field)
+        return gauge_ops.reshape(len(gauge_ops), 2, len(self))[:, pauli, :].view(self.field)
 
     def get_destabilizer_ops(
         self, pauli: PauliXZLike | None = None, *, symplectic: bool = False
@@ -3350,12 +3810,15 @@ class CSSCode(QuditCode):
         """The destabilizers of this code.
 
         See help(qldpc.codes.QuditCode.get_destabilizer_ops) for an explanation of destabilizers.
+        If passed a Pauli, return only the destabilizers of that type, with ``len(self)`` columns by
+        default, or ``2 * len(self)`` if ``symplectic=True``.
         """
         pauli = None if pauli is None else Pauli.coerce_xz(pauli)
         destabilizer_ops = QuditCode.get_destabilizer_ops(self, pauli)
         if symplectic or pauli is None:
             return destabilizer_ops
-        return destabilizer_ops.reshape(-1, 2, len(self))[:, pauli, :].view(self.field)
+        num_ops = len(destabilizer_ops)
+        return destabilizer_ops.reshape(num_ops, 2, len(self))[:, pauli, :].view(self.field)
 
     def dual(self) -> CSSCode:
         """The dual of this code, which swaps the roles of logical and gauge operators.
@@ -3377,7 +3840,7 @@ class CSSCode(QuditCode):
         bound: int | bool | None = None,
         decoder: decoders.DeferredErrorDecoderInput = None,
         **bound_kwargs: Any,
-    ) -> tuple[int, int, int | float]:
+    ) -> tuple[int, int, int | Literal[NoDistance.NAN]]:
         """Compute the parameters of this code: ``[n,k,d]``.
 
         Args:
@@ -3388,10 +3851,12 @@ class CSSCode(QuditCode):
             **bound_kwargs: Keyword arguments to pass to get_distance_bound.
 
         Returns:
-            A tuple of integers, ``(n, k, d)``, where:
+            A tuple ``(n, k, d)``, where:
                 - n is the number of data qudits
                 - k is the number of encoded ("logical") qudits
-                - d is the code distance (or an upper bound on code distance).
+                - d is the code distance (or an upper bound on code distance), an integer, or
+                  ``NO_DISTANCE`` if the code encodes nothing.  For a subsystem code, it is dressed
+                  (see :meth:`get_distance`).
         """
         dimension = self.dimension
         distance = self.get_distance(bound=bound, decoder=decoder, **bound_kwargs)
@@ -3403,10 +3868,14 @@ class CSSCode(QuditCode):
         *,
         bound: int | bool | None = None,
         decoder: decoders.DeferredErrorDecoderInput = None,
-        method: DistanceMethod = "brouwer_zimmermann",
+        method: DistanceMethod = "auto",
         **bound_kwargs: Any,
-    ) -> int | float:
+    ) -> int | Literal[NoDistance.NAN]:
         """Compute (or upper bound) the minimum weight of nontrivial logical operators.
+
+        For a subsystem code, logical operators are dressed: they may be multiplied by gauge
+        operators.  :func:`~qldpc.codes.distance.get_distance_from_checks` says how to find the bare
+        distance instead, if the code is binary.
 
         Args:
             pauli: If passed qldpc.objects.Pauli.X, compute the X-distance (minimum weight of an
@@ -3417,16 +3886,21 @@ class CSSCode(QuditCode):
                 compute an upper bound on code distance by minimizing over int(bound) independent
                 randomized upper bounds; see help(get_distance_bound).
             decoder: Decoder input used to bound distance; see help(get_distance_bound).
-            method: Binary exact-distance method, unused when bounding the distance.
-                ``"brouwer_zimmermann"`` is the default, with alias ``"information_sets"``;
-                ``"brute_force"`` enumerates every nontrivial logical operator.  Nonbinary
-                calculations always use exhaustive enumeration.
+            method: The exact-distance method for a binary code (see
+                :data:`~qldpc.codes.distance.DistanceMethod`, and :meth:`get_distance_exact` for
+                closed forms), unused when bounding the distance.  Nonbinary calculations use
+                exhaustive enumeration, and reject ``"connected_cluster"``.
             **bound_kwargs: Keyword arguments to pass to get_distance_bound.
 
         Returns:
-            An integer distance (or bound) if it is defined, and np.nan otherwise.
+            An integer distance (or bound) if it is defined, and ``NO_DISTANCE`` otherwise.
+
+        Raises:
+            ValueError: If the method is unknown, or is ``"connected_cluster"`` for a nonbinary
+                code.
         """
         method = _validate_distance_method(method)
+        self._reject_nonbinary_connected_cluster(method)
         if not bound:
             if decoder is not None or bound_kwargs:
                 warnings.warn(
@@ -3443,13 +3917,15 @@ class CSSCode(QuditCode):
         pauli: PauliXZLike | None = None,
         *,
         cutoff: int = 1,
-        method: DistanceMethod = "brouwer_zimmermann",
-    ) -> int | float:
+        method: DistanceMethod = "auto",
+    ) -> int | Literal[NoDistance.NAN]:
         """Compute the exact minimum weight of nontrivial logical operators.
 
         For a subsystem code, logical operators are dressed: they may be multiplied by gauge
-        operators.  The cost of this computation generally grows exponentially with the size of the
-        code.  Computed distances are remembered for later calls unless cutoff is greater than 1.
+        operators.  :func:`~qldpc.codes.distance.get_distance_from_checks` says how to find the bare
+        distance instead, if the code is binary.  The cost of this computation generally grows
+        exponentially with the size of the code.  A distance that a search computes is remembered
+        for later calls unless cutoff is greater than 1.
 
         Args:
             pauli: If passed qldpc.objects.Pauli.X, compute the X-distance (minimum weight of an
@@ -3457,16 +3933,26 @@ class CSSCode(QuditCode):
                 The strings "X" and "Z" (case-insensitive) are also accepted.  If None (the
                 default), minimize over X and Z.
             cutoff: Exit and return once an upper bound on distance falls to or below this cutoff.
-                With a cutoff greater than 1, a result at or below the cutoff may therefore be only
-                an upper bound on distance, and no result is remembered.
-            method: Binary exact-distance method.  ``"brouwer_zimmermann"`` is the default, with
-                alias ``"information_sets"``; ``"brute_force"`` enumerates every nontrivial logical
-                operator.  Nonbinary calculations always use exhaustive enumeration.
+                Deprecated: a float or a bool warns, and acts as its floor or its integer; pass an
+                integer instead.
+            method: The exact-distance method for a binary code (see
+                :data:`~qldpc.codes.distance.DistanceMethod`).  Closed forms that search classical
+                codes, such as those of hypergraph product codes, search them with the same method.
+                Nonbinary calculations use exhaustive enumeration, and reject
+                ``"connected_cluster"``.
 
         Returns:
-            An integer distance if it is defined, or np.nan otherwise.
+            An integer distance if it is defined, or ``NO_DISTANCE`` otherwise.  With a cutoff
+            greater than 1, a result at or below the cutoff may be only an upper bound on distance,
+            while a result above it is exact.
+
+        Raises:
+            ValueError: If the method is unknown, or is ``"connected_cluster"`` for a nonbinary
+                code.
         """
+        cutoff = _deprecations.as_integer_cutoff(cutoff)  # DEPRECATED: see qldpc._deprecations
         method = _validate_distance_method(method)
+        self._reject_nonbinary_connected_cluster(method)
         pauli = None if pauli is None else Pauli.coerce_xz(pauli)
         if (known_distance := self.get_distance_if_known(pauli)) is not None:
             return known_distance
@@ -3478,40 +3964,28 @@ class CSSCode(QuditCode):
             return distance
 
         # Subclasses with specialized formulas keep control of their exact-distance calculation.
+        # Brute force searches the two sectors separately, so it may as well remember both.
         if (
             pauli is None
-            and method == "brouwer_zimmermann"
+            and method != "brute_force"
             and self.field is galois.GF2
             and type(self)._get_distance_exact is CSSCode._get_distance_exact
         ):
             if self._equal_distance_xz:
                 return self.get_distance_exact(Pauli.X, cutoff=cutoff, method=method)
 
-            sectors: list[tuple[npt.ArrayLike, npt.ArrayLike]] = []
+            # At most one sector is known, since the distance would be known otherwise.  A known
+            # sector caps the search of the other.
+            known_x = self.get_distance_if_known(Pauli.X)
+            known_z = self.get_distance_if_known(Pauli.Z)
+            sector: PauliXZ | None = None
             upper_bound: int | None = None
-            for sector_pauli in PAULIS_XZ:
-                known_distance = self.get_distance_if_known(sector_pauli)
-                if known_distance is not None:
-                    # A known sector caps the sectors that still need to be searched.
-                    sector_bound = int(known_distance)
-                    upper_bound = (
-                        sector_bound if upper_bound is None else min(upper_bound, sector_bound)
-                    )
-                    continue
-
-                logical_ops = self.get_logical_ops(sector_pauli)
-                stabilizers = self.get_stabilizer_ops(sector_pauli, canonicalized=True)
-                if self.is_subsystem_code:
-                    stabilizers = np.vstack([stabilizers, self.get_gauge_ops(sector_pauli)]).view(
-                        self.field
-                    )
-                sectors.append((logical_ops, stabilizers))
-
-            distance = _get_distance_css_brouwer_zimmermann(
-                sectors,
-                cutoff=cutoff,
-                upper_bound=upper_bound,
-                get_automorphisms=lambda: self._found_qudit_automorphisms,
+            if known_x is not None:
+                sector, upper_bound = Pauli.Z, int(known_x)
+            elif known_z is not None:
+                sector, upper_bound = Pauli.X, int(known_z)
+            distance = self._get_distance_of_sectors(
+                sector, method, cutoff=cutoff, upper_bound=upper_bound
             )
             if cutoff <= 1:
                 # The joint search proves only the minimum, not either individual sector distance.
@@ -3525,26 +3999,8 @@ class CSSCode(QuditCode):
             )
 
         # we do not know the exact distance, so compute it
-        logical_ops = self.get_logical_ops(pauli)
-        stabilizers = self.get_stabilizer_ops(pauli, canonicalized=True)
-        if self.is_subsystem_code:
-            stabilizers = np.vstack([stabilizers, self.get_gauge_ops(pauli)]).view(self.field)
-
-        if self.field is galois.GF2 and method == "brouwer_zimmermann":
-            distance = _get_distance_css_brouwer_zimmermann(
-                [(logical_ops, stabilizers)],
-                cutoff=cutoff,
-                get_automorphisms=lambda: self._found_qudit_automorphisms,
-            )
-
-        elif self.field is galois.GF2:
-            distance = get_distance_quantum(
-                logical_ops,
-                stabilizers,
-                cutoff=cutoff,
-                homogeneous=True,
-                method=method,
-            )
+        if self.field is galois.GF2:
+            distance = self._get_distance_of_sectors(pauli, method, cutoff=cutoff)
 
         else:
             warnings.warn(
@@ -3552,6 +4008,7 @@ class CSSCode(QuditCode):
                 stacklevel=get_external_caller_stacklevel(),
             )
             distance = len(self)
+            logical_ops, stabilizers = self._get_logical_ops_and_trivial_ops(pauli)
             code_logical_ops = ClassicalCode.from_generator(logical_ops)
             code_stabilizers = ClassicalCode.from_generator(stabilizers)
             for word_l, word_s in itertools.product(
@@ -3573,7 +4030,9 @@ class CSSCode(QuditCode):
 
         return distance
 
-    def get_distance_if_known(self, pauli: PauliXZLike | None = None) -> int | float | None:
+    def get_distance_if_known(
+        self, pauli: PauliXZLike | None = None
+    ) -> int | Literal[NoDistance.NAN] | None:
         """Retrieve a distance, if known.
 
         Otherwise, return None.
@@ -3582,7 +4041,7 @@ class CSSCode(QuditCode):
 
         # the distances of dimension-0 codes are undefined
         if self.dimension == 0:
-            self._distance = self._distance_x = self._distance_z = np.nan
+            self._distance = self._distance_x = self._distance_z = NO_DISTANCE
 
         if pauli is Pauli.X:
             return self._distance_x
@@ -3607,7 +4066,7 @@ class CSSCode(QuditCode):
         decoder: decoders.DeferredErrorDecoderInput = None,
         backend: DistanceBackend = "auto",
         **bound_kwargs: Any,
-    ) -> int | float:
+    ) -> int | Literal[NoDistance.NAN]:
         """Estimate an upper bound on code distance with a randomized algorithm.
 
         Set ``backend="gap"`` to use GAP's QDistRnd package or ``backend="sqetch"`` to use the
@@ -3618,6 +4077,10 @@ class CSSCode(QuditCode):
         selection therefore never falls back to the manual copy/paste GAP workflow, which requires
         ``backend="gap"``, but GAP may still ask on standard input before installing a missing
         GUAVA or QDistRnd package.
+
+        Every backend gives an upper bound on the distance, which is dressed for a subsystem code.
+        The decoder-based algorithm may need more trials for subsystem codes whose stabilizers are
+        much heavier than their gauge generators, such as subsystem hypergraph product codes.
 
         Args:
             num_trials: Minimize over this many independent upper bounds.  If ``None`` (the
@@ -3641,17 +4104,19 @@ class CSSCode(QuditCode):
                 that backend, and raise a ValueError if it is unavailable.
 
         Returns:
-            An upper bound on distance if it is defined, or np.nan otherwise.  If the exact distance
-            is already known, it is returned.  The returned bound is never worse than the best bound
-            already known for this code, and the best bound is remembered for later calls.
+            An upper bound on distance if it is defined, or ``NO_DISTANCE`` otherwise.  If the exact
+            distance is already known, it is returned.  The returned bound is never worse than the
+            best bound already known for this code, and the best bound is remembered for later
+            calls.
 
         Raises:
             NotImplementedError: If the manual GAP workflow is declined with ``backend="gap"``.
             TypeError: If num_trials is not an integer or None.
-            ValueError: If decoder is prebuilt or is combined with the ``"gap"`` or ``"sqetch"``
-                backend, if given options that the selected backend does not recognize, if options
-                select an unavailable backend with ``backend="auto"``, or if the decoder-based
-                algorithm fails to find a logical operator.
+            ValueError: If backend is not ``"auto"``, ``"decoder"``, ``"gap"``, or ``"sqetch"``, if
+                decoder is prebuilt or is combined with the ``"gap"`` or ``"sqetch"`` backend, if
+                given options that the selected backend does not recognize, if options select an
+                unavailable backend with ``backend="auto"``, or if the decoder-based algorithm fails
+                to find a logical operator.
         """
         _validate_distance_backend(backend)
         _validate_num_trials(num_trials)
@@ -3739,10 +4204,13 @@ class CSSCode(QuditCode):
         cutoff: int | None = None,
         decoder: decoders.DeferredErrorDecoderInput = None,
         **decoder_kwargs: Any,  # DEPRECATED: see qldpc._deprecations
-    ) -> int | float:
+    ) -> int | Literal[NoDistance.NAN]:
         r"""Use a randomized algorithm to compute an upper bound on code distance.
 
-        Specifically, use the algorithm described in arXiv:2308.07915, also explained below.
+        Specifically, use the algorithm described in arXiv:2308.07915, also explained below.  For a
+        subsystem code, it finds dressed logical operators (see get_distance).  Subsystem codes
+        whose stabilizers are much heavier than their gauge generators, such as subsystem hypergraph
+        product codes, may need more trials.
 
         Args:
             pauli: If passed qldpc.objects.Pauli.X, compute the X-distance (minimum weight of an
@@ -3772,6 +4240,12 @@ class CSSCode(QuditCode):
 
         where ``H_z`` is the parity check matrix of the Z-type subcode that witnesses X-type errors.
 
+        For a subsystem code, ``H_z`` is instead a basis of its Z-type stabilizers, and ``Z(w_z)``
+        is a bare logical operator from get_logical_ops, which commutes with every gauge operator.
+        A solution ``X(w_x)`` then commutes with the stabilizers, and is not a gauge operator, since
+        it anti-commutes with ``Z(w_z)``: it is a dressed logical operator.  Conversely, every
+        dressed logical X operator anti-commutes with some bare logical Z operator.
+
         Conditions (a) and (b) can be combined into the single block-matrix equation::
 
             ⌈ H_z   ⌉         ⌈ 0 ⌉
@@ -3795,6 +4269,8 @@ class CSSCode(QuditCode):
         define equivalent decoding problems, so each problem is decoded at most once.  At most 100
         problems beyond ``num_trials`` are drawn to replace problems on which the decoder fails.
 
+        A code without logical qudits has no distance, and gives ``NO_DISTANCE``.
+
         Raises:
             ValueError: If the decoder fails to infer an error that reproduces its syndrome in every
                 decoding problem that it attempts.
@@ -3802,10 +4278,15 @@ class CSSCode(QuditCode):
         pauli = Pauli.coerce_xz(pauli)
         reject_prebuilt_decoder(decoder, _CSS_DISTANCE_BOUND_REASON)
         cutoff = cutoff or 0
+        if self.dimension == 0:
+            return NO_DISTANCE
 
         # pretend without loss of generality that we are computing the X-distance
         pauli_z: PauliXZ = Pauli.Z if pauli is Pauli.X else Pauli.X
-        matrix_z = self.get_matrix(pauli_z)
+        # dressed logical operators need only commute with the stabilizers
+        matrix_z = (
+            self.get_stabilizer_ops(pauli_z) if self.is_subsystem_code else self.get_matrix(pauli_z)
+        )
         logical_ops_z = self.get_logical_ops(pauli_z)
 
         # initialize a decoder for an effective check matrix
@@ -3828,99 +4309,6 @@ class CSSCode(QuditCode):
         """Forget the known distances (and known distance bounds) of this code."""
         self._distance_x = self._distance_z = self._distance = None
         self._distance_bound_x = self._distance_bound_z = self._distance_bound = None
-        return self
-
-    def reduce_logical_op(
-        self,
-        pauli: PauliXZLike,
-        logical_index: int,
-        *,
-        decoder: decoders.DeferredErrorDecoderInput = None,
-        **decoder_kwargs: Any,  # DEPRECATED: see qldpc._deprecations
-    ) -> Self:
-        """Reduce the weight of a logical operator.
-
-        A minimal-weight logical operator is found by enforcing that it has a trivial syndrome, and
-        that it commutes with all logical operators except its dual.  This is essentially the same
-        method as that used in CSSCode.get_distance_bound.
-
-        Args:
-            pauli: The type of the logical operator to reduce: Pauli.X or Pauli.Z.  The strings "X"
-                and "Z" (case-insensitive) are also accepted.
-            logical_index: The index of the logical operator to reduce.
-            decoder: An error-decoder specification such as ``decoders.bp_osd(...)``, or None to
-                select the default.  It is built for an internal effective check matrix that stacks
-                the checks and dual logical operators of the code.
-            **decoder_kwargs: Deprecated decoder-selection options; pass a specification as
-                ``decoder=`` instead.
-
-        Returns:
-            This code, with a reduced logical operator.
-
-        Raises:
-            ValueError: If logical_index is out of range, or if the decoder fails to infer an error
-                that reproduces its syndrome.
-        """
-        pauli = Pauli.coerce_xz(pauli)
-        if not 0 <= logical_index < self.dimension:
-            raise ValueError(
-                f"logical_index must lie in range({self.dimension}) (provided: {logical_index})"
-            )
-        reject_prebuilt_decoder(decoder, _REDUCE_LOGICAL_OP_REASON)
-
-        # effective check matrix = syndromes and dual-pauli logical operators
-        code = self.get_code(pauli.swap_xz())
-        dual_logical_ops = self.get_logical_ops(pauli.swap_xz())
-        effective_check_matrix = np.vstack([code.matrix, dual_logical_ops]).view(self.field)
-        dual_op_index = code.num_checks + logical_index
-
-        # enforce that the new logical operator commutes with everything except its dual
-        effective_syndrome = self.field.Zeros(code.num_checks + self.dimension)
-        effective_syndrome[dual_op_index] = 1
-
-        if decoder_kwargs:  # DEPRECATED: see qldpc._deprecations
-            decoder = merge_legacy_decoder_args(effective_check_matrix, decoder, decoder_kwargs)
-        error_decoder = build_error_decoder(effective_check_matrix, decoder=decoder)
-        candidate_logical_op = _decode(error_decoder, effective_check_matrix, effective_syndrome)
-        if candidate_logical_op is None:
-            raise ValueError(_DECODING_FAILURE_MESSAGE)
-
-        assert self._logical_ops is not None
-        logical_ops = np.reshape(self._logical_ops, (2, self.dimension, 2, len(self)), copy=False)
-        logical_ops[pauli, logical_index, pauli, :] = candidate_logical_op
-        return self
-
-    def reduce_logical_ops(
-        self,
-        pauli: PauliXZLike | None = None,
-        *,
-        decoder: decoders.DeferredErrorDecoderInput = None,
-        **decoder_kwargs: Any,  # DEPRECATED: see qldpc._deprecations
-    ) -> Self:
-        """Reduce the weight of all logical operators.
-
-        Args:
-            pauli: The type of logical operators to reduce: Pauli.X, Pauli.Z, or None (the default)
-                to reduce both X-type and Z-type logical operators.  The strings "X" and "Z"
-                (case-insensitive) are also accepted.
-            decoder: Decoder input used to reduce each logical operator; see
-                help(reduce_logical_op).
-            **decoder_kwargs: Deprecated decoder-selection options; pass a specification as
-                ``decoder=`` instead.
-
-        Returns:
-            This code, with reduced logical operators.
-        """
-        pauli = None if pauli is None else Pauli.coerce_xz(pauli)
-        if pauli is None:
-            # DEPRECATED: see qldpc._deprecations
-            self.reduce_logical_ops(Pauli.X, decoder=decoder, **decoder_kwargs)
-            # DEPRECATED: see qldpc._deprecations
-            self.reduce_logical_ops(Pauli.Z, decoder=decoder, **decoder_kwargs)
-        else:
-            for logical_index in range(self.dimension):
-                # DEPRECATED: see qldpc._deprecations
-                self.reduce_logical_op(pauli, logical_index, decoder=decoder, **decoder_kwargs)
         return self
 
     def conjugated(self, qudits: slice | Sequence[int] | None = None) -> QuditCode:
@@ -4218,7 +4606,36 @@ class CSSCode(QuditCode):
             min_error_weight,
         )
 
-    def _get_distance_exact(self, pauli: PauliXZ | None, *, method: DistanceMethod) -> int | float:
+    def _get_distance_of_sectors(
+        self,
+        pauli: PauliXZ | None,
+        method: DistanceMethod,
+        *,
+        cutoff: int,
+        upper_bound: int | None = None,
+    ) -> int | Literal[NoDistance.NAN]:
+        """The X-distance or the Z-distance of this code over GF(2), or the smaller of the two.
+
+        Brouwer-Zimmermann and connected-cluster searches can use the permutation automorphisms that
+        this code knows.  ``upper_bound``, if given, is the weight of a known logical operator of
+        the other type, which ends the search if it is at most ``cutoff``, and otherwise limits it.
+        A result at or below ``cutoff`` can be an upper bound.
+        """
+        if upper_bound is not None and upper_bound <= cutoff:
+            return upper_bound
+        return get_distance_css(
+            self.matrix_x,
+            self.matrix_z,
+            pauli,
+            cutoff=cutoff,
+            method=method,
+            max_weight=None if upper_bound is None else upper_bound - 1,
+            automorphisms=lambda: self._known_permutation_automorphisms,
+        )
+
+    def _get_distance_exact(
+        self, pauli: PauliXZ | None, *, method: DistanceMethod
+    ) -> int | Literal[NoDistance.NAN]:
         """Method for subclasses to compute specialized exact distance calculations.
 
         Args:
@@ -4227,7 +4644,9 @@ class CSSCode(QuditCode):
         """
         return NotImplemented
 
-    def _get_distance_bound_if_known(self, pauli: PauliXZ | None = None) -> int | float | None:
+    def _get_distance_bound_if_known(
+        self, pauli: PauliXZ | None = None
+    ) -> int | Literal[NoDistance.NAN] | None:
         """Retrieve the best known upper bound on (X-, Z-, or ordinary) distance, or ``None``."""
         if pauli is Pauli.X:
             candidates = [self._distance_x, self._distance_bound_x]
@@ -4244,7 +4663,9 @@ class CSSCode(QuditCode):
             ]
         return min((bound for bound in candidates if bound is not None), default=None)
 
-    def _update_distance_bound(self, bound: float, pauli: PauliXZ) -> float:
+    def _update_distance_bound(
+        self, bound: int | Literal[NoDistance.NAN], pauli: PauliXZ
+    ) -> int | Literal[NoDistance.NAN]:
         """Remember an upper bound on the X-distance or Z-distance, and return the best bound."""
         known_bound = self._get_distance_bound_if_known(None if self._equal_distance_xz else pauli)
         bound = bound if known_bound is None else min(bound, known_bound)
@@ -4335,15 +4756,51 @@ def _permute_qudits(
     matrix: npt.NDArray[np.int_], permutation: Slice, num_qudits: int
 ) -> npt.NDArray[np.int_]:
     """Permute the qudits of a matrix whose rows are blocks of num_qudits columns each."""
+    if num_qudits == 0:
+        return matrix.copy()  # nothing to permute, and NumPy cannot infer the number of blocks
     return matrix.reshape(-1, num_qudits)[:, permutation].reshape(matrix.shape)
 
 
+def _preserves_row_space(
+    matrix: galois.FieldArray,
+    permutation: npt.NDArray[np.int_],
+    num_qudits: int,
+    rank: int | None = None,
+) -> bool:
+    """Does a permutation of the qudits map the row space of a matrix onto itself?
+
+    The rows of the matrix are blocks of num_qudits columns each, which the permutation permutes
+    alike.  The permutation maps the row space into itself exactly if the permuted rows add nothing
+    to its rank, and then onto itself.  A caller that checks several permutations of one matrix can
+    compute the rank of the matrix once with _get_rank, and pass it.
+    """
+    if not np.array_equal(np.sort(permutation), np.arange(num_qudits)):
+        return False
+    if not matrix.size:
+        return True
+    permuted = _permute_qudits(matrix, permutation, num_qudits).view(type(matrix))
+    stacked = np.vstack([matrix, permuted]).view(type(matrix))
+    return bool(_get_rank(stacked) == (_get_rank(matrix) if rank is None else rank))
+
+
+def _get_rank(matrix: galois.FieldArray) -> int:
+    """The rank of a matrix over a finite field."""
+    if not matrix.size:
+        return 0
+    if type(matrix) is galois.GF2:
+        # packed binary arithmetic is much faster than galois for binary matrices
+        return int(get_rank_packed(pack_bits(matrix.view(np.ndarray).astype(np.uint8))))
+    return int(np.linalg.matrix_rank(matrix))
+
+
 def _is_row_reduced(matrix: npt.NDArray[np.int_]) -> bool:
-    """Is the provided matrix in a row-reduced form?"""
+    """Is the provided matrix in reduced row echelon form, with no zero rows?"""
     pivots = math.first_nonzero_cols(matrix)
-    return all(pivots < matrix.shape[1]) and all(
-        not np.any(matrix[row, :pivot]) and not np.any(matrix[row, pivot + 1 :])
-        for row, pivot in enumerate(pivots)
+    return bool(
+        np.all(pivots < matrix.shape[1])
+        and np.all(np.diff(pivots) > 0)
+        and np.all(matrix[np.arange(len(pivots)), pivots] == 1)
+        and np.all(np.sum(matrix[:, pivots] != 0, axis=0) == 1)
     )
 
 
@@ -4413,6 +4870,67 @@ def _require_symplectic(symplectic: bool) -> None:
 
 ####################################################################################################
 # helper methods
+
+
+def _combine_automorphisms(
+    found: Sequence[npt.NDArray[np.int_]],
+    construction_generators: npt.NDArray[np.int_] | None,
+    matrix: galois.FieldArray,
+    num_coordinates: int,
+    source: str,
+    get_rank: Callable[[], int] | None = None,
+) -> npt.NDArray[np.int_] | None:
+    """Combine the permutations that bliss found with those of a construction, verifying the latter.
+
+    The permutations act on ``num_coordinates`` coordinates, and permute each block of that many
+    columns of the matrix alike (see ``_preserves_row_space``).  The result holds the found
+    permutations, then the construction generators, without repeats or the identity, or None if
+    there are none.  Raises a ValueError that names ``source`` if a construction generator does not
+    map the row space of the matrix onto itself.  A caller that may also need the rank of the matrix
+    can pass a cached function that returns it, so that the rank is computed at most once.
+    """
+    generators = np.empty((0, num_coordinates), dtype=int)
+    for permutations in found:
+        generators = np.vstack([generators, permutations])
+
+    # verify the permutations of the construction, which bliss does not provide
+    if construction_generators is not None:
+        rank = get_rank() if get_rank is not None else _get_rank(matrix)
+        for generator in construction_generators:
+            if not _preserves_row_space(matrix, np.asarray(generator), num_coordinates, rank):
+                raise ValueError(f"A permutation from {source} is not an automorphism of the code")
+        generators = np.vstack([generators, construction_generators]).astype(int)
+
+    # drop the identity and repeated generators, keeping the others in order
+    generators = generators[np.any(generators != np.arange(num_coordinates), axis=1)]
+    indices = np.sort(np.unique(generators, axis=0, return_index=True)[1])
+    return generators[indices] if len(indices) else None
+
+
+def _mark_read_only(array: _ArrayT) -> _ArrayT:
+    """Mark an array as read-only, and return it.
+
+    Codes mark their parity check matrices, generator matrices, and logical, stabilizer, and gauge
+    operators read-only, since changing one in place would leave the code's cached properties stale.
+    A parity check matrix is marked when it is built, and again when its code is copied or
+    unpickled.  Generator matrices and operators are marked by the getters that return them, since
+    many methods store them.  Some code families, such as HGPCode, also mark the arrays that their
+    constructors store as public attributes.
+    """
+    array.flags.writeable = False
+    return array
+
+
+def _get_row_space(matrix: galois.FieldArray) -> galois.FieldArray:
+    """Return the reduced row echelon form of a matrix over a finite field, without zero rows.
+
+    This is ``matrix.row_space()``, computed over GF(2) by the bit-packed routines of
+    ``qldpc._binary``, which are much faster than galois.
+    """
+    if type(matrix).order != 2:
+        return matrix.row_space()
+    rows = get_independent_rows(matrix.view(np.ndarray).astype(np.uint8))
+    return rows.astype(matrix.dtype).view(type(matrix))
 
 
 def _get_random_array(
@@ -4487,6 +5005,15 @@ def _minimize_decoded_weight(
     if not num_solved:
         raise ValueError(_DECODING_FAILURE_MESSAGE)
     return min_weight
+
+
+def _validate_distance_backend(backend: DistanceBackend) -> None:
+    """Validate a distance-bound backend selector."""
+    if backend not in get_args(DistanceBackend):
+        raise ValueError(
+            f"Unknown distance backend {backend!r}; choose from 'auto', 'decoder', 'gap', or "
+            "'sqetch'."
+        )
 
 
 def _validate_num_trials(num_trials: object) -> None:

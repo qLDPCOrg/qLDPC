@@ -13,6 +13,7 @@ import warnings
 from collections.abc import Callable
 from typing import Any
 
+import galois
 import ldpc as ldpc_package
 import numpy as np
 import pytest
@@ -20,6 +21,7 @@ import stim
 from ldpc import bplsd_decoder
 
 from qldpc import decoders
+from qldpc.decoders.conftest import get_type_checking_class_docstrings
 from qldpc.decoders.external import ldpc as ldpc_integration
 from qldpc.decoders.external.ldpc import (
     _get_decoder_bf,
@@ -44,6 +46,15 @@ def test_ldpc_builders(
         decoded = np.asarray(builder(pcm_or_dem).decode(syndrome), dtype=int)
         assert decoded.shape == error.shape
         assert np.array_equal(matrix @ decoded % 2, syndrome)
+
+
+@pytest.mark.parametrize("builder", [_get_decoder_bp_osd, _get_decoder_bp_lsd, _get_decoder_bf])
+def test_ldpc_builders_reject_nonbinary_matrices(
+    builder: Callable[..., decoders.ErrorDecoder],
+) -> None:
+    """ldpc builders reject a matrix over GF(3), even one whose entries are all 0 or 1."""
+    with pytest.raises(ValueError, match="binary"):
+        builder(galois.GF(3)([[1, 1, 0], [0, 1, 1]]))
 
 
 def test_ldpc_builder_error_rate_is_last() -> None:
@@ -97,10 +108,13 @@ def test_ldpc_backend_options(
 
 def test_ldpc_protocol_adapters() -> None:
     """The integration classes are ldpc decoders that satisfy qLDPC's error protocol."""
+    # the module loads an adapter class by name, and raises an error for any other name
     assert ldpc_integration.__getattr__("BpOsdDecoder") is ldpc_integration.BpOsdDecoder
     with pytest.raises(AttributeError, match="has no attribute"):
         ldpc_integration.__getattr__("NotAnLdpcDecoder")
 
+    # each adapted decoder is an ldpc decoder and a detailed error decoder, and its class pickles by
+    # reference
     matrix = np.array([[1, 1, 0], [0, 1, 1]], dtype=int)
     adapted_decoders = [
         (
@@ -125,8 +139,10 @@ def test_ldpc_protocol_adapters() -> None:
         assert isinstance(decoder, decoders.DetailedErrorDecoder)
         detailed = decoder.decode_errors_detailed(np.array([1, 0], dtype=int))
         assert np.array_equal(detailed.error, decoder.decode(np.array([1, 0], dtype=int)))
-        assert pickle.loads(pickle.dumps(adapter_type)) is adapter_type  # noqa: S301
+        pickled = pickle.dumps(adapter_type)
+        assert pickle.loads(pickled) is adapter_type  # noqa: S301 - trusted in-memory round trip
 
+    # a decoder that reports numpy scalars and reuses its array of log-probability ratios
     class NumpyScalarDiagnostics(ldpc_integration._DetailedLdpcDecoderMixin):
         converge = np.bool_(True)
         iterations = np.int64(3)
@@ -139,6 +155,8 @@ def test_ldpc_protocol_adapters() -> None:
             self.iterations = np.int64(syndrome[0] + 1)
             return syndrome.copy()
 
+    # diagnostics hold Python booleans in place of numpy booleans, the iterations of the decoding,
+    # and its ratios as an array
     decoder = NumpyScalarDiagnostics()
     first = decoder.decode_errors_detailed(np.array([1, 0], dtype=int))
     first_ratios = first.diagnostics["ldpc.log_prob_ratios"]
@@ -146,12 +164,22 @@ def test_ldpc_protocol_adapters() -> None:
     assert first.diagnostics["ldpc.converge"] is True
     assert first.diagnostics["ldpc.iterations"] == 2
     assert np.array_equal(first_ratios, [1, 0])
+
+    # diagnostics hold a copy of the log-probability ratios, which a later decoding leaves intact
     second = decoder.decode_errors_detailed(np.array([0, 1], dtype=int))
     second_ratios = second.diagnostics["ldpc.log_prob_ratios"]
     assert isinstance(second_ratios, np.ndarray)
     assert second.diagnostics["ldpc.iterations"] == 1
     assert np.array_equal(second_ratios, decoder.log_prob_ratios)
     assert np.array_equal(first_ratios, [1, 0])
+
+
+def test_ldpc_protocol_adapter_declarations() -> None:
+    """AutoAPI documents each adapter class from its declaration, with its runtime docstring."""
+    assert get_type_checking_class_docstrings(ldpc_integration) == {
+        name: inspect.getdoc(getattr(ldpc_integration, name))
+        for name in ldpc_integration._BACKEND_CLASS_NAMES
+    }
 
 
 def test_ldpc_protocol_adapters_are_created_once(monkeypatch: pytest.MonkeyPatch) -> None:

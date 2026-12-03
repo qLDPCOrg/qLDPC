@@ -12,6 +12,7 @@ from qldpc import circuits, codes
 
 def test_qubit_ids() -> None:
     """Default qubit indices."""
+    # number the qubits of a code, with ancilla and reference qubits
     code = codes.SteaneCode()
     qubit_ids = circuits.QubitIDs.from_code(code, num_ancillas=2, num_references=1)
     data_ids, check_ids, ancilla_ids = qubit_ids
@@ -20,6 +21,7 @@ def test_qubit_ids() -> None:
     assert ancilla_ids == tuple(range(len(code) + code.num_checks, len(code) + code.num_checks + 2))
     assert qubit_ids.reference == (len(code) + code.num_checks + 2,)
 
+    # add ancilla and reference qubits
     qubit_ids.add_ancillas(3)
     assert qubit_ids.ancilla == ancilla_ids + tuple(
         range(qubit_ids.reference[-1] + 1, qubit_ids.reference[-1] + 4)
@@ -27,26 +29,49 @@ def test_qubit_ids() -> None:
     qubit_ids.add_references(2)
     assert len(qubit_ids.reference) == 3
 
+    # shift every qubit index
     qubit_ids = qubit_ids.shifted(3)
     assert qubit_ids.data == tuple(qq + 3 for qq in data_ids)
     assert qubit_ids.all_qubits == (
         qubit_ids.data + qubit_ids.check + qubit_ids.ancilla + qubit_ids.reference
     )
 
+    # validating qubit IDs against a code returns a copy
     original_data = qubit_ids.data
     validated = circuits.QubitIDs.validated(qubit_ids, code)
     assert validated is not qubit_ids
     assert validated == qubit_ids
     validated.shift(1)
     assert qubit_ids.data == original_data
-    with pytest.raises(ValueError, match="invalid for the given code"):
+
+    # reject qubit IDs that do not fit the code, or that are not distinct
+    with pytest.raises(ValueError, match="0 data qubits and 0 check qubits, but the code has"):
         circuits.QubitIDs.validated(circuits.QubitIDs((), (), ()), code)
+    with pytest.raises(ValueError, match="the code has 4 qudits"):
+        circuits.QubitIDs.validated(circuits.QubitIDs((), (), ()), codes.SurfaceCode(2, field=3))
     with pytest.raises(ValueError, match="distinct"):
         circuits.QubitIDs([0] * len(code), [1] * code.num_checks)
     with pytest.raises(ValueError, match="distinct"):
         circuits.QubitIDs([0], reference=[0])
+
+    # qubits given by a count are numbered after the largest index before them
     assert circuits.QubitIDs([5, 2], 2).check == (6, 7)
     assert circuits.QubitIDs.from_code(codes.TrivialCode(3), num_ancillas=1).ancilla == (3,)
+
+    # from_code numbers data, check, ancilla, and reference qubits in turn, from the shift, and
+    # splits the check qubits of a CSS code into X and Z checks; this code has 4 qubits, 1 X check,
+    # and 2 Z checks
+    qubit_ids = circuits.QubitIDs.from_code(
+        codes.SurfaceCode(2), num_ancillas=1, num_references=1, shift=5
+    )
+    assert qubit_ids.data == (5, 6, 7, 8)
+    assert qubit_ids.check == (9, 10, 11)
+    assert qubit_ids.checks_x == (9,)
+    assert qubit_ids.checks_z == (10, 11)
+    assert qubit_ids.ancilla == (12,)
+    assert qubit_ids.reference == (13,)
+    qubit_ids = circuits.QubitIDs.from_code(codes.FiveQubitCode())
+    assert qubit_ids.checks_x == qubit_ids.checks_z == ()
 
 
 def test_records() -> None:

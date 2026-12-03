@@ -7,21 +7,23 @@ from __future__ import annotations
 import collections
 import functools
 import itertools
+import keyword
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import galois
+import networkx as nx
 import numpy as np
 import numpy.typing as npt
 import sympy
 
 from qldpc import abstract
-from qldpc._utils import networkx as nx
+from qldpc.abstract.monomials import get_coefficient_and_exponents, iter_monomial_terms
 from qldpc.objects import (
     Node,
 )
 
-from ..common import ClassicalCode, CSSCode
+from ..common import ClassicalCode, CSSCode, _mark_read_only
 
 ####################################################################################################
 # two-block codes
@@ -44,6 +46,17 @@ class TBCode(CSSCode):
     References:
 
     - https://errorcorrectionzoo.org/c/two_block_quantum
+
+    Args:
+        matrix_a: The matrix A.
+        matrix_b: The matrix B.
+        field: The finite field of the matrices.  Default: the field of the matrices if they are
+            finite-field arrays, and GF(2) if not.  Matrices whose fields differ under this rule,
+            such as a GF(3) array and a list of integers, raise a ValueError unless ``field`` is
+            given.
+        promise_equal_distance_xz: A promise, which is not verified, that the X-distance and
+            Z-distance of this code are equal.  Default: False.
+        skip_validation: If True, skip the check that A and B commute.  Default: False.
     """
 
     def __init__(
@@ -56,8 +69,17 @@ class TBCode(CSSCode):
         skip_validation: bool = False,
     ) -> None:
         """Construct a two-block quantum code."""
-        matrix_a = ClassicalCode(matrix_a, field).matrix
-        matrix_b = ClassicalCode(matrix_b, field).matrix
+        code_a = ClassicalCode(matrix_a, field)
+        code_b = ClassicalCode(matrix_b, field)
+        if code_a.field is not code_b.field:
+            raise ValueError(
+                "The matrices provided for this TBCode are over different fields"
+                f" ({code_a.field.name} and {code_b.field.name}); pass both as arrays over one"
+                " field, or pass the field argument"
+            )
+        field = code_a.field
+        matrix_a = code_a.matrix
+        matrix_b = code_b.matrix
         if not skip_validation and not np.array_equal(matrix_a @ matrix_b, matrix_b @ matrix_a):
             raise ValueError("The matrices provided for this TBCode do not commute")
 
@@ -88,9 +110,13 @@ class GALACode(CSSCode):
     The first J block rows of each parent matrix are the active rows that define the parity checks
     of the code.  The remaining rows are latent rows and do not define stabilizers.
 
-    Each generator is a RingMember and may therefore be either a monomial, representing one group
-    element, or a polynomial sum of group elements.  GALA codes are currently supported only over
-    GF(2).
+    Each generator is a member of the group algebra, so it may be either a monomial, representing
+    one group element, or a polynomial sum of group elements.  GALA codes are currently supported
+    only over GF(2): group algebras over other fields raise a ValueError.
+
+    If the group is abelian and its elements lift to permutation matrices, translating every block
+    of qudits by the same group element maps the checks of each type onto themselves, so
+    GALACode.get_known_permutation_automorphism_group includes these translations.
 
     The compact self-dual [[132, 30, 12]] code from arXiv:2608.07431 can be constructed by::
 
@@ -158,10 +184,14 @@ class GALACode(CSSCode):
         self.num_blocks = 2 * len(self.generators_f)
         self.num_active_rows = num_active_rows
 
-        self.matrix_f = self._get_block_circulant(self.generators_f)
-        self.matrix_g = self._get_block_circulant(self.generators_g)
-        self.parent_matrix_x = abstract.RingArray(np.hstack([self.matrix_f, self.matrix_g]))
-        self.parent_matrix_z = abstract.RingArray(np.hstack([self.matrix_g.T, self.matrix_f.T]))
+        self.matrix_f = _mark_read_only(self._get_block_circulant(self.generators_f))
+        self.matrix_g = _mark_read_only(self._get_block_circulant(self.generators_g))
+        self.parent_matrix_x = _mark_read_only(
+            abstract.RingArray(np.hstack([self.matrix_f, self.matrix_g]))
+        )
+        self.parent_matrix_z = _mark_read_only(
+            abstract.RingArray(np.hstack([self.matrix_g.T, self.matrix_f.T]))
+        )
 
         # lift only active block rows so inactive GALA checks are not added to the code
         active_matrix_x = abstract.RingArray(self.parent_matrix_x[: self.num_active_rows])
@@ -203,8 +233,10 @@ class GALACode(CSSCode):
         if not all(isinstance(generator, abstract.RingMember) for generator in generators):
             raise ValueError("GALA generators must be RingMember objects")
         ring = generators[0].ring
-        if any(generator.ring != ring for generator in generators[1:]):
-            raise ValueError("All GALA generators must belong to the same group ring")
+        if not isinstance(ring, abstract.GroupRing) or any(
+            generator.ring != ring for generator in generators[1:]
+        ):
+            raise ValueError("GALA generators must all be members of the same group algebra")
         if ring.field.order != 2:
             raise ValueError("GALA codes are currently supported only over GF(2)")
 
@@ -230,7 +262,7 @@ class GALACode(CSSCode):
             [[generators[(col - row) % size] for col in range(size)] for row in range(size)]
         )
 
-    def _get_qudit_automorphisms(self) -> npt.NDArray[np.int_] | None:
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_] | None:
         """Translations of every block of qudits, or None (see _get_abelian_block_translations)."""
         return _get_abelian_block_translations(self.group, self.num_blocks)
 
@@ -276,6 +308,10 @@ class MBCode(TBCode):
     The X-distance and Z-distance of a multivariate bicycle code are equal.  Swapping the two
     blocks, inverting group elements, and negating one block maps the X-type checks onto the Z-type
     checks, and preserves the weights of operators.
+
+    Translating both blocks of qudits by the same monomial ``x^i y^j z^k ...`` maps the checks of
+    each type onto themselves, so MBCode.get_known_permutation_automorphism_group includes these
+    translations.
     """
 
     poly_a: sympy.Poly
@@ -298,8 +334,21 @@ class MBCode(TBCode):
         """Construct a multivariate bicycle code."""
         # identify the symbols used to denote cyclic group generators
         symbols = poly_a.free_symbols | poly_b.free_symbols
+        keys = set(orders) if isinstance(orders, dict) else set()
+        names = _symbol_names(symbols, keys)
+        if isinstance(orders, dict) and (missing := symbols - keys):
+            missing_names = ", ".join(_symbol_names(missing, keys))
+            raise ValueError(
+                f"No cyclic group order was given for the symbols {missing_names}.  Give an order"
+                f" for every symbol in the polynomials, as in {_orders_example(names)}."
+            )
         if len(orders) < len(symbols):
-            raise ValueError(f"Provided {len(symbols)} symbols, but only {len(orders)} orders.")
+            given = "1 cyclic group order was" if len(orders) == 1 else f"{len(orders)} orders were"
+            raise ValueError(
+                f"The polynomials use the symbols {', '.join(names)}, but only {given} given."
+                f"  Give one cyclic group order for each symbol, as in"
+                f" {_orders_example(names)}."
+            )
 
         # identify cyclic group orders with symbols in the polynomials
         if isinstance(orders, dict):
@@ -359,8 +408,8 @@ class MBCode(TBCode):
         assert len(orders) == len(self.symbols)
 
         coefficients: dict[sympy.Expr, galois.FieldArray] = {}
-        for term in abstract.iter_monomial_terms(poly):
-            _, _exponents = abstract.get_coefficient_and_exponents(term)
+        for term in iter_monomial_terms(poly):
+            _, _exponents = get_coefficient_and_exponents(term)
             exponents = dict(_exponents)  # convert into a dictionary, {symbol: exponent}
             monomial = sympy.prod(
                 symbol ** (exponents.get(symbol, 0) % order)
@@ -386,8 +435,8 @@ class MBCode(TBCode):
 
         # shift the exponents of one simplified monomial term at a time
         new_poly: sympy.Expr = sympy.Integer(0)
-        for term in abstract.iter_monomial_terms(self.get_simplified_form(poly, orders)):
-            coeff, _exponents = abstract.get_coefficient_and_exponents(term)
+        for term in iter_monomial_terms(self.get_simplified_form(poly, orders)):
+            coeff, _exponents = get_coefficient_and_exponents(term)
             exponents = dict(_exponents)  # convert into a dictionary, {symbol: exponent}
 
             new_term = sympy.Integer(coeff)
@@ -439,8 +488,8 @@ class MBCode(TBCode):
             )
 
         # build matrices for each term in A and B, transposed to match the lift in __init__
-        terms_a = abstract.iter_monomial_terms(self.poly_a)
-        terms_b = abstract.iter_monomial_terms(self.poly_b)
+        terms_a = iter_monomial_terms(self.poly_a)
+        terms_b = iter_monomial_terms(self.poly_b)
         matrices_a = [self.ring.eval(term, self.symbol_gens).lift().T for term in terms_a]
         matrices_b = [self.ring.eval(term, self.symbol_gens).lift().T for term in terms_b]
 
@@ -477,7 +526,7 @@ class MBCode(TBCode):
             + subgraphs_XL[::2]
         )
 
-    def _get_qudit_automorphisms(self) -> npt.NDArray[np.int_]:
+    def _get_permutation_automorphisms(self) -> npt.NDArray[np.int_]:
         """Translations of both blocks of qudits by the generators of the group of this code.
 
         The qudits of each block, and the checks of each type, are indexed by group elements.
@@ -518,8 +567,10 @@ class BBCode(MBCode):
     where L and R are data qubits, and X and Z are check qubits.  More specifically:
 
     - L and R data qubits are addressed by the left and right halves of matrix_x (or matrix_z).
-    - X are check qubits measure X-type parity checks, and are associated with rows of matrix_x.
-    - Z are check qubits measure Z-type parity checks, and are associated with rows of matrix_z.
+    - X are check qubits that measure X-type parity checks, and are associated with rows of
+      matrix_x.
+    - Z are check qubits that measure Z-type parity checks, and are associated with rows of
+      matrix_z.
 
     These four-qubit plaquettes are arranged into a rectangular grid that is ``R_x`` plaquettes wide
     and ``R_y`` plaquettes tall, where ``R_x`` and ``R_y`` are the orders of the cyclic groups
@@ -569,10 +620,29 @@ class BBCode(MBCode):
     ) -> None:
         """Construct a bivariate bicycle code."""
         symbols = poly_a.free_symbols | poly_b.free_symbols
-        if len(orders) != 2 or len(symbols) != 2:
+        names = _symbol_names(symbols)
+        if len(symbols) != 2:
+            # MBCode adds a placeholder generator for each order that no symbol uses
+            if (
+                len(symbols) < 2
+                and len(orders) == 2
+                and not (isinstance(orders, dict) and symbols - orders.keys())
+            ):
+                advice = "use MBCode with the same arguments instead"
+            elif not symbols:
+                advice = "use MBCode instead, with at least one cyclic group order"
+            else:
+                advice = "use MBCode instead, with one cyclic group order for each symbol"
             raise ValueError(
-                "BBCodes should have exactly two cyclic group orders and two symbols, not "
-                f"{len(orders)} orders and {len(symbols)} symbols."
+                "The polynomials of a BBCode must together use exactly two symbols, but they use"
+                f" {', '.join(names) or 'no symbols'}.  For these polynomials, {advice}."
+            )
+        if len(orders) != 2:
+            raise ValueError(
+                "A BBCode takes exactly two cyclic group orders, one for each of the symbols"
+                f" {', '.join(names)}, but {len(orders)} {'was' if len(orders) == 1 else 'were'}"
+                f" given.  Give two orders, as in"
+                f" {_orders_example(names)}."
             )
         super().__init__(orders, poly_a, poly_b, field)
 
@@ -592,7 +662,7 @@ class BBCode(MBCode):
     def get_node_label(self, node: Node) -> tuple[str, int, int]:
         """Convert a node of this code's Tanner graph into a qubit label.
 
-        The qubit label identifies the sector (L, R, X, Y) within a plaquette, and the coordinates
+        The qubit label identifies the sector (L, R, X, Z) within a plaquette, and the coordinates
         of the plaquette that contains the given node (qubit).
         """
         return self.get_node_label_from_orders(node, self.orders)
@@ -602,7 +672,7 @@ class BBCode(MBCode):
     def get_node_label_from_orders(node: Node, orders: tuple[int, int]) -> tuple[str, int, int]:
         """Get the label of a qubit in a BBCode with cyclic groups of the given orders.
 
-        The qubit label identifies the sector (L, R, X, Y) within a plaquette, and the coordinates
+        The qubit label identifies the sector (L, R, X, Z) within a plaquette, and the coordinates
         of the plaquette that contains the given node (qubit).
         """
         ss, aa, bb = np.unravel_index(node.index, (2,) + orders)
@@ -677,14 +747,18 @@ class BBCode(MBCode):
             ``order(g) * order(h) = order(<g, h>) = order(<x, y>)``,
 
         where (for example) ``<x, y>`` is the abelian group generated by x and y.
+
+        Returns:
+            The cyclic group orders and polynomials of each equivalent BBCode found, with the larger
+            order first, or an empty list if the Tanner graph of this code is disconnected.
         """
         if not nx.is_weakly_connected(self.graph):
             # a connected tanner graph is required for a toric layout to exist
             return []
 
         # identify individual monomials (terms without their coefficients) in the polynomials
-        monomials_a = [term.as_coeff_Mul()[1] for term in abstract.iter_monomial_terms(self.poly_a)]
-        monomials_b = [term.as_coeff_Mul()[1] for term in abstract.iter_monomial_terms(self.poly_b)]
+        monomials_a = [term.as_coeff_Mul()[1] for term in iter_monomial_terms(self.poly_a)]
+        monomials_b = [term.as_coeff_Mul()[1] for term in iter_monomial_terms(self.poly_b)]
 
         # identify collections of monomials that can be combined to obtain a toric layout
         toric_params = []
@@ -732,9 +806,15 @@ class BBCode(MBCode):
         return toric_layout_generating_data
 
     def as_exponent_vector(self, monomial: sympy.Mul) -> tuple[int, int]:
-        """Express the given monomial as a vector of exponents, as in ``x**3/y**2 -> (3, -2)``."""
-        _, _exponents = abstract.get_coefficient_and_exponents(monomial)
+        """Express the given monomial as a vector of exponents, as in ``x**3/y**2 -> (3, -2)``.
+
+        Raise a ValueError unless the monomial is an integer times a product of integer powers of
+        the symbols of this code.  The integer is ignored.
+        """
+        _, _exponents = get_coefficient_and_exponents(monomial)
         exponents = dict(_exponents)  # convert into a dictionary, {symbol: exponent}
+        if not exponents.keys() <= set(self.symbols):
+            raise ValueError(f"{monomial} is not a monomial in the symbols {self.symbols}")
         return (exponents.get(self.symbols[0], 0), exponents.get(self.symbols[1], 0))
 
     def change_poly_basis(
@@ -829,17 +909,18 @@ def _get_block_translations(group: abstract.Group, num_blocks: int) -> npt.NDArr
 
     These permutations preserve a code whose checks they permute, as when the parity check matrices
     are arrays of lifts of elements of an abelian group algebra, as in a quasi-cyclic code.  Such a
-    code can return them from ``_get_qudit_automorphisms``.
+    code can return them from ``_get_permutation_automorphisms``.
     """
     block_size = len(group.lift(group.identity))
     offsets = block_size * np.arange(num_blocks)[:, None]
     return np.array(
         [
-            (np.argmax(group.lift(generator), axis=0) + offsets).ravel()
+            # the argmax of a field array is a field array, which cannot add integer offsets
+            (np.argmax(group.lift(generator).view(np.ndarray), axis=0) + offsets).ravel()
             for generator in group.generators
         ],
         dtype=int,
-    ).reshape(-1, num_blocks * block_size)
+    ).reshape(len(group.generators), num_blocks * block_size)
 
 
 def _get_abelian_block_translations(
@@ -864,7 +945,8 @@ def _get_abelian_block_translations(
     if not group.is_abelian:
         return None
     for generator in group.generators:
-        lift = group.lift(generator)
+        # read the entries of a lift as integers, since sums over a finite field would be modular
+        lift = group.lift(generator).view(np.ndarray)
         is_permutation = (
             np.isin(lift, (0, 1)).all()
             and (lift.sum(axis=0) == 1).all()
@@ -873,3 +955,30 @@ def _get_abelian_block_translations(
         if not is_permutation:
             return None
     return _get_block_translations(group, num_blocks)
+
+
+def _symbol_names(symbols: Iterable[sympy.Basic], others: Iterable[sympy.Basic] = ()) -> list[str]:
+    """Sorted names of symbols for error messages, as they would be written in Python code.
+
+    A symbol is named by its plain name if that name is a Python identifier that no other symbol
+    among these or the others shares, and otherwise by its full representation, such as
+    Symbol('x', positive=True).
+    """
+    symbols = set(symbols)
+    counts = collections.Counter(str(symbol) for symbol in symbols | set(others))
+    return sorted(
+        str(symbol)
+        if str(symbol).isidentifier()
+        and not keyword.iskeyword(str(symbol))
+        and counts[str(symbol)] == 1
+        else sympy.srepr(symbol)
+        for symbol in symbols
+    )
+
+
+def _orders_example(names: Sequence[str]) -> str:
+    """An example dictionary of cyclic group orders for symbols with the given names."""
+    orders = [
+        f"R_{name}" if name.isidentifier() else f"R_{index}" for index, name in enumerate(names)
+    ]
+    return "{" + ", ".join(f"{name}: {order}" for name, order in zip(names, orders)) + "}"

@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import galois
 import numpy as np
 import scipy
@@ -17,7 +19,7 @@ from ..classical import (
     ReedMullerCode,
 )
 from ..common import CSSCode
-from ..distance import DistanceMethod
+from ..distance import DistanceMethod, NoDistance
 
 ####################################################################################################
 # self-orthogonal CSS codes
@@ -26,9 +28,21 @@ from ..distance import DistanceMethod
 class QuantumHammingCode(CSSCode):
     """Quantum Hamming code, whose parity check matrices are classical Hamming codes.
 
+    The checks of a quantum Hamming code of rank m = ``size`` over GF(q) commute only over GF(2)
+    with m >= 3 and over GF(3), so the constructor raises a ValueError for other fields and ranks.
+    With n = (q**m - 1) / (q - 1), the code is an [[n, n - 2m, 3]] code.  The one exception is GF(3)
+    with m = 2, where n = 2m, so the code has no logical qudits and no distance.
+
     References:
 
     - https://errorcorrectionzoo.org/c/quantum_hamming_css
+
+    Args:
+        size: The rank of the classical Hamming code.
+        field: The finite field of the code.  Default: GF(2).
+        set_logicals: If True and the code is the binary ``[[15, 7, 3]]`` code (``size == 4``),
+            choose logical operators such that pinning all but the last logical qubit to ``|0>``
+            yields the TetrahedralCode.  Default: True.
     """
 
     def __init__(
@@ -39,16 +53,17 @@ class QuantumHammingCode(CSSCode):
         set_logicals: bool = True,
     ) -> None:
         code = HammingCode(size, field)
+        if not ((code.field.order == 2 and size >= 3) or code.field.order == 3):
+            raise ValueError(
+                "Quantum Hamming codes require GF(2) with a rank of at least 3, or GF(3)"
+                f" (provided: {code.field.name} with rank {size})"
+            )
         super().__init__(code, code)
         self._is_subsystem_code = False  # known by construction
         self._distance_x = self._distance_z = 3
 
         if size == 4 and set_logicals and self.field is galois.GF2:
-            """Make a "nice" choice of logical operators for the [15, 7, 3] quantum Hamming code.
-
-            Pinning all but the last logical qubit to |0> results in the TetrahedralCode.  See the
-            docstring of the TetrahedralCode for an explanation of the comments below.
-            """
+            # the comments below name cells of the TetrahedralCode (see its docstring)
             support_x = [
                 # red / green / blue 2-cells in the middle
                 [8, 10, 12, 14],  # red
@@ -82,18 +97,16 @@ class QuantumHammingCode(CSSCode):
 
 
 class QuantumReedMullerCode(CSSCode):
-    r"""Self-orthogonal CSS code from a classical Reed-Muller code.
+    """Self-orthogonal CSS code from a classical Reed-Muller code.
 
-    The code CSS(RM(r, m), RM(r, m)) is a [[2**m, 2**m - 2 * dim(RM(r, m)), 2**(r + 1)]] code for
-    0 <= r < (m - 1) / 2, i.e. whenever RM(r, m) is strictly self-orthogonal::
+    With r = ``order`` and m = ``size``, the code CSS(RM(r, m), RM(r, m)) is a
+    [[2**m, 2**m - 2 * dim(RM(r, m)), 2**(r + 1)]] code for 0 <= r < (m - 1) / 2, i.e. whenever
+    RM(r, m) is strictly self-orthogonal::
 
         RM(r, m) ⊆ RM(r, m)⊥ = RM(m - r - 1, m).
 
     The stabilizer generators are the rows of the generator matrix of RM(r, m), whose pairwise
-    orthogonality follows from self-orthogonality.  Both the X- and the Z-distance equal 2**(r + 1),
-    the minimum weight of a vector in ``RM(m - r - 1, m) \ RM(r, m)``, attained by the indicator
-    vector of an affine (r + 1)-flat in AG(m, 2) (MacWilliams & Sloane, Ch. 13).  This closed form
-    makes distance evaluation O(1), independent of block length.
+    orthogonality follows from self-orthogonality.  Both the X- and the Z-distance equal 2**(r + 1).
 
     References:
 
@@ -127,8 +140,15 @@ class QuantumReedMullerCode(CSSCode):
                 + f"Provided: (r, m) = ({order}, {size})"
             )
 
-    def _get_distance_exact(self, pauli: PauliXZ | None, *, method: DistanceMethod) -> int | float:
-        """Closed-form distance of CSS(RM(r, m), RM(r, m)) codes: 2**(r + 1)."""
+    def _get_distance_exact(
+        self, pauli: PauliXZ | None, *, method: DistanceMethod
+    ) -> int | Literal[NoDistance.NAN]:
+        r"""Closed-form distance of CSS(RM(r, m), RM(r, m)) codes: 2**(r + 1).
+
+        This is the minimum weight of a vector in ``RM(m - r - 1, m) \ RM(r, m)``, attained by the
+        indicator vector of an affine (r + 1)-flat in AG(m, 2) (F. J. MacWilliams and N. J. A.
+        Sloane, The Theory of Error-Correcting Codes, North-Holland, 1977, Ch. 13).
+        """
         return 2 ** (self._order + 1)
 
 

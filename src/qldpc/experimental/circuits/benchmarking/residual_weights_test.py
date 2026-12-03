@@ -7,7 +7,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import math
-from typing import Any
+from typing import Any, cast
 
 import galois
 import numpy as np
@@ -295,6 +295,28 @@ def test_invalid_arguments() -> None:
         estimate_residual_weight_histogram(_build_circuit(_NON_CSS_LAYERS, []), 1, pauli="X")
 
 
+def test_methods_of_the_coset_search() -> None:
+    """The connected-cluster search gives the exact histogram of a state that is not CSS.
+
+    On this state, it cannot weigh errors by CSS weight, but the default search, ``"auto"``, can.
+    A method that has no search of residual weights, such as ``"brute_force"``, is rejected before
+    the circuit is read.
+    """
+    circuit = _build_circuit(_NON_CSS_LAYERS, _NON_CSS_MECHANISMS)
+    _, distribution = _brute_force(_NON_CSS_LAYERS, _NON_CSS_MECHANISMS, 3, False, 1, None)
+    histogram = estimate_residual_weight_histogram(
+        circuit, 1, output_qubits=range(3), post_select=False, method="connected_cluster"
+    )
+    assert np.allclose(histogram.get_residual_weight_distribution(), distribution, rtol=1e-9)
+
+    options: dict[str, Any] = {"output_qubits": range(3), "css_weight": True}
+    estimate_residual_weight_histogram(circuit, 1, method="auto", **options)
+    with pytest.raises(ValueError, match="only on CSS states"):
+        estimate_residual_weight_histogram(circuit, 1, method="connected_cluster", **options)
+    with pytest.raises(ValueError, match="Unknown coset method"):
+        estimate_residual_weight_histogram(stim.Circuit("M 0"), 1, method=cast(Any, "brute_force"))
+
+
 def test_validate_indices() -> None:
     """Indices such as output qubits must be distinct integers in range, at least one."""
     circuit = _build_circuit(_CSS_LAYERS, _CSS_MECHANISMS)
@@ -360,7 +382,9 @@ def test_weight_oracles(pytestconfig: pytest.Config) -> None:
         assert np.linalg.matrix_rank(galois.GF2(np.vstack([recovered, original]))) == rank
 
     tables = residual_weights._CSSWeightTables(x_supports, z_supports, max_residual_weight)
-    search = residual_weights._CosetSearchWeights(stabilizers, True, max_residual_weight)
+    search = residual_weights._CosetSearchWeights(
+        stabilizers, True, max_residual_weight, method="brouwer_zimmermann"
+    )
     keys = []
     expected = []
     for z_syndrome in range(2 ** len(x_supports)):
@@ -381,25 +405,45 @@ def test_error_weights(pytestconfig: pytest.Config) -> None:
     """Residual weights of each Pauli type of errors on logical |0> of the Steane code are exact.
 
     The X-type (Z-type) part of an error reduces by the X-type (Z-type) stabilizers of the state.
+    With 58 more qubits in |0>, the state has more than 64 qubits, so a coset search of its X-type
+    and Z-type supports replaces the tables.  Its generators are then mixed, so that the search
+    must take syndromes in the basis of the supports.
     """
+    # draw random errors, and pair each Pauli type with the stabilizers that reduce it
     code = codes.SteaneCode()
     num_qubits, max_residual_weight = len(code), 1
     x_stabilizers = code.matrix_x.view(np.ndarray).astype(int)
     z_stabilizers = np.vstack([code.matrix_z, code.get_logical_ops(Pauli.Z)]).view(np.ndarray)
-    stabilizers = np.zeros((num_qubits, 2 * num_qubits), dtype=np.uint8)
-    stabilizers[: len(x_stabilizers), :num_qubits] = x_stabilizers
-    stabilizers[len(x_stabilizers) :, num_qubits:] = z_stabilizers
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     errors = rng.integers(2, size=(50, 2 * num_qubits), dtype=np.uint8)
     cases: list[tuple[PauliXZ, np.ndarray, np.ndarray]] = [
         (Pauli.X, x_stabilizers, errors[:, :num_qubits]),
         (Pauli.Z, z_stabilizers.astype(int), errors[:, num_qubits:]),
     ]
-    for pauli, generators, parts in cases:
-        coset = np.array(list(itertools.product([0, 1], repeat=len(generators)))) @ generators
-        expected = [min(((part + coset) % 2).sum(axis=1).min(), 2) for part in parts]
-        setup = residual_weights._ResidualWeightSetup(stabilizers, True, pauli, max_residual_weight)
-        assert np.array_equal(setup.get_error_weights(errors), expected)
+    for num_padding in (0, 58):
+        # pad the state with qubits in |0>, and mix its generators if padded
+        size = num_qubits + num_padding
+        stabilizers = np.zeros((size, 2 * size), dtype=np.uint8)
+        stabilizers[: len(x_stabilizers), :num_qubits] = x_stabilizers
+        stabilizers[len(x_stabilizers) : num_qubits, size : size + num_qubits] = z_stabilizers
+        stabilizers[num_qubits:, size + num_qubits :] = np.eye(num_padding, dtype=np.uint8)
+        if num_padding:
+            mixed = _random_invertible(size, rng) @ galois.GF2(stabilizers)
+            stabilizers = np.asarray(mixed, dtype=np.uint8)
+
+        # pad the errors with the identity on the extra qubits
+        padded_errors = np.zeros((len(errors), 2 * size), dtype=np.uint8)
+        padded_errors[:, :num_qubits] = errors[:, :num_qubits]
+        padded_errors[:, size : size + num_qubits] = errors[:, num_qubits:]
+
+        # compare the residual weights with the least weight in each coset, by brute force
+        for pauli, generators, parts in cases:
+            coset = np.array(list(itertools.product([0, 1], repeat=len(generators)))) @ generators
+            expected = [min(((part + coset) % 2).sum(axis=1).min(), 2) for part in parts]
+            setup = residual_weights._ResidualWeightSetup(
+                stabilizers, True, pauli, max_residual_weight
+            )
+            assert np.array_equal(setup.get_error_weights(padded_errors), expected)
 
 
 def test_combinations_and_proposals() -> None:
@@ -454,15 +498,19 @@ def _brute_force(
     Pauli error on the data qubits that maps the noiseless output state to the actual one, up to a
     phase; measured qubits are reset before the states are compared.
     """
+    # simulate the noiseless run, and list the Pauli errors on the data qubits by weight
     ideal = _simulate(layers, [])
     ideal_record = ideal.current_measurement_record()
     paulis = sorted(
         itertools.product("IXYZ", repeat=num_data_qubits),
         key=lambda pauli: _pauli_weight(pauli, css_weight, pauli_type),
     )
+
+    # sum the probabilities of the accepted faults by residual weight
     accepted = 0.0
     masses = np.zeros(max_residual_weight + 2)
     for occurs in itertools.product([False, True], repeat=len(mechanisms)):
+        # simulate the fault, and skip it unless every measurement agrees with the noiseless run
         probability = math.prod(
             mechanism[2] if occurred else 1 - mechanism[2]
             for mechanism, occurred in zip(mechanisms, occurs)
@@ -472,6 +520,8 @@ def _brute_force(
         )
         if simulator.current_measurement_record() != ideal_record:
             continue
+
+        # find the least weight of a Pauli error that maps the noiseless state to that of the fault
         state = simulator.state_vector()
         for pauli in paulis:
             moved = ideal.copy()
