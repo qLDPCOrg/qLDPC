@@ -15,8 +15,8 @@ Prose style
   Judge text by its reader's effort, not its length.
 * Fix unclear text by cutting or restructuring it before adding words.
 * Fix a false or overstated claim by cutting it if readers do not need it.
-  Otherwise, narrow it to what is known, as from ``for all codes`` to ``for CSS codes``, rather than first stating it more exactly.
-  Where the code gives a wrong result outside the narrowed claim, also state that limitation, or make the code fail explicitly.
+  Otherwise, narrow it or replace it with what is known, as when narrowing ``for all codes`` to ``for CSS codes``, before trying to state it more precisely.
+  Where the code gives, or may give, a wrong result outside the narrowed claim, state that limitation.
 * A docstring says what its object does, and what its arguments and results mean where the signature and summary line leave that unclear.
   Beyond that, state a detail of its contract only when a reader who knows the subject's standard terms could reasonably expect something else, and so get a wrong or materially misleading result without an error.
   An expectation is reasonable if it has a source, such as the literature, a similar function, or a name.
@@ -114,11 +114,10 @@ Where documentation belongs
 * Mention a measurement that bears on a choice in the code only when it is the reason for the choice: when the code would do otherwise without it, as when one way of building stim circuits is much faster than another.
   Then give a rounded factor or figure, such as "about 10 times faster", without machines or pull requests.
   Measurements that only check a choice made on other grounds, such as a heuristic, go in the pull request description when review needs them; a heuristic may still state the rough costs that it assumes.
-* Where text states the time that code takes or the memory that it uses, state how that grows, as far as it is known, as in ``memory at most proportional to the number of faults times the number of checks``.
-  Give a figure only where readers need it, and only if a limit or formula in the code, or a measurement, backs it.
-  Name the inputs and the work that a figure covers, such as one step or each thread, and count all the memory of that work, as in ``for codes of at most 1000 qubits, building the table takes up to about 700 MiB``.
-  This bullet does not apply to a factor or figure that is the reason for a choice, or to the costs that a heuristic assumes, which the bullet on measurements covers.
-  Text may also give the cost of a particular run that it describes, such as an example or an experiment's trial run.
+* Where text gives a figure for the time that code takes or the memory that it uses, name the inputs and the work that the figure covers, such as one step or the work of one thread.
+  Count all the time of that work, or its peak memory with temporaries, as in ``for codes of at most 1000 qubits, building the lookup table takes up to about 700 MiB``.
+  Back the figure with a limit or formula in the code, or with a measurement.
+  Where text says how such a cost grows, say only what is known, as in ``memory at most proportional to the number of faults times the number of checks``.
 * The notebooks under ``docs/source/examples/`` are links to the canonical files under ``examples/``.
   Edit the canonical notebook, not the documentation-tree link.
 * After changing a notebook example, refresh its saved outputs by executing the entire canonical notebook in an offline, editable installation.
