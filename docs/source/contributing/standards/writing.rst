@@ -114,10 +114,6 @@ Where documentation belongs
 * Mention a measurement that bears on a choice in the code only when it is the reason for the choice: when the code would do otherwise without it, as when one way of building stim circuits is much faster than another.
   Then give a rounded factor or figure, such as "about 10 times faster", without machines or pull requests.
   Measurements that only check a choice made on other grounds, such as a heuristic, go in the pull request description when review needs them; a heuristic may still state the rough costs that it assumes.
-* Where text gives a figure for the time that code takes or the memory that it uses, name the inputs and the work that the figure covers, such as one step or the work of one thread.
-  Count all the time of that work, or its peak memory with temporaries, as in ``for codes of at most 1000 qubits, building the lookup table takes up to about 700 MiB``.
-  Back the figure with a limit or formula in the code, or with a measurement.
-  Where text says how such a cost grows, say only what is known, as in ``memory at most proportional to the number of faults times the number of checks``.
 * The notebooks under ``docs/source/examples/`` are links to the canonical files under ``examples/``.
   Edit the canonical notebook, not the documentation-tree link.
 * After changing a notebook example, refresh its saved outputs by executing the entire canonical notebook in an offline, editable installation.
