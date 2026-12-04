@@ -13,10 +13,11 @@ from qldpc.experimental.objects.conftest import get_random_clifford_t_circuit
 # qubits 0 to 6: an encoder with a π/4 rotation, checked by a flag qubit (7); a check of a logical
 # Clifford operator, through the Bell pair of qubits 8 and 9 and π/4 rotations about Y on all data
 # qubits; and the extraction of two syndrome bits onto qubits 10 and 11.  Tests assert counts of its
-# gates and circuit errors, that some circuit errors merge, and that no qubit is discarded.
+# T gates and circuit errors, that some circuit errors merge, and that no qubit is discarded.
 # Otherwise they rely only on these properties, which they check: without noise, X of qubits 7, 8,
 # and 11 and Z of qubits 9 and 10 are deterministic at the end; the end-frame axes of the π/4
-# rotations commute; and some circuit errors from distinct channels have overlapping flip sets.
+# rotations commute; and each circuit error with a nonempty flip set has a circuit error from
+# another channel whose flip set overlaps its own.
 _STEANE_T_STATE = """
     H 1 2 3
     CX 1 0 3 5

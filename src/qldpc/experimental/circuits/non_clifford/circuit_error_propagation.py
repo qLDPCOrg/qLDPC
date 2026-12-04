@@ -152,7 +152,7 @@ class CircuitErrorPropagationTable:
 
     Printing a table shows the signature of each circuit error, one line per circuit error:
     ``error(p)`` followed by the labels of the columns whose bits are 1.  The printout borrows only
-    the syntax of a stim detector error model.  Unlike one:
+    the syntax of a stim detector error model.  Unlike a detector error model:
 
     * it does not merge circuit errors;
     * the S columns appear even for Clifford circuits;
@@ -348,14 +348,15 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
 
     The circuit is first rewritten in deferred-measurement form by
     ``transforms.to_deferred_measurement_form``, which removes resets, moves all measurements to the
-    end, and turns readout errors into ``X_ERROR`` instructions.  If rewriting leaves fewer qubits
-    than the input has, as when only annotations, ``R`` resets, and the noise that those resets
-    erase address the last qubits of the input, the rewritten circuit then starts with an ``I``
-    instruction on the last qubit of the input, so that it keeps all qubits of the input.  The table
-    refers to the rewritten circuit (see ``CircuitErrorPropagationTable``).  Its circuit errors are
-    those of the input circuit, with one ``X_ERROR`` circuit error for each readout error.  They
-    leave out outcomes of probability zero, and the noise channels after which each of their qubits
-    is reset before anything other than noise acts on it, since the resets erase that noise.
+    end, and turns readout errors into ``X_ERROR`` instructions.  Rewriting can leave fewer qubits
+    than the input has, as when it adds no qubits and the only instructions on the last qubits of
+    the input are annotations, ``R`` resets, and the noise that those resets erase.  The rewritten
+    circuit then starts with an ``I`` instruction on the last qubit of the input, so that it keeps
+    all qubits of the input.  The table refers to the rewritten circuit (see
+    ``CircuitErrorPropagationTable``).  Its circuit errors are those of the input circuit, with one
+    ``X_ERROR`` circuit error for each readout error.  They leave out outcomes of probability zero,
+    and the noise channels after which each of their qubits is reset before anything other than
+    noise acts on it, since the resets erase that noise.
 
     Let ``n``, ``m``, ``N``, ``d``, and ``o`` be the numbers of qubits after rewriting, T gates,
     circuit errors, detectors, and observables, and ``c = m + d + o + n`` the number of columns.
@@ -372,10 +373,10 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     The peak memory in bytes is about the sum of:
 
     * the rows of the sweep, two rows of ``c + 2n`` bits per qubit: ``n (c + 2n) / 4``;
-    * the bits of the circuit errors and T gates, together with the table's copies of them:
-      ``(N + m) (c + 2n) / 4``;
-    * packed Pauli strings: those of the circuit errors, held twice, those of the T gates, held
-      three times, and those of the ``n`` stabilizers of the forward pass: ``(2N + 3m + n) n / 4``;
+    * the bits of the circuit errors and T gates with the columns and their Pauli strings, together
+      with the table's copies of them: about ``(N + m) (c + 2n) / 4``;
+    * packed Pauli strings, ``(2N + 3m + n) n / 4``: those of the circuit errors twice, those of
+      the T gates three times, and those of the ``n`` stabilizers of the forward pass once;
     * the columns as arrays of booleans, and the temporary arrays that set them up and pack them:
       about ``2 n c + n max(c, 4n, 4m)``;
     * the Python and stim objects that describe the circuit errors while they are enumerated: about
@@ -411,8 +412,8 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     num_input_qubits = circuit.num_qubits
     circuit = transforms.to_deferred_measurement_form(circuit)
     if circuit.num_qubits < num_input_qubits:
-        # keep the last qubits of the input, which rewriting drops if only annotations, R resets,
-        # and noise that the resets erase address them
+        # keep the last qubits of the input, which rewriting drops if it adds no qubits and only
+        # annotations, R resets, and noise that the resets erase address them
         circuit.insert(0, stim.CircuitInstruction("I", [num_input_qubits - 1]))
     num_qubits = circuit.num_qubits
     packed_circuit, num_operations_before, operation_locations = _pack_unitary_part(circuit)

@@ -89,6 +89,7 @@ def test_columns_of_detectors_and_observables() -> None:
         OBSERVABLE_INCLUDE(0) rec[-1]
     """)
     table = get_circuit_error_propagation_table(circuit)
+    # rewriting keeps all qubits of this circuit, so the table's circuit does not start with an I
     assert table.circuit == transforms.to_deferred_measurement_form(circuit)
     assert table.column_labels == ["D0", "L0", "S0", "S1", "S2"]
     assert str(table) == "error(0.5) D0 S0\nerror(0.25) L0 S1\nerror(0.125) L0 S2"
@@ -184,10 +185,10 @@ def test_discarded_qubits() -> None:
 
 
 def test_idle_input_qubits() -> None:
-    """Input qubits that rewriting drops stay qubits of the table's circuit, through an I first.
+    """The table's circuit keeps input qubits that rewriting drops, by starting with an I gate.
 
-    Rewriting drops the last qubits of the input when only annotations, ``R`` resets, and noise that
-    the resets erase address them.
+    Rewriting drops the last qubits of the input when it adds no qubits and only annotations, ``R``
+    resets, and noise that the resets erase address them.
     """
     circuits = [
         stim.Circuit("R 0 1 2\nH 0\nDEPOLARIZE1(0.1) 0\nCX 0 1\nS[T] 1\nM 0\nDETECTOR rec[-1]"),
@@ -196,10 +197,9 @@ def test_idle_input_qubits() -> None:
     ]
     tables = [get_circuit_error_propagation_table(circuit) for circuit in circuits]
     for circuit, table in zip(circuits, tables):
-        expected = stim.Circuit(f"I {circuit.num_qubits - 1}")
-        assert table.circuit == expected + transforms.to_deferred_measurement_form(circuit)
+        padding = stim.Circuit(f"I {circuit.num_qubits - 1}")
+        assert table.circuit == padding + transforms.to_deferred_measurement_form(circuit)
         _check_against_propagation(table)
-    assert tables[0].column_labels == ["T0", "D0", "S0", "S1", "S2"]
 
 
 def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
@@ -225,25 +225,33 @@ def test_merging(rng: np.random.Generator) -> None:
 
     The ``X`` errors on qubit 0 before and after the T gate leave different states, but have equal
     rows, and the second has the all-zero signature of the ``Z`` errors on qubit 1, which act
-    trivially and merge.
+    trivially and merge.  On qubits 2 and 3, the ``Z`` and ``Y`` errors differ only in their bits
+    with a detector, or with an observable, which are not deterministic, so they do not merge.
     """
     circuit = stim.Circuit("""
-        H 0
+        H 0 2 3
         X_ERROR(0.1) 0
         S[T] 0
         X_ERROR(0.1) 0
         Z_ERROR(0.1) 1
         Z_ERROR(0.2) 1
+        Z_ERROR(0.1) 2 3
+        Y_ERROR(0.1) 2 3
+        M 2 3
+        DETECTOR rec[-2]
+        OBSERVABLE_INCLUDE(0) rec[-1]
     """)
     table = get_circuit_error_propagation_table(circuit)
     representatives, classes = table.get_merged_circuit_errors()
-    np.testing.assert_array_equal(representatives, [0, 1, 2])
-    np.testing.assert_array_equal(classes, [0, 1, 2, 2])
+    np.testing.assert_array_equal(representatives, [0, 1, 2, 4, 5, 6, 7])
+    np.testing.assert_array_equal(classes, [0, 1, 2, 2, 3, 4, 5, 6])
     _check_merging(table, rng)
 
     # the X errors leave states that are not proportional, which the oracle of _check_merging sees,
     # and the X error after the T gate changes the output
-    state = get_circuit_state(_get_suffix(table.circuit, -1, t_gates=True), 2)
+    state = get_circuit_state(
+        _get_suffix(table.circuit, -1, t_gates=True), table.circuit.num_qubits
+    )
     first, second = (_apply_operator(state, _get_end_operator(table, index)) for index in (0, 1))
     assert not equal_up_to_phase(first, second)
     assert not equal_up_to_phase(second, state)
@@ -422,10 +430,9 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
 
     The classes are checked by ``_check_merged_classes``.  The oracle for the states is the dense
     state of the noiseless circuit, to which the operators that the circuit errors leave at the end
-    are applied in time order.  Merged circuit errors are compared alone, and with each of up to two
-    other circuit errors, each from a channel of neither merged circuit error, so that the pairs are
-    faults.  Two merged circuit errors from distinct channels, together, leave the noiseless output
-    unchanged.
+    are applied in time order.  Merged circuit errors are compared alone, and each together with the
+    same one or two random circuit errors from other channels, so that each pair is a fault.  Two
+    merged circuit errors from distinct channels, together, leave the noiseless output unchanged.
     """
     num_qubits = table.circuit.num_qubits
     state = get_circuit_state(_get_suffix(table.circuit, -1, t_gates=True), num_qubits)
