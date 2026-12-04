@@ -15,8 +15,8 @@ Prose style
   Judge text by its reader's effort, not its length.
 * Fix unclear text by cutting or restructuring it before adding words.
 * Fix a false or overstated claim by cutting it if readers do not need what it was meant to tell them.
-  Otherwise, narrow it to what the evidence supports on all the inputs that it covers, as when a memory figure that proved too low becomes a statement of what memory grows with, such as the fault weight.
-  Replace it with another figure only if a derivation or measurements back that figure on all of those inputs.
+  Otherwise, narrow it to what the evidence supports on all the inputs that the claim covers, as when a memory figure that proved too low becomes a statement of what memory grows with, such as the fault weight.
+  Replace it with another figure only if a derivation backs that figure on all of those inputs, or measurements cover each of them, as for a fixed set of codes.
   Neither cutting nor narrowing a claim replaces fixing code that is wrong, or stating the limitations that a docstring must state.
 * A docstring says what its object does, and what its arguments and results mean where the signature and summary line leave that unclear.
   Beyond that, state a detail of its contract only when a reader who knows the subject's standard terms could reasonably expect something else, and so get a wrong or materially misleading result without an error.
