@@ -93,11 +93,24 @@ def test_channels() -> None:
         X_ERROR(0) 1
         E(0.1) X0 X0
         E(0.1) Z1
+        PAULI_CHANNEL_1(0.1, 0.2, 0.3) 0
+        DEPOLARIZE2(0.15) 0 1
     """)
+    circuit.append("PAULI_CHANNEL_2", [0, 1], [0.01] * 15)
     errors = get_circuit_errors(circuit)
-    assert [error.channel for error in errors] == [0, 0, 0, 1, 1, 1, 4]
-    assert [error.location for error in errors] == [0] * 6 + [5]
-    assert [error.letters for error in errors] == list("XYZXYZZ")
+    assert [error.channel for error in errors] == [0, 0, 0, 1, 1, 1, 4, 5, 5, 5] + [6] * 15 + [
+        7
+    ] * 15
+    assert [error.location for error in errors] == [0] * 6 + [5] + [6] * 3 + [7] * 15 + [8] * 15
+    # the outcomes of a two-qubit channel, with the first letter on qubit 0
+    pairs = "IX IY IZ XI XX XY XZ YI YX YY YZ ZI ZX ZY ZZ"
+    pair_outcomes = [
+        (tuple(qubit for qubit, letter in enumerate(pair) if letter != "I"), pair.replace("I", ""))
+        for pair in pairs.split(" ")
+    ]
+    single = [((0,), letter) for letter in "XYZ"]
+    expected = single * 2 + [((1,), "Z")] + single + pair_outcomes * 2
+    assert [(error.qubits, error.letters) for error in errors] == expected
 
 
 @pytest.mark.parametrize(

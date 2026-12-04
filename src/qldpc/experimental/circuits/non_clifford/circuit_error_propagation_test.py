@@ -188,7 +188,7 @@ def test_idle_input_qubits() -> None:
     """The table's circuit keeps input qubits that rewriting drops, by starting with an I gate.
 
     Rewriting drops the last qubits of the input when it adds no qubits and only annotations, ``R``
-    resets, and noise that the resets erase address them.
+    resets, and noise that those resets erase act on them.
     """
     circuits = [
         stim.Circuit("R 0 1 2\nH 0\nDEPOLARIZE1(0.1) 0\nCX 0 1\nS[T] 1\nM 0\nDETECTOR rec[-1]"),
@@ -223,11 +223,13 @@ def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
 def test_merging(rng: np.random.Generator) -> None:
     """Circuit errors merge only if both their rows and their signatures are equal.
 
-    The ``X`` errors on qubit 0 before and after the T gate leave different states, but have equal
-    rows, and the second has the all-zero signature of the ``Z`` errors on qubit 1, which act
-    trivially and merge.  After ``H``, the ``Z`` measurements of qubits 2 and 3 have random
-    outcomes.  So the ``Z`` and ``Y`` errors on qubit 2 differ only in their bits with the detector,
-    and those on qubit 3 only in their bits with the observable, and neither pair merges.
+    The ``X`` errors on qubit 0 before and after the T gate have equal rows but different
+    signatures, so they do not merge, and they leave different states.  The second has the all-zero
+    signature of the ``Z`` errors on qubit 1, but a different row, so it does not merge with them,
+    while the ``Z`` errors, which act trivially, merge.  After ``H``, the ``Z`` measurements of
+    qubits 2 and 3 have random outcomes.  So the ``Z`` and ``Y`` errors on qubit 2 differ only in
+    their bits with the detector, and those on qubit 3 only in their bits with the observable, and
+    neither pair merges.
     """
     circuit = stim.Circuit("""
         H 0 2 3
@@ -246,6 +248,14 @@ def test_merging(rng: np.random.Generator) -> None:
     representatives, classes = table.get_merged_circuit_errors()
     np.testing.assert_array_equal(representatives, [0, 1, 2, 4, 5, 6, 7])
     np.testing.assert_array_equal(classes, [0, 1, 2, 2, 3, 4, 5, 6])
+    np.testing.assert_array_equal(table.error_bits[0], table.error_bits[1])
+    # the printout keeps one line for each circuit error, even where lines repeat
+    assert str(table).splitlines()[:4] == [
+        "error(0.1) T0",
+        "error(0.1)",
+        "error(0.1)",
+        "error(0.2)",
+    ]
     _check_merging(table, rng)
 
     # the X errors leave states that are not proportional, which the oracle of _check_merging sees,
@@ -276,6 +286,7 @@ def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
     the enumeration of ``_circuit_errors``, which its tests check against stim's detector error
     models.
     """
+    # the circuit errors and T gates match their enumerations
     circuit = table.circuit
     num_qubits = circuit.num_qubits
     errors = get_circuit_errors(circuit)
@@ -291,6 +302,7 @@ def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
     t_gates = _get_t_gates(circuit)
     assert table.t_locations.tolist() == [location for location, _ in t_gates]
 
+    # the columns, from Pauli strings propagated by stim
     end_frame_axes = [axis.after(get_suffix(location)) for location, axis in t_gates]
     assert table.end_frame_t_axes == tuple(end_frame_axes)
     stabilizers = _get_skeleton_stabilizers(circuit)
@@ -303,28 +315,33 @@ def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
         """The commutation bits of a Pauli string with the columns."""
         return [not pauli.commutes(column) for column in columns]
 
+    # the bits of the T gates and circuit errors, packed and unpacked, and skeleton Pauli strings
     t_gate_bits = np.array([get_bits(axis) for axis in end_frame_axes], dtype=bool)
     t_gate_bits = t_gate_bits.reshape(-1, len(columns))
     np.testing.assert_array_equal(table.t_gate_bits, t_gate_bits)
     np.testing.assert_array_equal(table.packed_t_gate_bits, pack_bits(t_gate_bits.astype(np.uint8)))
-    xs, zs = packed.unpack(table.packed_skeleton_paulis, num_qubits)
     error_bits = np.zeros((table.num_circuit_errors, len(columns)), dtype=np.uint8)
+    skeleton_xs, skeleton_zs = np.zeros((2, table.num_circuit_errors, num_qubits), dtype=np.uint8)
     for index, location in enumerate(table.error_locations.tolist()):
         pauli = table.get_error_pauli(index).after(get_suffix(location))
         error_bits[index] = get_bits(pauli)
         np.testing.assert_array_equal(table.error_bits[index], error_bits[index])
-        np.testing.assert_array_equal([xs[index], zs[index]], pauli.to_numpy())
+        skeleton_xs[index], skeleton_zs[index] = pauli.to_numpy()
         num_t_gates_before = sum(t_location < location for t_location, _ in t_gates)
         assert table.num_t_gates_before[index] == num_t_gates_before
     np.testing.assert_array_equal(table.packed_error_bits, pack_bits(error_bits))
+    np.testing.assert_array_equal(
+        table.packed_skeleton_paulis,
+        np.concatenate([pack_bits(skeleton_xs), pack_bits(skeleton_zs)], axis=1),
+    )
 
 
 def _check_discarded_qubits(circuit: stim.Circuit, table: CircuitErrorPropagationTable) -> None:
     """Check that the discarded qubits are the fresh qubits that hold the states of reset qubits.
 
-    ``transforms.defer_resets`` gives these fresh qubits the indices after those of the circuit,
-    and the later passes add qubits after them.  Nothing acts on them after their swaps, and they
-    are never measured.
+    ``transforms.defer_resets`` gives these fresh qubits the indices after those of the circuit, and
+    the later passes add qubits after them.  Nothing acts on them after the ``SWAP`` that moves a
+    state onto them, and they are never measured.
     """
     num_qubits = circuit.num_qubits
     discarded = tuple(range(num_qubits, transforms.defer_resets(circuit).num_qubits))
@@ -377,9 +394,10 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
 
     With commuting end-frame axes, a fault leaves ``V_F ∝ P_F · ∏_{l ∈ L_F} R_{π/2}(-a'_l)``, where
     ``P_F`` is the product of the skeleton Pauli strings ``P`` of its circuit errors and ``L_F`` is
-    the symmetric difference of their flip sets, the later T gates whose bits are 1.  The faults
-    have their circuit errors from distinct channels.  Some are random, and the others start with
-    two circuit errors whose flip sets overlap, so that π/2 rotations about the shared axes cancel.
+    the symmetric difference of their flip sets.  The flip set of a circuit error holds the later T
+    gates whose bits with it are 1.  The faults have their circuit errors from distinct channels.
+    Some are random, and the others start with two circuit errors whose flip sets overlap, so that
+    π/2 rotations about the shared axes cancel.
     """
     circuit = table.circuit
     num_qubits = circuit.num_qubits
@@ -574,7 +592,7 @@ def _get_skeleton_stabilizers(circuit: stim.Circuit) -> list[stim.PauliString]:
 
 
 def _get_flip_sets(table: CircuitErrorPropagationTable) -> npt.NDArray[np.bool_]:
-    """The flip sets of the circuit errors: their T bits of the T gates after them."""
+    """The flip sets of the circuit errors: their bits with the T columns of later T gates."""
     later_t_gates = np.arange(table.num_t_gates) >= table.num_t_gates_before[:, None]
     return table.error_bits[:, : table.num_t_gates] & later_t_gates
 

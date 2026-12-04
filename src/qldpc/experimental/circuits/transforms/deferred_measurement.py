@@ -62,7 +62,7 @@ instructions (``S[T]``, ``SPP[T]``).
 #    fixture that the tests use from qldpc/experimental/circuits/conftest.py into
 #    qldpc/circuits/conftest.py, since other experimental tests also use it.  Update the imports
 #    and references of the code and tests that use the module, such as those of
-#    qldpc.experimental.circuits.non_clifford and qldpc.experimental.circuits._circuit_errors.
+#    qldpc.experimental.circuits.non_clifford.
 # 2. Re-export all six public functions from qldpc.circuits.transforms, and re-export
 #    to_deferred_measurement_form and is_in_deferred_measurement_form from qldpc.circuits.
 # 3. Remove the module from qldpc.experimental.circuits.transforms, and remove that subpackage if

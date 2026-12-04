@@ -43,10 +43,10 @@ def get_circuit_state(circuit: stim.Circuit, num_qubits: int) -> npt.NDArray[np.
     """The state vector ``U|0...0>`` of a Clifford+T circuit with unitary ``U``, up to a phase.
 
     The circuit is read as in ``get_circuit_unitary``, but gates act on a state vector, at a cost of
-    about ``2^n`` per gate.  Stim gives the matrices of Clifford gates in single precision, so their
-    entries are snapped to the nearest of the exact values in ``_EXACT_PARTS``.  The state is then
-    exact up to double-precision rounding, as tests of stabilizers and of expectation values of ±1
-    need.
+    about ``2^n`` per gate.  Stim gives the matrices of Clifford gates in single precision, so the
+    real and imaginary parts of their entries are snapped to the nearest values in ``_EXACT_PARTS``.
+    The state is then exact up to double-precision rounding, as tests of stabilizers and of
+    expectation values of ±1 need.
     """
     state = np.zeros(2**num_qubits, dtype=np.complex128)
     state[0] = 1

@@ -96,8 +96,8 @@ class PackedCircuit:
     ]:
         """The arrays of this packed circuit, in the order in which compiled kernels take them.
 
-        ``rotated_pauli_string._apply_packed_circuit`` takes these arrays after the arrays of the
-        operator and before the shared conjugation tables.
+        For example, ``rotated_pauli_string._apply_packed_circuit`` takes these arrays after the
+        arrays of the operator and before the shared conjugation tables.
         """
         return (
             self.operation_types,

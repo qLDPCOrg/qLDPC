@@ -10,11 +10,15 @@ import stim
 from qldpc.experimental.objects.conftest import get_random_clifford_t_circuit
 
 # A 12-qubit test circuit modeled on a preparation of a logical |T>-type state of the Steane code on
-# qubits 0 to 6: an encoder with a π/4 rotation, checked by a flag qubit (7); a check of a logical
-# Clifford operator, through the Bell pair of qubits 8 and 9 and π/4 rotations about Y on all data
-# qubits; and the extraction of two syndrome bits onto qubits 10 and 11.  Tests assert counts of its
-# T gates and circuit errors, that some circuit errors merge, and that no qubit is discarded.
-# Otherwise they rely only on these properties, which they check:
+# qubits 0 to 6, in three parts:
+#
+# - an encoder with a π/4 rotation, checked by a flag qubit (7);
+# - a check of a logical Clifford operator, through the Bell pair of qubits 8 and 9 and π/4
+#   rotations about Y on all data qubits;
+# - the extraction of two syndrome bits onto qubits 10 and 11.
+#
+# Tests assert counts of its T gates and circuit errors, that some circuit errors merge, and that no
+# qubit is discarded.  Otherwise they rely only on these properties, which they check:
 #
 # - Without noise, X of qubits 7, 8, and 11 and Z of qubits 9 and 10 are deterministic at the end.
 # - The end-frame axes of the π/4 rotations commute.
