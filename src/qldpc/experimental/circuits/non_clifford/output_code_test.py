@@ -12,7 +12,7 @@ import pytest
 import stim
 
 from qldpc.circuits import get_encoding_circuit
-from qldpc.codes import SteaneCode
+from qldpc.codes import QuditCode, SteaneCode
 from qldpc.experimental.circuits.non_clifford import (
     NoncommutingAxesError,
     NondeterministicDetectorError,
@@ -35,7 +35,8 @@ def get_random_circuit(rng: np.random.Generator, num_qubits: int) -> stim.Circui
     Random Clifford gates prepare a stabilizer state.  Then layers of T gates and their inverses
     alternate with networks of CX gates, which map Z-type Pauli strings to Z-type ones, so the axes
     commute.  Random Clifford gates follow.  Several layers of Z-type axes on few qubits are often
-    linearly dependent.
+    linearly dependent, which exercises the signs ``χ_l`` of step 3 of the module docstring of
+    ``output_code``.
     """
     circuit = stim.Circuit()
 
@@ -58,8 +59,8 @@ def get_random_circuit(rng: np.random.Generator, num_qubits: int) -> stim.Circui
 def get_steane_h_xy_preparation(injection: str) -> stim.Circuit:
     """Encode ``T|+>`` or ``T†|+>`` in the Steane code, then measure the transversal ``T X T†``.
 
-    The injection is ``"S"`` for a T gate or ``"S_DAG"`` for its inverse.  Qubit 7 is the ancilla of
-    the measurement, and its measurement has a detector.
+    The injection is ``"S"`` for a T gate or ``"S_DAG"`` for its inverse.  Qubit 7 is the ancilla
+    that measures it, and a detector checks its outcome.
     """
     circuit = stim.Circuit()
     circuit.append("H", [0])
@@ -132,12 +133,16 @@ def get_rank(matrix: npt.NDArray[np.int64]) -> int:
 def check_logical_basis(code: OutputCode) -> None:
     """Check the logical operators against the stabilizers of a code.
 
-    The logical operators commute with the stabilizers and pair up symplectically, and the
-    stabilizers and logical operators are independent.
+    The logical operators have sign +1, the logical Z operators have Z type, the logical operators
+    commute with the stabilizers and pair up symplectically, and the stabilizers and logical
+    operators are independent.
     """
     num_data = len(code.data_qubits)
     for logical in (*code.logical_xs, *code.logical_zs):
+        assert logical.sign == 1
         assert all(logical.commutes(stabilizer) for stabilizer in code.stabilizers)
+    for logical in code.logical_zs:
+        assert not any(logical.to_numpy()[0])
     for (first, x), (second, z) in itertools.product(
         enumerate(code.logical_xs), enumerate(code.logical_zs)
     ):
@@ -166,8 +171,8 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
     """The signed generators stabilize the output, and generate its whole stabilizer group.
 
     The output of the first circuit has no stabilizers other than the identity.  Finding that needs
-    the condition of step 2 of the module docstring of ``output_code`` for ``i ≠ j``: the case
-    ``i = j`` alone admits a stabilizer, ``+YYX``.
+    the condition of step 2 of the module docstring of ``output_code`` for ``i ≠ j``: with only the
+    case ``i = j``, the construction would wrongly return ``+YYX``.
     """
     first = stim.Circuit("H 0\nCX 0 1\nH 2 0\nS_DAG[T] 0\nCX 1 0 2 1\nS_DAG[T] 0 1 2")
     circuits = [first] + [get_random_circuit(rng, int(rng.integers(2, 7))) for _ in range(20)]
@@ -217,6 +222,8 @@ def test_steane_h_xy_preparation() -> None:
     types = [tuple(map(any, string.to_numpy())) for string in code.stabilizers]
     assert types == [(True, False)] * 3 + [(False, True)] * 3
     check_logical_basis(code)
+    logical_ops = QuditCode(get_bits(code.stabilizers, 7)).get_logical_ops()
+    assert np.array_equal(get_bits((*code.logical_xs, *code.logical_zs), 7), logical_ops)
 
     # data qubits given explicitly, here including the measured ancilla
     code = get_output_code(table, data_qubits=range(8))
@@ -245,8 +252,8 @@ def test_qubits_outside_the_data() -> None:
     """Measured qubits and discarded qubits are outside the data qubits by default.
 
     Qubit 1 is in ``|1>`` when it is reset, so the discarded qubit 3, which holds its old state, has
-    ``Z = -1``.  The CX from qubit 1 to qubit 2 makes ``-Z_1 Z_2`` a stabilizer of the skeleton
-    state, which mixes the measured qubit 2 with the data qubit 1, and qubit 2 has ``Z = -1``.
+    ``Z = -1``.  The CX from qubit 1 to qubit 2 makes ``-Z_1 Z_2`` one of the skeleton stabilizers,
+    which acts on both the data qubit 1 and the measured qubit 2.  Qubit 2 has ``Z = -1``.
     """
     circuit = stim.Circuit("X 1\nR 1\nH 0\nS[T] 0\nX 2\nCX 1 2\nM 2\nDETECTOR rec[-1]")
     table = get_circuit_error_propagation_table(circuit)
@@ -285,13 +292,15 @@ def test_order_of_detectors_and_other_qubits() -> None:
         M 0 1
         DETECTOR rec[-2]
         DETECTOR rec[-1]
-        DETECTOR rec[-2] rec[-1] rec[-2] rec[-2]
+        DETECTOR rec[-2] rec[-1]
+        DETECTOR rec[-2] rec[-1] rec[-2]
     """)
     code = get_output_code(get_circuit_error_propagation_table(circuit))
     assert code.detectors == (
         stim.PauliString("-Z__"),
         stim.PauliString("_Z_"),
         stim.PauliString("-ZZ_"),
+        stim.PauliString("_Z_"),
     )
     assert code.other_qubits == (0, 1) and code.other_signs == (-1, 1)
 
@@ -309,3 +318,5 @@ def test_errors() -> None:
     for data_qubits in ([0, 0], [3], [-1]):
         with pytest.raises(ValueError, match="distinct qubits"):
             get_output_code(table, data_qubits=data_qubits)
+    with pytest.raises(TypeError):
+        get_output_code(table, data_qubits=[0.5])  # type: ignore[list-item]
