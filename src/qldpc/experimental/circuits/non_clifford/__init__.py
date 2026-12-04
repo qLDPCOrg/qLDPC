@@ -14,7 +14,8 @@ rather than one at a time.  The table also groups interchangeable circuit errors
 
 ``get_output_code`` takes such a table and, if the end-frame axes of the circuit (the axes of its T
 gates, pushed to the end of the circuit) commute, finds the stabilizer group of the noiseless
-output, with signs, and the stabilizer code that holds the prepared state.  It uses linear algebra
+output, with signs, and the stabilizer code on the data qubits whose code space contains the
+prepared state.  It uses linear algebra
 over GF(2) on Pauli strings, with no state vector.
 """
 

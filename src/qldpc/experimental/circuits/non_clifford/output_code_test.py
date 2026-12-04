@@ -60,7 +60,7 @@ def get_steane_h_xy_preparation(injection: str) -> stim.Circuit:
     """Encode ``T|+>`` or ``T†|+>`` in the Steane code, then measure the transversal ``T X T†``.
 
     The injection is ``"S"`` for a T gate or ``"S_DAG"`` for its inverse.  Qubit 7 is the ancilla
-    that measures it, and a detector checks its outcome.
+    that measures ``T X T†``, and a detector checks the outcome.
     """
     circuit = stim.Circuit()
     circuit.append("H", [0])
@@ -306,7 +306,7 @@ def test_order_of_detectors_and_other_qubits() -> None:
 
 
 def test_errors() -> None:
-    """Unsupported circuits and invalid data qubits raise errors that name the cause."""
+    """Unsupported circuits and invalid data qubits raise the documented errors."""
     for error in (NoncommutingAxesError, NondeterministicDetectorError, NondeterministicQubitError):
         assert issubclass(error, OutputCodeError)
     table = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0\nH 0\nS[T] 0"))
