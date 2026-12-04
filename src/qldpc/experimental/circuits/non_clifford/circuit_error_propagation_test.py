@@ -89,6 +89,7 @@ def test_columns_of_detectors_and_observables() -> None:
         OBSERVABLE_INCLUDE(0) rec[-1]
     """)
     table = get_circuit_error_propagation_table(circuit)
+    assert table.circuit == transforms.to_deferred_measurement_form(circuit)
     assert table.column_labels == ["D0", "L0", "S0", "S1", "S2"]
     assert str(table) == "error(0.5) D0 S0\nerror(0.25) L0 S1\nerror(0.125) L0 S2"
     _check_against_propagation(table)
@@ -183,14 +184,22 @@ def test_discarded_qubits() -> None:
 
 
 def test_idle_input_qubits() -> None:
-    """Qubits of the input that only resets or annotations address stay qubits of the table."""
-    circuit = stim.Circuit("R 0 1 2\nH 0\nDEPOLARIZE1(0.1) 0\nCX 0 1\nS[T] 1")
-    table = get_circuit_error_propagation_table(circuit)
-    assert table.column_labels == ["T0", "S0", "S1", "S2"]
-    assert table.skeleton_stabilizers[2] == stim.PauliString("__Z")
-    _check_against_propagation(table)
-    circuit = stim.Circuit("QUBIT_COORDS(0, 0) 3\nH 0\nX_ERROR(0.1) 0\nS[T] 0")
-    assert get_circuit_error_propagation_table(circuit).circuit.num_qubits == 4
+    """Input qubits that rewriting drops stay qubits of the table's circuit, through an I first.
+
+    Rewriting drops the last qubits of the input when only annotations, ``R`` resets, and noise that
+    the resets erase address them.
+    """
+    circuits = [
+        stim.Circuit("R 0 1 2\nH 0\nDEPOLARIZE1(0.1) 0\nCX 0 1\nS[T] 1\nM 0\nDETECTOR rec[-1]"),
+        stim.Circuit("QUBIT_COORDS(0, 0) 3\nH 0\nX_ERROR(0.1) 0\nS[T] 0"),
+        stim.Circuit("H 0\nX_ERROR(0.1) 2\nR 2\nS[T] 0"),
+    ]
+    tables = [get_circuit_error_propagation_table(circuit) for circuit in circuits]
+    for circuit, table in zip(circuits, tables):
+        expected = stim.Circuit(f"I {circuit.num_qubits - 1}")
+        assert table.circuit == expected + transforms.to_deferred_measurement_form(circuit)
+        _check_against_propagation(table)
+    assert tables[0].column_labels == ["T0", "D0", "S0", "S1", "S2"]
 
 
 def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
@@ -206,7 +215,7 @@ def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
     _check_fault_operators(table, rng)
     assert table.discarded_qubits == ()
     assert table.column_labels[13:18] == ["T13", "T14", "D0", "L0", "S0"]
-    representatives = _check_merged_classes(table)
+    representatives, _ = _check_merged_classes(table)
     assert len(representatives) < table.num_circuit_errors
     np.testing.assert_array_equal(table.error_bits[:, table.num_t_gates :], _simulate_errors(table))
 
@@ -253,10 +262,10 @@ def test_observables_with_qubit_targets_are_rejected() -> None:
 def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
     """Check the table against Pauli strings propagated by stim through suffixes of the skeleton.
 
-    The bits, packed and unpacked, the end-frame axes, the stabilizers, the skeleton Pauli strings,
-    and the numbers of earlier T gates are checked.  The circuit errors themselves are checked
-    against the enumeration of ``_circuit_errors``, which its tests check against stim's detector
-    error models.
+    It checks the packed and unpacked bits, the end-frame axes, the stabilizers, the skeleton Pauli
+    strings, and the numbers of earlier T gates.  The circuit errors themselves are checked against
+    the enumeration of ``_circuit_errors``, which its tests check against stim's detector error
+    models.
     """
     circuit = table.circuit
     num_qubits = circuit.num_qubits
@@ -409,12 +418,14 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
 
 
 def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> None:
-    """Check that merged circuit errors leave proportional states, alone and with another one.
+    """Check the merged classes, and that merged circuit errors leave proportional states.
 
-    The oracle is the dense state of the noiseless circuit, to which the operators that the circuit
-    errors leave at the end are applied in time order.  A third circuit error, from a channel of
-    neither merged circuit error, is added to each, so that both pairs are faults.  Two merged
-    circuit errors from distinct channels, together, leave the noiseless output unchanged.
+    The classes are checked by ``_check_merged_classes``.  The oracle for the states is the dense
+    state of the noiseless circuit, to which the operators that the circuit errors leave at the end
+    are applied in time order.  Merged circuit errors are compared alone, and with each of up to two
+    other circuit errors, each from a channel of neither merged circuit error, so that the pairs are
+    faults.  Two merged circuit errors from distinct channels, together, leave the noiseless output
+    unchanged.
     """
     num_qubits = table.circuit.num_qubits
     state = get_circuit_state(_get_suffix(table.circuit, -1, t_gates=True), num_qubits)
@@ -427,8 +438,7 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
             result = _apply_operator(result, get_operator(index))
         return result
 
-    _check_merged_classes(table)
-    representatives, classes = table.get_merged_circuit_errors()
+    representatives, classes = _check_merged_classes(table)
     for label, first in enumerate(representatives):
         for other in np.flatnonzero(classes == label)[1:]:
             assert equal_up_to_phase(get_faulty_state([first]), get_faulty_state([other]))
@@ -442,11 +452,16 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
                 )
 
 
-def _check_merged_classes(table: CircuitErrorPropagationTable) -> npt.NDArray[np.int64]:
+def _check_merged_classes(
+    table: CircuitErrorPropagationTable,
+) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
     """Check that merged classes are the sets of circuit errors with equal rows and flip sets.
 
     Circuit errors with equal rows have equal signatures exactly if they have equal flip sets.  The
-    classes are numbered in the order of their first circuit errors, which this returns.
+    classes must be numbered in the order of their first circuit errors.
+
+    Returns:
+        The classes, as ``get_merged_circuit_errors`` returns them.
     """
     later_t_gates = np.arange(table.num_t_gates) >= table.num_t_gates_before[:, None]
     flip_sets = table.error_bits[:, : table.num_t_gates] & later_t_gates
@@ -459,7 +474,7 @@ def _check_merged_classes(table: CircuitErrorPropagationTable) -> npt.NDArray[np
     representatives, classes = table.get_merged_circuit_errors()
     assert representatives.tolist() == expected_representatives
     assert classes.tolist() == [labels[first_indices[key]] for key in keys]
-    return representatives
+    return representatives, classes
 
 
 def _simulate_errors(table: CircuitErrorPropagationTable) -> npt.NDArray[np.bool_]:

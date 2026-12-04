@@ -10,8 +10,8 @@ Pauli string.  When the end-frame axes of all later T gates commute with each ot
 is, up to a phase, a product of rotations by -π/2, one about each of the end-frame axes that
 anticommute with the Pauli string.  ``get_circuit_error_propagation_table`` computes these Pauli
 strings, and which end-frame axes they anticommute with, for all circuit errors of a circuit at
-once, as a ``CircuitErrorPropagationTable``, from which the operators of faults follow, as derived
-below.  The rest of this docstring defines these terms and derives the operators.
+once.  It returns them as a ``CircuitErrorPropagationTable``, from which the operators of faults
+follow.  The rest of this docstring defines these terms and derives the operators.
 
 Following tsim, π/4 rotations about Pauli strings are encoded as ``S``, ``S_DAG``, ``SPP``, and
 ``SPP_DAG`` instructions with the tag ``T`` or ``T:<label>``, as described in the docstring of
@@ -64,9 +64,9 @@ holds the commutation bits of these strings and of the end-frame axes with Pauli
 end of the circuit: the end-frame axes, the detectors and observables, and the stabilizers of the
 output of the skeleton.  ``get_circuit_error_propagation_table`` computes them with a forward pass
 over the skeleton and one backward sweep, like the one with which stim computes detector error
-models.  A detector error model cannot provide these bits: stim builds one only from deterministic
-detectors, but an end-frame axis need not have a deterministic value, and such models also merge
-circuit errors with equal effects.
+models.  A detector error model cannot provide these bits.  Its bits are defined only for
+deterministic detectors and observables, but a measurement of an end-frame axis need not be
+deterministic.  Such models also merge circuit errors with equal effects.
 """
 
 from __future__ import annotations
@@ -152,13 +152,13 @@ class CircuitErrorPropagationTable:
 
     Printing a table shows the signature of each circuit error, one line per circuit error:
     ``error(p)`` followed by the labels of the columns whose bits are 1.  The printout borrows only
-    the syntax of a stim detector error model:
+    the syntax of a stim detector error model.  Unlike one:
 
     * it does not merge circuit errors;
     * the S columns appear even for Clifford circuits;
     * its ``D`` and ``L`` labels mark the bits defined above, which need not be flips;
-    * a line without labels can still change the output, since a signature drops the bits of
-      earlier T gates.
+    * a line without labels can still change the output, since a signature drops the bits of earlier
+      T gates.
 
     Rewriting a reset moves the previous state of the qubit, with any error that the reset does not
     erase, onto a fresh ancilla qubit, unless the only instructions that have acted on the qubit are
@@ -348,9 +348,10 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
 
     The circuit is first rewritten in deferred-measurement form by
     ``transforms.to_deferred_measurement_form``, which removes resets, moves all measurements to the
-    end, and turns readout errors into ``X_ERROR`` instructions.  Rewriting drops the last qubits of
-    the input if only resets or annotations address them, so an ``I`` instruction on the last qubit
-    of the input then starts the rewritten circuit, which keeps all qubits of the input.  The table
+    end, and turns readout errors into ``X_ERROR`` instructions.  If rewriting leaves fewer qubits
+    than the input has, as when only annotations, ``R`` resets, and the noise that those resets
+    erase address the last qubits of the input, the rewritten circuit then starts with an ``I``
+    instruction on the last qubit of the input, so that it keeps all qubits of the input.  The table
     refers to the rewritten circuit (see ``CircuitErrorPropagationTable``).  Its circuit errors are
     those of the input circuit, with one ``X_ERROR`` circuit error for each readout error.  They
     leave out outcomes of probability zero, and the noise channels after which each of their qubits
@@ -373,16 +374,16 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     * the rows of the sweep, two rows of ``c + 2n`` bits per qubit: ``n (c + 2n) / 4``;
     * the bits of the circuit errors and T gates, together with the table's copies of them:
       ``(N + m) (c + 2n) / 4``;
-    * packed Pauli strings: those of the circuit errors and of the T gates, each held twice, and
-      those of the ``n`` stabilizers of the forward pass: ``(2N + 2m + n) n / 4``;
+    * packed Pauli strings: those of the circuit errors, held twice, those of the T gates, held
+      three times, and those of the ``n`` stabilizers of the forward pass: ``(2N + 3m + n) n / 4``;
     * the columns as arrays of booleans, and the temporary arrays that set them up and pack them:
       about ``2 n c + n max(c, 4n, 4m)``;
     * the Python and stim objects that describe the circuit errors while they are enumerated: about
       0.5 kB per circuit error, and up to ``n / 4`` bytes more for each circuit error on a qubit
       with a high index, such as a readout error.
 
-    The table keeps about ``(N + m) c / 8 + N n / 2`` bytes of these, and also the rewritten circuit
-    and its end-frame axes and stabilizers as stim objects.  A cache of recently packed circuits
+    The table keeps about ``(N + m) c / 8 + N n / 2`` bytes of these, the rewritten circuit, and the
+    end-frame axes and skeleton stabilizers as stim objects.  A cache of recently packed circuits
     also keeps the text and packed arrays of the unitary part of the circuit after the call returns.
 
     Enumerating circuit errors and rewriting the circuit run in Python, at a cost per instruction
@@ -399,20 +400,19 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         The propagation table of the rewritten circuit.
 
     Raises:
-        ValueError: If the circuit has an observable with qubit targets, ``ELSE_CORRELATED_ERROR``,
-            heralded noise, an instruction that ``transforms.to_deferred_measurement_form`` does not
-            support, or a unitary instruction that
-            ``qldpc.experimental.objects.RotatedPauliString.after`` does not support, such as a
-            T-tagged instruction that is not a π/4 rotation, or if rewriting would need more qubits
-            than stim allows.
+        ValueError: If rewriting would need more qubits than stim allows, or if the circuit has an
+            observable with qubit targets, ``ELSE_CORRELATED_ERROR``, heralded noise, an instruction
+            that ``transforms.to_deferred_measurement_form`` does not support, or a unitary
+            instruction that ``qldpc.experimental.objects.RotatedPauliString.after`` does not
+            support, such as a T-tagged instruction that is not a π/4 rotation.
     """
     # rewrite the circuit, split it into packed unitary operations and terminal measurements, and
     # find the T gates among the operations
     num_input_qubits = circuit.num_qubits
     circuit = transforms.to_deferred_measurement_form(circuit)
     if circuit.num_qubits < num_input_qubits:
-        # keep the last qubits of the input, which rewriting drops if only resets or annotations
-        # address them
+        # keep the last qubits of the input, which rewriting drops if only annotations, R resets,
+        # and noise that the resets erase address them
         circuit.insert(0, stim.CircuitInstruction("I", [num_input_qubits - 1]))
     num_qubits = circuit.num_qubits
     packed_circuit, num_operations_before, operation_locations = _pack_unitary_part(circuit)
@@ -440,14 +440,16 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         conjugation_tables.images,
         conjugation_tables.image_phases,
     )
-    packed_stabilizers, packed_t_axes = paulis[:num_qubits], paulis[num_qubits:]
+    packed_stabilizers, packed_end_frame_axes = paulis[:num_qubits], paulis[num_qubits:]
 
     # the columns, as Pauli strings at the end of the circuit
     detector_and_observable_qubits = [*detector_qubits, *observable_qubits]
     num_columns = num_t_gates + len(detector_and_observable_qubits) + num_qubits
     column_xs = np.zeros((num_columns, num_qubits), dtype=bool)
     column_zs = np.zeros((num_columns, num_qubits), dtype=bool)
-    column_xs[:num_t_gates], column_zs[:num_t_gates] = packed.unpack(packed_t_axes, num_qubits)
+    column_xs[:num_t_gates], column_zs[:num_t_gates] = packed.unpack(
+        packed_end_frame_axes, num_qubits
+    )
     for column, column_qubits in enumerate(detector_and_observable_qubits, start=num_t_gates):
         for qubit in column_qubits:
             column_zs[column, qubit] ^= True  # a record included twice cancels
@@ -480,7 +482,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         [stim.PauliString(dict(zip(error.qubits, error.letters))) for error in errors], num_qubits
     )
     error_locations = np.array([error.location for error in errors], dtype=np.int64)
-    item_paulis = np.concatenate([error_paulis, packed_t_axes])
+    item_paulis = np.concatenate([error_paulis, packed_end_frame_axes])
     item_positions = np.concatenate(
         [
             num_operations_before[error_locations],
@@ -510,7 +512,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         ),
         packed_error_bits=_read_only(item_rows[:num_errors, :num_column_words].copy()),
         t_locations=_read_only(operation_locations[t_operations]),
-        end_frame_t_axes=_to_stim(packed_t_axes, phases[num_qubits:], num_qubits),
+        end_frame_t_axes=_to_stim(packed_end_frame_axes, phases[num_qubits:], num_qubits),
         packed_t_gate_bits=_read_only(item_rows[num_errors:, :num_column_words].copy()),
         skeleton_stabilizers=_to_stim(packed_stabilizers, phases[:num_qubits], num_qubits),
         packed_skeleton_paulis=_read_only(item_rows[:num_errors, num_column_words:].copy()),
