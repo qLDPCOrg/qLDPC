@@ -56,9 +56,11 @@ A fault leaves the product of the operators of its circuit errors, with later ci
 left.  When all end-frame axes commute, the operator of a fault follows in two more steps:
 
 4. Of two circuit errors of a fault, the flip set of the later one holds only T gates after the
-   earlier one.  So moving the skeleton Pauli string of the earlier one to the left, past the π/2
-   rotations of the later one, negates exactly the axes in both flip sets.  The two π/2 rotations
-   about each such axis then cancel.
+   earlier one.  So an axis in that flip set anticommutes with the skeleton Pauli string of the
+   earlier one exactly when it is also in the flip set of the earlier one.  Hence moving the
+   skeleton Pauli string of the earlier one to the left, past the π/2 rotations of the later one,
+   negates exactly the axes in both flip sets.  The two π/2 rotations about each such axis then
+   cancel.
 5. So the fault leaves ``P_F · ∏_{l ∈ L_F} R_{π/2}(-a'_l)`` up to a phase, where ``P_F`` is the
    product of the skeleton Pauli strings of its circuit errors and ``L_F`` is the symmetric
    difference of their flip sets.  The commutation bits of ``P_F`` and the flip set ``L_F`` are
@@ -149,8 +151,9 @@ class CircuitErrorPropagationTable:
 
     Equal signatures alone do not suffice.  Unlike a primitive fault of zero signature in that
     certifier, a circuit error with an all-zero signature cannot always be dropped.  For example, in
-    the two-qubit circuit ``H 0``, ``S[T] 0``, an ``X`` error on qubit 0 after the T gate has the
-    all-zero signature of a ``Z`` error on the idle qubit 1, but changes the output.
+    a circuit on qubits 0 and 1 that applies ``H 0`` and then ``S[T] 0``, an ``X`` error on qubit 0
+    after the T gate has the all-zero signature of a ``Z`` error on the idle qubit 1, but changes
+    the output.
 
     Bits are stored in 64-bit words, with column ``c`` in bit ``c % 64`` of word ``c // 64`` of
     each row.
@@ -202,15 +205,15 @@ class CircuitErrorPropagationTable:
             that are not qubits of the input circuit, and are never measured.
     """
 
-    circuit: stim.Circuit
+    circuit: stim.Circuit = dataclasses.field(repr=False)
     error_locations: npt.NDArray[np.int64]
     error_channels: npt.NDArray[np.int64]
     error_probabilities: npt.NDArray[np.float64]
     packed_error_bits: npt.NDArray[np.uint64]
     t_locations: npt.NDArray[np.int64]
-    end_frame_t_axes: tuple[stim.PauliString, ...]
+    end_frame_t_axes: tuple[stim.PauliString, ...] = dataclasses.field(repr=False)
     packed_t_gate_bits: npt.NDArray[np.uint64]
-    skeleton_stabilizers: tuple[stim.PauliString, ...]
+    skeleton_stabilizers: tuple[stim.PauliString, ...] = dataclasses.field(repr=False)
     packed_skeleton_paulis: npt.NDArray[np.uint64]
     discarded_qubits: tuple[int, ...]
     # the Pauli string E of each circuit error, packed as packed_skeleton_paulis
@@ -302,7 +305,7 @@ class CircuitErrorPropagationTable:
         unchanged up to a phase.
 
         Computing the classes takes memory proportional to ``N c`` for ``N`` circuit errors and
-        ``c`` columns.  The table caches about ``2 N c`` bytes of it: the unpacked bits and
+        ``c`` columns.  Of this memory, the table caches ``2 N c`` bytes: the unpacked bits and
         signatures.
 
         Returns:
@@ -361,8 +364,8 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
       resets erase that noise.
     * Rewriting can leave fewer qubits than the input has, as when it adds no qubits and the only
       instructions on the last qubits of the input are annotations, ``R`` resets, and the noise
-      that those resets erase.  The table's circuit is then the rewritten circuit preceded by an
-      ``I`` instruction on the last qubit of the input, so that it keeps all qubits of the input.
+      that those resets erase.  This function then starts the rewritten circuit with an ``I``
+      instruction on the last qubit of the input, so that it keeps all qubits of the input.
 
     Let ``n``, ``m``, ``N``, ``d``, and ``o`` be the numbers of qubits after rewriting, T gates,
     circuit errors, detectors, and observables, and ``c = m + d + o + n`` the number of columns.
@@ -376,11 +379,9 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
       gate, whose bits it reads off;
     * setting up the columns: about ``n c``, a bit at a time.
 
-    Building a table takes memory proportional to the size of the input circuit plus
-    ``(N + m + n) (c + n)``.  The table keeps about ``(N + m) c / 8 + N n / 2`` bytes of arrays,
-    and stim objects for the rewritten circuit, the end-frame axes, and the skeleton stabilizers.
-    A cache of recently packed circuits also keeps the unitary part of the circuit after the call
-    returns.  Rewriting the circuit and enumerating its circuit errors run in Python.
+    A cache of recently packed circuits keeps the unitary part of the circuit, with the axes of its
+    rotations, after the call returns.  Rewriting the circuit and enumerating its circuit errors
+    run in Python.
 
     Args:
         circuit: A noisy Clifford+T circuit, with π/4 rotations encoded as described in the module
@@ -418,7 +419,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     # each T gate through the part of the skeleton after it, with their signs, in one compiled pass.
     # A stim tableau of the skeleton would give the stabilizers, but the end-frame axes would need a
     # tableau of the rest of the skeleton, or a stim propagation from Python, for each T gate.
-    num_qubit_words = packed.get_num_words(num_qubits)
+    num_qubit_words = get_num_words(num_qubits)
     qubits = np.arange(num_qubits)
     qubit_words = qubits // 64
     qubit_masks = np.left_shift(np.uint64(1), (qubits % 64).astype(np.uint64))
@@ -540,6 +541,7 @@ def _pack_unitary_part(
         if stim.gate_data(instruction.name).is_unitary:
             unitary_lines.append(str(instruction))
             operation_locations.extend([location] * len(instruction.target_groups()))
+    # the packed circuit has one operation for each target group of each unitary instruction
     unitary_circuit = stim.Circuit("\n".join(unitary_lines))
     packed_circuit = _packed_circuits.get_packed_circuit(unitary_circuit, circuit.num_qubits)
     return packed_circuit, num_operations_before, np.array(operation_locations, dtype=np.int64)

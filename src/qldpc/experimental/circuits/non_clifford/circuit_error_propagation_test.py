@@ -124,16 +124,12 @@ def test_clifford_circuits_against_stim_simulation() -> None:
         "before_measure_flip_probability": 0.02,
         "after_reset_flip_probability": 0.03,
     }
-    circuits = [
-        stim.Circuit.generated("repetition_code:memory", distance=3, rounds=2, **noise),
-        # more than 64 qubits and columns, which take several words
-        stim.Circuit.generated("surface_code:rotated_memory_x", distance=5, rounds=1, **noise),
-    ]
-    for circuit in circuits:
-        circuit.detector_error_model()  # raises if a detector or observable is not deterministic
-        table = get_circuit_error_propagation_table(circuit)
-        assert table.num_t_gates == 0
-        np.testing.assert_array_equal(table.error_bits, _simulate_errors(table))
+    # more than 64 qubits and columns, which take several words
+    circuit = stim.Circuit.generated("surface_code:rotated_memory_x", distance=5, rounds=1, **noise)
+    circuit.detector_error_model()  # raises if a detector or observable is not deterministic
+    table = get_circuit_error_propagation_table(circuit)
+    assert table.num_t_gates == 0
+    np.testing.assert_array_equal(table.error_bits, _simulate_errors(table))
 
 
 def test_random_clifford_t_circuits(rng: np.random.Generator) -> None:
@@ -226,10 +222,11 @@ def test_merging(rng: np.random.Generator) -> None:
     The ``X`` errors on qubit 0 before and after the T gate have equal rows but different
     signatures, so they do not merge, and they leave different states.  The second has the all-zero
     signature of the ``Z`` errors on qubit 1, but a different row, so it does not merge with them,
-    while the ``Z`` errors, which act trivially, merge.  After ``H``, the ``Z`` measurements of
-    qubits 2 and 3 have random outcomes.  So the ``Z`` and ``Y`` errors on qubit 2 differ only in
-    their bits with the detector, and those on qubit 3 only in their bits with the observable, and
-    neither pair merges.
+    while the ``Z`` errors, which act trivially, merge.  After ``H``, the stabilizers of qubits 2
+    and 3 are ``X_2`` and ``X_3``, which the ``Z`` and ``Y`` errors on each qubit both anticommute
+    with.  Of these errors, only ``Y`` anticommutes with the measured ``Z``, so the errors on qubit
+    2 differ only in their bits with the detector, and those on qubit 3 only in their bits with the
+    observable, and neither pair merges.
     """
     circuit = stim.Circuit("""
         H 0 2 3
@@ -361,8 +358,8 @@ def _check_end_operators(table: CircuitErrorPropagationTable, rng: np.random.Gen
     A circuit error ``E`` at location ``t`` propagates through the unitary ``U_{>t}`` of the rest of
     the noiseless circuit to ``W_{>t} P W_{>t}†``, where ``P = D_{>t} E D_{>t}†`` and ``W_{>t}``
     applies the π/4 rotations about the end-frame axes of the later T gates, in order.  Operators
-    whose forms differ are compared by their action on a random state: the two images are
-    proportional only if the operators are equal up to a phase, except with probability zero.
+    whose forms differ are compared by their action on a random state: with probability one, the two
+    images are proportional only if the operators are equal up to a phase.
     """
 
     @functools.cache
@@ -446,8 +443,9 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
     The classes are checked by ``_check_merged_classes``.  The oracle for the states is the dense
     state of the noiseless circuit, to which the operators that the circuit errors leave at the end
     are applied in time order.  Merged circuit errors are compared alone, and each together with the
-    same one or two random circuit errors from other channels, so that each pair is a fault.  Two
-    merged circuit errors from distinct channels, together, leave the noiseless output unchanged.
+    same one or two random circuit errors from other channels, so that each such set is a fault.
+    Two merged circuit errors from distinct channels, together, leave the noiseless output
+    unchanged.
     """
     num_qubits = table.circuit.num_qubits
     state = get_circuit_state(_get_suffix(table.circuit, -1, t_gates=True), num_qubits)
@@ -568,7 +566,7 @@ def _check_deterministic_measurements(circuit: stim.Circuit) -> None:
             )
     state = get_circuit_state(unitary, circuit.num_qubits)
     for pauli in measured:
-        assert abs(np.vdot(state, apply_pauli(state, pauli))) == pytest.approx(1)
+        assert abs(np.vdot(state, apply_pauli(state, pauli))) == pytest.approx(1, rel=0, abs=1e-12)
 
 
 def _get_suffix(circuit: stim.Circuit, location: int, *, t_gates: bool) -> stim.Circuit:

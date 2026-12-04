@@ -92,6 +92,7 @@ def get_circuit_errors(circuit: stim.Circuit) -> list[CircuitError]:
     errors = []
     channel = -1
     for location, instruction in enumerate(circuit.flattened()):
+        # reject unsupported noise and noisy measurements, and skip instructions other than noise
         name = instruction.name
         data = stim.gate_data(name)
         arguments = instruction.gate_args_copy()
@@ -107,6 +108,8 @@ def get_circuit_errors(circuit: stim.Circuit) -> list[CircuitError]:
             continue
         if not data.is_noisy_gate or name in _IDENTITY_CHANNELS:
             continue
+
+        # list the non-identity outcomes of each channel of the instruction
         for group in instruction.target_groups():
             channel += 1
             qubits = [target.value for target in group]
