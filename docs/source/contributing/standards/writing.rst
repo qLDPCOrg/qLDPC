@@ -14,9 +14,9 @@ Prose style
   If unsure, keep it only if a standard may call for it, such as a contract, a limitation, or a correctness argument, or if it saves its reader effort.
   Judge text by its reader's effort, not its length.
 * Fix unclear text by cutting or restructuring it before adding words.
-* Fix a false or overstated claim by cutting it if readers do not need it.
-  Otherwise, narrow it or replace it with what is known, as when narrowing ``for all codes`` to ``for CSS codes``, before trying to state it more precisely.
-  Where the code gives, or may give, a wrong result outside the narrowed claim, state that limitation.
+* Where the code is right but a claim about it is false or overstated, cut the claim if readers do not need it.
+  Otherwise, narrow it or replace it with what is known, as when narrowing ``for all codes`` to ``for CSS codes``, before adding detail to state it more exactly.
+  Where the code gives, or might give, a wrong result outside what the claim now states, state that limitation.
 * A docstring says what its object does, and what its arguments and results mean where the signature and summary line leave that unclear.
   Beyond that, state a detail of its contract only when a reader who knows the subject's standard terms could reasonably expect something else, and so get a wrong or materially misleading result without an error.
   An expectation is reasonable if it has a source, such as the literature, a similar function, or a name.
