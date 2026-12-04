@@ -4,22 +4,22 @@
 
 The noiseless unitary of the rewritten circuit of a ``CircuitErrorPropagationTable`` is ``U = W D``,
 where ``D`` is its Clifford skeleton and ``W = R_{π/4}(a_m) ··· R_{π/4}(a_1)`` applies the π/4
-rotations about the end-frame axes ``a_l`` of the circuit (see ``circuit_error_propagation``), with
-``R_θ(P) = exp(-iθP/2)``.  The noiseless output is ``|Ψ> = W|s>``, where the skeleton state
-``|s> = D|0>`` has the skeleton stabilizers ``S_i``.  If the end-frame axes commute,
-``get_output_code`` finds, from the circuit alone and with linear algebra over GF(2) on Pauli
-strings, without any state vector:
+rotations about the end-frame axes ``a_l`` of the circuit (written ``a'_l`` in
+``circuit_error_propagation``, which defines them), with ``R_θ(P) = exp(-iθP/2)``.  The noiseless
+output is ``|Ψ> = W|s>``, where the skeleton state ``|s> = D|0>`` has the skeleton stabilizers
+``S_i``.  The *data qubits* hold the output; by default, they are the qubits of the rewritten
+circuit that are neither measured at its end nor discarded.  If the end-frame axes commute,
+``get_output_code`` finds, from the propagation table of the circuit and with linear algebra over
+GF(2) on Pauli strings, without any state vector:
 
 * the Pauli stabilizer group of ``|Ψ>``, with signs;
 * the detectors, signed by their noiseless values, and the ``Z`` eigenvalue of each qubit outside
-  the data, after checking that all of them are deterministic;
+  the data qubits, after checking that all of them are deterministic;
 * the stabilizer code on the data qubits that holds the output, with signs, and a logical basis.
 
-The logical state stays implicit: ``|Ψ> = W|s>`` is given by the skeleton stabilizers and the signed
-end-frame axes.  The cost is polynomial in the numbers of qubits and π/4 rotations, with no
-exponential in the number ``k`` of logical qubits.  ``MinimumWeightTable`` tabulates corrections of
-minimum weight for the syndromes of the code, up to a maximum weight ``t``, and checks that no
-syndrome has two logical classes of weight at most ``t``.
+It does not identify which state of the code space the output is; ``|Ψ> = W|s>`` remains given by
+the skeleton stabilizers and the signed end-frame axes.  The cost is polynomial in the numbers of
+qubits and π/4 rotations.
 
 **Construction.**  Write ``A(P)`` for the set of end-frame axes that anticommute with a Pauli string
 ``P``, and ``R_N = ∏_{l ∈ N} R_{π/2}(a_l)`` for a set ``N`` of end-frame axes.  The axes commute, so
@@ -31,24 +31,26 @@ syndrome has two logical classes of weight at most ``t``.
 2. Conjugation by ``R_N`` maps ``S_i`` to ``i^{|h_i|} S_i ∏_{l ∈ h_i} a_l``, where
    ``h_i = N ∩ A(S_i)``, so ``R_N|s>`` has the stabilizers of ``|s>`` up to signs exactly if every
    ``∏_{l ∈ h_i} a_l`` commutes with every ``S_j``: with ``C_li = 1`` if ``a_l`` anticommutes with
-   ``S_i``, the linear condition ``Σ_l N_l C_li C_lj = 0`` for all ``i`` and ``j``.  It makes every
-   ``|h_i|`` even.
+   ``S_i``, the linear condition ``Σ_l N_l C_li C_lj = 0`` for all ``i`` and ``j``.  Its case
+   ``i = j`` makes every ``|h_i|`` even.
 3. The products ``∏_{l ∈ T} a_l`` that commute with every ``S_i`` are stabilizers of ``|s>`` up to
    sign, and their signs are ``∏_{l ∈ T} χ_l`` for one choice of signs ``χ_l = ±1`` of the axes,
    found by solving a linear system.  So the sign of ``S_i`` on ``R_N|s>`` is
    ``(-1)^{|h_i|/2} ∏_{l ∈ h_i} χ_l``.  A Pauli string ``P`` with ``A(P) = N`` commutes with
    ``∏_{l ∈ h_i} a_l``, since ``|h_i|`` is even, so ``P`` stabilizes ``|Ψ>`` up to sign exactly if
-   it anticommutes with the ``S_i`` of sign -1.  Such a ``P`` is ``P_N g``, for a Pauli string
-   ``P_N`` with those commutation bits and a product ``g`` of skeleton stabilizers with
-   ``A(g) = N ⊕ A(P_N)``, so it exists exactly if ``N ⊕ A(P_N)`` lies in the span of the ``A(S_i)``.
+   it anticommutes with exactly the ``S_i`` of sign -1.  Such a ``P`` is ``P_N g``, for a Pauli
+   string ``P_N`` with those commutation bits and a product ``g`` of skeleton stabilizers with
+   ``A(g) = N ⊕ A(P_N)``, so it exists exactly if ``N ⊕ A(P_N)`` lies in the span of the
+   ``A(S_i)``.
    The map ``N ↦ N ⊕ A(P_N)`` is linear modulo that span, since ``P_{N ⊕ N'}`` is ``P_N P_{N'}``
    up to products of axes and stabilizers of ``|s>``, and products of axes commute with every axis.
-   So the sets ``N`` of the stabilizers of ``|Ψ>`` form its kernel.
+   So the sets ``A(P)`` of the stabilizers ``P`` of ``|Ψ>`` form the kernel of this map on the sets
+   ``N`` that satisfy the condition of step 2.
 4. For such a ``P``, a product ``A_T = ∏_{l ∈ T} a_l`` for which ``P A_T`` commutes with every
    ``S_i`` gives ``P A_T = ν O``, with a phase ``ν`` and a Hermitian Pauli string ``O`` that
-   stabilizes ``|s>`` up to a sign ``e``.  Then ``W† P W |s> = P R_N |s> = λ|s>`` for a phase
-   ``λ`` that follows from ``ν``, ``e``, and the signs ``χ_l``, computed exactly in powers of
-   ``exp(iπ/4)``, and ``λ P`` stabilizes ``|Ψ>``.
+   stabilizes ``|s>`` up to a sign ``e``.  Then ``W† P W |s> = P R_N |s> = λ|s>`` for a sign
+   ``λ = ±1``, which follows from ``ν``, ``e``, and the signs ``χ_l``.  It is computed exactly, in
+   powers of ``exp(iπ/4)``, and ``λ P`` stabilizes ``|Ψ>``.
 5. Detectors and ``Z`` of the qubits outside the data are decomposed into these generators.  The
    generators of the data code follow by clearing their ``Z`` parts outside the data with those
    signed ``Z``, and a logical basis is a symplectic basis of the Pauli strings on the data that
@@ -58,9 +60,9 @@ syndrome has two logical classes of weight at most ``t``.
 from __future__ import annotations
 
 import dataclasses
-import itertools
 from collections.abc import Sequence
 
+import galois
 import numpy as np
 import numpy.typing as npt
 import stim
@@ -68,16 +70,16 @@ import stim
 from qldpc._binary import get_kernel, row_reduce_binary
 from qldpc._compilation import always_compiled
 from qldpc.experimental.objects import _packed_paulis as packed
-from qldpc.math import symplectic_conjugate
+from qldpc.math import symplectic_conjugate, symplectic_gram_schmidt
 
-from .circuit_error_propagation import CircuitErrorPropagationTable, _get_measured_qubits
+from .circuit_error_propagation import CircuitErrorPropagationTable, _get_measured_qubits, _to_stim
 
 ####################################################################################################
 # errors
 
 
 class OutputCodeError(ValueError):
-    """The circuit, or a request about the code of its output, is not supported."""
+    """The code of the output of the circuit is not supported or does not exist."""
 
 
 class NoncommutingAxesError(OutputCodeError):
@@ -89,11 +91,7 @@ class NondeterministicDetectorError(OutputCodeError):
 
 
 class NondeterministicQubitError(OutputCodeError):
-    """A qubit outside the data is not in a ``Z`` eigenstate in the noiseless output."""
-
-
-class OneClassError(OutputCodeError):
-    """A syndrome has two logical classes of weight at most the maximum weight of a table."""
+    """A qubit outside the data qubits is not in a ``Z`` eigenstate in the noiseless output."""
 
 
 ####################################################################################################
@@ -104,14 +102,15 @@ class OneClassError(OutputCodeError):
 class OutputCode:
     """The code of the noiseless output ``|Ψ> = W|s>`` of a circuit whose end-frame axes commute.
 
-    The output acts on all ``n`` qubits of the rewritten circuit of a propagation table, before its
-    terminal measurements.  It is the product of a state on the data qubits and ``Z`` eigenstates on
-    the other qubits, and the state on the data qubits lies in the code space of a stabilizer code
-    with ``k`` logical qubits: the code of the Pauli stabilizer group of that state, so ``k`` is 0
-    if that state is a stabilizer state.  Pauli strings on the data qubits act on
+    The output is a state of all ``n`` qubits of the rewritten circuit of a propagation table,
+    before its terminal measurements.  It is the product of a state on the data qubits and ``Z``
+    eigenstates on the other qubits, and the state on the data qubits lies in the code space of a
+    stabilizer code with ``k`` logical qubits: the code of the Pauli stabilizer group of that state,
+    so ``k`` is 0 if that state is a stabilizer state.  Pauli strings on the data qubits act on
     ``len(data_qubits)`` qubits, of which qubit ``i`` is ``data_qubits[i]``.  The logical operators
     are representatives of their classes, not necessarily of minimum weight, and need not have X
-    type and Z type.  The Pauli strings are mutable stim objects, which must not be modified.
+    type and Z type, respectively.  The Pauli strings are mutable stim objects, which must not be
+    modified.
 
     Attributes:
         data_qubits: The qubits that hold the output, in the order of the Pauli strings on them.
@@ -123,8 +122,8 @@ class OutputCode:
             ``logical_zs[j]`` anticommutes with ``logical_xs[j]`` and commutes with every other
             logical operator.
         detectors: The detectors, each the product of ``Z`` on the qubits of its measurement
-            records, as Pauli strings on all qubits, with the signs of their noiseless values: a
-            detector fires when its parity differs from the eigenvalue of its Pauli string.
+            records, as Pauli strings on all qubits, with sign ``(-1)^v``, where ``v`` is the
+            noiseless parity of the detector.  A detector fires when its parity differs from ``v``.
         other_signs: The eigenvalue ``±1`` of ``Z_q`` on ``|Ψ>`` for each qubit ``q`` of
             ``other_qubits``, in that order.
         output_stabilizers: Independent generators of the Pauli stabilizer group of ``|Ψ>``, with
@@ -183,7 +182,7 @@ def get_output_code(
         NondeterministicDetectorError: If a detector is not deterministic without noise.
         NondeterministicQubitError: If ``Z`` of a qubit outside the data is not deterministic in
             the noiseless output.
-        OutputCodeError: If the data qubits are not distinct qubits of the rewritten circuit.
+        ValueError: If the data qubits are not distinct qubits of the rewritten circuit.
     """
     num_qubits = len(table.skeleton_stabilizers)
     num_axes = table.num_t_gates
@@ -202,11 +201,12 @@ def get_output_code(
     else:
         data = [int(qubit) for qubit in data_qubits]
         if len(set(data)) != len(data) or not all(0 <= qubit < num_qubits for qubit in data):
-            raise OutputCodeError(
+            raise ValueError(
                 f"The data qubits must be distinct qubits of the {num_qubits}-qubit rewritten"
                 f" circuit, not {data}"
             )
-    others = [qubit for qubit in range(num_qubits) if qubit not in set(data)]
+    data_set = set(data)
+    others = [qubit for qubit in range(num_qubits) if qubit not in data_set]
 
     # the stabilizer group of the output, and its decompositions
     stabilizers, axes = table.skeleton_stabilizers, table.end_frame_t_axes
@@ -234,17 +234,13 @@ def get_output_code(
             " data_qubits to include it in the data)"
         )
 
-    # the code on the data qubits, and a logical basis
+    # the code on the data qubits, and a logical basis; a signed Z has phase 0 for sign +1 and 2
+    # for sign -1, as in _packed_paulis
     code_bits, code_phases = _get_data_code(
-        generators, generator_phases, other_words, 1 - other_signs, num_qubits, data
+        generators, generator_phases, other_words, 1 - other_signs, num_qubits, data, others
     )
     logical_xs, logical_zs = _get_logical_basis(code_bits)
     num_data = len(data)
-
-    def to_stim(
-        words: npt.NDArray[np.uint64], phases: npt.NDArray[np.int64], size: int
-    ) -> tuple[stim.PauliString, ...]:
-        return tuple(packed.to_stim(row, int(phase), size) for row, phase in zip(words, phases))
 
     def from_bits(rows: npt.NDArray[np.uint8]) -> tuple[stim.PauliString, ...]:
         return tuple(
@@ -255,210 +251,19 @@ def get_output_code(
     code_words = packed.pack(code_bits[:, :num_data], code_bits[:, num_data:])
     return OutputCode(
         data_qubits=tuple(data),
-        stabilizers=to_stim(code_words, code_phases, num_data),
+        stabilizers=_to_stim(code_words, code_phases, num_data),
         logical_xs=from_bits(logical_xs),
         logical_zs=from_bits(logical_zs),
-        detectors=to_stim(detector_words, 1 - detector_signs, num_qubits),
+        detectors=_to_stim(detector_words, 1 - detector_signs, num_qubits),
         other_signs=tuple(int(sign) for sign in other_signs),
-        output_stabilizers=to_stim(generators, generator_phases, num_qubits),
+        output_stabilizers=_to_stim(generators, generator_phases, num_qubits),
         skeleton_stabilizers=tuple(stabilizers),
         end_frame_axes=tuple(axes),
     )
 
 
 ####################################################################################################
-# minimum-weight tables
-
-
-class MinimumWeightTable:
-    """Corrections of minimum weight for the syndromes of the code of an output, to a weight.
-
-    For a maximum weight ``t``, the table holds, for each syndrome that some Pauli string of weight
-    at most ``t`` on the data qubits has, one such Pauli string of minimum weight.  The *syndrome*
-    of a Pauli string has bit ``i`` equal to 1 if it anticommutes with ``code.stabilizers[i]``.  The
-    weight is the physical weight, the number of qubits on which a Pauli string acts, or the CSS
-    weight ``max(|x|, |z|)``, where ``x`` and ``z`` are the X and Z parts of the Pauli string.  For
-    CSS weight, the generators of the code must have X type or Z type, and the X and Z parts are
-    tabulated separately, by the syndromes of the generators of Z type and of X type.
-
-    Building the table checks the *one-class precondition*: the Pauli strings of weight at most
-    ``t`` with any syndrome are in a single logical class.  Equivalently, no nontrivial logical
-    operator has weight at most ``2t``: a product of two Pauli strings of weight at most ``t`` has
-    weight at most ``2t``, and a logical operator of weight at most ``2t`` is such a product.  The
-    For ``k > 0``, the precondition holds exactly if the distance of the code exceeds ``2t``.  The
-    table enumerates ``Σ_{w ≤ t} C(n, w) 3^w`` Pauli strings on ``n`` data qubits for physical
-    weight, or ``2 Σ_{w ≤ t} C(n, w)`` for CSS weight, and stops at the first violation.
-
-    Args:
-        code: The code of an output.
-        max_weight: The maximum weight ``t``, a nonnegative integer.
-        css_weight: True for CSS weight, False for physical weight.  Default: CSS weight if every
-            generator of the code has X type or Z type, and physical weight otherwise.
-
-    Attributes:
-        code: The code of the output.
-        max_weight: The maximum weight.
-        css_weight: Whether weights are CSS weights, rather than physical weights.
-
-    Raises:
-        ValueError: If ``max_weight`` is negative.
-        OutputCodeError: If CSS weight is requested for a code whose generators are not of X type
-            and Z type.
-        OneClassError: If the one-class precondition fails.
-    """
-
-    def __init__(
-        self, code: OutputCode, max_weight: int, *, css_weight: bool | None = None
-    ) -> None:
-        if max_weight < 0:
-            raise ValueError(f"The maximum weight must be nonnegative, not {max_weight}")
-        num_data = len(code.data_qubits)
-        stabilizers = _get_bits(code.stabilizers, num_data)
-        logicals = _get_bits((*code.logical_xs, *code.logical_zs), num_data)
-        x_type = ~stabilizers[:, num_data:].any(1)
-        z_type = ~stabilizers[:, :num_data].any(1)
-        is_css = bool(np.all(x_type | z_type))
-        css_weight = is_css if css_weight is None else css_weight
-        if css_weight and not is_css:
-            raise OutputCodeError(
-                "CSS weight needs a code whose generators have X type or Z type, but a generator"
-                " has both X and Z parts"
-            )
-        self.code = code
-        self.max_weight = max_weight
-        self.css_weight = css_weight
-        self._num_data = num_data
-        self._num_stabilizers = len(stabilizers)
-
-        # the syndromes and logical classes of X, Y, and Z on each data qubit
-        x_bits, z_bits = stabilizers[:, :num_data], stabilizers[:, num_data:]
-        logical_x, logical_z = logicals[:, :num_data], logicals[:, num_data:]
-        letters = {
-            "X": (z_bits.T, logical_z.T),
-            "Y": (x_bits.T ^ z_bits.T, logical_x.T ^ logical_z.T),
-            "Z": (x_bits.T, logical_x.T),
-        }
-        self._masks: tuple[npt.NDArray[np.bool_], ...] = (
-            (z_type, x_type) if css_weight else (np.ones(self._num_stabilizers, dtype=bool),)
-        )
-        parts = ("X", "Z") if css_weight else ("XYZ",)
-        self._tables = [
-            self._tabulate(
-                part,
-                np.stack([letters[letter][0] for letter in part], axis=1),
-                np.stack([letters[letter][1] for letter in part], axis=1),
-            )
-            for part in parts
-        ]
-
-    def get_correction(self, syndrome: npt.ArrayLike) -> stim.PauliString | None:
-        """A Pauli string of minimum weight with a syndrome, or None if above the maximum weight.
-
-        Args:
-            syndrome: The bits of the syndrome, one for each generator of the code.
-
-        Returns:
-            A Pauli string on the data qubits, with sign +1, of minimum weight among those with the
-            syndrome, or None if every Pauli string with the syndrome has weight above
-            ``max_weight``.
-
-        Raises:
-            ValueError: If the syndrome does not have one bit for each generator of the code.
-        """
-        bits = np.asarray(syndrome, dtype=bool)
-        if bits.shape != (self._num_stabilizers,):
-            raise ValueError(
-                f"The syndrome must have {self._num_stabilizers} bits, not shape {bits.shape}"
-            )
-        xs = np.zeros(self._num_data, dtype=bool)
-        zs = np.zeros(self._num_data, dtype=bool)
-        for (letters, levels, table), mask in zip(self._tables, self._masks):
-            entry = table.get(np.packbits(bits & mask).tobytes())
-            if entry is None:
-                return None
-            qubits, choice = _get_pauli_string(levels, entry[:2])
-            for qubit, letter in zip(qubits, choice):
-                xs[qubit] ^= letters[letter] in "XY"
-                zs[qubit] ^= letters[letter] in "YZ"
-        return stim.PauliString.from_numpy(xs=xs, zs=zs)
-
-    def _tabulate(
-        self, letters: str, syndromes: npt.NDArray[np.uint8], classes: npt.NDArray[np.uint8]
-    ) -> tuple[str, list[_Level], dict[bytes, tuple[int, int, bytes]]]:
-        """A table from packed syndromes to Pauli strings of minimum weight with those syndromes.
-
-        The Pauli strings have letters among ``letters``, and ``syndromes`` and ``classes`` hold
-        the syndrome and the commutation bits with the logical operators of each letter on each
-        qubit, with shapes ``(num_data, len(letters), bits)``.  The Pauli strings of each weight are
-        indexed by their supports and their letters (see ``_get_pauli_string``), and the table
-        maps each syndrome to the weight and index of the first such Pauli string, and its packed
-        logical class.  Raises OneClassError at the first syndrome with two logical classes.
-        """
-        levels: list[_Level] = []
-        table: dict[bytes, tuple[int, int, bytes]] = {}
-        for weight in range(self.max_weight + 1):
-            support_list = list(itertools.combinations(range(self._num_data), weight))
-            choice_list = list(itertools.product(range(len(letters)), repeat=weight))
-            supports = np.array(support_list, dtype=np.int64).reshape(len(support_list), weight)
-            choices = np.array(choice_list, dtype=np.int64).reshape(len(choice_list), weight)
-            levels.append((supports, choices))
-            shape = (len(supports), len(choices))
-            syndrome = np.zeros((*shape, syndromes.shape[2]), dtype=np.uint8)
-            logical = np.zeros((*shape, classes.shape[2]), dtype=np.uint8)
-            for position in range(weight):
-                qubits = supports[:, position][:, None]
-                picks = choices[:, position][None, :]
-                syndrome ^= syndromes[qubits, picks]
-                logical ^= classes[qubits, picks]
-            keys = _to_bytes(syndrome.reshape(shape[0] * shape[1], syndromes.shape[2]))
-            values = _to_bytes(logical.reshape(shape[0] * shape[1], classes.shape[2]))
-            for index, (key, value) in enumerate(zip(keys, values)):
-                entry = table.setdefault(key, (weight, index, value))
-                if entry[2] != value:
-                    first = self._to_stim(letters, levels, entry[:2])
-                    second = self._to_stim(letters, levels, (weight, index))
-                    raise OneClassError(
-                        "The data code has a nontrivial logical operator of weight at most"
-                        f" {entry[0] + weight} <= 2 * max_weight = {2 * self.max_weight} (the"
-                        f" product of the Pauli strings {first} and {second} on the data qubits),"
-                        " so a syndrome can have two logical classes of low weight"
-                    )
-        return letters, levels, table
-
-    def _to_stim(
-        self, letters: str, levels: list[_Level], entry: tuple[int, int]
-    ) -> stim.PauliString:
-        string = stim.PauliString(self._num_data)
-        for qubit, letter in zip(*_get_pauli_string(levels, entry)):
-            string[int(qubit)] = letters[letter]
-        return string
-
-
-####################################################################################################
 # helpers
-
-# The supports and the letter choices of the Pauli strings of one weight in a minimum-weight table.
-_Level = tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]
-
-
-def _get_pauli_string(
-    levels: list[_Level], entry: tuple[int, int]
-) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
-    """The qubits and letter choices of the Pauli string of weight ``w`` and index ``i``.
-
-    The Pauli strings of weight ``w`` are indexed by support, then by choice of letters.
-    """
-    supports, choices = levels[entry[0]]
-    support, choice = divmod(entry[1], len(choices))
-    return supports[support], choices[choice]
-
-
-def _to_bytes(rows: npt.NDArray[np.uint8]) -> list[bytes]:
-    """The packed bits of each row of a binary matrix, as bytes."""
-    packed_rows = np.ascontiguousarray(np.packbits(rows, axis=1))
-    if not packed_rows.shape[1]:
-        return [b""] * len(rows)
-    return [bytes(row) for row in packed_rows.view(np.dtype((np.void, packed_rows.shape[1])))[:, 0]]
 
 
 def _get_z_products(
@@ -470,16 +275,6 @@ def _get_z_products(
         for qubit in qubits:
             zs[row, qubit] ^= True
     return packed.pack(np.zeros_like(zs), zs)
-
-
-def _get_bits(strings: Sequence[stim.PauliString], num_qubits: int) -> npt.NDArray[np.uint8]:
-    """The X bits followed by the Z bits of Pauli strings, one row per string."""
-    rows = np.zeros((len(strings), 2 * num_qubits), dtype=np.uint8)
-    for row, string in enumerate(strings):
-        xs, zs = string.to_numpy()
-        rows[row, : len(xs)] = xs
-        rows[row, num_qubits : num_qubits + len(zs)] = zs
-    return rows
 
 
 def _unpack(words: npt.NDArray[np.uint64], num_qubits: int) -> npt.NDArray[np.uint8]:
@@ -525,7 +320,7 @@ def _get_output_stabilizers(
     kept = get_kernel(commutation)
     kept_words, kept_phases = _multiply_selected(words, phases, kept)
 
-    # step 3, first: signs χ_l of the axes, from the products of axes that stabilize |s> up to sign
+    # step 3 (signs): signs χ_l of the axes, from the products of axes that stabilize |s> up to sign
     products = get_kernel(commutation.T.copy())
     product_words, product_phases = _multiply_selected(axis_words, axis_phases, products)
     negative = (skeleton.get_signs(product_words, product_phases) < 0).astype(np.uint8)
@@ -544,8 +339,8 @@ def _get_output_stabilizers(
         conditions = np.concatenate([conditions, block])
     candidates = get_kernel(conditions)
 
-    # step 3, then: Pauli strings P_N with the sign bits as commutation bits, and the kernel of the
-    # map N -> N ⊕ A(P_N) modulo the span of the A(S_i)
+    # step 3 (kernel): Pauli strings P_N with the sign bits as commutation bits, and the kernel of
+    # the map N -> N ⊕ A(P_N) modulo the span of the A(S_i)
     inverse = _RightInverse(words, num_qubits)
     images = inverse.find(_get_sign_bits(candidates, commutation, flipped))
     shifts = candidates ^ _get_anticommutation(images, axis_words)
@@ -576,8 +371,8 @@ def _get_output_stabilizers(
         2 * (proxy_phases - hermitian_phases)  # ν
         + 2 * (1 - proxy_signs)  # e
         + 4 * (_multiply(axes_of, flipped[:, None])[:, 0] % 2)  # ∏_{l ∈ T} χ_l
-        - sizes  # Σ_{l ∈ N} χ_l = |N| - 2 |N ∩ {l : χ_l = -1}|
-        + 2 * _multiply(realized, flipped[:, None])[:, 0]
+        - sizes  # these two terms: ∏_{l ∈ N} exp(-iπχ_l/4), with
+        + 2 * _multiply(realized, flipped[:, None])[:, 0]  # Σ_l χ_l = |N| - 2 |{l ∈ N : χ_l = -1}|
     ) % 8
     assert np.all(exponents % 4 == 0)  # λ = ±1
     extra_phases = (extra_phases + exponents // 2) % 4
@@ -605,21 +400,22 @@ def _get_data_code(
     other_phases: npt.NDArray[np.int64],
     num_qubits: int,
     data: list[int],
+    others: list[int],
 ) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.int64]]:
     """The bits and phases of independent generators of the code on the data qubits.
 
-    Multiplying each generator of the output by the signed ``Z`` of the qubits outside the data on
-    which it acts as ``Z`` leaves a Pauli string on the data qubits, since every such ``Z`` commutes
-    with it.  If the resulting group has generators of X type and Z type only, those are returned,
+    Each generator of the output commutes with the signed ``Z`` of every qubit outside the data
+    qubits, which lie in its group, so it acts on those qubits only as ``I`` or ``Z``.  Multiplying
+    it by the signed ``Z`` of the qubits on which it acts as ``Z`` leaves a Pauli string on the data
+    qubits.  If the resulting group has generators of X type and Z type only, those are returned,
     X type first.
     """
     num_data = len(data)
-    others = [qubit for qubit in range(num_qubits) if qubit not in set(data)]
     bits = _unpack(generators, num_qubits)
     clearing = bits[:, num_qubits:][:, others]
     product_words, product_phases = _multiply_selected(other_words, other_phases, clearing)
     words = generators.copy()
-    phases = _multiply_rows(words, phases.copy(), product_words, product_phases)
+    phases = _multiply_rows(words, phases, product_words, product_phases)
     columns = [*data, *(num_qubits + qubit for qubit in data)]
     bits = _unpack(words, num_qubits)
     assert not bits[:, [*others, *(num_qubits + qubit for qubit in others)]].any()
@@ -644,30 +440,22 @@ def _get_logical_basis(
     """A symplectic basis of the logical operators of a code, as bits of X and Z operators.
 
     The logical operators are the Pauli strings that commute with every stabilizer, modulo the
-    stabilizers.  Pairs are split off by symplectic Gram-Schmidt: each X operator anticommutes with
-    its Z operator and commutes with every other operator of the basis.
+    stabilizers.  Each X operator anticommutes with its Z operator and commutes with every other
+    operator of the basis.
     """
     num_qubits = stabilizers.shape[1] // 2
     duals = (symplectic_conjugate(stabilizers.astype(np.int64)) % 2).astype(np.uint8)
     centralizer = get_kernel(duals)
+
+    # reducing the centralizer modulo the stabilizers leaves a complement with no radical
     reduced, _, pivots = row_reduce_binary(stabilizers)
     coefficients = centralizer[:, pivots]
     centralizer ^= (_multiply(coefficients, reduced[: len(pivots)]) % 2).astype(np.uint8)
-    _, _, independent = row_reduce_binary(centralizer.T.copy())
-    pool = centralizer[independent].astype(np.int64)
-    xs, zs = [], []
-    while len(pool):
-        first, rest = pool[0], pool[1:]
-        partner = int(np.flatnonzero(rest @ symplectic_conjugate(first) % 2)[0])
-        second = rest[partner]
-        rest = np.delete(rest, partner, axis=0)
-        rest ^= np.outer(rest @ symplectic_conjugate(second) % 2, first)
-        rest ^= np.outer(rest @ symplectic_conjugate(first) % 2, second)
-        pool = rest
-        xs.append(first)
-        zs.append(second)
-    shape = (len(xs), 2 * num_qubits)
-    return np.array(xs, dtype=np.uint8).reshape(shape), np.array(zs, dtype=np.uint8).reshape(shape)
+    hyperbolic, radical = symplectic_gram_schmidt(galois.GF2(centralizer))
+    assert not np.any(radical)
+    pairs = np.asarray(hyperbolic, dtype=np.uint8).reshape(-1, 2 * num_qubits)
+    num_logical = len(pairs) // 2
+    return pairs[:num_logical], pairs[num_logical:]
 
 
 class _PauliGroup:

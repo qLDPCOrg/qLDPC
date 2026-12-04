@@ -12,19 +12,15 @@ import pytest
 import stim
 
 from qldpc.circuits import get_encoding_circuit
-from qldpc.codes import FiveQubitCode, SteaneCode, SurfaceCode
+from qldpc.codes import SteaneCode
 from qldpc.experimental.circuits.non_clifford import (
-    MinimumWeightTable,
-    OutputCode,
-    get_circuit_error_propagation_table,
-    get_output_code,
-)
-from qldpc.experimental.circuits.non_clifford.output_code import (
     NoncommutingAxesError,
     NondeterministicDetectorError,
     NondeterministicQubitError,
-    OneClassError,
+    OutputCode,
     OutputCodeError,
+    get_circuit_error_propagation_table,
+    get_output_code,
 )
 from qldpc.experimental.conftest import get_circuit_state
 from qldpc.experimental.objects.conftest import get_pauli_matrix
@@ -162,10 +158,15 @@ def embed(string: stim.PauliString, qubits: tuple[int, ...], num_qubits: int) ->
 
 
 def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None:
-    """The signed generators stabilize the output, and generate its whole stabilizer group."""
-    for _ in range(20):
-        num_qubits = int(rng.integers(2, 7))
-        circuit = get_random_circuit(rng, num_qubits)
+    """The signed generators stabilize the output, and generate its whole stabilizer group.
+
+    The output of the first circuit has no stabilizers other than the identity, which needs the
+    condition of step 2 for ``i ≠ j``: the case ``i = j`` alone admits other sets of axes.
+    """
+    first = stim.Circuit("H 0\nCX 0 1\nH 2 0\nS_DAG[T] 0\nCX 1 0 2 1\nS_DAG[T] 0 1 2")
+    circuits = [first] + [get_random_circuit(rng, int(rng.integers(2, 7))) for _ in range(20)]
+    for circuit in circuits:
+        num_qubits = circuit.num_qubits
         table = get_circuit_error_propagation_table(circuit)
         code = get_output_code(table)
         state = get_state(circuit)
@@ -228,13 +229,7 @@ def test_dependent_axes() -> None:
     assert code.num_logical_qubits == 0
     for generator in code.output_stabilizers:
         assert np.isclose(get_expectation(state, generator), 1)
-
-    # without logical qubits, every syndrome has a correction of weight at most 1 on two qubits
-    corrections = MinimumWeightTable(code, 1, css_weight=False)
-    for syndrome in itertools.product((0, 1), repeat=2):
-        correction = corrections.get_correction(syndrome)
-        assert correction is not None
-        assert [not correction.commutes(s) for s in code.stabilizers] == list(map(bool, syndrome))
+    assert count_stabilizers(state) == 2 ** len(code.output_stabilizers)
 
 
 def test_qubits_outside_the_data() -> None:
@@ -286,6 +281,8 @@ def test_order_of_detectors_and_other_qubits() -> None:
 
 def test_errors() -> None:
     """Unsupported circuits and invalid data qubits raise errors that name the cause."""
+    for error in (NoncommutingAxesError, NondeterministicDetectorError, NondeterministicQubitError):
+        assert issubclass(error, OutputCodeError)
     table = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0\nH 0\nS[T] 0"))
     with pytest.raises(NoncommutingAxesError, match="π/4 rotations 0 and 1"):
         get_output_code(table)
@@ -293,71 +290,5 @@ def test_errors() -> None:
     with pytest.raises(NondeterministicQubitError, match="Qubit 2"):
         get_output_code(table)
     for data_qubits in ([0, 0], [3], [-1]):
-        with pytest.raises(OutputCodeError, match="distinct qubits"):
+        with pytest.raises(ValueError, match="distinct qubits"):
             get_output_code(table, data_qubits=data_qubits)
-
-
-@pytest.mark.parametrize("css_weight", [False, True])
-def test_minimum_weight_table_against_brute_force(css_weight: bool) -> None:
-    """Corrections have the syndrome and the minimum weight of all Pauli strings with it."""
-    table = get_circuit_error_propagation_table(get_steane_h_xy_preparation("S_DAG"))
-    code = get_output_code(table)
-    corrections = MinimumWeightTable(code, 1, css_weight=css_weight)
-    assert corrections.max_weight == 1 and corrections.css_weight == css_weight
-    assert corrections.code is code
-
-    # all Pauli strings on 7 qubits, with their syndromes and weights
-    paulis = np.array(list(itertools.product((0, 1), repeat=14)), dtype=np.int64)
-    stabilizers = get_bits(code.stabilizers, 7)
-    duals = np.concatenate([stabilizers[:, 7:], stabilizers[:, :7]], axis=1)
-    syndromes = paulis @ duals.T % 2
-    xs, zs = paulis[:, :7], paulis[:, 7:]
-    weights = np.maximum(xs.sum(1), zs.sum(1)) if css_weight else (xs | zs).sum(1)
-    for syndrome in itertools.product((0, 1), repeat=6):
-        minimum = weights[np.all(syndromes == syndrome, axis=1)].min()
-        correction = corrections.get_correction(syndrome)
-        if minimum > 1:
-            assert correction is None
-            continue
-        assert correction is not None and correction.sign == 1
-        bits = get_bits((correction,), 7)[0]
-        assert np.array_equal(bits @ duals.T % 2, syndrome)
-        weight = max(bits[:7].sum(), bits[7:].sum()) if css_weight else (bits[:7] | bits[7:]).sum()
-        assert weight == minimum
-
-
-def test_minimum_weight_table_errors() -> None:
-    """The one-class precondition, the weight metric, and the arguments are checked."""
-    code = get_output_code(
-        get_circuit_error_propagation_table(get_steane_h_xy_preparation("S_DAG"))
-    )
-    with pytest.raises(OneClassError, match="2 \\* max_weight = 4"):
-        MinimumWeightTable(code, 2)
-    with pytest.raises(ValueError, match="nonnegative"):
-        MinimumWeightTable(code, -1)
-    with pytest.raises(ValueError, match="6 bits"):
-        MinimumWeightTable(code, 0).get_correction([0, 1])
-    assert MinimumWeightTable(code, 0).css_weight  # the default for a code of X and Z types
-
-    # the [[5,1,3]] code has generators with both X and Z parts
-    circuit = stim.Circuit("H 0\nS[T] 0") + get_encoding_circuit(FiveQubitCode())
-    code = get_output_code(get_circuit_error_propagation_table(circuit))
-    corrections = MinimumWeightTable(code, 1)
-    assert not corrections.css_weight
-    assert corrections.get_correction([0, 0, 0, 0]) == stim.PauliString(5)
-    with pytest.raises(OutputCodeError, match="X type or Z type"):
-        MinimumWeightTable(code, 1, css_weight=True)
-
-
-@pytest.mark.parametrize("css_weight", [False, True])
-def test_one_class_precondition(css_weight: bool) -> None:
-    """The check passes for distance 3 at weight 1, and fails for distance 1, in both metrics."""
-    circuit = stim.Circuit("H 0\nS[T] 0") + get_encoding_circuit(SurfaceCode(3))
-    code = get_output_code(get_circuit_error_propagation_table(circuit))
-    MinimumWeightTable(code, 1, css_weight=css_weight)
-
-    # a repetition code that protects against bit flips only has distance 1
-    circuit = stim.Circuit("H 0\nS[T] 0\nCX 0 1\nCX 0 2")
-    code = get_output_code(get_circuit_error_propagation_table(circuit))
-    with pytest.raises(OneClassError):
-        MinimumWeightTable(code, 1, css_weight=css_weight)
