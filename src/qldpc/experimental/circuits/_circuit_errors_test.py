@@ -110,7 +110,7 @@ def test_channels() -> None:
 )
 def test_unsupported_noise(text: str) -> None:
     """Noise whose outcomes are not independent channels is rejected."""
-    with pytest.raises(ValueError, match="not supported"):
+    with pytest.raises(ValueError, match="Instruction is not supported"):
         get_circuit_errors(stim.Circuit(text))
 
 

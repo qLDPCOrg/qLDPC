@@ -17,7 +17,7 @@ import dataclasses
 
 import stim
 
-from qldpc.circuits.noise_model.channels import _PAULI_CHANNEL_2_ORDER
+from qldpc.circuits.noise_model.channels import _PAULI_CHANNEL_1_ORDER, _PAULI_CHANNEL_2_ORDER
 
 # The X and Z bits of each Pauli letter, as the values 1 (X), 2 (Z), and 3 (both), and the letter of
 # each such value.
@@ -129,18 +129,19 @@ def _get_outcomes(name: str, arguments: list[float]) -> list[tuple[float, str]]:
     if name in ("X_ERROR", "Y_ERROR", "Z_ERROR"):
         return [(arguments[0], name[0])]
     if name == "DEPOLARIZE1":
-        return [(arguments[0] / 3, letter) for letter in "XYZ"]
+        return [(arguments[0] / 3, letter) for letter in _PAULI_CHANNEL_1_ORDER]
     if name == "DEPOLARIZE2":
         return [(arguments[0] / 15, pair) for pair in _PAULI_CHANNEL_2_ORDER]
     if name == "PAULI_CHANNEL_1":
-        return list(zip(arguments, "XYZ"))
+        return list(zip(arguments, _PAULI_CHANNEL_1_ORDER))
     return list(zip(arguments, _PAULI_CHANNEL_2_ORDER))  # PAULI_CHANNEL_2
 
 
 def _multiply_letters(qubits: list[int], letters: str) -> tuple[tuple[int, ...], str]:
     """The product, up to phase, of Pauli letters on qubits, which may repeat.
 
-    Returns the qubits on which the product acts, in increasing order, and its letter on each.
+    Returns:
+        The qubits on which the product acts, in increasing order, and its letter on each.
     """
     # the X and Z bits of the product on each qubit, as in _LETTER_BITS
     products: dict[int, int] = {}

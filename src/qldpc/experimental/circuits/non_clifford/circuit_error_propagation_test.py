@@ -12,6 +12,7 @@ import numpy.typing as npt
 import pytest
 import stim
 
+from qldpc._binary import pack_bits
 from qldpc.experimental.circuits import transforms
 from qldpc.experimental.circuits._circuit_errors import get_circuit_errors
 from qldpc.experimental.circuits.non_clifford import (
@@ -38,7 +39,7 @@ from qldpc.experimental.objects.conftest import equal_up_to_phase
 
 
 def test_worked_example() -> None:
-    """An X circuit error before two T gates, and a Z circuit error between them, by hand.
+    """Check by hand an X circuit error before two T gates and a Z circuit error between them.
 
     The second T gate has a labeled tag.  The table's arrays are also read-only, and none of them is
     a view of another array.
@@ -61,7 +62,8 @@ def test_worked_example() -> None:
     np.testing.assert_array_equal(table.error_bits, [[1, 0, 0], [1, 0, 0]])
     np.testing.assert_array_equal(table.t_gate_bits, [[0, 1, 1], [1, 0, 0]])
     assert str(table) == "error(0.125) T0\nerror(0.25)"
-    arrays = [getattr(table, field.name) for field in dataclasses.fields(table)]
+    fields = [field for field in dataclasses.fields(table) if not field.name.startswith("_")]
+    arrays = [getattr(table, field.name) for field in fields]
     arrays += [table.error_bits, table.t_gate_bits]
     for array in arrays:
         if isinstance(array, np.ndarray):
@@ -180,6 +182,17 @@ def test_discarded_qubits() -> None:
     _check_discarded_qubits(circuit, table)
 
 
+def test_idle_input_qubits() -> None:
+    """Qubits of the input that only resets or annotations address stay qubits of the table."""
+    circuit = stim.Circuit("R 0 1 2\nH 0\nDEPOLARIZE1(0.1) 0\nCX 0 1\nS[T] 1")
+    table = get_circuit_error_propagation_table(circuit)
+    assert table.column_labels == ["T0", "S0", "S1", "S2"]
+    assert table.skeleton_stabilizers[2] == stim.PauliString("__Z")
+    _check_against_propagation(table)
+    circuit = stim.Circuit("QUBIT_COORDS(0, 0) 3\nH 0\nX_ERROR(0.1) 0\nS[T] 0")
+    assert get_circuit_error_propagation_table(circuit).circuit.num_qubits == 4
+
+
 def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
     """On a |T>-state preparation, bits match stim, and faults factor through their flip sets."""
     circuit = get_noisy_steane_t_state_preparation()
@@ -192,9 +205,9 @@ def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
     _check_end_operators(table, rng)
     _check_fault_operators(table, rng)
     assert table.discarded_qubits == ()
-    representatives, classes = table.get_merged_circuit_errors()
+    assert table.column_labels[13:18] == ["T13", "T14", "D0", "L0", "S0"]
+    representatives = _check_merged_classes(table)
     assert len(representatives) < table.num_circuit_errors
-    np.testing.assert_array_equal(classes[representatives], np.arange(len(representatives)))
     np.testing.assert_array_equal(table.error_bits[:, table.num_t_gates :], _simulate_errors(table))
 
 
@@ -238,10 +251,12 @@ def test_observables_with_qubit_targets_are_rejected() -> None:
 
 
 def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
-    """Check all bits against Pauli strings propagated by stim through suffixes of the skeleton.
+    """Check the table against Pauli strings propagated by stim through suffixes of the skeleton.
 
-    The circuit errors themselves are checked against the enumeration of ``_circuit_errors``, which
-    its tests check against stim's detector error models.
+    The bits, packed and unpacked, the end-frame axes, the stabilizers, the skeleton Pauli strings,
+    and the numbers of earlier T gates are checked.  The circuit errors themselves are checked
+    against the enumeration of ``_circuit_errors``, which its tests check against stim's detector
+    error models.
     """
     circuit = table.circuit
     num_qubits = circuit.num_qubits
@@ -271,14 +286,19 @@ def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
         return [not pauli.commutes(column) for column in columns]
 
     t_gate_bits = np.array([get_bits(axis) for axis in end_frame_axes], dtype=bool)
-    np.testing.assert_array_equal(table.t_gate_bits, t_gate_bits.reshape(-1, len(columns)))
+    t_gate_bits = t_gate_bits.reshape(-1, len(columns))
+    np.testing.assert_array_equal(table.t_gate_bits, t_gate_bits)
+    np.testing.assert_array_equal(table.packed_t_gate_bits, pack_bits(t_gate_bits.astype(np.uint8)))
     xs, zs = packed.unpack(table.packed_skeleton_paulis, num_qubits)
+    error_bits = np.zeros((table.num_circuit_errors, len(columns)), dtype=np.uint8)
     for index, location in enumerate(table.error_locations.tolist()):
         pauli = table.get_error_pauli(index).after(get_suffix(location))
-        np.testing.assert_array_equal(table.error_bits[index], get_bits(pauli))
+        error_bits[index] = get_bits(pauli)
+        np.testing.assert_array_equal(table.error_bits[index], error_bits[index])
         np.testing.assert_array_equal([xs[index], zs[index]], pauli.to_numpy())
         num_t_gates_before = sum(t_location < location for t_location, _ in t_gates)
         assert table.num_t_gates_before[index] == num_t_gates_before
+    np.testing.assert_array_equal(table.packed_error_bits, pack_bits(error_bits))
 
 
 def _check_discarded_qubits(circuit: stim.Circuit, table: CircuitErrorPropagationTable) -> None:
@@ -392,9 +412,9 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
     """Check that merged circuit errors leave proportional states, alone and with another one.
 
     The oracle is the dense state of the noiseless circuit, to which the operators that the circuit
-    errors leave at the end are applied in time order.  The other circuit error comes from a
-    channel of neither merged circuit error, so that both sets are faults.  Two merged circuit
-    errors from distinct channels, together, leave the noiseless output unchanged.
+    errors leave at the end are applied in time order.  A third circuit error, from a channel of
+    neither merged circuit error, is added to each, so that both pairs are faults.  Two merged
+    circuit errors from distinct channels, together, leave the noiseless output unchanged.
     """
     num_qubits = table.circuit.num_qubits
     state = get_circuit_state(_get_suffix(table.circuit, -1, t_gates=True), num_qubits)
@@ -407,8 +427,8 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
             result = _apply_operator(result, get_operator(index))
         return result
 
+    _check_merged_classes(table)
     representatives, classes = table.get_merged_circuit_errors()
-    np.testing.assert_array_equal(classes[representatives], np.arange(len(representatives)))
     for label, first in enumerate(representatives):
         for other in np.flatnonzero(classes == label)[1:]:
             assert equal_up_to_phase(get_faulty_state([first]), get_faulty_state([other]))
@@ -420,6 +440,26 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
                 assert equal_up_to_phase(
                     get_faulty_state([first, extra]), get_faulty_state([other, extra])
                 )
+
+
+def _check_merged_classes(table: CircuitErrorPropagationTable) -> npt.NDArray[np.int64]:
+    """Check that merged classes are the sets of circuit errors with equal rows and flip sets.
+
+    Circuit errors with equal rows have equal signatures exactly if they have equal flip sets.  The
+    classes are numbered in the order of their first circuit errors, which this returns.
+    """
+    later_t_gates = np.arange(table.num_t_gates) >= table.num_t_gates_before[:, None]
+    flip_sets = table.error_bits[:, : table.num_t_gates] & later_t_gates
+    first_indices: dict[tuple[bytes, bytes], int] = {}
+    keys = [(row.tobytes(), flips.tobytes()) for row, flips in zip(table.error_bits, flip_sets)]
+    for index, key in enumerate(keys):
+        first_indices.setdefault(key, index)
+    expected_representatives = sorted(first_indices.values())
+    labels = {first: label for label, first in enumerate(expected_representatives)}
+    representatives, classes = table.get_merged_circuit_errors()
+    assert representatives.tolist() == expected_representatives
+    assert classes.tolist() == [labels[first_indices[key]] for key in keys]
+    return representatives
 
 
 def _simulate_errors(table: CircuitErrorPropagationTable) -> npt.NDArray[np.bool_]:
@@ -559,7 +599,8 @@ def _get_detectors_and_observables(
             continue
         product = stim.PauliString(circuit.num_qubits)
         for target in targets:
-            product *= stim.PauliString({measured_qubits[target.value]: "Z"})
+            record = len(measured_qubits) + target.value
+            product *= stim.PauliString({measured_qubits[record]: "Z"})
         if instruction.name == "DETECTOR":
             detectors.append(product)
         else:

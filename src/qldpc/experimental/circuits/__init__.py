@@ -2,8 +2,8 @@
 
 """Experimental Stim-circuit tools.
 
-Its subpackages ``benchmarking`` and ``transforms`` mirror subpackages of ``qldpc.circuits``, and
-its tools may move to ``qldpc.circuits`` once their API settles.
+Some subpackages here mirror those of ``qldpc.circuits``, and the tools here may move there once
+their API settles.
 """
 
 from . import benchmarking, non_clifford, transforms
