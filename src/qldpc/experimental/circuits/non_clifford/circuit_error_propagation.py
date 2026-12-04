@@ -304,9 +304,7 @@ class CircuitErrorPropagationTable:
         made of two members of one class, from distinct channels, leaves the noiseless output
         unchanged up to a phase.
 
-        Computing the classes takes memory proportional to ``N c`` for ``N`` circuit errors and
-        ``c`` columns.  Of this memory, the table caches ``2 N c`` bytes: the unpacked bits and
-        signatures.
+        The table caches the unpacked bits and signatures from which it computes the classes.
 
         Returns:
             The index of the first circuit error of each class, in increasing order, and the class
@@ -367,8 +365,8 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
       that those resets erase.  This function then starts the rewritten circuit with an ``I``
       instruction on the last qubit of the input, so that it keeps all qubits of the input.
 
-    Let ``n``, ``m``, ``N``, ``d``, and ``o`` be the numbers of qubits after rewriting, T gates,
-    circuit errors, detectors, and observables, and ``c = m + d + o + n`` the number of columns.
+    Let ``n``, ``m``, ``d``, and ``o`` be the numbers of qubits after rewriting, T gates, detectors,
+    and observables, and ``c = m + d + o + n`` the number of columns.
     With ``w`` the weight of the Pauli string of a circuit error, of the end-frame axis of a T gate,
     or of the axis of a π/2 rotation, the costs in word operations are about:
 
@@ -379,9 +377,9 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
       gate, whose bits it reads off;
     * setting up the columns: about ``n c``, a bit at a time.
 
-    A cache of recently packed circuits keeps the unitary part of the circuit, with the axes of its
-    rotations, after the call returns.  Rewriting the circuit and enumerating its circuit errors
-    run in Python.
+    A cache of recently packed circuits keeps the unitary part of the rewritten circuit, with the
+    axes of its rotations, after the call returns.  Rewriting the circuit and enumerating its
+    circuit errors run in Python.
 
     Args:
         circuit: A noisy Clifford+T circuit, with π/4 rotations encoded as described in the module
@@ -540,8 +538,8 @@ def _pack_unitary_part(
         num_operations_before[location] = len(operation_locations)
         if stim.gate_data(instruction.name).is_unitary:
             unitary_lines.append(str(instruction))
+            # the packed circuit has one operation for each target group of the instruction
             operation_locations.extend([location] * len(instruction.target_groups()))
-    # the packed circuit has one operation for each target group of each unitary instruction
     unitary_circuit = stim.Circuit("\n".join(unitary_lines))
     packed_circuit = _packed_circuits.get_packed_circuit(unitary_circuit, circuit.num_qubits)
     return packed_circuit, num_operations_before, np.array(operation_locations, dtype=np.int64)

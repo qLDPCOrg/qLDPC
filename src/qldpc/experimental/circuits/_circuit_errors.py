@@ -92,7 +92,8 @@ def get_circuit_errors(circuit: stim.Circuit) -> list[CircuitError]:
     errors = []
     channel = -1
     for location, instruction in enumerate(circuit.flattened()):
-        # reject unsupported noise and noisy measurements, and skip instructions other than noise
+        # reject unsupported noise and noisy measurements, and skip instructions with no circuit
+        # errors
         name = instruction.name
         data = stim.gate_data(name)
         arguments = instruction.gate_args_copy()

@@ -117,7 +117,7 @@ def test_circuit_errors() -> None:
         table.get_error_pauli(table.num_circuit_errors)
 
 
-def test_clifford_circuits_against_stim_simulation() -> None:
+def test_clifford_circuit_against_stim_simulation() -> None:
     """Without T gates, the bits of circuit errors are their flips in a stim simulation."""
     noise = {
         "after_clifford_depolarization": 0.01,
@@ -442,8 +442,8 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
 
     The classes are checked by ``_check_merged_classes``.  The oracle for the states is the dense
     state of the noiseless circuit, to which the operators that the circuit errors leave at the end
-    are applied in time order.  Merged circuit errors are compared alone, and each together with the
-    same one or two random circuit errors from other channels, so that each such set is a fault.
+    are applied in time order.  Merged circuit errors are compared alone, and each with one of up to
+    two random circuit errors from other channels, the same for both, so that each pair is a fault.
     Two merged circuit errors from distinct channels, together, leave the noiseless output
     unchanged.
     """
