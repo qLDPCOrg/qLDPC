@@ -18,9 +18,8 @@ strings, without any state vector:
 The logical state stays implicit: ``|Ψ> = W|s>`` is given by the skeleton stabilizers and the signed
 end-frame axes.  The cost is polynomial in the numbers of qubits and π/4 rotations, with no
 exponential in the number ``k`` of logical qubits.  ``MinimumWeightTable`` tabulates corrections of
-minimum weight for the syndromes of the code, up to a maximum weight ``t``, and checks the one-class
-precondition of certifying bounded fault propagation up to fault weight ``t``: no syndrome has two
-logical classes of weight at most ``t``.
+minimum weight for the syndromes of the code, up to a maximum weight ``t``, and checks that no
+syndrome has two logical classes of weight at most ``t``.
 
 **Construction.**  Write ``A(P)`` for the set of end-frame axes that anticommute with a Pauli string
 ``P``, and ``R_N = ∏_{l ∈ N} R_{π/2}(a_l)`` for a set ``N`` of end-frame axes.  The axes commute, so
@@ -47,8 +46,8 @@ logical classes of weight at most ``t``.
    So the sets ``N`` of the stabilizers of ``|Ψ>`` form its kernel.
 4. For such a ``P``, a product ``A_T = ∏_{l ∈ T} a_l`` for which ``P A_T`` commutes with every
    ``S_i`` gives ``P A_T = ν O``, with a phase ``ν`` and a Hermitian Pauli string ``O`` that
-   stabilizes ``|s>`` up to a sign ``e``.  Then ``W† P W |s> = P R_N |s> = λ|s>``, with
-   ``λ = ν e ∏_{l ∈ T} χ_l ∏_{l ∈ N} exp(-iπχ_l/4)``, evaluated exactly in powers of
+   stabilizes ``|s>`` up to a sign ``e``.  Then ``W† P W |s> = P R_N |s> = λ|s>`` for a phase
+   ``λ`` that follows from ``ν``, ``e``, and the signs ``χ_l``, computed exactly in powers of
    ``exp(iπ/4)``, and ``λ P`` stabilizes ``|Ψ>``.
 5. Detectors and ``Z`` of the qubits outside the data are decomposed into these generators.  The
    generators of the data code follow by clearing their ``Z`` parts outside the data with those
@@ -106,12 +105,13 @@ class OutputCode:
     """The code of the noiseless output ``|Ψ> = W|s>`` of a circuit whose end-frame axes commute.
 
     The output acts on all ``n`` qubits of the rewritten circuit of a propagation table, before its
-    terminal measurements.  It is the product of a state on the data qubits and ``Z`` eigenstates
-    on the other qubits, and the state on the data qubits lies in the code space of a stabilizer
-    code with ``k`` logical qubits.  Pauli strings on the data qubits act on ``len(data_qubits)``
-    qubits, of which qubit ``i`` is ``data_qubits[i]``.  The logical operators are representatives
-    of their classes, not necessarily of minimum weight, and need not have X type and Z type.  The
-    Pauli strings are mutable stim objects, which must not be modified.
+    terminal measurements.  It is the product of a state on the data qubits and ``Z`` eigenstates on
+    the other qubits, and the state on the data qubits lies in the code space of a stabilizer code
+    with ``k`` logical qubits: the code of the Pauli stabilizer group of that state, so ``k`` is 0
+    if that state is a stabilizer state.  Pauli strings on the data qubits act on
+    ``len(data_qubits)`` qubits, of which qubit ``i`` is ``data_qubits[i]``.  The logical operators
+    are representatives of their classes, not necessarily of minimum weight, and need not have X
+    type and Z type.  The Pauli strings are mutable stim objects, which must not be modified.
 
     Attributes:
         data_qubits: The qubits that hold the output, in the order of the Pauli strings on them.
@@ -285,9 +285,9 @@ class MinimumWeightTable:
     ``t`` with any syndrome are in a single logical class.  Equivalently, no nontrivial logical
     operator has weight at most ``2t``: a product of two Pauli strings of weight at most ``t`` has
     weight at most ``2t``, and a logical operator of weight at most ``2t`` is such a product.  The
-    precondition holds exactly if the distance of the code exceeds ``2t``.  The table enumerates
-    ``Σ_{w ≤ t} C(n, w) 3^w`` Pauli strings on ``n`` data qubits for physical weight, or
-    ``2 Σ_{w ≤ t} C(n, w)`` for CSS weight, and stops at the first violation.
+    For ``k > 0``, the precondition holds exactly if the distance of the code exceeds ``2t``.  The
+    table enumerates ``Σ_{w ≤ t} C(n, w) 3^w`` Pauli strings on ``n`` data qubits for physical
+    weight, or ``2 Σ_{w ≤ t} C(n, w)`` for CSS weight, and stops at the first violation.
 
     Args:
         code: The code of an output.
@@ -421,8 +421,7 @@ class MinimumWeightTable:
                         "The data code has a nontrivial logical operator of weight at most"
                         f" {entry[0] + weight} <= 2 * max_weight = {2 * self.max_weight} (the"
                         f" product of the Pauli strings {first} and {second} on the data qubits),"
-                        " so a syndrome can have two logical classes of low weight; certification"
-                        " with 2 * max_weight >= distance is not supported"
+                        " so a syndrome can have two logical classes of low weight"
                     )
         return letters, levels, table
 
