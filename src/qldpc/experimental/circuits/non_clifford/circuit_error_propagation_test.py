@@ -442,9 +442,9 @@ def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator
 
     The classes are checked by ``_check_merged_classes``.  The oracle for the states is the dense
     state of the noiseless circuit, to which the operators that the circuit errors leave at the end
-    are applied in time order.  Merged circuit errors are compared alone, and each with one of up to
-    two random circuit errors from other channels, the same for both, so that each pair is a fault.
-    Two merged circuit errors from distinct channels, together, leave the noiseless output
+    are applied in time order.  Merged circuit errors are compared alone, and then with each of up
+    to two random circuit errors from other channels added to both, so that each compared set is a
+    fault.  Two merged circuit errors from distinct channels, together, leave the noiseless output
     unchanged.
     """
     num_qubits = table.circuit.num_qubits
