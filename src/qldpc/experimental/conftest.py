@@ -44,8 +44,8 @@ def get_circuit_state(circuit: stim.Circuit, num_qubits: int) -> npt.NDArray[np.
 
     The circuit is read as in ``get_circuit_unitary``, but gates act on a state vector, at a cost of
     about ``2^n`` per gate.  Stim gives the matrices of Clifford gates in single precision, so their
-    entries are snapped to the nearest of the exact values in ``_EXACT_PARTS``, and the state is
-    exact up to double-precision rounding, as tests of stabilizers and expectation values of ±1
+    entries are snapped to the nearest of the exact values in ``_EXACT_PARTS``.  The state is then
+    exact up to double-precision rounding, as tests of stabilizers and of expectation values of ±1
     need.
     """
     state = np.zeros(2**num_qubits, dtype=np.complex128)
@@ -73,8 +73,8 @@ def has_t_tag(instruction: stim.CircuitInstruction) -> bool:
 def get_rotation_axes(instruction: stim.CircuitInstruction) -> list[stim.PauliString]:
     """The signed Hermitian axes of the Pauli rotations of an instruction, in order.
 
-    The instruction is ``S``, ``S_DAG``, ``SPP``, or ``SPP_DAG``, whose rotations are π/2 or, with a
-    T tag, π/4 rotations; ``S`` and ``S_DAG`` rotate about ``Z`` on each target.
+    The instruction is ``S``, ``S_DAG``, ``SPP``, or ``SPP_DAG``, whose rotations are π/2 rotations,
+    or π/4 rotations with a T tag.  ``S`` and ``S_DAG`` rotate about ``Z`` on each target.
     """
     sign = -1 if instruction.name.endswith("_DAG") else 1
     if instruction.name in ("S", "S_DAG"):

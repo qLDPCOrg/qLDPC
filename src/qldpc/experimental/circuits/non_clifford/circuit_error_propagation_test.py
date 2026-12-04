@@ -225,8 +225,9 @@ def test_merging(rng: np.random.Generator) -> None:
 
     The ``X`` errors on qubit 0 before and after the T gate leave different states, but have equal
     rows, and the second has the all-zero signature of the ``Z`` errors on qubit 1, which act
-    trivially and merge.  On qubits 2 and 3, the ``Z`` and ``Y`` errors differ only in their bits
-    with a detector, or with an observable, which are not deterministic, so they do not merge.
+    trivially and merge.  After ``H``, the ``Z`` measurements of qubits 2 and 3 have random
+    outcomes.  So the ``Z`` and ``Y`` errors on qubit 2 differ only in their bits with the detector,
+    and those on qubit 3 only in their bits with the observable, and neither pair merges.
     """
     circuit = stim.Circuit("""
         H 0 2 3
@@ -396,16 +397,12 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
     # random faults, then faults that start with two circuit errors, from distinct channels, whose
     # flip sets overlap
     faults = [get_random_errors(size, []) for size in (1, 2, 3, 3, 4)]
-    later_t_gates = np.arange(table.num_t_gates) >= table.num_t_gates_before[:, None]
-    flip_sets = table.error_bits[:, : table.num_t_gates] & later_t_gates
+    flip_sets = _get_flip_sets(table)
+    overlaps = (flip_sets.astype(np.int64) @ flip_sets.T.astype(np.int64)) > 0
+    partners = overlaps & (table.error_channels[:, None] != table.error_channels[None, :])
     for size in (2, 2, 3, 4):
-        first = int(rng.choice(np.flatnonzero(flip_sets.any(axis=1))))
-        overlaps = (flip_sets & flip_sets[first]).any(axis=1)
-        second = int(
-            rng.choice(
-                np.flatnonzero(overlaps & (table.error_channels != table.error_channels[first]))
-            )
-        )
+        first = int(rng.choice(np.flatnonzero(partners.any(axis=1))))
+        second = int(rng.choice(np.flatnonzero(partners[first])))
         used_channels = [table.error_channels[first], table.error_channels[second]]
         faults.append([first, second] + get_random_errors(size - 2, used_channels))
 
@@ -470,8 +467,7 @@ def _check_merged_classes(
     Returns:
         The classes, as ``get_merged_circuit_errors`` returns them.
     """
-    later_t_gates = np.arange(table.num_t_gates) >= table.num_t_gates_before[:, None]
-    flip_sets = table.error_bits[:, : table.num_t_gates] & later_t_gates
+    flip_sets = _get_flip_sets(table)
     first_indices: dict[tuple[bytes, bytes], int] = {}
     keys = [(row.tobytes(), flips.tobytes()) for row, flips in zip(table.error_bits, flip_sets)]
     for index, key in enumerate(keys):
@@ -575,6 +571,12 @@ def _get_skeleton_stabilizers(circuit: stim.Circuit) -> list[stim.PauliString]:
     skeleton.append("I", [circuit.num_qubits - 1])  # so that the tableau acts on all qubits
     tableau = skeleton.to_tableau()
     return [tableau.z_output(qubit) for qubit in range(circuit.num_qubits)]
+
+
+def _get_flip_sets(table: CircuitErrorPropagationTable) -> npt.NDArray[np.bool_]:
+    """The flip sets of the circuit errors: their T bits of the T gates after them."""
+    later_t_gates = np.arange(table.num_t_gates) >= table.num_t_gates_before[:, None]
+    return table.error_bits[:, : table.num_t_gates] & later_t_gates
 
 
 def _get_end_operator(table: CircuitErrorPropagationTable, index: int) -> RotatedPauliString:
