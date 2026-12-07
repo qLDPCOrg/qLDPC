@@ -173,14 +173,28 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
     The output of the first circuit has no stabilizers other than the identity.  Finding that needs
     the condition of step 2 of the module docstring of ``output_code`` for ``i ≠ j``: with only the
     case ``i = j``, the construction would wrongly return ``+YYX``.
+
+    The second circuit has only preparations in the ``X`` and ``Z`` bases, CX gates, and T gates and
+    their inverses, so its end-frame axes commute, as for every such circuit: conjugation by CX
+    gates keeps Z-type axes of Z type.
     """
     first = stim.Circuit("H 0\nCX 0 1\nH 2 0\nS_DAG[T] 0\nCX 1 0 2 1\nS_DAG[T] 0 1 2")
-    circuits = [first] + [get_random_circuit(rng, int(rng.integers(2, 7))) for _ in range(20)]
-    for circuit in circuits:
+    cx_t = stim.Circuit("""
+        RX 0 1
+        R 2 3
+        S[T] 0 1
+        CX 0 2 1 3
+        S_DAG[T] 2 3
+        CX 2 3 3 0
+        S[T] 0 3
+        CX 1 2
+    """)
+    random_circuits = [get_random_circuit(rng, int(rng.integers(2, 7))) for _ in range(20)]
+    for circuit in [first, cx_t, *random_circuits]:
         num_qubits = circuit.num_qubits
         table = get_circuit_error_propagation_table(circuit)
         code = get_output_code(table)
-        state = get_state(circuit)
+        state = get_state(table.circuit)
         assert code.skeleton_stabilizers == table.skeleton_stabilizers
         assert code.end_frame_axes == table.end_frame_t_axes
         assert code.data_qubits == tuple(range(num_qubits))
