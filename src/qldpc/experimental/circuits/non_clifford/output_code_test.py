@@ -78,9 +78,13 @@ def get_steane_h_xy_preparation(injection: str) -> stim.Circuit:
 
 
 def get_state(circuit: stim.Circuit) -> npt.NDArray[np.complex128]:
-    """The state vector of the unitary instructions of a circuit, before its measurements."""
+    """The state vector of the unitary instructions of a circuit, before its measurements.
+
+    The circuit must have no resets, which a rewritten circuit replaces with gates.
+    """
     unitary = stim.Circuit()
     for instruction in circuit.flattened():
+        assert not stim.gate_data(instruction.name).is_reset
         if stim.gate_data(instruction.name).is_unitary:
             unitary.append(instruction)
     return get_circuit_state(unitary, circuit.num_qubits)
@@ -174,21 +178,12 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
     the condition of step 2 of the module docstring of ``output_code`` for ``i ≠ j``: with only the
     case ``i = j``, the construction would wrongly return ``+YYX``.
 
-    The second circuit has only preparations in the ``X`` and ``Z`` bases, CX gates, and T gates and
-    their inverses, so its end-frame axes commute, as for every such circuit: conjugation by CX
-    gates keeps Z-type axes of Z type.
+    The second circuit prepares its qubits in the ``X`` and ``Z`` bases, then applies only CX gates
+    and T gates and their inverses, so its end-frame axes commute: conjugation by CX gates keeps
+    Z-type axes of Z type.  Its output has the stabilizer ``XX``, which steps 2 to 4 find.
     """
     first = stim.Circuit("H 0\nCX 0 1\nH 2 0\nS_DAG[T] 0\nCX 1 0 2 1\nS_DAG[T] 0 1 2")
-    cx_t = stim.Circuit("""
-        RX 0 1
-        R 2 3
-        S[T] 0 1
-        CX 0 2 1 3
-        S_DAG[T] 2 3
-        CX 2 3 3 0
-        S[T] 0 3
-        CX 1 2
-    """)
+    cx_t = stim.Circuit("RX 0\nR 1\nCX 0 1\nS[T] 0\nS_DAG[T] 1")
     random_circuits = [get_random_circuit(rng, int(rng.integers(2, 7))) for _ in range(20)]
     for circuit in [first, cx_t, *random_circuits]:
         num_qubits = circuit.num_qubits

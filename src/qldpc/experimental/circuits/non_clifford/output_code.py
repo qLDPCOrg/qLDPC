@@ -231,8 +231,8 @@ def get_output_code(
         )
 
     # the code on the data qubits, and a logical basis
-    # phases as in _packed_paulis: a signed Z has phase 1 - s, and a Pauli string with sign +1 has
-    # phase |x ∧ z|, its number of Y letters
+    # phases as in _packed_paulis: a Z with sign s has phase 1 - s, and a Pauli string with sign +1
+    # has phase |x ∧ z|, its number of Y letters
     code_bits, code_phases = _get_data_code(
         generators, generator_phases, other_words, 1 - other_signs, num_qubits, data, others
     )
