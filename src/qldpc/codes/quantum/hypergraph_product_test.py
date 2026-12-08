@@ -236,6 +236,29 @@ def test_products_require_same_ring() -> None:
             get_matrix_product(field_matrix_a, field_matrix_b)
 
 
+def test_hypergraph_product_over_a_ring() -> None:
+    """Hypergraph products of matrices over a ring have commuting X-type and Z-type checks.
+
+    A product of matrices with entries 0 and 1 equals the product of the same matrices over the
+    ring's field.
+    """
+    ring = abstract.GroupRing(abstract.CyclicGroup(3))
+    gen = ring.generators[0]
+    matrix_a = abstract.RingArray.build([[1, gen], [gen, 1 + gen]], ring)
+    matrix_b = abstract.RingArray.build([[1, gen, gen * gen]], ring)
+    matrix_x, matrix_z = codes.HGPCode.get_matrix_product(matrix_a, matrix_b)
+    assert isinstance(matrix_x, abstract.RingArray) and isinstance(matrix_z, abstract.RingArray)
+    assert all(entry == ring.zero for entry in (matrix_x @ matrix_z.T).ravel())
+
+    binary_a, binary_b = [[1, 1], [0, 1]], [[1, 0, 1]]
+    ring_matrices = codes.HGPCode.get_matrix_product(
+        abstract.RingArray.build(binary_a, ring), abstract.RingArray.build(binary_b, ring)
+    )
+    field_matrices = codes.HGPCode.get_matrix_product(ring.field(binary_a), ring.field(binary_b))
+    for ring_matrix, field_matrix in zip(ring_matrices, field_matrices):
+        assert np.array_equal(ring_matrix, abstract.RingArray.build(field_matrix.tolist(), ring))
+
+
 def test_bacon_shor_code() -> None:
     """Bacon-Shor code."""
     code = codes.BaconShorCode(2, 3)
