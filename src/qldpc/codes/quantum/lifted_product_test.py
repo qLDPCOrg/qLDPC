@@ -110,7 +110,7 @@ def test_twisted_xzzx(width: int = 3) -> None:
 
     # construct check matrix directly
     ring_code = codes.RingCode(width).matrix.T
-    mat_1 = np.kron(ring_code, np.eye(width, dtype=int))
+    mat_1 = np.kron(ring_code, type(ring_code).Identity(width))
     mat_2 = codes.RingCode(num_qudits // 2).matrix.T
     matrix = qldpc.math.block_matrix(
         [

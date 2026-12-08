@@ -267,7 +267,7 @@ def test_distance_balanced_code() -> None:
     balanced_code = codes.DistanceBalancedCode(
         codes.CSSCode(matrix_x, matrix_z), codes.ClassicalCode(matrix), Pauli.X
     )
-    iden_n, iden_m = np.eye(3, dtype=int), np.eye(2, dtype=int)
+    iden_n, iden_m = field.Identity(3), field.Identity(2)
     assert np.array_equal(
         balanced_code.matrix_x,
         np.hstack([np.kron(iden_m, matrix.T), np.kron(matrix_x, iden_n)]),
