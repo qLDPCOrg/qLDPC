@@ -378,6 +378,18 @@ def test_ancilla_indices() -> None:
         )
 
 
+def test_dropped_qubits() -> None:
+    """The last qubits disappear if only annotations and resets of qubits in |0> address them."""
+    for text in ("H 0\nR 1", "H 0\nQUBIT_COORDS(1) 1", "H 0\nR 1\nH 1\nR 2"):
+        circuit = stim.Circuit(text)
+        rewritten = deferred_measurement.to_deferred_measurement_form(circuit)
+        assert rewritten.num_qubits == circuit.num_qubits - 1
+    assert (
+        deferred_measurement.to_deferred_measurement_form(stim.Circuit("H 0 1\nR 1")).num_qubits
+        == 3
+    )
+
+
 def test_too_many_qubits() -> None:
     """Fresh ancilla qubits may not exceed stim's largest qubit index, but may reach it."""
     qubit = 2**24 - 1

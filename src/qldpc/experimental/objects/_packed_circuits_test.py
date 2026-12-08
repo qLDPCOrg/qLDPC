@@ -121,6 +121,18 @@ def test_packed_circuits_are_read_only_and_skip_annotations() -> None:
         packed_circuit.operation_types[0] = packed_circuits.T_ROTATION
 
 
+def test_cache_of_packed_circuits() -> None:
+    """Repeated calls return the same packed circuit, until 64 other circuits have been packed."""
+    circuit = stim.Circuit("H 0")
+    first = packed_circuits.get_packed_circuit(circuit, 1)
+    circuit.append("X", [0])
+    assert packed_circuits.get_packed_circuit(stim.Circuit("H 0"), 1) is first
+    assert len(first.operation_types) == 1
+    for num_qubits in range(2, 66):
+        packed_circuits.get_packed_circuit(stim.Circuit("H 0"), num_qubits)
+    assert packed_circuits.get_packed_circuit(stim.Circuit("H 0"), 1) is not first
+
+
 def test_invalid_circuits() -> None:
     with pytest.raises(ValueError, match="not unitary"):
         packed_circuits.get_packed_circuit(stim.Circuit("M 0"), 1)

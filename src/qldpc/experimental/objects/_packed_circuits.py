@@ -113,9 +113,9 @@ def get_packed_circuit(
 ) -> PackedCircuit:
     """Pack a Clifford+T circuit, or its inverse, into arrays on ``num_qubits`` qubits.
 
-    Packed circuits are cached by the text of the circuit, ``num_qubits``, and ``inverse``, so
-    repeated calls with the same arguments are cheap, and later changes to a circuit object do not
-    affect the packed circuits made from it before.
+    The 64 most recently used packed circuits are cached by the text of the circuit, ``num_qubits``,
+    and ``inverse``, so repeated calls with the same arguments return the same packed circuit, and
+    later changes to a circuit object do not affect the packed circuits made from it before.
 
     Args:
         circuit: A Clifford+T circuit, with π/4 rotations encoded as described in the docstring

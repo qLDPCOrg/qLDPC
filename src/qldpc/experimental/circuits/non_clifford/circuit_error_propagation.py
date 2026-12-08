@@ -418,11 +418,10 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     # A stim tableau of the skeleton would give the stabilizers, but the end-frame axes would need a
     # tableau of the rest of the skeleton, or a stim propagation from Python, for each T gate.
     num_qubit_words = get_num_words(num_qubits)
-    qubits = np.arange(num_qubits)
-    qubit_words = qubits // 64
-    qubit_masks = np.left_shift(np.uint64(1), (qubits % 64).astype(np.uint64))
+    identity = np.eye(num_qubits, dtype=bool)
+    no_letters = np.zeros_like(identity)
     paulis = np.zeros((num_qubits + num_t_gates, 2 * num_qubit_words), np.uint64)
-    paulis[qubits, num_qubit_words + qubit_words] = qubit_masks  # Z_q
+    paulis[:num_qubits] = packed.pack(no_letters, identity)  # Z_q
     phases = np.zeros(num_qubits + num_t_gates, dtype=np.int64)
     _propagate_forward(
         paulis,
@@ -449,14 +448,14 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         packed_stabilizers, num_qubits
     )
 
-    # For each qubit q, the sweep keeps a qubit row with a half for X_q and a half for Z_q.  The
-    # bits of each half are those with which its letter, applied at the current position (see
-    # _sweep_backward) and pushed through the rest of the skeleton, anticommutes with the table's
-    # columns and with 2n extra columns.  The extra columns are the Z_q of all qubits, then the X_q
-    # of all qubits, and they give the X and Z bits of a Pauli string.  The table's columns take
-    # num_column_words words of each half of a qubit row, and the extra columns start at the next
-    # word, so that the bits of a Pauli string are the words of its table bits followed by the words
-    # of the packed string.  At the end, X_q anticommutes with the columns that have Z or Y on q and
+    # For each qubit q, the sweep keeps the qubit rows qubit_rows[q, 0] of X_q and qubit_rows[q, 1]
+    # of Z_q.  The bits of each are those with which its letter, applied at the current position
+    # (see _sweep_backward) and pushed through the rest of the skeleton, anticommutes with the
+    # table's columns and with 2n extra columns.  The extra columns are the Z_q of all qubits, then
+    # the X_q of all qubits, and they give the X and Z bits of a Pauli string.  The table's columns
+    # take the first num_column_words words of a qubit row, and the extra columns the rest, so that
+    # the bits of a Pauli string are the words of its table bits followed by the words of the packed
+    # string.  At the end, X_q anticommutes with the columns that have Z or Y on q and
     # with the extra column Z_q, and Z_q with the columns that have X or Y on q and with the extra
     # column X_q.
     num_column_words = get_num_words(num_columns)
@@ -464,8 +463,8 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     qubit_rows = np.zeros((num_qubits, 2, num_half_words), dtype=np.uint64)
     qubit_rows[:, 0, :num_column_words] = pack_bits(np.ascontiguousarray(column_zs.T, np.uint8))
     qubit_rows[:, 1, :num_column_words] = pack_bits(np.ascontiguousarray(column_xs.T, np.uint8))
-    qubit_rows[qubits, 0, num_column_words + qubit_words] = qubit_masks
-    qubit_rows[qubits, 1, num_column_words + num_qubit_words + qubit_words] = qubit_masks
+    qubit_rows[:, 0, num_column_words:] = packed.pack(identity, no_letters)  # X_q
+    qubit_rows[:, 1, num_column_words:] = packed.pack(no_letters, identity)  # Z_q
 
     # enumerate the circuit errors, then sweep back through the skeleton, reading off the bits of
     # their Pauli strings at their locations and of the end-frame axes of the T gates at the end
@@ -475,19 +474,19 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         [stim.PauliString(dict(zip(error.qubits, error.letters))) for error in errors], num_qubits
     )
     error_locations = np.array([error.location for error in errors], dtype=np.int64)
-    item_paulis = np.concatenate([error_paulis, packed_end_frame_axes])
-    item_positions = np.concatenate(
+    pauli_strings = np.concatenate([error_paulis, packed_end_frame_axes])
+    pauli_positions = np.concatenate(
         [
             num_operations_before[error_locations],
             np.full(num_t_gates, len(packed_circuit.operation_types), dtype=np.int64),
         ]
     )
-    item_rows = np.zeros((len(item_paulis), num_half_words), dtype=np.uint64)
+    pauli_bits = np.zeros((len(pauli_strings), num_half_words), dtype=np.uint64)
     _sweep_backward(
-        qubit_rows.reshape(num_qubits, 2 * num_half_words),
-        item_paulis,
-        item_positions,
-        item_rows,
+        qubit_rows,
+        pauli_strings,
+        pauli_positions,
+        pauli_bits,
         packed_circuit.operation_types,
         packed_circuit.operation_qubits,
         packed_circuit.operation_indices,
@@ -503,12 +502,12 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         error_probabilities=_read_only(
             np.array([error.probability for error in errors], dtype=np.float64)
         ),
-        packed_error_bits=_read_only(item_rows[:num_errors, :num_column_words].copy()),
+        packed_error_bits=_read_only(pauli_bits[:num_errors, :num_column_words].copy()),
         t_locations=_read_only(operation_locations[t_operations]),
         end_frame_t_axes=_to_stim(packed_end_frame_axes, phases[num_qubits:], num_qubits),
-        packed_t_gate_bits=_read_only(item_rows[num_errors:, :num_column_words].copy()),
+        packed_t_gate_bits=_read_only(pauli_bits[num_errors:, :num_column_words].copy()),
         skeleton_stabilizers=_to_stim(packed_stabilizers, phases[:num_qubits], num_qubits),
-        packed_skeleton_paulis=_read_only(item_rows[:num_errors, num_column_words:].copy()),
+        packed_skeleton_paulis=_read_only(pauli_bits[:num_errors, num_column_words:].copy()),
         discarded_qubits=tuple(
             qubit for qubit in range(num_input_qubits, num_qubits) if qubit not in measured_qubits
         ),
@@ -557,26 +556,31 @@ def _get_measured_qubits(
         each observable, by index.
 
     Raises:
-        ValueError: If an observable has qubit targets.
+        ValueError: If an observable has qubit targets, or a detector or observable refers to a
+            measurement before the first.
     """
     record_qubits: list[int] = []
     detectors: list[list[int]] = []
     observables: dict[int, list[int]] = {}
+
+    def get_record_qubits(instruction: stim.CircuitInstruction) -> list[int]:
+        lookbacks = [target.value for target in instruction.targets_copy()]
+        if any(-lookback > len(record_qubits) for lookback in lookbacks):
+            raise ValueError(f"A record refers to a measurement before the first: {instruction}")
+        return [record_qubits[len(record_qubits) + lookback] for lookback in lookbacks]
+
     for instruction in circuit:
         name = instruction.name
         targets = instruction.targets_copy()
         if name == "M":
             record_qubits.extend(target.value for target in targets)
         elif name == "DETECTOR":
-            detectors.append(
-                [record_qubits[len(record_qubits) + target.value] for target in targets]
-            )
+            detectors.append(get_record_qubits(instruction))
         elif name == "OBSERVABLE_INCLUDE":
             if not all(target.is_measurement_record_target for target in targets):
                 raise ValueError(f"Observables with qubit targets are not supported: {instruction}")
-            observable = observables.setdefault(int(instruction.gate_args_copy()[0]), [])
-            observable.extend(
-                record_qubits[len(record_qubits) + target.value] for target in targets
+            observables.setdefault(int(instruction.gate_args_copy()[0]), []).extend(
+                get_record_qubits(instruction)
             )
     num_observables = max(observables, default=-1) + 1
     return (
@@ -655,9 +659,9 @@ def _propagate_forward(
 @always_compiled
 def _sweep_backward(
     qubit_rows: npt.NDArray[np.uint64],
-    item_paulis: npt.NDArray[np.uint64],
-    item_positions: npt.NDArray[np.int64],
-    item_rows: npt.NDArray[np.uint64],
+    pauli_strings: npt.NDArray[np.uint64],
+    pauli_positions: npt.NDArray[np.int64],
+    pauli_bits: npt.NDArray[np.uint64],
     operation_types: npt.NDArray[np.int64],
     operation_qubits: npt.NDArray[np.int64],
     operation_indices: npt.NDArray[np.int64],
@@ -667,28 +671,28 @@ def _sweep_backward(
     """Pull qubit rows back through the Clifford skeleton, and read off the bits of Pauli strings.
 
     A *position* is a point between the operations of the packed circuit, numbered by the count of
-    operations before it.  The *qubit row* ``q`` of ``qubit_rows`` holds the bits with which
-    ``X_q`` (its first half of words) and ``Z_q`` (its second half), applied at the current
-    position and pushed through the rest of the skeleton, anticommute with the columns, and the
-    sweep starts with their values at the end of the circuit.  When the sweep reaches the position
-    ``item_positions[i]`` of the packed Pauli string ``item_paulis[i]``, it sets the row
-    ``item_rows[i]`` to the bits of the string, which are the XOR of the qubit rows of its letters
-    (see ``_read_off_pauli``).  The positions must not decrease with ``i``.
+    operations before it.  The *qubit rows* ``qubit_rows[q, 0]`` and ``qubit_rows[q, 1]`` hold the
+    bits with which ``X_q`` and ``Z_q``, applied at the current position and pushed through the rest
+    of the skeleton, anticommute with the columns, and the sweep starts with their values at the end
+    of the circuit.  When the sweep reaches the position ``pauli_positions[i]`` of the packed Pauli
+    string ``pauli_strings[i]``, it sets ``pauli_bits[i]`` to the bits of the string, which are the
+    XOR of the qubit rows of its letters (see ``_read_off_pauli``).  The positions must not decrease
+    with ``i``.
 
     The sweep skips π/4 rotations.  The other arguments are the arrays of a
     ``_packed_circuits.PackedCircuit``, without its axis phases, which do not affect commutation,
     followed by the images of the shared conjugation tables of
     ``_packed_paulis.get_conjugation_tables``.
     """
-    num_half_words = qubit_rows.shape[1] // 2
+    num_half_words = qubit_rows.shape[2]
     new_rows = np.empty((4, num_half_words), dtype=np.uint64)  # X and Z rows of 2 gate qubits
     syndrome = np.empty(num_half_words, dtype=np.uint64)
-    item = len(item_positions) - 1
+    index = len(pauli_positions) - 1
     for position in range(len(operation_types), -1, -1):
         # read off the bits of the Pauli strings at this position
-        while item >= 0 and item_positions[item] == position:
-            _read_off_pauli(qubit_rows, item_paulis[item], item_rows[item])
-            item -= 1
+        while index >= 0 and pauli_positions[index] == position:
+            _read_off_pauli(qubit_rows, pauli_strings[index], pauli_bits[index])
+            index -= 1
         if position == 0:
             break
 
@@ -696,10 +700,11 @@ def _sweep_backward(
         operation_type = operation_types[position - 1]
         operation_index = operation_indices[position - 1]
         if operation_type == _packed_circuits.S_ROTATION:
-            _undo_s_rotation(qubit_rows, rotation_axes[operation_index], syndrome)
+            _pull_back_through_s_rotation(qubit_rows, rotation_axes[operation_index], syndrome)
         elif operation_type == _packed_circuits.LOCAL_GATE:
             gate_qubits = _packed_circuits.get_gate_qubits(operation_qubits, position - 1)
-            _undo_gate(qubit_rows, gate_qubits, conjugation_table_images[operation_index], new_rows)
+            images = conjugation_table_images[operation_index]
+            _pull_back_through_gate(qubit_rows, gate_qubits, images, new_rows)
 
 
 @always_compiled(inline=True)
@@ -719,12 +724,12 @@ def _read_off_pauli(
             remaining = pauli[half * num_qubit_words + word]
             while remaining:
                 qubit = 64 * word + int(trailing_zeros_word(remaining))
-                _xor_row(out, qubit_rows, qubit, half)
+                out ^= qubit_rows[qubit, half]
                 remaining &= remaining - np.uint64(1)
 
 
 @always_compiled(inline=True)
-def _undo_s_rotation(
+def _pull_back_through_s_rotation(
     qubit_rows: npt.NDArray[np.uint64],
     axis: npt.NDArray[np.uint64],
     syndrome: npt.NDArray[np.uint64],
@@ -735,7 +740,6 @@ def _undo_s_rotation(
     to phase otherwise (a symplectic transvection).  So the row of ``X_q`` or ``Z_q`` gains the bits
     of ``a`` with the columns, its *syndrome*, if ``a`` anticommutes with that letter.
     """
-    num_half_words = len(syndrome)
     num_qubit_words = len(axis) // 2
     _read_off_pauli(qubit_rows, axis, syndrome)
     for half in range(2):
@@ -744,23 +748,12 @@ def _undo_s_rotation(
             remaining = axis[(1 - half) * num_qubit_words + word]
             while remaining:
                 qubit = 64 * word + int(trailing_zeros_word(remaining))
-                for column_word in range(num_half_words):
-                    qubit_rows[qubit, half * num_half_words + column_word] ^= syndrome[column_word]
+                qubit_rows[qubit, half] ^= syndrome
                 remaining &= remaining - np.uint64(1)
 
 
 @always_compiled(inline=True)
-def _xor_row(
-    out: npt.NDArray[np.uint64], qubit_rows: npt.NDArray[np.uint64], qubit: int, half: int
-) -> None:
-    """XOR the row of ``X_q`` (``half == 0``) or ``Z_q`` (``half == 1``) into ``out``."""
-    num_half_words = len(out)
-    for column_word in range(num_half_words):
-        out[column_word] ^= qubit_rows[qubit, half * num_half_words + column_word]
-
-
-@always_compiled(inline=True)
-def _undo_gate(
+def _pull_back_through_gate(
     qubit_rows: npt.NDArray[np.uint64],
     gate_qubits: npt.NDArray[np.int64],
     images: npt.NDArray[np.int64],
@@ -772,17 +765,14 @@ def _undo_gate(
     the letters of its image under the gate, given by its conjugation table (see
     ``_packed_paulis.get_conjugation_table``).  ``new_rows`` holds the new rows until all are known.
     """
-    num_half_words = qubit_rows.shape[1] // 2
     num_gate_qubits = len(gate_qubits)
     for generator in range(2 * num_gate_qubits):
         image = images[1 << generator]
         new_rows[generator] = 0
         for bit in range(2 * num_gate_qubits):
             if (image >> bit) & 1:
-                qubit = gate_qubits[bit % num_gate_qubits]
-                _xor_row(new_rows[generator], qubit_rows, qubit, bit // num_gate_qubits)
+                qubit, half = gate_qubits[bit % num_gate_qubits], bit // num_gate_qubits
+                new_rows[generator] ^= qubit_rows[qubit, half]
     for generator in range(2 * num_gate_qubits):
-        start = (generator // num_gate_qubits) * num_half_words
-        qubit_rows[gate_qubits[generator % num_gate_qubits], start : start + num_half_words] = (
-            new_rows[generator]
-        )
+        qubit, half = gate_qubits[generator % num_gate_qubits], generator // num_gate_qubits
+        qubit_rows[qubit, half] = new_rows[generator]

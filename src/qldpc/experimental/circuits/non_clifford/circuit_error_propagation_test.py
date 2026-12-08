@@ -265,10 +265,13 @@ def test_merging(rng: np.random.Generator) -> None:
     assert not equal_up_to_phase(second, state)
 
 
-def test_observables_with_qubit_targets_are_rejected() -> None:
-    """Observables must be parities of measurement records, without qubit targets."""
+def test_invalid_records() -> None:
+    """Observables must be parities of measurement records, which must follow measurements."""
     with pytest.raises(ValueError, match="qubit targets"):
         get_circuit_error_propagation_table(stim.Circuit("H 0\nOBSERVABLE_INCLUDE(0) X0"))
+    for text in ("M 0 1\nDETECTOR rec[-3]", "M 0\nOBSERVABLE_INCLUDE(0) rec[-2]"):
+        with pytest.raises(ValueError, match="before the first"):
+            get_circuit_error_propagation_table(stim.Circuit(text))
 
 
 ####################################################################################################

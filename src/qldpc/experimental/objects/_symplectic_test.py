@@ -11,6 +11,7 @@ import numpy.typing as npt
 import pytest
 import stim
 
+from qldpc._binary import get_num_words
 from qldpc.experimental.objects import _packed_paulis as packed
 from qldpc.experimental.objects import _symplectic as symplectic
 from qldpc.experimental.objects.conftest import get_random_pauli_string
@@ -20,7 +21,7 @@ def _pack_axes(
     axes: list[stim.PauliString], num_qubits: int
 ) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
     """Packed words and phases of a list of Hermitian axes."""
-    num_words = 2 * packed.get_num_words(num_qubits)
+    num_words = 2 * get_num_words(num_qubits)
     words = np.zeros((len(axes), num_words), dtype=np.uint64)
     phases = np.zeros(len(axes), dtype=np.int64)
     for row, axis in enumerate(axes):
