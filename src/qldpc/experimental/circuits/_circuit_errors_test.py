@@ -84,7 +84,7 @@ def test_channels() -> None:
         II_ERROR(0.1) 0 1
         X_ERROR(0) 1
         E(0.1) X0 X0
-        E(0.1) Z1
+        Z_ERROR(0.1) 1
         PAULI_CHANNEL_1(0.1, 0.2, 0.3) 0
         DEPOLARIZE2(0.15) 0 1
     """)

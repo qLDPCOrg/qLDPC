@@ -110,9 +110,10 @@ def to_deferred_measurement_form(circuit: stim.Circuit) -> stim.Circuit:
     The result is that of ``split_measure_resets``, ``defer_resets``, ``defer_measurements``, and
     ``simplify_measurements``, run in order, except that fresh ancilla qubits get indices after all
     qubits of the input circuit, including qubits that earlier passes remove, such as qubits that
-    only annotations address.  So the result can have fewer qubits than the input, as when it adds
-    no qubits and the only instructions on the last qubits of the input are annotations, ``R``
-    resets, and the noise that those resets erase.
+    only annotations address.  Since the passes can remove the last qubits of the input, the result
+    can have fewer qubits than the input, as when it adds no qubits and the only instructions on
+    the last qubits of the input are annotations, ``R`` resets, and the noise that those resets
+    erase.
 
     Raises:
         ValueError: If the circuit has an unsupported instruction or a measurement of a Pauli

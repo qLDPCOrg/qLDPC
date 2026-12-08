@@ -45,9 +45,8 @@ def get_circuit_state(circuit: stim.Circuit, num_qubits: int) -> npt.NDArray[np.
     The circuit is read as in ``get_circuit_unitary``, but gates act on a state vector, at a cost of
     about ``2^num_qubits`` per gate.  Stim gives the matrices of Clifford gates in single precision,
     so the real and imaginary parts of their entries are snapped to the nearest values in
-    ``_EXACT_PARTS``.
-    The state is then exact up to double-precision rounding, as tests of stabilizers and of
-    expectation values of ±1 need.
+    ``_EXACT_PARTS``.  The state is then exact up to double-precision rounding, as tests of
+    stabilizers and of expectation values of ±1 need.
     """
     state = np.zeros(2**num_qubits, dtype=np.complex128)
     state[0] = 1
@@ -93,12 +92,12 @@ def get_rotation_axes(instruction: stim.CircuitInstruction) -> list[stim.PauliSt
 
 
 def apply_pauli(
-    state: npt.NDArray[np.complex128], string: stim.PauliString
+    state: npt.NDArray[np.complex128], pauli: stim.PauliString
 ) -> npt.NDArray[np.complex128]:
     """Apply a Pauli string, including its sign, to a state vector."""
-    state = complex(string.sign) * state
-    for qubit in string.pauli_indices():
-        matrix = get_pauli_matrix(stim.PauliString("_XYZ"[string[qubit]]), 1)
+    state = complex(pauli.sign) * state
+    for qubit in pauli.pauli_indices():
+        matrix = get_pauli_matrix(stim.PauliString("_XYZ"[pauli[qubit]]), 1)
         state = _apply_local(state, matrix, [qubit])
     return state
 

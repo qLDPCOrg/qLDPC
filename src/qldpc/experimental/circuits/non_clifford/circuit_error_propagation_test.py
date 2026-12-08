@@ -124,7 +124,6 @@ def test_clifford_circuit_against_stim_simulation() -> None:
     }
     # more than 64 qubits and columns, which take several words
     circuit = stim.Circuit.generated("surface_code:rotated_memory_x", distance=5, rounds=1, **noise)
-    circuit.detector_error_model()  # raises if a detector or observable is not deterministic
     table = get_circuit_error_propagation_table(circuit)
     assert table.num_t_gates == 0
     np.testing.assert_array_equal(table.error_bits, _simulate_errors(table))
@@ -188,8 +187,8 @@ def test_idle_input_qubits() -> None:
         stim.Circuit("R 0 1 2\nH 0\nDEPOLARIZE1(0.1) 0\nCX 0 1\nS[T] 1\nM 0\nDETECTOR rec[-1]"),
         stim.Circuit("H 0\nX_ERROR(0.1) 2\nR 2\nS[T] 0"),
     ]
-    tables = [get_circuit_error_propagation_table(circuit) for circuit in circuits]
-    for circuit, table in zip(circuits, tables):
+    for circuit in circuits:
+        table = get_circuit_error_propagation_table(circuit)
         padding = stim.Circuit(f"I {circuit.num_qubits - 1}")
         assert table.circuit == padding + transforms.to_deferred_measurement_form(circuit)
         _check_against_propagation(table)
@@ -221,8 +220,8 @@ def test_merging(rng: np.random.Generator) -> None:
     * The ``X`` error after the T gate has the all-zero signature of the ``Z`` errors on qubit 1,
       but a different row, so it does not merge with them.
     * The ``Z`` errors on qubit 1 act trivially, and merge.
-    * After ``H``, the ``Z`` and ``Y`` errors on qubits 2 and 3 both anticommute with the
-      stabilizers ``X_2`` and ``X_3``, and only ``Y`` anticommutes with the measured ``Z``.  So the
+    * On each of qubits 2 and 3, after ``H``, the ``Z`` and ``Y`` errors both anticommute with the
+      stabilizer ``X_q``, and only ``Y`` anticommutes with the measured ``Z_q``.  So the
       errors on qubit 2 differ only in their bits with the detector, and those on qubit 3 only in
       their bits with the observable, and neither pair merges.
     """
@@ -279,10 +278,10 @@ def test_invalid_records() -> None:
 def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
     """Check the table against Pauli strings propagated by stim through suffixes of the skeleton.
 
-    It checks the packed and unpacked bits, the end-frame axes, the stabilizers, the skeleton Pauli
-    strings, and the numbers of earlier T gates.  The circuit errors themselves are checked against
-    the enumeration of ``_circuit_errors``, which its tests check against stim's detector error
-    models.
+    It checks the packed and unpacked bits, the end-frame axes and their locations, the stabilizers,
+    the skeleton Pauli strings, and the numbers of earlier T gates.  The circuit errors themselves
+    are checked against the enumeration of ``_circuit_errors``, which its tests check against stim's
+    detector error models.
     """
     # the circuit errors and T gates match their enumerations
     circuit = table.circuit

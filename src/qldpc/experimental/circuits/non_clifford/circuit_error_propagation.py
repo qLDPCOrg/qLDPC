@@ -58,12 +58,12 @@ at the end of the noiseless circuit follows in three steps:
 A fault leaves the product of the operators of its circuit errors, with later circuit errors to the
 left.  When all end-frame axes commute, the operator of a fault follows in two more steps:
 
-4. Of two circuit errors of a fault, the flip set of the later one holds only T gates after the
-   later one, and so after the earlier one.  So an axis in that flip set anticommutes with the
-   skeleton Pauli string of the earlier one exactly when it is also in the flip set of the earlier
-   one.  Hence moving the skeleton Pauli string of the earlier one to the left, past the π/2
-   rotations of the later one, negates exactly the axes in both flip sets.  The two π/2 rotations
-   about each such axis then cancel.
+4. Let two circuit errors of a fault, at locations ``t_1 ≤ t_2``, have skeleton Pauli strings
+   ``P_1`` and ``P_2`` and flip sets ``L_1`` and ``L_2``.  ``L_2`` holds only T gates after ``t_2``,
+   and so after ``t_1``, so an axis in ``L_2`` anticommutes with ``P_1`` exactly when it is in
+   ``L_1``.  Hence moving ``P_1`` to the left, past the π/2 rotations about the axes in ``L_2``,
+   negates exactly the axes in ``L_1 ∩ L_2``, and the two π/2 rotations about each such axis
+   cancel.
 5. So the fault leaves ``P_F · ∏_{l ∈ L_F} R_{π/2}(-a'_l)`` up to a phase, where ``P_F`` is the
    product of the skeleton Pauli strings of its circuit errors and ``L_F`` is the symmetric
    difference of their flip sets.  The commutation bits of ``P_F`` and the flip set ``L_F`` are
@@ -122,8 +122,9 @@ class CircuitErrorPropagationTable:
     bit of a circuit error and a column ``O`` is 1 if its skeleton Pauli string
     ``P = D_{>t} E D_{>t}†`` anticommutes with ``O``, and 0 otherwise, where ``E`` is the Pauli
     string of the circuit error, ``t`` is its location, and ``D_{>t}`` is the part of the skeleton
-    after ``t`` (see the module docstring).  Since a circuit error with a nonempty flip set leaves
-    ``P`` times rotations about end-frame axes, its bits with the detectors and observables need not
+    after ``t`` (see the module docstring).  Since a circuit error whose skeleton Pauli string
+    anticommutes with the end-frame axis of a later T gate leaves ``P`` times rotations about
+    end-frame axes, its bits with the detectors and observables need not
     say whether it flips them.  The bit of T gate ``j`` and a column ``O`` is 1 if ``a'_j``
     anticommutes with ``O``, so the bits of the T gates with the T columns form the commutation
     matrix of the end-frame axes.  Bits are stored in 64-bit words, with column ``c`` in bit
@@ -135,7 +136,8 @@ class CircuitErrorPropagationTable:
     table refers to a circuit error by its index in this order, and ``get_error_pauli`` gives its
     Pauli string ``E``.
 
-    The *signature* of a circuit error is its row with the bits of the T gates before it set to 0,
+    The *signature* of a circuit error is its row with its bits in the columns of earlier T gates
+    set to 0,
     since only later T gates act on its Pauli string.  The T bits of its signature are its flip
     set.  ``get_merged_circuit_errors`` groups circuit errors with equal rows and equal signatures,
     which are interchangeable in faults.
@@ -145,7 +147,7 @@ class CircuitErrorPropagationTable:
     the syntax of a stim detector error model.  Unlike a detector error model:
 
     * it does not merge circuit errors;
-    * it has S columns, which detector error models lack;
+    * it has T and S columns, which detector error models lack;
     * its ``D`` and ``L`` labels mark the bits defined above, which need not be flips;
     * a line without labels can still change the output, since a signature drops the bits of earlier
       T gates.
@@ -289,14 +291,13 @@ class CircuitErrorPropagationTable:
         come from distinct channels.  A fault made of two members of one class, from distinct
         channels, leaves the noiseless output unchanged up to a phase.
 
-        Unlike the signatures (flags and syndrome) of primitive faults in
-        ``qldpc.circuits.certify_bounded_fault_propagation`` (see :guide:`Duplicate and zero
-        signatures can be dropped
-        <circuits/certification/fault_propagation.md#sec-dropped-signatures>`), equal signatures
-        alone do not make circuit errors interchangeable, and an all-zero signature does not make a
-        circuit error harmless.  For example, in a circuit on qubits 0 and 1 that applies ``H 0``
-        and then ``S[T] 0``, an ``X`` error on qubit 0 after the T gate has the all-zero signature
-        of a ``Z`` error on the idle qubit 1, but changes the output.
+        In ``qldpc.circuits.certify_bounded_fault_propagation``, faults with equal signatures (flags
+        and syndrome) are interchangeable, and faults with all-zero signatures can be dropped (see
+        :guide:`Duplicate and zero signatures can be dropped
+        <circuits/certification/fault_propagation.md#sec-dropped-signatures>`).  Neither holds for
+        the signatures of circuit errors here.  For example, in a circuit on qubits 0 and 1 that
+        applies ``H 0`` and then ``S[T] 0``, an ``X`` error on qubit 0 after the T gate has the
+        all-zero signature of a ``Z`` error on the idle qubit 1, but changes the output.
 
         The table caches the unpacked bits and signatures from which it computes the classes.
 
@@ -454,8 +455,8 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     # - at the end, X_q anticommutes with the columns that have Z or Y on q and with the extra
     #   column Z_q, and Z_q with the columns that have X or Y on q and with the extra column X_q.
     num_column_words = get_num_words(num_columns)
-    num_half_words = num_column_words + 2 * num_qubit_words
-    qubit_rows = np.zeros((num_qubits, 2, num_half_words), dtype=np.uint64)
+    num_row_words = num_column_words + 2 * num_qubit_words
+    qubit_rows = np.zeros((num_qubits, 2, num_row_words), dtype=np.uint64)
     qubit_rows[:, 0, :num_column_words] = pack_bits(np.ascontiguousarray(column_zs.T, np.uint8))
     qubit_rows[:, 1, :num_column_words] = pack_bits(np.ascontiguousarray(column_xs.T, np.uint8))
     qubit_rows[:, 0, num_column_words:] = packed.pack(diagonal, no_letters)  # X_q
@@ -476,7 +477,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
             np.full(num_t_gates, len(packed_circuit.operation_types), dtype=np.int64),
         ]
     )
-    pauli_bits = np.zeros((len(pauli_strings), num_half_words), dtype=np.uint64)
+    pauli_bits = np.zeros((len(pauli_strings), num_row_words), dtype=np.uint64)
     _sweep_backward(
         qubit_rows,
         pauli_strings,
@@ -680,9 +681,9 @@ def _sweep_backward(
     followed by the images of the shared conjugation tables of
     ``_packed_paulis.get_conjugation_tables``.
     """
-    num_half_words = qubit_rows.shape[2]
-    new_rows = np.empty((4, num_half_words), dtype=np.uint64)  # X and Z rows of 2 gate qubits
-    syndrome = np.empty(num_half_words, dtype=np.uint64)
+    num_row_words = qubit_rows.shape[2]
+    new_rows = np.empty((4, num_row_words), dtype=np.uint64)  # X and Z rows of 2 gate qubits
+    syndrome = np.empty(num_row_words, dtype=np.uint64)
     index = len(pauli_positions) - 1
     for position in range(len(operation_types), -1, -1):
         # read off the bits of the Pauli strings at this position
@@ -715,12 +716,12 @@ def _read_off_pauli(
     """
     num_qubit_words = len(pauli) // 2
     out[:] = 0
-    for half in range(2):
+    for letter in range(2):
         for word in range(num_qubit_words):
-            remaining = pauli[half * num_qubit_words + word]
+            remaining = pauli[letter * num_qubit_words + word]
             while remaining:
                 qubit = 64 * word + int(trailing_zeros_word(remaining))
-                out ^= qubit_rows[qubit, half]
+                out ^= qubit_rows[qubit, letter]
                 remaining &= remaining - np.uint64(1)
 
 
@@ -734,17 +735,17 @@ def _pull_back_through_s_rotation(
 
     The rotation maps a Pauli string ``v`` to ``v`` if ``v`` commutes with ``a``, and to ``a v`` up
     to phase otherwise (a symplectic transvection).  So the row of ``X_q`` or ``Z_q`` gains the bits
-    of ``a`` with the columns, its *syndrome*, if ``a`` anticommutes with that letter.
+    of ``a`` with the columns (the *syndrome* of ``a``) if ``a`` anticommutes with that letter.
     """
     num_qubit_words = len(axis) // 2
     _read_off_pauli(qubit_rows, axis, syndrome)
-    for half in range(2):
+    for letter in range(2):
         for word in range(num_qubit_words):
             # X_q anticommutes with a if a has a Z bit on q, and Z_q if a has an X bit on q
-            remaining = axis[(1 - half) * num_qubit_words + word]
+            remaining = axis[(1 - letter) * num_qubit_words + word]
             while remaining:
                 qubit = 64 * word + int(trailing_zeros_word(remaining))
-                qubit_rows[qubit, half] ^= syndrome
+                qubit_rows[qubit, letter] ^= syndrome
                 remaining &= remaining - np.uint64(1)
 
 
@@ -767,8 +768,8 @@ def _pull_back_through_gate(
         new_rows[generator] = 0
         for bit in range(2 * num_gate_qubits):
             if (image >> bit) & 1:
-                qubit, half = gate_qubits[bit % num_gate_qubits], bit // num_gate_qubits
-                new_rows[generator] ^= qubit_rows[qubit, half]
+                qubit, letter = gate_qubits[bit % num_gate_qubits], bit // num_gate_qubits
+                new_rows[generator] ^= qubit_rows[qubit, letter]
     for generator in range(2 * num_gate_qubits):
-        qubit, half = gate_qubits[generator % num_gate_qubits], generator // num_gate_qubits
-        qubit_rows[qubit, half] = new_rows[generator]
+        qubit, letter = gate_qubits[generator % num_gate_qubits], generator // num_gate_qubits
+        qubit_rows[qubit, letter] = new_rows[generator]
