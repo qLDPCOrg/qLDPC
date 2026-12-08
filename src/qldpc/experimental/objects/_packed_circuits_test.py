@@ -126,9 +126,11 @@ def test_cache_of_packed_circuits() -> None:
     circuit = stim.Circuit("H 0")
     first = packed_circuits.get_packed_circuit(circuit, 1)
     circuit.append("X", [0])
-    assert packed_circuits.get_packed_circuit(stim.Circuit("H 0"), 1) is first
     assert len(first.operation_types) == 1
-    for num_qubits in range(2, 66):
+    for num_qubits in range(2, 65):
+        packed_circuits.get_packed_circuit(stim.Circuit("H 0"), num_qubits)
+    assert packed_circuits.get_packed_circuit(stim.Circuit("H 0"), 1) is first
+    for num_qubits in range(65, 129):
         packed_circuits.get_packed_circuit(stim.Circuit("H 0"), num_qubits)
     assert packed_circuits.get_packed_circuit(stim.Circuit("H 0"), 1) is not first
 

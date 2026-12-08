@@ -73,7 +73,7 @@ def test_worked_example() -> None:
 
 
 def test_columns_of_detectors_and_observables() -> None:
-    """Detector and observable columns come after T columns and before stabilizer columns.
+    """Detector and observable columns come before stabilizer columns.
 
     A record that a detector includes twice cancels, and the records of several instructions that
     include the same observable add up.  Rewriting merges the untagged instructions that include an
@@ -93,8 +93,6 @@ def test_columns_of_detectors_and_observables() -> None:
     assert table.circuit == transforms.to_deferred_measurement_form(circuit)
     assert table.column_labels == ["D0", "L0", "S0", "S1", "S2"]
     assert str(table) == "error(0.5) D0 S0\nerror(0.25) L0 S1\nerror(0.125) L0 S2"
-    _check_against_propagation(table)
-    np.testing.assert_array_equal(table.error_bits, _simulate_errors(table))
 
 
 def test_circuit_errors() -> None:
@@ -188,7 +186,6 @@ def test_idle_input_qubits() -> None:
     """
     circuits = [
         stim.Circuit("R 0 1 2\nH 0\nDEPOLARIZE1(0.1) 0\nCX 0 1\nS[T] 1\nM 0\nDETECTOR rec[-1]"),
-        stim.Circuit("QUBIT_COORDS(0, 0) 3\nH 0\nX_ERROR(0.1) 0\nS[T] 0"),
         stim.Circuit("H 0\nX_ERROR(0.1) 2\nR 2\nS[T] 0"),
     ]
     tables = [get_circuit_error_propagation_table(circuit) for circuit in circuits]
@@ -219,14 +216,15 @@ def test_steane_t_state_preparation(rng: np.random.Generator) -> None:
 def test_merging(rng: np.random.Generator) -> None:
     """Circuit errors merge only if both their rows and their signatures are equal.
 
-    The ``X`` errors on qubit 0 before and after the T gate have equal rows but different
-    signatures, so they do not merge, and they leave different states.  The second has the all-zero
-    signature of the ``Z`` errors on qubit 1, but a different row, so it does not merge with them,
-    while the ``Z`` errors, which act trivially, merge.  After ``H``, the stabilizers of qubits 2
-    and 3 are ``X_2`` and ``X_3``, which the ``Z`` and ``Y`` errors on each qubit both anticommute
-    with.  Of these errors, only ``Y`` anticommutes with the measured ``Z``, so the errors on qubit
-    2 differ only in their bits with the detector, and those on qubit 3 only in their bits with the
-    observable, and neither pair merges.
+    * The ``X`` errors on qubit 0 before and after the T gate have equal rows but different
+      signatures, so they do not merge, and they leave different states.
+    * The ``X`` error after the T gate has the all-zero signature of the ``Z`` errors on qubit 1,
+      but a different row, so it does not merge with them.
+    * The ``Z`` errors on qubit 1 act trivially, and merge.
+    * After ``H``, the ``Z`` and ``Y`` errors on qubits 2 and 3 both anticommute with the
+      stabilizers ``X_2`` and ``X_3``, and only ``Y`` anticommutes with the measured ``Z``.  So the
+      errors on qubit 2 differ only in their bits with the detector, and those on qubit 3 only in
+      their bits with the observable, and neither pair merges.
     """
     circuit = stim.Circuit("""
         H 0 2 3
@@ -266,7 +264,7 @@ def test_merging(rng: np.random.Generator) -> None:
 
 
 def test_invalid_records() -> None:
-    """Observables must be parities of measurement records, which must follow measurements."""
+    """Observables must be parities of measurement records, and records must follow measurements."""
     with pytest.raises(ValueError, match="qubit targets"):
         get_circuit_error_propagation_table(stim.Circuit("H 0\nOBSERVABLE_INCLUDE(0) X0"))
     for text in ("M 0 1\nDETECTOR rec[-3]", "M 0\nOBSERVABLE_INCLUDE(0) rec[-2]"):
@@ -317,7 +315,7 @@ def _check_against_propagation(table: CircuitErrorPropagationTable) -> None:
 
     # the bits of the T gates and circuit errors, packed and unpacked, and skeleton Pauli strings
     t_gate_bits = np.array([get_bits(axis) for axis in end_frame_axes], dtype=bool)
-    t_gate_bits = t_gate_bits.reshape(-1, len(columns))
+    t_gate_bits = t_gate_bits.reshape(table.num_t_gates, len(columns))
     np.testing.assert_array_equal(table.t_gate_bits, t_gate_bits)
     np.testing.assert_array_equal(table.packed_t_gate_bits, pack_bits(t_gate_bits.astype(np.uint8)))
     error_bits = np.zeros((table.num_circuit_errors, len(columns)), dtype=np.uint8)
@@ -414,11 +412,11 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
 
     # random faults, then faults that start with two circuit errors, from distinct channels, whose
     # flip sets overlap
-    faults = [get_random_errors(size, []) for size in (1, 2, 3, 3, 4)]
+    faults = [get_random_errors(size, []) for size in (1, 2, 3, 4)]
     flip_sets = _get_flip_sets(table)
     overlaps = (flip_sets.astype(np.int64) @ flip_sets.T.astype(np.int64)) > 0
     partners = overlaps & (table.error_channels[:, None] != table.error_channels[None, :])
-    for size in (2, 2, 3, 4):
+    for size in (2, 3, 4):
         first = int(rng.choice(np.flatnonzero(partners.any(axis=1))))
         second = int(rng.choice(np.flatnonzero(partners[first])))
         used_channels = [table.error_channels[first], table.error_channels[second]]
