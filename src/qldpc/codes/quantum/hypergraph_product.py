@@ -272,8 +272,8 @@ class HGPCode(CSSCode):
     ) -> tuple[FieldOrRingArray, FieldOrRingArray]:
         """Hypergraph product of two parity check matrices.
 
-        Matrices of different array types, such as a field array and an integer array, or over
-        different rings or fields, raise a ValueError.
+        Raises a ValueError if the matrices have different array types, such as a field array and an
+        integer array, or are over different rings or fields.
         """
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
@@ -578,8 +578,8 @@ class SHPCode(CSSCode):
     ) -> tuple[FieldOrRingArray, FieldOrRingArray]:
         """Subsystem hypergraph product of two parity check matrices.
 
-        Matrices of different array types, such as a field array and an integer array, or over
-        different rings or fields, raise a ValueError.
+        Raises a ValueError if the matrices have different array types, such as a field array and an
+        integer array, or are over different rings or fields.
         """
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
@@ -701,7 +701,7 @@ def _get_identity(size: int, matrix: FieldOrRingArray) -> galois.FieldArray | np
 
     For a field array, the identity is an array of the same field, since galois takes Kronecker
     products only of arrays of one field.  It has the matrix's dtype, so that the product keeps that
-    dtype.  Otherwise, as for a RingArray, which galois does not handle, it is an integer array.
+    dtype.  Otherwise, it is an integer array, which abstract.kron takes with a RingArray.
     """
     if isinstance(matrix, galois.FieldArray):
         return type(matrix).Identity(size, dtype=matrix.dtype)
