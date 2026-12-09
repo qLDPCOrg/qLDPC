@@ -140,7 +140,8 @@ class CircuitErrorPropagationTable:
     set to 0,
     since only later T gates act on its Pauli string.  The T bits of its signature are its flip
     set.  ``get_merged_circuit_errors`` groups circuit errors with equal rows and equal signatures,
-    which are interchangeable in faults.
+    which are interchangeable in faults, and ``output_signature_bits`` gives the bits that
+    determine the state that a set of circuit errors leaves.
 
     Printing a table shows the signature of each circuit error, one line per circuit error:
     ``error(p)`` followed by the labels of the columns whose bits are 1.  The printout borrows only
@@ -260,43 +261,42 @@ class CircuitErrorPropagationTable:
 
     @functools.cached_property
     def output_signature_bits(self) -> npt.NDArray[np.bool_]:
-        """The output signatures of the circuit errors, unpacked and read-only.
+        """The output signatures of the circuit errors, which determine the states that they leave.
 
-        The *output signature* of a circuit error is its bits with the T columns of the T gates
-        before it, followed by its bits with the S columns.  The array has the shape
-        ``(num_circuit_errors, num_t_gates + n)``, where ``n`` is the number of qubits of
-        ``circuit``, with 0 in the T columns of later T gates, and is computed once.
+        The *output signature* of a circuit error is its bits with the T columns, with 0 for the T
+        gates after it, followed by its bits with the S columns.  Unlike its signature, it keeps the
+        bits of earlier T gates rather than later ones, and has no D or L bits.  The array has the
+        shape ``(num_circuit_errors, num_t_gates + n)`` for the ``n`` qubits of ``circuit``, is
+        read-only, and is computed once.
 
-        When all end-frame axes commute, two faults whose output signatures have equal sums modulo 2
-        leave the noiseless output ``|Ψ> = W D|0>`` in the same state up to a global phase.  In
-        particular, removing a circuit error whose output signature is 0 from a fault leaves the
-        fault's state unchanged up to phase.  Unlike merging, this compares the states that faults
-        leave, not their operators, so it needs commuting end-frame axes.  It follows in four steps,
-        with the notation of the module docstring and ``R_L = ∏_{l ∈ L} R_{π/2}(-a'_l)`` for a set
-        ``L`` of T gates:
+        Two sets of circuit errors whose output signatures have equal sums modulo 2 leave the same
+        state up to a global phase: the state of the qubits of ``circuit`` before its terminal
+        measurements when those circuit errors, and no others, occur.  In particular, removing a
+        circuit error whose output signature is 0 from a fault leaves that state unchanged.  The
+        circuit errors of a class of ``get_merged_circuit_errors`` have equal output signatures,
+        and sets of circuit errors with different sums can also leave the same state.  With the
+        notation of the module docstring, the claim follows in two steps, for any end-frame axes:
 
-        1. A fault leaves ``V_F ∝ P_F R_{L_F}`` (module docstring, step 5).  For a Pauli string
-           ``P``, let ``A(P)`` hold the T gates whose end-frame axes anticommute with ``P``, and let
-           ``V(P, L) = P R_L``.
-        2. The T bits of a circuit error's row are ``A(P)`` for its skeleton Pauli string ``P``,
-           and those of later T gates are its flip set, so the T part of its output signature is
-           ``A(P) ⊕ L`` for its flip set ``L``.  Both sums are additive, so the output signatures
-           of the circuit errors of a fault sum to the S bits of ``P_F`` and to ``A(P_F) ⊕ L_F``.
-        3. Let ``g`` stabilize ``D|0>`` up to phase.  Moving ``g`` to the left past ``R_L`` negates
-           the axes in ``L ∩ A(g)``, and ``R_{π/2}(a) ∝ R_{π/2}(-a) a`` and
-           ``R_{π/2}(-a)² ∝ a``, so ``V(P, L) V(g, A(g)) ∝ V(P g, L ⊕ A(g))``.  Since
-           ``W† g W = g ∏_{l ∈ A(g)} R_{π/2}(a'_l)``, ``V(g, A(g)) W = W g``, so
-           ``V(g, A(g))|Ψ> ∝ |Ψ>``.
-        4. If two faults ``F`` and ``F'`` have equal sums, then ``P_F'`` and ``P_F`` have equal S
-           bits, so ``P_F' ∝ P_F g`` for a stabilizer ``g`` of ``D|0>``, and
-           ``L_F' = L_F ⊕ A(g)``.  By step 3, ``V_F'|Ψ> ∝ V_F V(g, A(g))|Ψ> ∝ V_F|Ψ>``.
+        1. Let the circuit errors be at locations ``t_1 ≤ ... ≤ t_k``, with skeleton Pauli strings
+           ``P_1, ..., P_k``.  As in step 1 of the module docstring, ``D_{>t} U_{≤t} = W_{≤t} D``
+           for the noiseless unitary ``U_{≤t}`` of the circuit up to ``t``, where ``W_{≤t}``
+           applies, in order, the π/4 rotations about the end-frame axes of the T gates before
+           ``t``.  So the state is ``W_{>t_k} P_k W_{(t_{k-1}, t_k]} ··· P_1 W_{≤t_1} D|0>``.
+        2. Moving each ``P_i`` to the right, past the rotations of the T gates before ``t_i``,
+           negates exactly the axes in the T part of its output signature.  So the state is
+           ``W' P_k ··· P_1 D|0>`` up to phase, where ``W'`` is ``W`` with the axes in the sum of
+           those T parts negated.  Since the ``S_q`` generate the stabilizers of ``D|0>``,
+           ``P_k ··· P_1 D|0>`` is determined up to phase by the sum of the S parts.
         """
         num_t_gates = self.num_t_gates
         earlier = np.arange(num_t_gates) < self.num_t_gates_before[:, None]
-        num_qubits = len(self.skeleton_stabilizers)
+        num_s_columns = len(self.skeleton_stabilizers)
         bits = self.error_bits
         return _read_only(
-            np.concatenate([bits[:, :num_t_gates] & earlier, bits[:, -num_qubits:]], axis=1)
+            np.concatenate(
+                [bits[:, :num_t_gates] & earlier, bits[:, self.num_columns - num_s_columns :]],
+                axis=1,
+            )
         )
 
     def get_error_pauli(self, index: int) -> stim.PauliString:
@@ -336,7 +336,8 @@ class CircuitErrorPropagationTable:
         and syndrome) are interchangeable, and faults with all-zero signatures can be dropped (see
         :guide:`Duplicate and zero signatures can be dropped
         <circuits/certification/fault_propagation.md#sec-dropped-signatures>`).  Neither holds for
-        the signatures of circuit errors here.  For example, in a circuit on qubits 0 and 1 that
+        the signatures of circuit errors here (see ``output_signature_bits`` for those that leave
+        the state of every fault unchanged).  For example, in a circuit on qubits 0 and 1 that
         applies ``H 0`` and then ``S[T] 0``, an ``X`` error on qubit 0 after the T gate has the
         all-zero signature of a ``Z`` error on the idle qubit 1, but changes the output.
 
