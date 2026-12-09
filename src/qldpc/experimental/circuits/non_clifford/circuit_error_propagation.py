@@ -438,6 +438,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     column_xs[:num_t_gates], column_zs[:num_t_gates] = packed.unpack(
         packed_end_frame_axes, num_qubits
     )
+    # a record included twice cancels
     column_zs[num_t_gates : num_columns - num_qubits] = _get_z_supports(
         detector_and_observable_qubits, num_qubits
     )
@@ -588,11 +589,7 @@ def _get_measured_qubits(
 
 
 def _get_z_supports(qubit_lists: Sequence[Sequence[int]], num_qubits: int) -> npt.NDArray[np.bool_]:
-    """The supports of the products of ``Z`` on lists of qubits, in which a repeated qubit cancels.
-
-    A detector or observable is such a product over the qubits of its measurement records, so a
-    record included twice cancels.
-    """
+    """The supports of the products of ``Z`` on lists of qubits; a repeated qubit cancels."""
     zs = np.zeros((len(qubit_lists), num_qubits), dtype=bool)
     for row, qubits in enumerate(qubit_lists):
         for qubit in qubits:
