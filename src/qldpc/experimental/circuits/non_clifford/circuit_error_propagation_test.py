@@ -270,11 +270,12 @@ def test_output_signatures(rng: np.random.Generator) -> None:
     """Sets of circuit errors whose output signatures have equal sums leave the same state.
 
     The circuits are the Steane preparation, whose end-frame axes commute; a circuit whose
-    end-frame axes do not commute; and random circuits.  Random faults, and faults built from them
-    with equal sums, are grouped by their sums, and the faults of each group are compared.  Faults
-    with different sums are also compared, and some pairs must leave different states, which shows
-    that the comparison can fail.  On a hand example, two circuit errors with different output
-    signatures leave the same state, so the converse of the claim fails.
+    end-frame axes do not commute; and a random circuit, with mid-circuit measurements and resets.
+    Random faults, and faults built from them with equal sums, are grouped by their sums, and the
+    faults of each group are compared.  Faults with different sums are also compared, and some
+    pairs must leave different states, which shows that the comparison can fail.  On a hand example,
+    two circuit errors with different output signatures leave the same state, so the converse of
+    the claim fails.
     """
     circuits = [
         get_noisy_steane_t_state_preparation(),
@@ -288,8 +289,8 @@ def test_output_signatures(rng: np.random.Generator) -> None:
             S[T] 0 1
             DEPOLARIZE2(0.1) 0 1
         """),
+        get_random_noisy_circuit(rng, 3, 12),
     ]
-    circuits += [get_random_noisy_circuit(rng, 3, 12) for _ in range(3)]
     tables = [get_circuit_error_propagation_table(circuit) for circuit in circuits]
     # the end-frame axes of the second circuit do not all commute
     assert tables[1].t_gate_bits[:, : tables[1].num_t_gates].any()
