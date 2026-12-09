@@ -352,7 +352,7 @@ class Group:
             if len(fields) > 1:
                 raise ValueError("Cannot take a Kronecker product of lifts over different fields")
             if fields:
-                # reduce through Python integers, which narrow integer dtypes cannot overflow
+                # reduce as Python integers, since the characteristic may not fit a narrow dtype
                 (field,) = fields
                 dtype = next(matrix.dtype for matrix in matrices if isinstance(matrix, field))
                 matrices = [

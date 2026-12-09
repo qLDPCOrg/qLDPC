@@ -524,11 +524,11 @@ def test_group_tensor_product() -> None:
     # narrow integer lifts reduce without overflow, and take the dtype of the field lifts
     narrow = abstract.Group.from_generating_mats(np.array([[0, -1], [1, 0]], dtype=np.int8))
     large_field = galois.GF(257)
-    scalar = abstract.Group.from_generating_mats(large_field([[3]], dtype=np.int64))
+    scalar = abstract.Group.from_generating_mats(large_field([[3]], dtype=np.uint32))
     narrow_member, scalar_member = narrow.generators[0], scalar.generators[0]
     product_lift = abstract.Group.tensor_product(narrow, scalar).lift(narrow_member @ scalar_member)
     expected = np.kron(narrow.lift(narrow_member).astype(int), [[3]]) % 257
-    assert product_lift.dtype == np.int64 and np.array_equal(product_lift, expected)
+    assert product_lift.dtype == np.uint32 and np.array_equal(product_lift, expected)
 
     # lifts over different fields have no Kronecker product
     other_field = abstract.Group.from_generating_mats(galois.GF(3)([[2]]))

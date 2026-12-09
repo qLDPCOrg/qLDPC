@@ -147,12 +147,7 @@ def test_chain_complex(pytestconfig: pytest.Config, field: int = 3) -> None:
     assert not np.any(ring_chain.op(ring_chain.num_links + 1))
 
     # over the trivial group algebra, a tensor product lifts to the tensor product over the field
-    fixed_matrix = np.array([[1, 2, 0], [0, 1, 1]])
-    ring_chain = objects.ChainComplex.tensor_product(
-        abstract.RingArray.build(fixed_matrix, ring), abstract.RingArray.build(fixed_matrix, ring)
-    )
-    field_chain = objects.ChainComplex.tensor_product(fixed_matrix, fixed_matrix, field)
-    for ring_op, field_op in zip(ring_chain.ops, field_chain.ops, strict=True):
+    for ring_op, field_op in zip(ring_chain.ops, two_chain.ops, strict=True):
         assert isinstance(ring_op, abstract.RingArray)
         assert np.array_equal(ring_op.lift(), field_op)
 
@@ -187,7 +182,7 @@ def test_chain_complex(pytestconfig: pytest.Config, field: int = 3) -> None:
 
 
 def test_tensor_product_dtypes() -> None:
-    """Operators of a tensor product over a field take the larger dtype of the factors."""
+    """Operators of a tensor product over a field take NumPy's promotion of the factors' dtypes."""
     field = galois.GF(3)
     matrix_a, matrix_b = field([[1, 2]], dtype=np.uint8), field([[1, 1]], dtype=np.uint16)
     for chain in [

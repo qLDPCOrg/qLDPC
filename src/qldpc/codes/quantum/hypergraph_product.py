@@ -272,16 +272,16 @@ class HGPCode(CSSCode):
     ) -> tuple[FieldOrRingArray, FieldOrRingArray]:
         """Hypergraph product of two parity check matrices.
 
-        Matrices over different rings or fields raise a ValueError.
+        Matrices of different types, or over different rings or fields, raise a ValueError.
         """
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
 
         # construct the nontrivial blocks of the final parity check matrices
-        mat_H1_In2 = _kron(matrix_a, _get_identity(matrix_a, matrix_b.shape[1]))
-        mat_In1_H2 = _kron(_get_identity(matrix_b, matrix_a.shape[1]), matrix_b)
-        mat_H1_T_Im2 = _kron(matrix_a.T, _get_identity(matrix_a, matrix_b.shape[0]))
-        mat_Im1_H2_T = _kron(_get_identity(matrix_b, matrix_a.shape[0]), matrix_b.T)
+        mat_H1_In2 = _kron(matrix_a, _get_identity(matrix_b.shape[1], matrix_a))
+        mat_In1_H2 = _kron(_get_identity(matrix_a.shape[1], matrix_b), matrix_b)
+        mat_H1_T_Im2 = _kron(matrix_a.T, _get_identity(matrix_b.shape[0], matrix_a))
+        mat_Im1_H2_T = _kron(_get_identity(matrix_a.shape[0], matrix_b), matrix_b.T)
 
         # construct the X-sector and Z-sector parity check matrices
         matrix_x = np.hstack([mat_H1_In2, mat_Im1_H2_T])
@@ -577,12 +577,12 @@ class SHPCode(CSSCode):
     ) -> tuple[FieldOrRingArray, FieldOrRingArray]:
         """Subsystem hypergraph product of two parity check matrices.
 
-        Matrices over different rings or fields raise a ValueError.
+        Matrices of different types, or over different rings or fields, raise a ValueError.
         """
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
-        matrix_x = _kron(matrix_a, _get_identity(matrix_a, matrix_b.shape[1]))
-        matrix_z = _kron(_get_identity(matrix_b, matrix_a.shape[1]), matrix_b)
+        matrix_x = _kron(matrix_a, _get_identity(matrix_b.shape[1], matrix_a))
+        matrix_z = _kron(_get_identity(matrix_a.shape[1], matrix_b), matrix_b)
         return matrix_x.view(type(matrix_a)), matrix_z.view(type(matrix_a))
 
     @staticmethod
@@ -694,12 +694,12 @@ def _check_same_ring(matrix_a: FieldOrRingArray, matrix_b: FieldOrRingArray) -> 
         )
 
 
-def _get_identity(matrix: FieldOrRingArray, size: int) -> galois.FieldArray | npt.NDArray[np.int_]:
+def _get_identity(size: int, matrix: FieldOrRingArray) -> galois.FieldArray | npt.NDArray[np.int_]:
     """An identity matrix of a given size, to take a Kronecker product with a given matrix.
 
     For a field array, the identity is an array of the same field, since galois takes Kronecker
-    products only of arrays of one field, with the same dtype, which the product then takes.
-    Otherwise, it is an integer array.
+    products only of arrays of one field.  It also has the matrix's dtype, which the product then
+    keeps.  Otherwise, it is an integer array.
     """
     if isinstance(matrix, galois.FieldArray):
         return type(matrix).Identity(size, dtype=matrix.dtype)
