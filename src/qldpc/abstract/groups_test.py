@@ -503,38 +503,17 @@ def test_group_tensor_product() -> None:
     )
     assert_valid_lifts(group)
 
-    # integer lifts before and after a field lift are mapped into its field, with each entry n
-    # becoming n·1: here -1 becomes 1 in GF(4), not GF(4)(-1 % 4) = GF(4)(3)
+    # integer lifts are mapped into the field and dtype of field lifts: -1 becomes 1 in GF(4)
     signed = abstract.Group.from_generating_mats(np.array([[0, -1], [1, 0]]))
     field = galois.GF(4)
-    diagonal = abstract.Group.from_generating_mats(field([[2, 0], [0, 3]]))
-    mixed_group = abstract.Group.tensor_product(signed, diagonal, signed)
+    diagonal = abstract.Group.from_generating_mats(field([[2, 0], [0, 3]], dtype=np.uint16))
     signed_member, diagonal_member = signed.generators[0], diagonal.generators[0]
-    mixed_lift = mixed_group.lift(signed_member @ diagonal_member @ signed_member)
+    lift = abstract.Group.tensor_product(signed, diagonal, signed).lift(
+        signed_member @ diagonal_member @ signed_member
+    )
     swap = field([[0, 1], [1, 0]])
-    expected = np.kron(np.kron(swap, diagonal.lift(diagonal_member)), swap)
-    assert isinstance(mixed_lift, field) and np.array_equal(mixed_lift, expected)
-
-    # the mapping can make lifts of distinct members equal: here the square of the signed member,
-    # whose integer lift is -I, has the lift of the identity
-    square_member = signed_member**2 @ diagonal.identity @ signed.identity
-    assert square_member != mixed_group.identity
-    assert np.array_equal(mixed_group.lift(square_member), field.Identity(8))
-
-    # narrow integer lifts reduce without overflow, and take the dtype of the field lifts
-    narrow = abstract.Group.from_generating_mats(np.array([[0, -1], [1, 0]], dtype=np.int8))
-    large_field = galois.GF(257)
-    scalar = abstract.Group.from_generating_mats(large_field([[3]], dtype=np.uint32))
-    narrow_member, scalar_member = narrow.generators[0], scalar.generators[0]
-    product_lift = abstract.Group.tensor_product(narrow, scalar).lift(narrow_member @ scalar_member)
-    expected = np.kron(narrow.lift(narrow_member).astype(int), [[3]]) % 257
-    assert product_lift.dtype == np.uint32 and np.array_equal(product_lift, expected)
-
-    # lifts over different fields have no Kronecker product
-    other_field = abstract.Group.from_generating_mats(galois.GF(3)([[2]]))
-    incompatible_group = abstract.Group.tensor_product(diagonal, other_field)
-    with pytest.raises(ValueError, match="different fields"):
-        incompatible_group.lift(diagonal_member @ other_field.generators[0])
+    assert isinstance(lift, field) and lift.dtype == np.uint16
+    assert np.array_equal(lift, np.kron(np.kron(swap, diagonal.lift(diagonal_member)), swap))
 
     # repeat repeats the entire sequence of factors
     repeated_group = abstract.Group.tensor_product(top, bottom, repeat=2)

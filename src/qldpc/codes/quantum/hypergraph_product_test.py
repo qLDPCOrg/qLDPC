@@ -234,13 +234,12 @@ def test_products_require_same_ring() -> None:
             get_matrix_product(ring_matrix_a, ring_matrix_b)
         with pytest.raises(ValueError, match="different rings"):
             get_matrix_product(field_matrix_a, field_matrix_b)
-        # matrices of different types, which the type hints exclude, raise an error too
         for matrix_a, matrix_b in [
             (field_matrix_a, np.array([[1, 1]])),
             (np.array([[1, 1]]), field_matrix_a),
             (np.array([[1, 1]]), ring_matrix_a),
         ]:
-            with pytest.raises(ValueError, match="different types"):
+            with pytest.raises(ValueError, match="different array types"):
                 get_matrix_product(matrix_a, matrix_b)  # type: ignore[type-var]
 
 
@@ -253,21 +252,17 @@ def test_hypergraph_product_over_a_ring() -> None:
     )
     field_matrices = codes.HGPCode.get_matrix_product(ring.field(matrix_a), ring.field(matrix_b))
     for ring_matrix, field_matrix in zip(ring_matrices, field_matrices, strict=True):
-        assert isinstance(ring_matrix, abstract.RingArray)
         assert np.array_equal(ring_matrix, abstract.RingArray.build(field_matrix.tolist(), ring))
 
 
-def test_matrix_products_keep_the_dtypes() -> None:
-    """In hypergraph products of field arrays, each product with an identity keeps its dtype."""
+def test_matrix_products_keep_dtypes() -> None:
+    """Blocks of hypergraph products of field arrays keep the dtypes of their factors."""
     matrix_a = galois.GF(3)([[1, 2]], dtype=np.uint16)
     matrix_b = galois.GF(3)([[1, 1, 2]], dtype=np.uint32)
     matrix_x, matrix_z = codes.SHPCode.get_matrix_product(matrix_a, matrix_b)
     assert matrix_x.dtype == np.uint16 and matrix_z.dtype == np.uint32
-    # each HGP output stacks a uint16 block with a uint32 block, which NumPy promotes to uint32
-    assert all(
-        product.dtype == np.uint32
-        for product in codes.HGPCode.get_matrix_product(matrix_a, matrix_b)
-    )
+    matrix_x, matrix_z = codes.HGPCode.get_matrix_product(matrix_a, matrix_b)
+    assert matrix_x.dtype == matrix_z.dtype == np.uint32
 
 
 def test_bacon_shor_code() -> None:

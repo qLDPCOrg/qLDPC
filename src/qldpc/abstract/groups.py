@@ -151,7 +151,7 @@ class GroupMember(comb.Permutation):
         )
 
 
-Lift = Callable[[GroupMember], npt.NDArray[np.int_] | galois.FieldArray]
+Lift = Callable[[GroupMember], npt.NDArray[np.int_]]
 IntegerLift = Callable[[int], npt.NDArray[np.int_]]
 GenerateFunc = Callable[[], Iterator[comb.Permutation]]
 
@@ -323,20 +323,16 @@ class Group:
     def tensor_product(*groups: Group, repeat: int = 1) -> Group:
         """Direct product of Groups with lifts combined by Kronecker products.
 
-        The underlying group is the same as ``Group.product``, while the selected lift of a product
-        element is the Kronecker product of its factor lifts.  If some factor lifts are arrays of a
-        field, the integer lifts are mapped into that field, with each entry ``n`` becoming ``n·1``.
-        This mapping can make lifts of distinct members equal, as ``-1`` becomes ``1`` in
-        characteristic 2.  The ``repeat`` argument repeats the entire sequence of factors.
-
-        Lifting a member raises a ValueError if the lifts of two factors are arrays of different
-        fields.
+        The underlying group is the same as ``Group.product``.  The lift of a product element is the
+        Kronecker product of its factor lifts, with integer lifts mapped into the field of the field
+        lifts, each entry ``n`` becoming ``n·1``.  The ``repeat`` argument repeats the entire
+        sequence of factors.
         """
         groups = groups * repeat
         product = Group.product(*groups)
         degrees = [group.degree for group in groups]
 
-        def lift(member: GroupMember) -> npt.NDArray[np.int_] | galois.FieldArray:
+        def lift(member: GroupMember) -> npt.NDArray[np.int_]:
             matrices = []
             offset = 0
             for group, degree in zip(groups, degrees):
@@ -346,19 +342,16 @@ class Group:
                 matrices.append(group.lift(GroupMember(array_form)))
                 offset += degree
 
-            # map integer lifts into the field of the other lifts, if any, since galois takes
-            # Kronecker products only of arrays of one field
-            fields = {type(matrix) for matrix in matrices if isinstance(matrix, galois.FieldArray)}
-            if len(fields) > 1:
-                raise ValueError("Cannot take a Kronecker product of lifts over different fields")
-            if fields:
-                # reduce as Python integers, since the characteristic may not fit a narrow dtype
-                (field,) = fields
-                dtype = next(matrix.dtype for matrix in matrices if isinstance(matrix, field))
+            # map integer lifts into the field of the field lifts, as galois's np.kron requires
+            field_lift = next(
+                (matrix for matrix in matrices if isinstance(matrix, galois.FieldArray)), None
+            )
+            if field_lift is not None:
+                field, dtype = type(field_lift), field_lift.dtype
                 matrices = [
                     matrix
-                    if isinstance(matrix, field)
-                    else field(np.asarray(matrix, dtype=object) % field.characteristic, dtype=dtype)
+                    if isinstance(matrix, galois.FieldArray)
+                    else field(matrix % field.characteristic, dtype=dtype)
                     for matrix in matrices
                 ]
             return functools.reduce(np.kron, matrices)
@@ -436,9 +429,7 @@ class Group:
             matrix[self.index(~gg), ii] = 1
         return matrix
 
-    def lift(
-        self, member: GroupMember, *, right: bool = False
-    ) -> npt.NDArray[np.int_] | galois.FieldArray:
+    def lift(self, member: GroupMember, *, right: bool = False) -> npt.NDArray[np.int_]:
         """Lift a group member to a representation by a matrix.
 
         A representation satisfies
@@ -544,7 +535,7 @@ class Group:
             generator_indices.append(key_to_index[key])
         table_as_dict = {}
 
-        new_members: dict[int, npt.NDArray[np.int_] | galois.FieldArray]
+        new_members: dict[int, npt.NDArray[np.int_]]
 
         def _account_for_product(aa_idx: int, bb_idx: int) -> None:
             """Account for the product of two matrices."""
@@ -575,7 +566,7 @@ class Group:
         # dictionary from a permutation to the index of a group member
         permutation_to_index = {tuple(row): idx for idx, row in enumerate(table)}
 
-        def lift(member: GroupMember) -> npt.NDArray[np.int_] | galois.FieldArray:
+        def lift(member: GroupMember) -> npt.NDArray[np.int_]:
             """Lift a member to the transpose of its matrix."""
             return index_to_member[permutation_to_index[tuple(member.array_form)]].T.copy()
 
@@ -1573,7 +1564,7 @@ def _get_linear_rep(
         for mat in generating_mats
     ]
 
-    def lift(member: GroupMember) -> galois.FieldArray:
+    def lift(member: GroupMember) -> npt.NDArray[np.int_]:
         """Lift a group member to the transpose of the matrix that it represents."""
         rows = [vectors[member(vector_index[_array_key(row)])] for row in field.Identity(dimension)]
         return field(np.vstack(rows))

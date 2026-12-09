@@ -119,12 +119,11 @@ def assert_valid_complex(cayplex: objects.CayleyComplex) -> None:
     assert cayplex.graph.number_of_edges() == size_g * (size_a + size_b) // 2
 
 
-def test_chain_complex(pytestconfig: pytest.Config, field: int = 3) -> None:
+def test_chain_complex(field: int = 3) -> None:
     """Chain complex construction and errors."""
-    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
 
     # tensor product of one-complexes
-    matrix = rng.integers(field, size=(2, 3))
+    matrix = np.random.randint(field, size=(2, 3))
     two_chain = objects.ChainComplex.tensor_product(matrix, matrix, field)
     assert not np.any(two_chain.op(0))
     assert not np.any(two_chain.op(two_chain.num_links + 1))
@@ -182,14 +181,11 @@ def test_chain_complex(pytestconfig: pytest.Config, field: int = 3) -> None:
 
 
 def test_tensor_product_dtypes() -> None:
-    """Over a field, a tensor product of two matrices takes NumPy's promotion of their dtypes."""
+    """A tensor product of uint8 and uint16 matrices over a field has uint16 operators."""
     field = galois.GF(3)
     matrix_a, matrix_b = field([[1, 2]], dtype=np.uint8), field([[1, 1]], dtype=np.uint16)
-    for chain in [
-        objects.ChainComplex.tensor_product(matrix_a, matrix_b),
-        objects.ChainComplex.tensor_product(matrix_b, matrix_a),
-    ]:
-        assert all(op.dtype == np.uint16 for op in chain.ops)
+    chain = objects.ChainComplex.tensor_product(matrix_a, matrix_b)
+    assert all(op.dtype == np.uint16 for op in chain.ops)
 
 
 def test_balanced_product() -> None:

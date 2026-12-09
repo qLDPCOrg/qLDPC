@@ -272,8 +272,7 @@ class HGPCode(CSSCode):
     ) -> tuple[FieldOrRingArray, FieldOrRingArray]:
         """Hypergraph product of two parity check matrices.
 
-        Raises a ValueError if the matrices have different array types, such as a field array and an
-        integer array, or are over different rings or fields.
+        Matrices of different array types, rings, or fields raise a ValueError.
         """
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
@@ -578,8 +577,7 @@ class SHPCode(CSSCode):
     ) -> tuple[FieldOrRingArray, FieldOrRingArray]:
         """Subsystem hypergraph product of two parity check matrices.
 
-        Raises a ValueError if the matrices have different array types, such as a field array and an
-        integer array, or are over different rings or fields.
+        Matrices of different array types, rings, or fields raise a ValueError.
         """
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
@@ -685,24 +683,21 @@ class SHYPSCode(SHPCode):
 
 
 def _check_same_ring(matrix_a: FieldOrRingArray, matrix_b: FieldOrRingArray) -> None:
-    """Raise a ValueError unless two matrices have one type and, for RingArrays, one ring."""
+    """Raise a ValueError unless two matrices have the same array type and, if any, ring."""
     if isinstance(matrix_a, abstract.RingArray) and isinstance(matrix_b, abstract.RingArray):
         same_ring = matrix_a.ring == matrix_b.ring
     else:
         same_ring = type(matrix_a) is type(matrix_b)
     if not same_ring:
         raise ValueError(
-            "Cannot take a product of matrices of different types or over different rings"
+            "Cannot take a product of matrices of different array types or over different rings"
         )
 
 
-def _get_identity(size: int, matrix: FieldOrRingArray) -> galois.FieldArray | npt.NDArray[np.int_]:
-    """An identity matrix of a given size, to take a Kronecker product with a given matrix.
-
-    For a field array, the identity is an array of the same field, since galois takes Kronecker
-    products only of arrays of one field.  It has the matrix's dtype, so that the product keeps that
-    dtype.  Otherwise, it is an integer array, which abstract.kron takes with a RingArray.
-    """
+def _get_identity(
+    size: int, matrix: galois.FieldArray | abstract.RingArray
+) -> npt.NDArray[np.int_]:
+    """An identity for a Kronecker product with a matrix, in its field and dtype if any."""
     if isinstance(matrix, galois.FieldArray):
         return type(matrix).Identity(size, dtype=matrix.dtype)
     return np.eye(size, dtype=int)
