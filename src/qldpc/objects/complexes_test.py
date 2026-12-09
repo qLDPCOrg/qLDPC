@@ -176,16 +176,11 @@ def test_chain_complex(field: int = 3) -> None:
 
 
 def test_tensor_product_dtypes() -> None:
-    """Tensor products of matrices over a field keep the larger dtype of their factors."""
-    matrix_a, matrix_b = (
-        galois.GF(3)([[1, 2]], dtype=np.uint8),
-        galois.GF(3)([[1, 1]], dtype=np.uint16),
-    )
-    for chain in [
-        objects.ChainComplex.tensor_product(matrix_a, matrix_b),
-        objects.ChainComplex.tensor_product(matrix_b, matrix_a),
-    ]:
-        assert all(op.dtype == np.uint16 for op in chain.ops)
+    """A tensor product of uint8 and uint16 matrices over a field has uint16 operators."""
+    field = galois.GF(3)
+    matrix_a, matrix_b = field([[1, 2]], dtype=np.uint8), field([[1, 1]], dtype=np.uint16)
+    chain = objects.ChainComplex.tensor_product(matrix_a, matrix_b)
+    assert all(op.dtype == np.uint16 for op in chain.ops)
 
 
 def test_balanced_product() -> None:

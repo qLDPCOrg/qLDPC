@@ -323,10 +323,10 @@ class Group:
     def tensor_product(*groups: Group, repeat: int = 1) -> Group:
         """Direct product of Groups with lifts combined by Kronecker products.
 
-        The underlying group is the same as ``Group.product``, while the selected lift of a product
-        element is the Kronecker product of its factor lifts, with integer lifts mapped into the
-        field of any field lift (each entry ``n`` becoming ``n·1``).  The ``repeat`` argument
-        repeats the entire sequence of factors.
+        The underlying group is the same as ``Group.product``.  The lift of a product element is the
+        Kronecker product of its factor lifts, with integer lifts mapped into the field of the field
+        lifts, each entry ``n`` becoming ``n·1``.  The ``repeat`` argument repeats the entire
+        sequence of factors.
         """
         groups = groups * repeat
         product = Group.product(*groups)
@@ -342,7 +342,7 @@ class Group:
                 matrices.append(group.lift(GroupMember(array_form)))
                 offset += degree
 
-            # galois takes Kronecker products of field arrays only with arrays of the same field
+            # map integer lifts into the field of the field lifts, as galois's np.kron requires
             field_lifts = [matrix for matrix in matrices if isinstance(matrix, galois.FieldArray)]
             if field_lifts:
                 field, dtype = type(field_lifts[0]), field_lifts[0].dtype

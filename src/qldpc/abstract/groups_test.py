@@ -503,16 +503,16 @@ def test_group_tensor_product() -> None:
     )
     assert_valid_lifts(group)
 
-    # integer lifts are mapped into the field of a field lift, with -1 becoming 1 in GF(4)
+    # integer lifts are mapped into the field and dtype of the field lifts, with -1 becoming 1 in GF(4)
     signed = abstract.Group.from_generating_mats(np.array([[0, -1], [1, 0]]))
     field = galois.GF(4)
-    diagonal = abstract.Group.from_generating_mats(field([[2, 0], [0, 3]]))
+    diagonal = abstract.Group.from_generating_mats(field([[2, 0], [0, 3]], dtype=np.uint16))
     signed_member, diagonal_member = signed.generators[0], diagonal.generators[0]
     lift = abstract.Group.tensor_product(signed, diagonal, signed).lift(
         signed_member @ diagonal_member @ signed_member
     )
     swap = field([[0, 1], [1, 0]])
-    assert isinstance(lift, field)
+    assert isinstance(lift, field) and lift.dtype == np.uint16
     assert np.array_equal(lift, np.kron(np.kron(swap, diagonal.lift(diagonal_member)), swap))
 
     # repeat repeats the entire sequence of factors

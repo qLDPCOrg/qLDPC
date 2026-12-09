@@ -236,8 +236,8 @@ def test_products_require_same_ring() -> None:
             get_matrix_product(field_matrix_a, field_matrix_b)
 
 
-def test_matrix_products_keep_the_dtypes() -> None:
-    """Hypergraph products of field arrays keep the dtypes of their factors."""
+def test_matrix_products_keep_dtypes() -> None:
+    """Blocks of hypergraph products of field arrays keep the dtypes of their factors."""
     matrix_a = galois.GF(3)([[1, 2]], dtype=np.uint16)
     matrix_b = galois.GF(3)([[1, 1, 2]], dtype=np.uint32)
     matrix_x, matrix_z = codes.SHPCode.get_matrix_product(matrix_a, matrix_b)

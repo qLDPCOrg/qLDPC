@@ -416,9 +416,9 @@ class ChainComplex:
         def get_identity(
             size: int, op: npt.NDArray[np.int_] | abstract.RingArray
         ) -> npt.NDArray[np.int_]:
-            """An identity block for a Kronecker product with an operator, over the field if any."""
-            if chain_a.ring is None:
-                return chain_field.Identity(size, dtype=op.dtype)
+            """An identity for a Kronecker product with op, in its field and dtype if any."""
+            if isinstance(op, galois.FieldArray):
+                return type(op).Identity(size, dtype=op.dtype)
             return np.identity(size, dtype=int)
 
         def get_block_index(deg_a: int, deg_b: int) -> int:
