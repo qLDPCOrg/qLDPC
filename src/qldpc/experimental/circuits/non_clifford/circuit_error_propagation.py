@@ -80,6 +80,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+from collections.abc import Sequence
 from typing import TypeVar
 
 import numpy as np
@@ -491,9 +492,10 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     column_xs[:num_t_gates], column_zs[:num_t_gates] = packed.unpack(
         packed_end_frame_axes, num_qubits
     )
-    for column, column_qubits in enumerate(detector_and_observable_qubits, start=num_t_gates):
-        for qubit in column_qubits:
-            column_zs[column, qubit] ^= True  # a record included twice cancels
+    # a record included twice cancels
+    column_zs[num_t_gates : num_columns - num_qubits] = _get_z_supports(
+        detector_and_observable_qubits, num_qubits
+    )
     column_xs[num_columns - num_qubits :], column_zs[num_columns - num_qubits :] = packed.unpack(
         packed_stabilizers, num_qubits
     )
@@ -638,6 +640,15 @@ def _get_measured_qubits(
         detectors,
         [observables.get(index, []) for index in range(num_observables)],
     )
+
+
+def _get_z_supports(qubit_lists: Sequence[Sequence[int]], num_qubits: int) -> npt.NDArray[np.bool_]:
+    """The supports of the products of ``Z`` on lists of qubits; a repeated qubit cancels."""
+    zs = np.zeros((len(qubit_lists), num_qubits), dtype=bool)
+    for row, qubits in enumerate(qubit_lists):
+        for qubit in qubits:
+            zs[row, qubit] ^= True
+    return zs
 
 
 def _read_only(array: _Array) -> _Array:
