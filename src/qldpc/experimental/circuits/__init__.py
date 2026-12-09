@@ -2,11 +2,11 @@
 
 """Experimental Stim-circuit tools.
 
-This subpackage mirrors the layout of ``qldpc.circuits``, where its tools may move once their API
-settles.
+Some subpackages here mirror those of ``qldpc.circuits``, and the tools here may move there once
+their API settles.
 """
 
-from . import benchmarking, transforms
+from . import benchmarking, non_clifford, transforms
 from .benchmarking import (
     Consumer,
     ConsumerCalibration,
@@ -26,5 +26,6 @@ __all__ = [
     "estimate_downstream_fault_weight",
     "estimate_residual_weight_histogram",
     "get_steane_swap_consumer",
+    "non_clifford",
     "transforms",
 ]

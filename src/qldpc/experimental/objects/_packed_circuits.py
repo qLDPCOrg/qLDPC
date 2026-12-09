@@ -16,6 +16,8 @@ import numpy as np
 import numpy.typing as npt
 import stim
 
+from qldpc._compilation import always_compiled
+
 from . import _packed_paulis as packed
 
 # Instructions with no action on the state.
@@ -94,8 +96,8 @@ class PackedCircuit:
     ]:
         """The arrays of this packed circuit, in the order in which compiled kernels take them.
 
-        ``rotated_pauli_string._apply_packed_circuit`` takes these arrays after the arrays of the
-        operator and before the shared conjugation tables.
+        For example, ``rotated_pauli_string._apply_packed_circuit`` takes these arrays after the
+        arrays of the operator and before the shared conjugation tables.
         """
         return (
             self.operation_types,
@@ -111,9 +113,9 @@ def get_packed_circuit(
 ) -> PackedCircuit:
     """Pack a Clifford+T circuit, or its inverse, into arrays on ``num_qubits`` qubits.
 
-    Packed circuits are cached by the text of the circuit, ``num_qubits``, and ``inverse``, so
-    repeated calls with the same arguments are cheap, and later changes to a circuit object do not
-    affect the packed circuits made from it before.
+    The 64 most recently used packed circuits are cached by the text of the circuit, ``num_qubits``,
+    and ``inverse``, so repeated calls with the same arguments return the same packed circuit, and
+    later changes to a circuit object do not affect the packed circuits made from it before.
 
     Args:
         circuit: A Clifford+T circuit, with π/4 rotations encoded as described in the docstring
@@ -133,6 +135,18 @@ def get_packed_circuit(
     if circuit.num_qubits > num_qubits:
         raise ValueError(f"The circuit acts on {circuit.num_qubits} > {num_qubits} qubits")
     return _get_packed_circuit(str(circuit), num_qubits, inverse)
+
+
+@always_compiled(inline=True)
+def get_gate_qubits(
+    operation_qubits: npt.NDArray[np.int64], operation: int
+) -> npt.NDArray[np.int64]:
+    """The qubits of the local gate ``operation`` of a packed circuit, from ``operation_qubits``.
+
+    The row of a single-qubit gate ends in -1, which the result omits.
+    """
+    num_gate_qubits = 1 if operation_qubits[operation, 1] < 0 else 2
+    return operation_qubits[operation, :num_gate_qubits]
 
 
 ####################################################################################################

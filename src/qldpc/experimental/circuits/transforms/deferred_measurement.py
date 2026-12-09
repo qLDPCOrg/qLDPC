@@ -58,9 +58,11 @@ instructions (``S[T]``, ``SPP[T]``).
 # Graduation plan: once the API of this module settles, it moves to
 # qldpc.circuits.transforms.deferred_measurement, as follows.
 #
-# 1. Move this module and its test file to qldpc/circuits/transforms/, and move the seeded rng
+# 1. Move this module and its test file to qldpc/circuits/transforms/, and copy the seeded rng
 #    fixture that the tests use from qldpc/experimental/circuits/conftest.py into
-#    qldpc/circuits/conftest.py.
+#    qldpc/circuits/conftest.py, since other experimental tests also use it.  Update the imports
+#    and references of the code and tests that use the module, such as those of
+#    qldpc.experimental.circuits.non_clifford.
 # 2. Re-export all six public functions from qldpc.circuits.transforms, and re-export
 #    to_deferred_measurement_form and is_in_deferred_measurement_form from qldpc.circuits.
 # 3. Remove the module from qldpc.experimental.circuits.transforms, and remove that subpackage if
@@ -108,7 +110,10 @@ def to_deferred_measurement_form(circuit: stim.Circuit) -> stim.Circuit:
     The result is that of ``split_measure_resets``, ``defer_resets``, ``defer_measurements``, and
     ``simplify_measurements``, run in order, except that fresh ancilla qubits get indices after all
     qubits of the input circuit, including qubits that earlier passes remove, such as qubits that
-    only annotations address.
+    only annotations address.  Since the passes can remove the last qubits of the input, the result
+    can have fewer qubits than the input, as when it adds no qubits and the only instructions on
+    the last qubits of the input are annotations, ``R`` resets, and the noise that those resets
+    erase.
 
     Raises:
         ValueError: If the circuit has an unsupported instruction or a measurement of a Pauli

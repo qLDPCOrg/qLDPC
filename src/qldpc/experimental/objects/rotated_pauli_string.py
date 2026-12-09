@@ -37,7 +37,9 @@ it, and none if the axis of the rotation commutes with the core and every axis o
 # 1. Move this module, _packed_circuits.py, _packed_paulis.py, _symplectic.py, their test files,
 #    and the fixtures and helpers of qldpc/experimental/objects/conftest.py into qldpc/objects/.
 #    Their tests also use the circuit helpers of qldpc/experimental/conftest.py, which move into
-#    qldpc/objects/conftest.py.
+#    qldpc/objects/conftest.py.  Update the imports of, and references to, the moved modules and
+#    helpers in code, tests, and docstrings, such as those of
+#    qldpc.experimental.circuits.non_clifford.
 # 2. Re-export RotatedPauliString from qldpc.objects, and remove qldpc.experimental.objects;
 #    experimental modules need no deprecation shims.
 # 3. Mention RotatedPauliString in the description of qldpc.objects in docs/source/library_map.rst,
@@ -445,11 +447,9 @@ def _apply_packed_circuit(
     for operation in range(len(operation_types)):
         operation_type = operation_types[operation]
         if operation_type == _packed_circuits.LOCAL_GATE:
-            # conjugate by a local gate through its conjugation table; the row of qubits of a
-            # single-qubit gate ends in -1
+            # conjugate by a local gate through its conjugation table
             gate_index = operation_indices[operation]
-            num_gate_qubits = 1 if operation_qubits[operation, 1] < 0 else 2
-            qubits = operation_qubits[operation, :num_gate_qubits]
+            qubits = _packed_circuits.get_gate_qubits(operation_qubits, operation)
             images = conjugation_table_images[gate_index]
             image_phases = conjugation_table_image_phases[gate_index]
             packed.conjugate_by_local_gate(core, 0, qubits, images, image_phases)
