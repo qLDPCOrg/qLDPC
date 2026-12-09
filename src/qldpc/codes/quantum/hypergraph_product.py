@@ -272,7 +272,7 @@ class HGPCode(CSSCode):
     ) -> tuple[FieldOrRingArray, FieldOrRingArray]:
         """Hypergraph product of two parity check matrices.
 
-        Matrices over different rings or fields raise a ValueError.
+        Matrices of different array types, rings, or fields raise a ValueError.
         """
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
@@ -577,7 +577,7 @@ class SHPCode(CSSCode):
     ) -> tuple[FieldOrRingArray, FieldOrRingArray]:
         """Subsystem hypergraph product of two parity check matrices.
 
-        Matrices over different rings or fields raise a ValueError.
+        Matrices of different array types, rings, or fields raise a ValueError.
         """
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
@@ -683,14 +683,15 @@ class SHYPSCode(SHPCode):
 
 
 def _check_same_ring(matrix_a: FieldOrRingArray, matrix_b: FieldOrRingArray) -> None:
-    """Raise a ValueError if two RingArrays, or two field arrays, are over different rings."""
-    same_ring = True
+    """Raise a ValueError unless two matrices have the same array type and, if any, ring."""
     if isinstance(matrix_a, abstract.RingArray) and isinstance(matrix_b, abstract.RingArray):
         same_ring = matrix_a.ring == matrix_b.ring
-    elif isinstance(matrix_a, galois.FieldArray) and isinstance(matrix_b, galois.FieldArray):
+    else:
         same_ring = type(matrix_a) is type(matrix_b)
     if not same_ring:
-        raise ValueError("Cannot take a product of matrices over different rings")
+        raise ValueError(
+            "Cannot take a product of matrices of different types or over different rings"
+        )
 
 
 def _get_identity(size: int, matrix: FieldOrRingArray) -> npt.NDArray[np.int_]:

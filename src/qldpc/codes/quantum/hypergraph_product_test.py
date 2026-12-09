@@ -223,7 +223,7 @@ def test_subsystem_hypergraph_product(
 
 
 def test_products_require_same_ring() -> None:
-    """Hypergraph products of matrices over different rings or fields raise an error."""
+    """Hypergraph products of matrices of different array types, rings, or fields raise an error."""
     ring_a = abstract.GroupRing(abstract.CyclicGroup(4))
     ring_b = abstract.GroupRing(abstract.AbelianGroup(2, 2))
     ring_matrix_a = abstract.RingArray.build([[1, ring_a.generators[0]]], ring_a)
@@ -234,6 +234,25 @@ def test_products_require_same_ring() -> None:
             get_matrix_product(ring_matrix_a, ring_matrix_b)
         with pytest.raises(ValueError, match="different rings"):
             get_matrix_product(field_matrix_a, field_matrix_b)
+        for matrix_a, matrix_b in [
+            (field_matrix_a, np.array([[1, 1]])),
+            (np.array([[1, 1]]), field_matrix_a),
+            (np.array([[1, 1]]), ring_matrix_a),
+        ]:
+            with pytest.raises(ValueError, match="different types"):
+                get_matrix_product(matrix_a, matrix_b)  # type: ignore[type-var]
+
+
+def test_hypergraph_product_over_a_ring() -> None:
+    """A hypergraph product over the trivial group algebra equals the product over its field."""
+    ring = abstract.GroupRing(abstract.TrivialGroup(), field=3)
+    matrix_a, matrix_b = [[1, 2], [0, 1]], [[1, 0, 2]]
+    ring_matrices = codes.HGPCode.get_matrix_product(
+        abstract.RingArray.build(matrix_a, ring), abstract.RingArray.build(matrix_b, ring)
+    )
+    field_matrices = codes.HGPCode.get_matrix_product(ring.field(matrix_a), ring.field(matrix_b))
+    for ring_matrix, field_matrix in zip(ring_matrices, field_matrices, strict=True):
+        assert np.array_equal(ring_matrix, abstract.RingArray.build(field_matrix.tolist(), ring))
 
 
 def test_matrix_products_keep_dtypes() -> None:
