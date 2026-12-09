@@ -223,7 +223,7 @@ def test_subsystem_hypergraph_product(
 
 
 def test_products_require_same_ring() -> None:
-    """Products of matrices of different types, or over different rings or fields, are errors."""
+    """Hypergraph products of matrices of different types, rings, or fields raise an error."""
     ring_a = abstract.GroupRing(abstract.CyclicGroup(4))
     ring_b = abstract.GroupRing(abstract.AbelianGroup(2, 2))
     ring_matrix_a = abstract.RingArray.build([[1, ring_a.generators[0]]], ring_a)
@@ -258,11 +258,12 @@ def test_hypergraph_product_over_a_ring() -> None:
 
 
 def test_matrix_products_keep_the_dtypes() -> None:
-    """Each block of a product of field arrays takes the dtype of its field array."""
+    """Each Kronecker product of a field array with an identity keeps the field array's dtype."""
     matrix_a = galois.GF(3)([[1, 2]], dtype=np.uint16)
     matrix_b = galois.GF(3)([[1, 1, 2]], dtype=np.uint32)
     matrix_x, matrix_z = codes.SHPCode.get_matrix_product(matrix_a, matrix_b)
     assert matrix_x.dtype == np.uint16 and matrix_z.dtype == np.uint32
+    # each HGP output stacks a uint16 block with a uint32 block, which NumPy promotes to uint32
     assert all(
         product.dtype == np.uint32
         for product in codes.HGPCode.get_matrix_product(matrix_a, matrix_b)

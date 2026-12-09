@@ -182,7 +182,7 @@ def test_chain_complex(pytestconfig: pytest.Config, field: int = 3) -> None:
 
 
 def test_tensor_product_dtypes() -> None:
-    """Operators of a tensor product over a field take NumPy's promotion of the factors' dtypes."""
+    """Over a field, a tensor product of two matrices takes NumPy's promotion of their dtypes."""
     field = galois.GF(3)
     matrix_a, matrix_b = field([[1, 2]], dtype=np.uint8), field([[1, 1]], dtype=np.uint16)
     for chain in [

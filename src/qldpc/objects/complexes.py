@@ -419,9 +419,9 @@ class ChainComplex:
             """An identity block of a given size, to take a Kronecker product with an operator.
 
             Over a field, it is an array of the field, since galois takes Kronecker products only
-            of arrays of one field.  It also has the operator's dtype, which the product then keeps.
-            Over a ring, it is an integer array, since galois cannot multiply a field array by a
-            ring array.
+            of arrays of one field.  It has the operator's dtype, so that the product keeps that
+            dtype.  Over a ring, it is an integer array, since galois cannot multiply a field array
+            by a ring array.
             """
             if chain_a.ring is None:
                 return chain_field.Identity(size, dtype=op.dtype)
