@@ -145,8 +145,12 @@ def test_chain_complex(field: int = 3) -> None:
     assert not np.any(ring_chain.op(0))
     assert not np.any(ring_chain.op(ring_chain.num_links + 1))
 
-    # over the trivial group algebra, it lifts to the tensor product over the field
-    field_chain = objects.ChainComplex.tensor_product(matrix, matrix, field)
+    # over the trivial group algebra, a tensor product lifts to the tensor product over the field
+    fixed_matrix = np.array([[1, 2, 0], [0, 1, 1]])
+    ring_chain = objects.ChainComplex.tensor_product(
+        abstract.RingArray.build(fixed_matrix, ring), abstract.RingArray.build(fixed_matrix, ring)
+    )
+    field_chain = objects.ChainComplex.tensor_product(fixed_matrix, fixed_matrix, field)
     for ring_op, field_op in zip(ring_chain.ops, field_chain.ops, strict=True):
         assert isinstance(ring_op, abstract.RingArray)
         assert np.array_equal(ring_op.lift(), field_op)

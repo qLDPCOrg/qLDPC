@@ -503,6 +503,13 @@ def test_group_tensor_product() -> None:
     )
     assert_valid_lifts(group)
 
+    # integer lifts are taken as arrays of the field of the other lifts
+    special_linear = abstract.SpecialLinearGroup(2, 3)
+    mixed_group = abstract.Group.tensor_product(special_linear, bottom)
+    linear_member, bottom_member = special_linear.generators[0], bottom.generators[0]
+    expected = np.kron(special_linear.lift(linear_member), galois.GF(3)(bottom.lift(bottom_member)))
+    assert np.array_equal(mixed_group.lift(linear_member @ bottom_member), expected)
+
     # repeat repeats the entire sequence of factors
     repeated_group = abstract.Group.tensor_product(top, bottom, repeat=2)
     top_member, bottom_member = top.generators[0], bottom.generators[0]

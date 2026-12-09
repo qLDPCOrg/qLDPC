@@ -693,14 +693,14 @@ def _check_same_ring(matrix_a: FieldOrRingArray, matrix_b: FieldOrRingArray) -> 
         raise ValueError("Cannot take a product of matrices over different rings")
 
 
-def _get_identity(matrix: FieldOrRingArray, size: int) -> npt.NDArray[np.int_]:
-    """An identity matrix to take a Kronecker product with a matrix.
+def _get_identity(matrix: FieldOrRingArray, size: int) -> galois.FieldArray | npt.NDArray[np.int_]:
+    """An identity matrix of a given size, for a Kronecker product with a matrix.
 
-    It is an array of the matrix's field if the matrix is a field array, since galois takes
-    Kronecker products only of arrays of one field, and an integer array otherwise.
+    For a field array, the identity is an array of the same field and dtype, since galois takes
+    Kronecker products only of arrays of one field.  Otherwise, it is an integer array.
     """
     if isinstance(matrix, galois.FieldArray):
-        return type(matrix).Identity(size)
+        return type(matrix).Identity(size, dtype=matrix.dtype)
     return np.eye(size, dtype=int)
 
 

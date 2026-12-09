@@ -413,7 +413,7 @@ class ChainComplex:
 
         chain_field = chain_a.field
 
-        def get_identity(size: int) -> npt.NDArray[np.int_]:
+        def get_identity(size: int) -> galois.FieldArray | npt.NDArray[np.int_]:
             """An identity block to take a Kronecker product with a boundary operator.
 
             Over a field, it is an array of the field, since galois takes Kronecker products only
@@ -422,7 +422,7 @@ class ChainComplex:
             """
             if chain_a.ring is None:
                 return chain_field.Identity(size)
-            return np.identity(size, dtype=chain_field.dtypes[0])
+            return np.identity(size, dtype=int)
 
         def get_block_index(deg_a: int, deg_b: int) -> int:
             """Index of the "sector" with the given degrees in the direct sum of two chains."""
