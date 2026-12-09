@@ -141,9 +141,14 @@ def test_chain_complex(field: int = 3) -> None:
     # tensor product of one-complexes over a group algebra
     ring = abstract.GroupRing(abstract.TrivialGroup(), field)
     ring_matrix = abstract.RingArray.build(matrix, ring)
-    two_chain = objects.ChainComplex.tensor_product(ring_matrix, ring_matrix)
-    assert not np.any(two_chain.op(0))
-    assert not np.any(two_chain.op(two_chain.num_links + 1))
+    ring_chain = objects.ChainComplex.tensor_product(ring_matrix, ring_matrix)
+    assert not np.any(ring_chain.op(0))
+    assert not np.any(ring_chain.op(ring_chain.num_links + 1))
+
+    # over the trivial group algebra, a tensor product lifts to the tensor product over the field
+    for ring_op, field_op in zip(ring_chain.ops, two_chain.ops, strict=True):
+        assert isinstance(ring_op, abstract.RingArray)
+        assert np.array_equal(ring_op.lift(), field_op)
 
     # a tensor product over a nontrivial commutative group algebra must yield boundary operators
     # whose entries are all ring members (and can therefore be lifted to matrices), including the
@@ -173,6 +178,14 @@ def test_chain_complex(field: int = 3) -> None:
         ring = abstract.GroupRing(abstract.DihedralGroup(3), field=2)
         ring_matrix = abstract.RingArray.build([[1]], ring)
         objects.ChainComplex.tensor_product(ring_matrix, ring_matrix)
+
+
+def test_tensor_product_dtypes() -> None:
+    """A tensor product of uint8 and uint16 matrices over a field has uint16 operators."""
+    field = galois.GF(3)
+    matrix_a, matrix_b = field([[1, 2]], dtype=np.uint8), field([[1, 1]], dtype=np.uint16)
+    chain = objects.ChainComplex.tensor_product(matrix_a, matrix_b)
+    assert all(op.dtype == np.uint16 for op in chain.ops)
 
 
 def test_balanced_product() -> None:
