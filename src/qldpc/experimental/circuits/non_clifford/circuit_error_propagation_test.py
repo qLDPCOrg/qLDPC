@@ -64,8 +64,9 @@ def test_worked_example() -> None:
     np.testing.assert_array_equal(table.error_bits, [[1, 0, 0], [1, 0, 0]])
     np.testing.assert_array_equal(table.t_gate_bits, [[0, 1, 1], [1, 0, 0]])
     assert str(table) == "error(0.125) T0\nerror(0.25)"
-    # The X circuit error acts on |+>, so its output signature is 0, though its row is not.  The
-    # end-frame axes X and Z anticommute, and output signatures need no commuting axes.
+    # The X circuit error acts on |+>, so its output signature is 0, though its row is not, and the
+    # Z circuit error keeps the bit of the earlier T gate T0.  The end-frame axes X and Z
+    # anticommute.
     np.testing.assert_array_equal(table.output_signature_bits, [[0, 0, 0], [1, 0, 0]])
     fields = [field for field in dataclasses.fields(table) if not field.name.startswith("_")]
     arrays = [getattr(table, field.name) for field in fields]
@@ -259,22 +260,20 @@ def test_merging(rng: np.random.Generator) -> None:
 
     # the X errors leave states that are not proportional, which the oracle of _check_merging sees,
     # and the X error after the T gate changes the output
-    state = get_circuit_state(
-        _get_suffix(table.circuit, -1, t_gates=True), table.circuit.num_qubits
-    )
-    first, second = (_apply_operator(state, _get_end_operator(table, index)) for index in (0, 1))
-    assert not equal_up_to_phase(first, second)
-    assert not equal_up_to_phase(second, state)
+    get_state = _get_fault_state_getter(table)
+    assert not equal_up_to_phase(get_state([0]), get_state([1]))
+    assert not equal_up_to_phase(get_state([1]), get_state([]))
 
 
 def test_output_signatures(rng: np.random.Generator) -> None:
     """Sets of circuit errors whose output signatures have equal sums leave the same state.
 
-    The circuits are the Steane preparation, whose end-frame axes commute, a circuit whose
-    end-frame axes do not commute, and random circuits.  Random faults, with circuit errors from
-    distinct channels, are grouped by their sums with faults built to have equal sums, and all
-    faults of a group are compared.  Faults with different sums are compared as well, and some of
-    them leave different states, so the test detects faults that leave different states.
+    The circuits are: the Steane preparation, whose end-frame axes commute; a circuit whose
+    end-frame axes do not commute; and random circuits.  Random faults, and faults built from them
+    with equal sums, are grouped by their sums, and the faults of each group are compared.  Faults
+    with different sums are also compared, and some pairs must leave different states, which shows
+    that the comparison can fail.  On a hand example, two circuit errors with different output
+    signatures leave the same state, so the converse of the claim fails.
     """
     circuits = [
         get_noisy_steane_t_state_preparation(),
@@ -291,9 +290,20 @@ def test_output_signatures(rng: np.random.Generator) -> None:
     ]
     circuits += [get_random_noisy_circuit(rng, 3, 12) for _ in range(3)]
     tables = [get_circuit_error_propagation_table(circuit) for circuit in circuits]
+    # the end-frame axes of the second circuit do not all commute
     assert tables[1].t_gate_bits[:, : tables[1].num_t_gates].any()
     assert sum(_check_output_signatures(table, rng) for table in tables)
-    # a circuit with no qubits has no columns, even if it has a detector
+
+    # on |0>, X errors before and after a T gate about Z both leave |1>, up to phase
+    table = get_circuit_error_propagation_table(
+        stim.Circuit("X_ERROR(0.1) 0\nS[T] 0\nX_ERROR(0.1) 0")
+    )
+    np.testing.assert_array_equal(table.output_signature_bits, [[0, 1], [1, 1]])
+    get_state = _get_fault_state_getter(table)
+    assert equal_up_to_phase(get_state([0]), get_state([1]))
+
+    # a circuit with no qubits has no S columns, so its output signatures have no columns, though
+    # its table has a detector column
     empty = get_circuit_error_propagation_table(stim.Circuit("DETECTOR"))
     assert empty.output_signature_bits.shape == (0, 0)
 
@@ -473,58 +483,6 @@ def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.G
         assert operator == expected
 
 
-def _check_output_signatures(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> int:
-    """Compare the states of faults with equal and with different sums of output signatures.
-
-    The faults are random ones, and, for each, faults that add a circuit error of output signature
-    0, replace its first circuit error by another of equal output signature, or replace its first
-    two circuit errors by one whose output signature is their sum.
-
-    Returns:
-        The number of compared pairs of faults with different sums that leave different states.
-    """
-    signatures = table.output_signature_bits
-    assert signatures.shape == (
-        table.num_circuit_errors,
-        table.num_t_gates + table.circuit.num_qubits,
-    )
-    get_state = _get_fault_state_getter(table)
-
-    def get_free(fault: list[int]) -> npt.NDArray[np.bool_]:
-        """Whether each circuit error is on a channel other than those of the fault."""
-        return ~np.isin(table.error_channels, table.error_channels[fault])
-
-    def get_sum(fault: list[int]) -> bytes:
-        """The sum modulo 2 of the output signatures of the circuit errors of a fault."""
-        return np.bitwise_xor.reduce(signatures[fault], axis=0).tobytes()
-
-    faults = []
-    for size in (1, 2, 3, 3):
-        channels = rng.choice(np.unique(table.error_channels), size=size, replace=False)
-        fault = [int(rng.choice(np.flatnonzero(table.error_channels == c))) for c in channels]
-        faults.append(fault)
-        zero = ~signatures.any(axis=1) & get_free(fault)
-        faults += [[*fault, int(extra)] for extra in rng.permutation(np.flatnonzero(zero))[:2]]
-        equal = (signatures == signatures[fault[0]]).all(axis=1) & get_free(fault)
-        faults += [[int(o), *fault[1:]] for o in rng.permutation(np.flatnonzero(equal))[:2]]
-        if size > 1:
-            target = signatures[fault[0]] ^ signatures[fault[1]]
-            summed = (signatures == target).all(axis=1) & get_free(fault)
-            faults += [[int(o), *fault[2:]] for o in rng.permutation(np.flatnonzero(summed))[:2]]
-
-    groups: dict[bytes, list[list[int]]] = {}
-    for fault in faults:
-        groups.setdefault(get_sum(fault), []).append(fault)
-    for group in groups.values():
-        for fault in group[1:]:
-            assert equal_up_to_phase(get_state(fault), get_state(group[0]))
-    firsts = [group[0] for group in groups.values()]
-    return sum(
-        not equal_up_to_phase(get_state(first), get_state(second))
-        for first, second in itertools.pairwise(firsts)
-    )
-
-
 def _get_fault_state_getter(
     table: CircuitErrorPropagationTable,
 ) -> Callable[[list[int]], npt.NDArray[np.complex128]]:
@@ -550,28 +508,28 @@ def _get_fault_state_getter(
 def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> None:
     """Check the merged classes, and that merged circuit errors leave proportional states.
 
-    The classes are checked by ``_check_merged_classes``.  The oracle for the states is the dense
-    state of the noiseless circuit, to which the operators that the circuit errors leave at the end
-    are applied in time order.  Merged circuit errors are compared alone, and then with each of up
+    The classes are checked by ``_check_merged_classes``, and their circuit errors have equal output
+    signatures.  The oracle for the states is ``_get_fault_state_getter``.  Merged circuit errors
+    are compared alone, and then with each of up
     to two random circuit errors from other channels added to both, so that each compared set is a
     fault.  Two merged circuit errors from distinct channels, together, leave the noiseless output
     unchanged.
     """
-    get_faulty_state = _get_fault_state_getter(table)
-    state = get_faulty_state([])
+    get_state = _get_fault_state_getter(table)
+    state = get_state([])
 
     representatives, classes = _check_merged_classes(table)
+    signatures = table.output_signature_bits
+    np.testing.assert_array_equal(signatures, signatures[representatives[classes]])
     for label, first in enumerate(representatives):
         for other in np.flatnonzero(classes == label)[1:]:
-            assert equal_up_to_phase(get_faulty_state([first]), get_faulty_state([other]))
+            assert equal_up_to_phase(get_state([first]), get_state([other]))
             if table.error_channels[first] != table.error_channels[other]:
-                assert equal_up_to_phase(get_faulty_state([first, other]), state)
+                assert equal_up_to_phase(get_state([first, other]), state)
             used_channels = table.error_channels[[first, other]]
             extras = np.flatnonzero(~np.isin(table.error_channels, used_channels))
             for extra in rng.choice(extras, size=min(2, len(extras)), replace=False):
-                assert equal_up_to_phase(
-                    get_faulty_state([first, extra]), get_faulty_state([other, extra])
-                )
+                assert equal_up_to_phase(get_state([first, extra]), get_state([other, extra]))
 
 
 def _check_merged_classes(
@@ -596,6 +554,60 @@ def _check_merged_classes(
     assert representatives.tolist() == expected_representatives
     assert classes.tolist() == [labels[first_indices[key]] for key in keys]
     return representatives, classes
+
+
+def _check_output_signatures(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> int:
+    """Compare the states of faults with equal and with different sums of output signatures.
+
+    The faults are random faults and, for each of them, faults built from it that add a circuit
+    error of output signature 0, replace its first circuit error by another of equal output
+    signature, or replace its first two circuit errors by one whose output signature is their sum.
+
+    Returns:
+        The number of compared pairs of faults with different sums that leave different states.
+    """
+    signatures = table.output_signature_bits
+    assert signatures.shape == (
+        table.num_circuit_errors,
+        table.num_t_gates + table.circuit.num_qubits,
+    )
+    get_state = _get_fault_state_getter(table)
+
+    def get_free(fault: list[int]) -> npt.NDArray[np.bool_]:
+        """Whether each circuit error is on a channel other than those of the fault."""
+        return ~np.isin(table.error_channels, table.error_channels[fault])
+
+    def get_sum(fault: list[int]) -> bytes:
+        """The sum modulo 2 of the output signatures of the circuit errors of a fault."""
+        return np.bitwise_xor.reduce(signatures[fault], axis=0).tobytes()
+
+    faults = []
+    for size in (1, 2, 3, 4):
+        channels = rng.choice(np.unique(table.error_channels), size=size, replace=False)
+        fault = [int(rng.choice(np.flatnonzero(table.error_channels == c))) for c in channels]
+        faults.append(fault)
+        zero = ~signatures.any(axis=1) & get_free(fault)
+        faults += [[*fault, int(extra)] for extra in rng.permutation(np.flatnonzero(zero))[:2]]
+        equal = (signatures == signatures[fault[0]]).all(axis=1) & get_free(fault)
+        others = rng.permutation(np.flatnonzero(equal))[:2]
+        faults += [[int(other), *fault[1:]] for other in others]
+        if size > 1:
+            target = signatures[fault[0]] ^ signatures[fault[1]]
+            summed = (signatures == target).all(axis=1) & get_free(fault)
+            others = rng.permutation(np.flatnonzero(summed))[:2]
+            faults += [[int(other), *fault[2:]] for other in others]
+
+    groups: dict[bytes, list[list[int]]] = {}
+    for fault in faults:
+        groups.setdefault(get_sum(fault), []).append(fault)
+    for group in groups.values():
+        for fault in group[1:]:
+            assert equal_up_to_phase(get_state(fault), get_state(group[0]))
+    firsts = [group[0] for group in groups.values()]
+    return sum(
+        not equal_up_to_phase(get_state(first), get_state(second))
+        for first, second in itertools.pairwise(firsts)
+    )
 
 
 def _simulate_errors(table: CircuitErrorPropagationTable) -> npt.NDArray[np.bool_]:
