@@ -138,10 +138,11 @@ class CircuitErrorPropagationTable:
     Pauli string ``E``.
 
     The *signature* of a circuit error is its row with its bits in the columns of earlier T gates
-    set to 0,
-    since only later T gates act on its Pauli string.  The T bits of its signature are its flip
-    set.  ``get_merged_circuit_errors`` groups circuit errors with equal rows and equal signatures,
-    which are interchangeable in faults.
+    set to 0, since only later T gates act on its Pauli string.  The T bits of its signature are
+    its flip set.  ``get_merged_circuit_errors`` groups circuit errors with equal rows and equal
+    signatures, which are interchangeable in faults.  Sets of circuit errors whose output
+    signatures (``output_signature_bits``) have equal sums modulo 2 leave the same state up to a
+    global phase.
 
     Printing a table shows the signature of each circuit error, one line per circuit error:
     ``error(p)`` followed by the labels of the columns whose bits are 1.  The printout borrows only
@@ -259,6 +260,57 @@ class CircuitErrorPropagationTable:
         """
         return _read_only(unpack_bits(self.packed_t_gate_bits, self.num_columns).astype(bool))
 
+    @functools.cached_property
+    def output_signature_bits(self) -> npt.NDArray[np.bool_]:
+        """The output signatures of the circuit errors, which determine the states that they leave.
+
+        The *output signature* of a circuit error is its *T part* followed by its *S part*.  The T
+        part is its bits in the T columns, with those of later T gates set to 0.  The S part is its
+        bits in the S columns.  Unlike its signature, it keeps the bits of earlier T gates rather
+        than later ones, and has no D or L bits.  The array has the shape
+        ``(num_circuit_errors, num_t_gates + n)`` for the ``n`` qubits of ``circuit``, is read-only,
+        and is computed once.
+
+        The state that a set of circuit errors leaves is the state of the qubits of ``circuit``
+        before its terminal measurements when those circuit errors, and no others, occur.  Two sets
+        whose output signatures have equal sums modulo 2 leave the same state up to a global phase.
+        Unlike steps 3 to 5 of the module docstring, this holds whether or not the end-frame axes
+        commute.  In particular, removing a circuit error whose output signature is 0 from a fault
+        leaves its state unchanged up to a global phase, and so does replacing a circuit error by
+        another of equal output signature from a channel that the rest of the fault does not use.
+        The other members of its class in ``get_merged_circuit_errors`` have equal output
+        signatures.  The converse fails: in the circuit ``S[T] 0`` on ``|0>``, an ``X`` circuit
+        error just before the T gate and one just after it both leave ``|1>`` up to phase, though
+        their output signatures differ.
+
+        The claim follows in two steps, with the notation of the module and class docstrings.  Let
+        ``W_{(s, t]}`` apply, in order, the π/4 rotations about the end-frame axes of the T gates
+        after location ``s`` and up to location ``t``, and let ``W_{≤t}`` and ``W_{>t}`` apply
+        those up to ``t`` and after ``t``.
+
+        1. Let the circuit errors apply ``E_1, ..., E_k`` at locations ``t_1 ≤ ... ≤ t_k``, with
+           skeleton Pauli strings ``P_i = D_{>t_i} E_i D_{>t_i}†``.  As in step 1 of the module
+           docstring, ``D_{>t} U_{(s, t]} = W_{(s, t]} D_{>s}`` for the noiseless unitary
+           ``U_{(s, t]}`` of the circuit between ``s`` and ``t``, where ``D_{>s} = D`` for ``s``
+           before the circuit and ``D_{>t}`` is the identity for ``t`` at its end.  So the state
+           is ``W_{>t_k} P_k W_{(t_{k-1}, t_k]} ··· P_1 W_{≤t_1} D|0>``.
+        2. Moving each ``P_i`` to the right, past the rotations of the T gates before ``t_i``,
+           negates exactly the axes in the T part of circuit error ``i``.  So the state is
+           ``W' P_k ··· P_1 D|0>`` up to phase, where ``W'`` is ``W`` with the axes in the sum of
+           the T parts negated.  Since the ``S_q`` generate the stabilizers of ``D|0>``,
+           ``P_k ··· P_1 D|0>`` is determined up to phase by the sum of the S parts.
+        """
+        num_t_gates = self.num_t_gates
+        earlier = np.arange(num_t_gates) < self.num_t_gates_before[:, None]
+        num_s_columns = len(self.skeleton_stabilizers)
+        bits = self.error_bits
+        return _read_only(
+            np.concatenate(
+                [bits[:, :num_t_gates] & earlier, bits[:, self.num_columns - num_s_columns :]],
+                axis=1,
+            )
+        )
+
     def get_error_pauli(self, index: int) -> stim.PauliString:
         """The Pauli string ``E`` that a circuit error applies at its location, with sign +1.
 
@@ -298,7 +350,9 @@ class CircuitErrorPropagationTable:
         <circuits/certification/fault_propagation.md#sec-dropped-signatures>`).  Neither holds for
         the signatures of circuit errors here.  For example, in a circuit on qubits 0 and 1 that
         applies ``H 0`` and then ``S[T] 0``, an ``X`` error on qubit 0 after the T gate has the
-        all-zero signature of a ``Z`` error on the idle qubit 1, but changes the output.
+        all-zero signature of a ``Z`` error on the idle qubit 1, but changes the output.  Output
+        signatures have both properties for the states that faults leave (see
+        ``output_signature_bits``).
 
         The table caches the unpacked bits and signatures from which it computes the classes.
 
