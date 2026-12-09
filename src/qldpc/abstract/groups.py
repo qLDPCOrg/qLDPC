@@ -324,8 +324,9 @@ class Group:
         """Direct product of Groups with lifts combined by Kronecker products.
 
         The underlying group is the same as ``Group.product``, while the selected lift of a product
-        element is the Kronecker product of its factor lifts.  The ``repeat`` argument repeats the
-        entire sequence of factors.
+        element is the Kronecker product of its factor lifts, with integer lifts mapped into the
+        field of any field lift (each entry ``n`` becoming ``n·1``).  The ``repeat`` argument
+        repeats the entire sequence of factors.
         """
         groups = groups * repeat
         product = Group.product(*groups)
@@ -340,6 +341,17 @@ class Group:
                 ]
                 matrices.append(group.lift(GroupMember(array_form)))
                 offset += degree
+
+            # galois takes Kronecker products of field arrays only with arrays of the same field
+            field_lifts = [matrix for matrix in matrices if isinstance(matrix, galois.FieldArray)]
+            if field_lifts:
+                field, dtype = type(field_lifts[0]), field_lifts[0].dtype
+                matrices = [
+                    matrix
+                    if isinstance(matrix, galois.FieldArray)
+                    else field(matrix % field.characteristic, dtype=dtype)
+                    for matrix in matrices
+                ]
             return functools.reduce(np.kron, matrices)
 
         return Group.from_sympy(product.to_sympy(), lift=lift)
