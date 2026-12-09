@@ -3,16 +3,16 @@
 """The code of the noiseless output of a Clifford+T circuit whose end-frame axes commute.
 
 The rewritten circuit of a ``CircuitErrorPropagationTable``, which ``circuit_error_propagation``
-defines, has the noiseless unitary ``U = W D``, where ``D`` is its Clifford skeleton and
+defines, has the noiseless unitary ``U = W D``.  Here ``D`` is its Clifford skeleton, and
 ``W = R_{π/4}(a_{m-1}) ··· R_{π/4}(a_0)`` applies the π/4 rotations about the end-frame axes ``a_l``
-of its ``m`` T gates (written ``a'_l`` in ``circuit_error_propagation``), with
-``R_θ(P) = exp(-iθP/2)``.  The noiseless output is the state ``|Ψ> = W|s>`` of all qubits of the
-rewritten circuit, where the skeleton state ``|s> = D|0>`` has the skeleton stabilizers ``S_i``.
-The *data qubits* are the qubits whose state, the *prepared state*, is the result of the circuit;
-the other qubits must be in ``Z`` eigenstates.  By default, the data qubits are the qubits of the
-rewritten circuit that are neither measured at its end nor discarded.  If the end-frame axes
-commute, ``get_output_code`` finds, from the propagation table of the circuit and with linear
-algebra over GF(2) on Pauli strings, without any state vector:
+of its ``m`` T gates, which ``circuit_error_propagation`` writes ``a'_l``.  Rotations are
+``R_θ(P) = exp(-iθP/2)``.  The noiseless output is the state ``|Ψ> = W|s>`` of all ``n`` qubits of
+the rewritten circuit, where the skeleton state ``|s> = D|0>`` has the ``n`` independent skeleton
+stabilizers ``S_i = D Z_i D†``, with signs.  The *data qubits* are the qubits whose state, the
+*prepared state*, is the result of the circuit; the other qubits must be in ``Z`` eigenstates.  By
+default, the data qubits are the qubits of the rewritten circuit that are neither measured at its
+end nor discarded.  If the end-frame axes commute, ``get_output_code`` finds the following from the
+propagation table alone, with linear algebra over GF(2) on Pauli strings and no state vector:
 
 * the Pauli stabilizer group of ``|Ψ>``, with signs;
 * the detectors, signed by their noiseless values, and the ``Z`` eigenvalue of each qubit outside
@@ -33,23 +33,26 @@ for ``N = A(P)``.
 
 1. Products of skeleton stabilizers that commute with every axis commute with ``W``, so they
    stabilize ``|Ψ>`` with their signs on ``|s>``.
-2. Let ``C_li = 1`` if ``a_l`` anticommutes with ``S_i``, and ``C_li = 0`` otherwise, so that column
-   ``i`` of ``C`` is ``A(S_i)``.  Conjugation by ``R_N`` maps ``S_i`` to ``i^{|h_i|} S_i a_{h_i}``,
-   where ``h_i = N ∩ A(S_i)``.  So ``R_N|s>`` has the stabilizers of ``|s>`` up to signs if and only
-   if every ``a_{h_i}`` commutes with every ``S_j``, which is the linear condition
-   ``Σ_l N_l C_li C_lj = 0`` over GF(2) for all ``i`` and ``j``.  For ``i = j``, it says that every
-   ``|h_i|`` is even.
-3. The products ``a_M`` that commute with every ``S_i`` are stabilizers of ``|s>`` up to sign, and
-   their signs are ``∏_{l ∈ M} χ_l`` for some choice of signs ``χ_l = ±1`` of the axes, which is
-   found by solving a linear system.  So, under the condition of step 2, the sign of ``S_i`` on
-   ``R_N|s>`` is ``(-1)^{|h_i|/2} ∏_{l ∈ h_i} χ_l``.  The sign of ``S_i`` on ``P|s>`` is -1 exactly
-   if ``P`` anticommutes with ``S_i``, so ``P|s> ∝ R_N|s>`` if and only if ``P`` anticommutes with
-   exactly the ``S_i`` of sign -1 on ``R_N|s>``.  Let ``P_N`` be a Pauli string with those
-   commutation bits, so that ``P_N|s> ∝ R_N|s>``.  Each product ``a_M`` that stabilizes ``|s>`` up
-   to sign commutes with ``R_N``, so it has the same sign on ``P_N|s>`` as on ``|s>``, and commutes
-   with ``P_N``.  So ``A(P_N)`` is orthogonal to every such ``M``, which puts it in the span of the
-   ``A(S_i)``.  The Pauli strings with the commutation bits of ``P_N`` are the ``P_N g`` for
-   products ``g`` of skeleton stabilizers, whose sets ``A(g)`` make up that span, and
+2. Since ``P|s>`` has the stabilizers ``S_i`` up to signs, ``R_N|s> ∝ P|s>`` requires ``R_N|s>`` to
+   have them up to signs too.  Let ``C_li = 1`` if ``a_l`` anticommutes with ``S_i``, and
+   ``C_li = 0`` otherwise, so that column ``i`` of ``C`` is ``A(S_i)``.  Conjugation by ``R_N`` maps
+   ``S_i`` to ``i^{|h_i|} S_i a_{h_i}``, where ``h_i = N ∩ A(S_i)``.  So ``R_N|s>`` has the
+   stabilizers of ``|s>`` up to signs if and only if every ``a_{h_i}`` commutes with every ``S_j``,
+   which is the linear condition ``Σ_l N_l C_li C_lj = 0`` over GF(2) for all ``i`` and ``j``.  For
+   ``i = j``, it says that every ``|h_i|`` is even.
+3. The products ``a_M`` that commute with every ``S_i`` are stabilizers of ``|s>`` up to sign.
+   Since the axes commute and square to the identity, ``a_M a_{M'} = a_{M ⊕ M'}``, so these signs
+   are multiplicative in ``M``, and they are ``∏_{l ∈ M} χ_l`` for some choice of signs
+   ``χ_l = ±1`` of the axes, which is found by solving a linear system.  Under the condition of
+   step 2, each ``a_{h_i}`` is such a product, with sign ``∏_{l ∈ h_i} χ_l`` on ``|s>``, so the sign
+   of ``S_i`` on ``R_N|s>`` is ``(-1)^{|h_i|/2} ∏_{l ∈ h_i} χ_l``.  The sign of ``S_i`` on ``P|s>``
+   is -1 exactly if ``P`` anticommutes with ``S_i``, so ``P|s> ∝ R_N|s>`` if and only if ``P``
+   anticommutes with exactly the ``S_i`` of sign -1 on ``R_N|s>``.  Let ``P_N`` be a Pauli string
+   with those commutation bits, so that ``P_N|s> ∝ R_N|s>``.  Each product ``a_M`` that stabilizes
+   ``|s>`` up to sign commutes with ``R_N``, so it has the same sign on ``P_N|s>`` as on ``|s>``,
+   and commutes with ``P_N``.  So ``A(P_N)`` is orthogonal to every such ``M``, which puts it in the
+   span of the ``A(S_i)``.  The Pauli strings with the commutation bits of ``P_N`` are the ``P_N g``
+   for products ``g`` of skeleton stabilizers, whose sets ``A(g)`` make up that span, and
    ``A(P_N g) = N`` if and only if ``A(g) = N ⊕ A(P_N)``.  Since ``A(P_N)`` lies in the span, such a
    ``g`` exists if and only if ``N`` lies in the span too.  So the sets ``A(P)`` of the stabilizers
    ``P`` of ``|Ψ>`` are the sets ``N`` that satisfy the condition of step 2 and lie in the span of
@@ -60,6 +63,14 @@ for ``N = A(P)``.
    Write ``P a_M = ν O``, where ``ν`` is a phase and ``O`` is a Hermitian Pauli string that
    stabilizes ``|s>`` up to a sign ``e``.  The sign is
    ``λ = ν e ∏_{l ∈ M} χ_l ∏_{l ∈ N} exp(-iπχ_l/4)``, computed exactly, in powers of ``exp(iπ/4)``.
+   To see this, expand ``R_N = ∏_{l ∈ N} (1 - i a_l)/√2`` into terms ``a_{M'}`` with ``M' ⊆ N``,
+   and group them by the coset of ``M'`` modulo the sets of the products of step 3.  The terms of a
+   coset map ``|s>`` to multiples of one state, and these states are orthogonal for distinct
+   cosets, so ``P R_N|s> = λ|s>`` leaves only the terms of the coset of ``M``, whose sum maps
+   ``|s>`` to ``λ ν^{-1} e a_M|s>``.  Replacing each ``a_l`` by ``χ_l`` in the expansion therefore
+   gives ``λ ν^{-1} e ∏_{l ∈ M} χ_l``, and ``(1 - iχ_l)/√2 = exp(-iπχ_l/4)``.  The products of
+   step 1, with one such ``λ P`` for each set ``N`` of a basis of the sets of step 3, generate the
+   stabilizer group of ``|Ψ>``.
 5. The detectors and the ``Z`` operators of the qubits outside the data qubits are decomposed into
    the signed generators of steps 1 to 4.  If neither one of them nor its negative is in the
    stabilizer group of ``|Ψ>``, an error is raised.  Otherwise those ``Z`` operators are in the
@@ -98,14 +109,19 @@ class OutputCode:
 
     The notation is that of the module docstring.  The output is a state of all ``n`` qubits of the
     rewritten circuit of a propagation table, before its terminal measurements.  It is the product
-    of the prepared state on the data qubits and ``Z`` eigenstates on the other qubits.  The
-    prepared state lies in the code space of a stabilizer code with ``k`` logical qubits, the code
-    of its Pauli stabilizer group, so ``k`` is 0 if it is a stabilizer state.  Pauli strings on the
-    data qubits act on ``len(data_qubits)`` qubits, of which qubit ``i`` is ``data_qubits[i]``.  The
-    logical operators are those that ``QuditCode.get_logical_ops`` returns for the code, with sign
-    +1.  They need not have minimum weight in their logical classes.  The logical Z operators have
-    Z type, and the logical X operators may have Z support too.  The Pauli strings are mutable stim
-    objects, which must not be modified.
+    of the prepared state on the data qubits and ``Z`` eigenstates on the other qubits.
+
+    The prepared state lies in the code space of the stabilizer code of its Pauli stabilizer group,
+    which has ``k`` logical qubits; ``k`` is 0 exactly if the prepared state is a stabilizer state.
+    Pauli strings on the data qubits act on ``len(data_qubits)`` qubits, of which qubit ``i`` is
+    ``data_qubits[i]``.
+
+    The logical operators are those that ``QuditCode.get_logical_ops`` returns for
+    ``QuditCode`` of ``stabilizers``, in that order, with sign +1.  They need not have minimum
+    weight in their logical classes.  The logical Z operators have Z type, and the logical X
+    operators may have Z support too.
+
+    The Pauli strings are mutable stim objects, which must not be modified.
 
     Attributes:
         data_qubits: The data qubits, in the order of the Pauli strings on them.
@@ -124,7 +140,7 @@ class OutputCode:
         output_stabilizers: Independent generators of the Pauli stabilizer group of ``|Ψ>``, with
             their signs, as Pauli strings on all qubits.  There are ``n - k`` of them.
         skeleton_stabilizers: The stabilizers ``S_i`` of the skeleton state ``|s>``, with signs.
-        end_frame_axes: The end-frame axes ``a_l`` of the π/4 rotations of ``W``, with signs, so
+        end_frame_t_axes: The end-frame axes ``a_l`` of the π/4 rotations of ``W``, with signs, so
             that the output is ``|Ψ> = W|s>``.
     """
 
@@ -136,7 +152,7 @@ class OutputCode:
     other_signs: tuple[int, ...]
     output_stabilizers: tuple[stim.PauliString, ...]
     skeleton_stabilizers: tuple[stim.PauliString, ...]
-    end_frame_axes: tuple[stim.PauliString, ...]
+    end_frame_t_axes: tuple[stim.PauliString, ...]
 
     @property
     def num_qubits(self) -> int:
@@ -182,14 +198,18 @@ def get_output_code(
     """
     num_qubits = len(table.skeleton_stabilizers)
     num_axes = table.num_t_gates
+
+    # the end-frame axes must commute
     axis_commutation = table.t_gate_bits[:, :num_axes]
     if axis_commutation.any():
         first, second = (int(index) for index in np.argwhere(np.triu(axis_commutation))[0])
         raise NoncommutingAxesError(
-            f"The end-frame axes of π/4 rotations {first} and {second}, in the order of the"
-            " propagation table, anticommute; the code of the output is only supported for circuits"
-            " whose end-frame axes commute"
+            f"The end-frame axes of T gates {first} and {second}, in the order of the propagation"
+            " table, anticommute; the code of the output is only supported for circuits whose"
+            " end-frame axes commute"
         )
+
+    # the data qubits, and the qubits outside them
     measured, detector_qubits, _ = _get_measured_qubits(table.circuit)
     if data_qubits is None:
         excluded = measured | set(table.discarded_qubits)
@@ -204,7 +224,7 @@ def get_output_code(
     data_set = set(data)
     others = [qubit for qubit in range(num_qubits) if qubit not in data_set]
 
-    # the stabilizer group of the output, and its decompositions
+    # the stabilizer group of the output, which decomposes Pauli strings into its generators
     skeleton_stabilizers, axes = table.skeleton_stabilizers, table.end_frame_t_axes
     generators, generator_phases = _get_output_stabilizers(skeleton_stabilizers, axes, num_qubits)
     output_group = _PauliGroup(generators, generator_phases, num_qubits)
@@ -225,9 +245,9 @@ def get_output_code(
     undetermined = np.flatnonzero(other_signs == 0)
     if len(undetermined):
         raise NondeterministicQubitError(
-            f"Qubit {others[undetermined[0]]} is not a data qubit, but its Z is not deterministic"
-            " in the noiseless output: the qubits outside the data qubits must be in Z eigenstates"
-            " (pass data_qubits to include it in the data qubits)"
+            f"Qubit {others[undetermined[0]]} is not a data qubit, but its Z value is not"
+            " deterministic in the noiseless output: the qubits outside the data qubits must be in"
+            " Z eigenstates (pass data_qubits to include it in the data qubits)"
         )
 
     # the code on the data qubits, and a logical basis
@@ -257,12 +277,16 @@ def get_output_code(
         other_signs=tuple(int(sign) for sign in other_signs),
         output_stabilizers=_to_stim(generators, generator_phases, num_qubits),
         skeleton_stabilizers=tuple(skeleton_stabilizers),
-        end_frame_axes=tuple(axes),
+        end_frame_t_axes=tuple(axes),
     )
 
 
 class OutputCodeError(ValueError):
-    """The code of the output of the circuit is not supported or does not exist."""
+    """``get_output_code`` cannot find the code of the output of the circuit.
+
+    Either the circuit is not supported, or its noiseless output does not meet the requirements of
+    ``get_output_code``.
+    """
 
 
 class NoncommutingAxesError(OutputCodeError):
@@ -295,9 +319,8 @@ def _unpack(words: npt.NDArray[np.uint64], num_qubits: int) -> npt.NDArray[np.ui
 
 
 def _multiply(first: npt.ArrayLike, second: npt.ArrayLike) -> npt.NDArray[np.int64]:
-    """The integer product of two matrices of small nonnegative integers, exactly."""
-    first, second = np.asarray(first, dtype=np.float64), np.asarray(second, dtype=np.float64)
-    return np.rint(first @ second).astype(np.int64)
+    """The integer product of two matrices of integers."""
+    return np.asarray(first, dtype=np.int64) @ np.asarray(second, dtype=np.int64)
 
 
 def _solve(
@@ -347,11 +370,10 @@ def _get_output_stabilizers(
     # condition is bilinear in the columns of C, so imposing it on pairs of basis columns suffices
     _, _, basis_columns = row_reduce_binary(commutation)
     basis = commutation[:, basis_columns]
-    conditions = np.zeros((0, num_axes), dtype=np.uint8)
-    for first in range(len(basis_columns)):  # conditions (first, second) with first <= second
-        block = (basis[:, first, None] & basis[:, first:]).T
-        conditions = np.concatenate([conditions, block])
-    candidates = get_kernel(conditions)
+    blocks = [  # conditions (first, second) with first <= second
+        (basis[:, first, None] & basis[:, first:]).T for first in range(len(basis_columns))
+    ]
+    candidates = get_kernel(np.concatenate([np.zeros((0, num_axes), dtype=np.uint8), *blocks]))
 
     # step 3 (sets): the sets N of step 2 in the span of the A(S_i), which are the columns of C
     combinations = get_kernel(np.concatenate([candidates, commutation.T]).T)
@@ -361,8 +383,11 @@ def _get_output_stabilizers(
 
     # step 3 (strings): P = P_N g, where P_N anticommutes with exactly the S_i of sign -1 on R_N|s>,
     # and A(g) = N ⊕ A(P_N)
-    inverse = _RightInverse(words, num_qubits)
-    images = inverse.find(_get_sign_bits(realized, commutation, flipped))
+    duals = symplectic_conjugate(_unpack(words, num_qubits).astype(np.int64)) % 2
+    sign_bits = _get_sign_bits(realized, commutation, flipped)
+    image_bits, solved = _solve(duals.astype(np.uint8).T, sign_bits)
+    assert np.all(solved)
+    images = packed.pack(image_bits[:, :num_qubits], image_bits[:, num_qubits:])
     shifts = realized ^ _get_anticommutation(images, axis_words)
     factors, _ = _solve(commutation.T, shifts)
     factor_words, _ = _multiply_selected(words, phases, factors)
@@ -397,7 +422,7 @@ def _get_output_stabilizers(
 def _get_sign_bits(
     sets: npt.NDArray[np.uint8], commutation: npt.NDArray[np.uint8], flipped: npt.NDArray[np.uint8]
 ) -> npt.NDArray[np.uint8]:
-    """Bit ``i`` is 1 if ``S_i`` has sign -1 on ``R_N|s>``, for each set ``N``, by step 3.
+    """For each set ``N``, bits that mark the ``S_i`` of sign -1 on ``R_N|s>``, by step 3.
 
     The sign is ``(-1)^{|h_i|/2} ∏_{l ∈ h_i} χ_l`` with ``h_i = N ∩ A(S_i)``, and ``flipped`` marks
     the axes with ``χ_l = -1``.
@@ -423,6 +448,9 @@ def _get_data_code(
     generators of those types are returned, X type first.
     """
     num_data = len(data)
+
+    # clear the Z support of the generators on the qubits outside the data qubits, and keep
+    # independent generators on the data qubits
     bits = _unpack(generators, num_qubits)
     clearing = bits[:, num_qubits:][:, others]
     product_words, product_phases = _multiply_selected(other_words, other_phases, clearing)
@@ -433,7 +461,7 @@ def _get_data_code(
     assert not bits[:, [*others, *(num_qubits + qubit for qubit in others)]].any()
     _, _, independent = row_reduce_binary(bits[:, columns].T)
     code_bits, phases = bits[independent][:, columns], phases[independent]
-    assert len(code_bits) == num_data - num_qubits + len(generators)  # n_d - k generators
+    assert len(code_bits) == num_data - num_qubits + len(generators)  # num_data - k generators
 
     # generators of X type and of Z type, if they generate the group
     code_words = packed.pack(code_bits[:, :num_data], code_bits[:, num_data:])
@@ -472,31 +500,6 @@ class _PauliGroup:
         return np.where(solved, 1 - differences, 0).astype(np.int64)
 
 
-class _RightInverse:
-    """Pauli strings with prescribed commutation bits with independent Pauli strings ``g_i``.
-
-    The commutation bit of ``p`` with ``g_i`` is ``p · c(g_i)`` over GF(2), where ``c`` is the
-    symplectic conjugate.  Row reduction of the ``c(g_i)`` gives rows ``r_k = Σ_i T_ki c(g_i)`` with
-    pivots ``q_k``, so the unit vector at ``q_k`` has commutation bits given by column ``k`` of
-    ``T^{-1}``; a sum of those unit vectors with coefficients ``T b`` has commutation bits ``b``.
-    """
-
-    def __init__(self, words: npt.NDArray[np.uint64], num_qubits: int) -> None:
-        self.num_qubits = num_qubits
-        duals = symplectic_conjugate(_unpack(words, num_qubits).astype(np.int64)) % 2
-        identity = np.eye(len(words), dtype=np.uint8)
-        _, tags, self.pivots = row_reduce_binary(duals.astype(np.uint8), identity)
-        assert tags is not None
-        self.tags = tags
-
-    def find(self, bits: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint64]:
-        """The words of Pauli strings with given commutation bits, one row of bits per string."""
-        coefficients = multiply_binary(bits, self.tags.T)
-        rows = np.zeros((len(bits), 2 * self.num_qubits), dtype=bool)
-        rows[:, self.pivots] = coefficients
-        return packed.pack(rows[:, : self.num_qubits], rows[:, self.num_qubits :])
-
-
 ####################################################################################################
 # compiled kernels
 
@@ -523,8 +526,8 @@ def _multiply_selected(
 ) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
     """Products of the Pauli strings that each row of ``selection`` selects.
 
-    The product of the strings ``j_1 < ... < j_r`` is ``w_{j_r} ··· w_{j_1}``; every caller selects
-    strings that commute, for which the order does not matter.  Returns the words and phases of the
+    The product of the strings ``j_1 < ... < j_r`` is ``w_{j_r} ··· w_{j_1}``, so the order does not
+    matter if the selected strings commute.  Returns the words and phases of the
     products, one per row of ``selection``.
     """
     products = np.zeros((len(selection), words.shape[1]), dtype=np.uint64)

@@ -60,7 +60,10 @@ def get_steane_h_xy_preparation(injection: str) -> stim.Circuit:
     """Encode ``T|+>`` or ``T†|+>`` in the Steane code, then measure the transversal ``T X T†``.
 
     The injection is ``"S"`` for a T gate or ``"S_DAG"`` for its inverse.  Qubit 7 is the ancilla
-    that measures ``T X T†``, and a detector checks the outcome.
+    that measures ``T X T†``, and a detector checks the outcome.  On each qubit,
+    ``T X T† = (X + Y)/√2``, also written ``H_XY``.  On the code space of the Steane code, the
+    transversal ``H_XY`` acts as the logical ``(X - Y)/√2 = T† X T``, whose +1 eigenstate is the
+    encoded ``T†|+>``.
     """
     circuit = stim.Circuit()
     circuit.append("H", [0])
@@ -174,24 +177,24 @@ def embed(string: stim.PauliString, qubits: tuple[int, ...], num_qubits: int) ->
 def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None:
     """The signed generators stabilize the output, and generate its whole stabilizer group.
 
-    The output of the first circuit has no stabilizers other than the identity.  Finding that needs
-    the condition of step 2 of the module docstring of ``output_code`` for ``i ≠ j``: with only the
-    case ``i = j``, the construction would wrongly return ``+YYX``.
+    The output of the circuit ``no_stabilizers`` has no stabilizers other than the identity.
+    Finding that needs the condition of step 2 of the module docstring of ``output_code`` for
+    ``i ≠ j``: with only the case ``i = j``, the construction would wrongly return ``+YYX``.
 
-    The second circuit prepares its qubits in the ``X`` and ``Z`` bases, then applies only CX gates
-    and T gates and their inverses, so its end-frame axes commute: conjugation by CX gates keeps
-    Z-type axes of Z type.  Its output has the stabilizer ``XX``, which steps 2 to 4 find.
+    The circuit ``cx_t`` prepares its qubits in the ``X`` and ``Z`` bases, then applies only CX
+    gates and T gates and their inverses, so its end-frame axes commute: conjugation by CX gates
+    keeps Z-type axes of Z type.  Its output has the stabilizer ``XX``, which steps 2 to 4 find.
     """
-    first = stim.Circuit("H 0\nCX 0 1\nH 2 0\nS_DAG[T] 0\nCX 1 0 2 1\nS_DAG[T] 0 1 2")
+    no_stabilizers = stim.Circuit("H 0\nCX 0 1\nH 2 0\nS_DAG[T] 0\nCX 1 0 2 1\nS_DAG[T] 0 1 2")
     cx_t = stim.Circuit("RX 0\nR 1\nCX 0 1\nS[T] 0\nS_DAG[T] 1")
     random_circuits = [get_random_circuit(rng, int(rng.integers(2, 7))) for _ in range(20)]
-    for circuit in [first, cx_t, *random_circuits]:
+    for circuit in [no_stabilizers, cx_t, *random_circuits]:
         num_qubits = circuit.num_qubits
         table = get_circuit_error_propagation_table(circuit)
         code = get_output_code(table)
         state = get_state(table.circuit)
         assert code.skeleton_stabilizers == table.skeleton_stabilizers
-        assert code.end_frame_axes == table.end_frame_t_axes
+        assert code.end_frame_t_axes == table.end_frame_t_axes
         assert code.data_qubits == tuple(range(num_qubits))
         assert code.detectors == () and code.other_signs == () and code.other_qubits == ()
         for generator in code.output_stabilizers:
@@ -207,8 +210,12 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
 
 def test_steane_h_xy_preparation() -> None:
     """Only injecting ``T†`` gives an eigenstate of the measured operator, in the Steane code."""
+    # injecting T leaves <Z_7> = 0 on the ancilla, so the detector is not deterministic
+    table = get_circuit_error_propagation_table(get_steane_h_xy_preparation("S"))
+    ancilla_z = stim.PauliString({7: "Z"})
+    assert np.isclose(get_expectation(get_state(table.circuit), ancilla_z), 0)
     with pytest.raises(NondeterministicDetectorError, match="Detector 0"):
-        get_output_code(get_circuit_error_propagation_table(get_steane_h_xy_preparation("S")))
+        get_output_code(table)
     circuit = get_steane_h_xy_preparation("S_DAG")
     table = get_circuit_error_propagation_table(circuit)
     code = get_output_code(table)
@@ -262,7 +269,8 @@ def test_qubits_outside_the_data() -> None:
 
     Qubit 1 is in ``|1>`` when it is reset, so the discarded qubit 3, which holds its old state, has
     ``Z = -1``.  The CX from qubit 1 to qubit 2 makes ``-Z_1 Z_2`` one of the skeleton stabilizers,
-    which acts on both the data qubit 1 and the measured qubit 2.  Qubit 2 has ``Z = -1``.
+    which acts on both the data qubit 1 and the measured qubit 2, so step 5 of the module docstring
+    of ``output_code`` must clear its ``Z`` on qubit 2.  Qubit 2 has ``Z = -1``.
     """
     circuit = stim.Circuit("X 1\nR 1\nH 0\nS[T] 0\nX 2\nCX 1 2\nM 2\nDETECTOR rec[-1]")
     table = get_circuit_error_propagation_table(circuit)
@@ -319,7 +327,7 @@ def test_errors() -> None:
     for error in (NoncommutingAxesError, NondeterministicDetectorError, NondeterministicQubitError):
         assert issubclass(error, OutputCodeError)
     table = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0\nH 0\nS[T] 0"))
-    with pytest.raises(NoncommutingAxesError, match="π/4 rotations 0 and 1"):
+    with pytest.raises(NoncommutingAxesError, match="T gates 0 and 1"):
         get_output_code(table)
     table = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0\nH 1\nCX 1 2\nM 2"))
     with pytest.raises(NondeterministicQubitError, match="Qubit 2"):
