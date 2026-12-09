@@ -272,21 +272,20 @@ class HGPCode(CSSCode):
     ) -> tuple[FieldOrRingArray, FieldOrRingArray]:
         """Hypergraph product of two parity check matrices.
 
-        Matrices over different rings or fields raise a ValueError.
+        Matrices of different array types, rings, or fields raise a ValueError.
         """
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
 
         # construct the nontrivial blocks of the final parity check matrices
-        mat_H1_In2 = _kron(matrix_a, np.eye(matrix_b.shape[1], dtype=int))
-        mat_In1_H2 = _kron(np.eye(matrix_a.shape[1], dtype=int), matrix_b)
-        mat_H1_T_Im2 = _kron(matrix_a.T, np.eye(matrix_b.shape[0], dtype=int))
-        mat_Im1_H2_T = _kron(np.eye(matrix_a.shape[0], dtype=int), matrix_b.T)
+        mat_H1_In2 = _kron(matrix_a, _get_identity(matrix_b.shape[1], matrix_a))
+        mat_In1_H2 = _kron(_get_identity(matrix_a.shape[1], matrix_b), matrix_b)
+        mat_H1_T_Im2 = _kron(matrix_a.T, _get_identity(matrix_b.shape[0], matrix_a))
+        mat_Im1_H2_T = _kron(_get_identity(matrix_a.shape[0], matrix_b), matrix_b.T)
 
         # construct the X-sector and Z-sector parity check matrices
         matrix_x = np.hstack([mat_H1_In2, mat_Im1_H2_T])
-        # numpy's stubs type this np.kron result as a boolean array, which they cannot negate
-        matrix_z = np.hstack([-mat_In1_H2, mat_H1_T_Im2])  # type: ignore[misc]
+        matrix_z = np.hstack([-mat_In1_H2, mat_H1_T_Im2])
         return matrix_x.view(type(matrix_a)), matrix_z.view(type(matrix_a))
 
     @staticmethod
@@ -578,12 +577,12 @@ class SHPCode(CSSCode):
     ) -> tuple[FieldOrRingArray, FieldOrRingArray]:
         """Subsystem hypergraph product of two parity check matrices.
 
-        Matrices over different rings or fields raise a ValueError.
+        Matrices of different array types, rings, or fields raise a ValueError.
         """
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
-        matrix_x = _kron(matrix_a, np.eye(matrix_b.shape[1], dtype=int))
-        matrix_z = _kron(np.eye(matrix_a.shape[1], dtype=int), matrix_b)
+        matrix_x = _kron(matrix_a, _get_identity(matrix_b.shape[1], matrix_a))
+        matrix_z = _kron(_get_identity(matrix_a.shape[1], matrix_b), matrix_b)
         return matrix_x.view(type(matrix_a)), matrix_z.view(type(matrix_a))
 
     @staticmethod
@@ -684,14 +683,24 @@ class SHYPSCode(SHPCode):
 
 
 def _check_same_ring(matrix_a: FieldOrRingArray, matrix_b: FieldOrRingArray) -> None:
-    """Raise a ValueError if two RingArrays, or two field arrays, are over different rings."""
-    same_ring = True
+    """Raise a ValueError unless two matrices have the same array type and, if any, ring."""
     if isinstance(matrix_a, abstract.RingArray) and isinstance(matrix_b, abstract.RingArray):
         same_ring = matrix_a.ring == matrix_b.ring
-    elif isinstance(matrix_a, galois.FieldArray) and isinstance(matrix_b, galois.FieldArray):
+    else:
         same_ring = type(matrix_a) is type(matrix_b)
     if not same_ring:
-        raise ValueError("Cannot take a product of matrices over different rings")
+        raise ValueError(
+            "Cannot take a product of matrices of different array types or over different rings"
+        )
+
+
+def _get_identity(
+    size: int, matrix: galois.FieldArray | abstract.RingArray
+) -> npt.NDArray[np.int_]:
+    """An identity for a Kronecker product with a matrix, in its field and dtype if any."""
+    if isinstance(matrix, galois.FieldArray):
+        return type(matrix).Identity(size, dtype=matrix.dtype)
+    return np.eye(size, dtype=int)
 
 
 ####################################################################################################

@@ -223,7 +223,7 @@ def test_subsystem_hypergraph_product(
 
 
 def test_products_require_same_ring() -> None:
-    """Hypergraph products of matrices over different rings or fields raise an error."""
+    """Hypergraph products of matrices of different array types, rings, or fields raise an error."""
     ring_a = abstract.GroupRing(abstract.CyclicGroup(4))
     ring_b = abstract.GroupRing(abstract.AbelianGroup(2, 2))
     ring_matrix_a = abstract.RingArray.build([[1, ring_a.generators[0]]], ring_a)
@@ -234,6 +234,35 @@ def test_products_require_same_ring() -> None:
             get_matrix_product(ring_matrix_a, ring_matrix_b)
         with pytest.raises(ValueError, match="different rings"):
             get_matrix_product(field_matrix_a, field_matrix_b)
+        for matrix_a, matrix_b in [
+            (field_matrix_a, np.array([[1, 1]])),
+            (np.array([[1, 1]]), field_matrix_a),
+            (np.array([[1, 1]]), ring_matrix_a),
+        ]:
+            with pytest.raises(ValueError, match="different array types"):
+                get_matrix_product(matrix_a, matrix_b)  # type: ignore[type-var]
+
+
+def test_hypergraph_product_over_a_ring() -> None:
+    """A hypergraph product over the trivial group algebra equals the product over its field."""
+    ring = abstract.GroupRing(abstract.TrivialGroup(), field=3)
+    matrix_a, matrix_b = [[1, 2], [0, 1]], [[1, 0, 2]]
+    ring_matrices = codes.HGPCode.get_matrix_product(
+        abstract.RingArray.build(matrix_a, ring), abstract.RingArray.build(matrix_b, ring)
+    )
+    field_matrices = codes.HGPCode.get_matrix_product(ring.field(matrix_a), ring.field(matrix_b))
+    for ring_matrix, field_matrix in zip(ring_matrices, field_matrices, strict=True):
+        assert np.array_equal(ring_matrix, abstract.RingArray.build(field_matrix.tolist(), ring))
+
+
+def test_matrix_products_keep_dtypes() -> None:
+    """Blocks of hypergraph products of field arrays keep the dtypes of their factors."""
+    matrix_a = galois.GF(3)([[1, 2]], dtype=np.uint16)
+    matrix_b = galois.GF(3)([[1, 1, 2]], dtype=np.uint32)
+    matrix_x, matrix_z = codes.SHPCode.get_matrix_product(matrix_a, matrix_b)
+    assert matrix_x.dtype == np.uint16 and matrix_z.dtype == np.uint32
+    matrix_x, matrix_z = codes.HGPCode.get_matrix_product(matrix_a, matrix_b)
+    assert matrix_x.dtype == matrix_z.dtype == np.uint32
 
 
 def test_bacon_shor_code() -> None:
@@ -267,7 +296,7 @@ def test_distance_balanced_code() -> None:
     balanced_code = codes.DistanceBalancedCode(
         codes.CSSCode(matrix_x, matrix_z), codes.ClassicalCode(matrix), Pauli.X
     )
-    iden_n, iden_m = np.eye(3, dtype=int), np.eye(2, dtype=int)
+    iden_n, iden_m = field.Identity(3), field.Identity(2)
     assert np.array_equal(
         balanced_code.matrix_x,
         np.hstack([np.kron(iden_m, matrix.T), np.kron(matrix_x, iden_n)]),
