@@ -267,14 +267,15 @@ def test_dependent_axes() -> None:
 def test_qubits_outside_the_data() -> None:
     """Measured qubits and discarded qubits are outside the data qubits by default.
 
-    Qubit 1 is reset after a gate, so the discarded qubit 3 holds its old state ``|0>`` and has
-    ``Z = +1``.  The CX from qubit 1 to qubit 2, which is in ``|1>``, makes ``-Z_1 Z_2`` one of the
-    skeleton stabilizers.  It acts on both the data qubit 1 and the measured qubit 2, so step 5 of
-    the module docstring of ``output_code`` must clear its ``Z`` on qubit 2, whose ``Z = -1`` flips
-    its sign and leaves ``+Z_1``.  Qubits 2 and 3 have different signs, so the signs of the qubits
-    outside the data qubits must be paired with their qubits.
+    Qubit 1 is reset after a ``Z`` gate, so rewriting the reset moves its old state ``|0>`` onto the
+    discarded qubit 3, which has ``Z = +1``.  The CX from qubit 2, which is in ``|1>``, to qubit 1
+    makes ``Z_1 Z_2`` a skeleton stabilizer.  It commutes with the axis ``Z_0``, so it is a
+    generator of step 1 of the module docstring of ``output_code``, and the only one that acts on
+    both the data qubits and the qubits outside them.  Step 5 must clear its ``Z`` on the measured
+    qubit 2, whose ``Z = -1`` flips its sign and leaves ``-Z_1``.  Qubits 2 and 3 have different
+    signs, so the signs of the qubits outside the data qubits must be paired with their qubits.
     """
-    circuit = stim.Circuit("Z 1\nR 1\nH 0\nS[T] 0\nX 2\nCX 1 2\nM 2\nDETECTOR rec[-1]")
+    circuit = stim.Circuit("Z 1\nR 1\nH 0\nS[T] 0\nX 2\nCX 2 1\nM 2\nDETECTOR rec[-1]")
     table = get_circuit_error_propagation_table(circuit)
     assert table.discarded_qubits == (3,)
     code = get_output_code(table)
