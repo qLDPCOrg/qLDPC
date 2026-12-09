@@ -119,11 +119,12 @@ def assert_valid_complex(cayplex: objects.CayleyComplex) -> None:
     assert cayplex.graph.number_of_edges() == size_g * (size_a + size_b) // 2
 
 
-def test_chain_complex(field: int = 3) -> None:
+def test_chain_complex(pytestconfig: pytest.Config, field: int = 3) -> None:
     """Chain complex construction and errors."""
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
 
     # tensor product of one-complexes
-    matrix = np.random.randint(field, size=(2, 3))
+    matrix = rng.integers(field, size=(2, 3))
     two_chain = objects.ChainComplex.tensor_product(matrix, matrix, field)
     assert not np.any(two_chain.op(0))
     assert not np.any(two_chain.op(two_chain.num_links + 1))

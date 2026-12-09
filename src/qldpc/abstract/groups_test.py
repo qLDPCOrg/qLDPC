@@ -515,6 +515,18 @@ def test_group_tensor_product() -> None:
     expected = np.kron(np.kron(swap, diagonal.lift(diagonal_member)), swap)
     assert isinstance(mixed_lift, field) and np.array_equal(mixed_lift, expected)
 
+    # so the lift need not be faithful: here the square of the signed member, -I, lifts to I
+    square_member = signed_member**2 @ diagonal.identity @ signed.identity
+    assert square_member != mixed_group.identity
+    assert np.array_equal(mixed_group.lift(square_member), field.Identity(8))
+
+    # lifts over different fields have no Kronecker product
+    special_linear_3 = abstract.SpecialLinearGroup(2, 3)
+    special_linear_4 = abstract.SpecialLinearGroup(2, 4)
+    incompatible_group = abstract.Group.tensor_product(special_linear_3, special_linear_4)
+    with pytest.raises(ValueError, match="different fields"):
+        incompatible_group.lift(special_linear_3.generators[0] @ special_linear_4.generators[0])
+
     # repeat repeats the entire sequence of factors
     repeated_group = abstract.Group.tensor_product(top, bottom, repeat=2)
     top_member, bottom_member = top.generators[0], bottom.generators[0]

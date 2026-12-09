@@ -683,12 +683,19 @@ class SHYPSCode(SHPCode):
 
 
 def _check_same_ring(matrix_a: FieldOrRingArray, matrix_b: FieldOrRingArray) -> None:
-    """Raise a ValueError if two RingArrays, or two field arrays, are over different rings."""
+    """Raise a ValueError if two matrices are over different rings or fields.
+
+    A RingArray or field array paired with a matrix of another kind counts as over a different ring.
+    """
     same_ring = True
     if isinstance(matrix_a, abstract.RingArray) and isinstance(matrix_b, abstract.RingArray):
         same_ring = matrix_a.ring == matrix_b.ring
     elif isinstance(matrix_a, galois.FieldArray) and isinstance(matrix_b, galois.FieldArray):
         same_ring = type(matrix_a) is type(matrix_b)
+    elif isinstance(matrix_a, (abstract.RingArray, galois.FieldArray)) or isinstance(
+        matrix_b, (abstract.RingArray, galois.FieldArray)
+    ):
+        same_ring = False
     if not same_ring:
         raise ValueError("Cannot take a product of matrices over different rings")
 

@@ -8,7 +8,7 @@ import collections
 import functools
 import itertools
 from collections.abc import Collection, Iterable, Iterator, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import galois
 import networkx as nx
@@ -416,9 +416,10 @@ class ChainComplex:
         def get_identity(size: int) -> galois.FieldArray | npt.NDArray[np.int_]:
             """An identity block to take a Kronecker product with a boundary operator.
 
-            Over a field, it is an array of the field, since galois takes Kronecker products only
-            of arrays of one field.  Over a ring, it is an integer array, since galois cannot
-            multiply a field array by a ring array.
+            Over a field, it is an array of the field with the field's default dtype, as are the
+            zero blocks, since galois takes Kronecker products only of arrays of one field.  Over a
+            ring, it is an integer array, since galois cannot multiply a field array by a ring
+            array.
             """
             if chain_a.ring is None:
                 return chain_field.Identity(size)
@@ -431,7 +432,7 @@ class ChainComplex:
 
         def get_zero_block(
             row_degs: tuple[int, int], col_degs: tuple[int, int]
-        ) -> npt.NDArray[np.int_]:
+        ) -> galois.FieldArray:
             """Get a zero matrix to fill in a block of a total boundary operator."""
             row_deg_a, row_deg_b = row_degs
             col_deg_a, col_deg_b = col_degs
@@ -439,10 +440,10 @@ class ChainComplex:
             cols = chain_a.dim(col_deg_a) * chain_b.dim(col_deg_b)
             return chain_field.Zeros((rows, cols))
 
-        matrices = []
+        matrices: list[npt.NDArray[Any]] = []
         for degree in range(1, chain_a.num_links + chain_b.num_links + 1):
             # fill in zero blocks of the total boundary operator
-            blocks = [
+            blocks: list[list[npt.NDArray[Any]]] = [
                 [
                     get_zero_block(row_degs, col_degs)
                     for col_degs in _get_degree_pairs(chain_a, chain_b, degree)
@@ -457,8 +458,7 @@ class ChainComplex:
                 if deg_a:
                     row = get_block_index(deg_a - 1, deg_b)
                     iden_b = get_identity(op_b.shape[1])
-                    # NumPy types np.kron as possibly returning an object array
-                    blocks[row][col] = np.kron(op_a, iden_b)  # type:ignore[assignment]
+                    blocks[row][col] = np.kron(op_a, iden_b)
                 if deg_b:
                     row = get_block_index(deg_a, deg_b - 1)
                     iden_a = get_identity(op_a.shape[1])

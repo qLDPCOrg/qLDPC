@@ -234,6 +234,15 @@ def test_products_require_same_ring() -> None:
             get_matrix_product(ring_matrix_a, ring_matrix_b)
         with pytest.raises(ValueError, match="different rings"):
             get_matrix_product(field_matrix_a, field_matrix_b)
+        # a field or ring array paired with a matrix of another kind, which the type hints exclude,
+        # is over a different ring
+        for matrix_a, matrix_b in [
+            (field_matrix_a, np.array([[1, 1]])),
+            (np.array([[1, 1]]), field_matrix_a),
+            (ring_matrix_a, field_matrix_a),
+        ]:
+            with pytest.raises(ValueError, match="different rings"):
+                get_matrix_product(matrix_a, matrix_b)  # type: ignore[type-var]
 
 
 def test_hypergraph_product_over_a_ring() -> None:

@@ -151,7 +151,7 @@ class GroupMember(comb.Permutation):
         )
 
 
-Lift = Callable[[GroupMember], npt.NDArray[np.int_]]
+Lift = Callable[[GroupMember], npt.NDArray[np.int_] | galois.FieldArray]
 IntegerLift = Callable[[int], npt.NDArray[np.int_]]
 GenerateFunc = Callable[[], Iterator[comb.Permutation]]
 
@@ -325,15 +325,18 @@ class Group:
 
         The underlying group is the same as ``Group.product``, while the selected lift of a product
         element is the Kronecker product of its factor lifts.  If some factor lifts are arrays of a
-        field F and none are arrays of another field, each integer lift is mapped into F, with each
-        entry ``n`` becoming ``n·1``.  The ``repeat`` argument repeats the entire sequence of
-        factors.
+        field, each integer lift is mapped into that field, with each entry ``n`` becoming ``n·1``,
+        so the lift need not be faithful even if the factor lifts are.  The ``repeat`` argument
+        repeats the entire sequence of factors.
+
+        Lifting a member raises a ValueError if the lifts of two factors are arrays of different
+        fields.
         """
         groups = groups * repeat
         product = Group.product(*groups)
         degrees = [group.degree for group in groups]
 
-        def lift(member: GroupMember) -> npt.NDArray[np.int_]:
+        def lift(member: GroupMember) -> npt.NDArray[np.int_] | galois.FieldArray:
             matrices = []
             offset = 0
             for group, degree in zip(groups, degrees):
@@ -343,10 +346,12 @@ class Group:
                 matrices.append(group.lift(GroupMember(array_form)))
                 offset += degree
 
-            # map integer lifts into the field of the other lifts, if they are all over one field,
-            # since galois takes Kronecker products only of arrays of one field
+            # map integer lifts into the field of the other lifts, if any, since galois takes
+            # Kronecker products only of arrays of one field
             fields = {type(matrix) for matrix in matrices if isinstance(matrix, galois.FieldArray)}
-            if len(fields) == 1:
+            if len(fields) > 1:
+                raise ValueError("Cannot take a Kronecker product of lifts over different fields")
+            if fields:
                 (field,) = fields
                 matrices = [
                     matrix
@@ -429,7 +434,9 @@ class Group:
             matrix[self.index(~gg), ii] = 1
         return matrix
 
-    def lift(self, member: GroupMember, *, right: bool = False) -> npt.NDArray[np.int_]:
+    def lift(
+        self, member: GroupMember, *, right: bool = False
+    ) -> npt.NDArray[np.int_] | galois.FieldArray:
         """Lift a group member to a representation by a matrix.
 
         A representation satisfies
@@ -566,7 +573,7 @@ class Group:
         # dictionary from a permutation to the index of a group member
         permutation_to_index = {tuple(row): idx for idx, row in enumerate(table)}
 
-        def lift(member: GroupMember) -> npt.NDArray[np.int_]:
+        def lift(member: GroupMember) -> npt.NDArray[np.int_] | galois.FieldArray:
             """Lift a member to the transpose of its matrix."""
             return index_to_member[permutation_to_index[tuple(member.array_form)]].T.copy()
 
@@ -1564,7 +1571,7 @@ def _get_linear_rep(
         for mat in generating_mats
     ]
 
-    def lift(member: GroupMember) -> npt.NDArray[np.int_]:
+    def lift(member: GroupMember) -> npt.NDArray[np.int_] | galois.FieldArray:
         """Lift a group member to the transpose of the matrix that it represents."""
         rows = [vectors[member(vector_index[_array_key(row)])] for row in field.Identity(dimension)]
         return field(np.vstack(rows))
