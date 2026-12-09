@@ -293,6 +293,9 @@ def test_output_signatures(rng: np.random.Generator) -> None:
     tables = [get_circuit_error_propagation_table(circuit) for circuit in circuits]
     assert tables[1].t_gate_bits[:, : tables[1].num_t_gates].any()
     assert sum(_check_output_signatures(table, rng) for table in tables)
+    # a circuit with no qubits has no columns, even if it has a detector
+    empty = get_circuit_error_propagation_table(stim.Circuit("DETECTOR"))
+    assert empty.output_signature_bits.shape == (0, 0)
 
 
 def test_invalid_records() -> None:
