@@ -416,10 +416,10 @@ class ChainComplex:
         def get_identity(
             size: int, op: npt.NDArray[np.int_] | abstract.RingArray
         ) -> npt.NDArray[np.int_]:
-            """An identity for a Kronecker product with op, in its field and dtype if any."""
+            """An identity for a Kronecker product with a matrix, in its field and dtype if any."""
             if isinstance(op, galois.FieldArray):
                 return type(op).Identity(size, dtype=op.dtype)
-            return np.identity(size, dtype=int)
+            return np.eye(size, dtype=int)
 
         def get_block_index(deg_a: int, deg_b: int) -> int:
             """Index of the "sector" with the given degrees in the direct sum of two chains."""

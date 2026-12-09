@@ -343,9 +343,11 @@ class Group:
                 offset += degree
 
             # map integer lifts into the field of the field lifts, as galois's np.kron requires
-            field_lifts = [matrix for matrix in matrices if isinstance(matrix, galois.FieldArray)]
-            if field_lifts:
-                field, dtype = type(field_lifts[0]), field_lifts[0].dtype
+            field_lift = next(
+                (matrix for matrix in matrices if isinstance(matrix, galois.FieldArray)), None
+            )
+            if field_lift is not None:
+                field, dtype = type(field_lift), field_lift.dtype
                 matrices = [
                     matrix
                     if isinstance(matrix, galois.FieldArray)

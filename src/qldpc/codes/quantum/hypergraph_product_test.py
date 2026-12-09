@@ -239,7 +239,7 @@ def test_products_require_same_ring() -> None:
             (np.array([[1, 1]]), field_matrix_a),
             (np.array([[1, 1]]), ring_matrix_a),
         ]:
-            with pytest.raises(ValueError, match="different types"):
+            with pytest.raises(ValueError, match="different array types"):
                 get_matrix_product(matrix_a, matrix_b)  # type: ignore[type-var]
 
 
