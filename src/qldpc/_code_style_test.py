@@ -11,7 +11,7 @@ _SOURCE = pathlib.Path(__file__).parent
 _MODULES = [
     path
     for path in sorted(_SOURCE.rglob("*.py"))
-    if "experimental" not in path.parts and not path.name.endswith(("_test.py", "conftest.py"))
+    if not path.name.endswith(("_test.py", "conftest.py"))
 ]
 
 
