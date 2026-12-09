@@ -457,8 +457,9 @@ def _get_data_code(
     num_data, num_qubits = len(data), len(data) + len(others)
 
     # clear the Z support of the generators on the qubits outside the data qubits: they have no X
-    # support there, so multiplying by Z_q with sign s only clears a Z bit and adds 1 - s to the
-    # phase, as in _packed_paulis; then keep independent generators on the data qubits
+    # support there, so multiplying by Z_q with sign s adds 1 - s to the phase, as in
+    # _packed_paulis, and clears a Z bit, which restricting to the data qubits drops; then keep
+    # independent generators on the data qubits
     bits = _unpack(generators, num_qubits)
     assert not bits[:, others].any()
     clearing = bits[:, num_qubits:][:, others].astype(np.int64)

@@ -267,19 +267,20 @@ def test_dependent_axes() -> None:
 def test_qubits_outside_the_data() -> None:
     """Measured qubits and discarded qubits are outside the data qubits by default.
 
-    Qubit 1 is in ``|1>`` when it is reset, so the discarded qubit 3, which holds its old state, has
-    ``Z = -1``.  The CX from qubit 1 to qubit 2 makes ``Z_1 Z_2`` one of the skeleton stabilizers,
-    which acts on both the data qubit 1 and the measured qubit 2, so step 5 of the module docstring
-    of ``output_code`` must clear its ``Z`` on qubit 2.  Qubit 2 has ``Z = +1``, unlike qubit 3, so
-    the signs of the qubits outside the data qubits must be paired with their qubits.
+    Qubit 1 is reset after a gate, so the discarded qubit 3 holds its old state ``|0>`` and has
+    ``Z = +1``.  The CX from qubit 1 to qubit 2, which is in ``|1>``, makes ``-Z_1 Z_2`` one of the
+    skeleton stabilizers.  It acts on both the data qubit 1 and the measured qubit 2, so step 5 of
+    the module docstring of ``output_code`` must clear its ``Z`` on qubit 2, whose ``Z = -1`` flips
+    its sign and leaves ``+Z_1``.  Qubits 2 and 3 have different signs, so the signs of the qubits
+    outside the data qubits must be paired with their qubits.
     """
-    circuit = stim.Circuit("X 1\nR 1\nH 0\nS[T] 0\nCX 1 2\nM 2\nDETECTOR rec[-1]")
+    circuit = stim.Circuit("Z 1\nR 1\nH 0\nS[T] 0\nX 2\nCX 1 2\nM 2\nDETECTOR rec[-1]")
     table = get_circuit_error_propagation_table(circuit)
     assert table.discarded_qubits == (3,)
     code = get_output_code(table)
     state = get_state(table.circuit)
     assert code.data_qubits == (0, 1) and code.other_qubits == (2, 3)
-    assert code.other_signs == (1, -1) and code.num_logical_qubits == 1
+    assert code.other_signs == (-1, 1) and code.num_logical_qubits == 1
     for string in (*code.output_stabilizers, *code.detectors):
         assert np.isclose(get_expectation(state, string), 1)
     for stabilizer in code.stabilizers:
