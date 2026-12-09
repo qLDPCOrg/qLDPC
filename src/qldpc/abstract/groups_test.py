@@ -503,7 +503,7 @@ def test_group_tensor_product() -> None:
     )
     assert_valid_lifts(group)
 
-    # integer lifts are mapped into the field and dtype of the field lifts, with -1 becoming 1 in GF(4)
+    # integer lifts are mapped into the field and dtype of field lifts: -1 becomes 1 in GF(4)
     signed = abstract.Group.from_generating_mats(np.array([[0, -1], [1, 0]]))
     field = galois.GF(4)
     diagonal = abstract.Group.from_generating_mats(field([[2, 0], [0, 3]], dtype=np.uint16))
