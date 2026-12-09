@@ -694,7 +694,7 @@ def _check_same_ring(matrix_a: FieldOrRingArray, matrix_b: FieldOrRingArray) -> 
 
 
 def _get_identity(matrix: FieldOrRingArray, size: int) -> galois.FieldArray | npt.NDArray[np.int_]:
-    """An identity matrix of a given size, to take a Kronecker product with a given matrix.
+    """An identity matrix of a given size, over the same field or ring as a given matrix.
 
     For a field array, the identity is an array of the same field and dtype, since galois takes
     Kronecker products only of arrays of one field.  Otherwise, it is an integer array, since galois

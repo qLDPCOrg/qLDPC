@@ -503,15 +503,16 @@ def test_group_tensor_product() -> None:
     )
     assert_valid_lifts(group)
 
-    # integer lifts are mapped into the field of the other lifts, with each entry n becoming n·1,
-    # which differs from galois's conversion of n in an extension field, here for n = -1 in GF(4)
+    # integer lifts before and after a field lift are mapped into its field, with each entry n
+    # becoming n·1: here -1 becomes 1 in GF(4), not GF(4)(-1 % 4) = GF(4)(3)
     signed = abstract.Group.from_generating_mats(np.array([[0, -1], [1, 0]]))
     field = galois.GF(4)
     diagonal = abstract.Group.from_generating_mats(field([[2, 0], [0, 3]]))
-    mixed_group = abstract.Group.tensor_product(signed, diagonal)
+    mixed_group = abstract.Group.tensor_product(signed, diagonal, signed)
     signed_member, diagonal_member = signed.generators[0], diagonal.generators[0]
-    mixed_lift = mixed_group.lift(signed_member @ diagonal_member)
-    expected = np.kron(field([[0, 1], [1, 0]]), diagonal.lift(diagonal_member))
+    mixed_lift = mixed_group.lift(signed_member @ diagonal_member @ signed_member)
+    swap = field([[0, 1], [1, 0]])
+    expected = np.kron(np.kron(swap, diagonal.lift(diagonal_member)), swap)
     assert isinstance(mixed_lift, field) and np.array_equal(mixed_lift, expected)
 
     # repeat repeats the entire sequence of factors
