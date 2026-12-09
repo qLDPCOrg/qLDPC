@@ -234,14 +234,13 @@ def test_products_require_same_ring() -> None:
             get_matrix_product(ring_matrix_a, ring_matrix_b)
         with pytest.raises(ValueError, match="different rings"):
             get_matrix_product(field_matrix_a, field_matrix_b)
-        # a field or ring array paired with a matrix of another kind, which the type hints exclude,
-        # is over a different ring
+        # matrices of different types, which the type hints exclude, raise an error too
         for matrix_a, matrix_b in [
             (field_matrix_a, np.array([[1, 1]])),
             (np.array([[1, 1]]), field_matrix_a),
-            (ring_matrix_a, field_matrix_a),
+            (np.array([[1, 1]]), ring_matrix_a),
         ]:
-            with pytest.raises(ValueError, match="different rings"):
+            with pytest.raises(ValueError, match="different types"):
                 get_matrix_product(matrix_a, matrix_b)  # type: ignore[type-var]
 
 
@@ -258,11 +257,16 @@ def test_hypergraph_product_over_a_ring() -> None:
         assert np.array_equal(ring_matrix, abstract.RingArray.build(field_matrix.tolist(), ring))
 
 
-def test_matrix_products_keep_the_dtype() -> None:
-    """Hypergraph products of field arrays keep the dtype of the field arrays."""
-    matrix = galois.GF(3)([[1, 2]], dtype=np.uint16)
-    for get_matrix_product in [codes.HGPCode.get_matrix_product, codes.SHPCode.get_matrix_product]:
-        assert all(product.dtype == np.uint16 for product in get_matrix_product(matrix, matrix))
+def test_matrix_products_keep_the_dtypes() -> None:
+    """Each block of a product of field arrays takes the dtype of its field array."""
+    matrix_a = galois.GF(3)([[1, 2]], dtype=np.uint16)
+    matrix_b = galois.GF(3)([[1, 1, 2]], dtype=np.int64)
+    matrix_x, matrix_z = codes.SHPCode.get_matrix_product(matrix_a, matrix_b)
+    assert matrix_x.dtype == np.uint16 and matrix_z.dtype == np.int64
+    assert all(
+        product.dtype == np.uint16
+        for product in codes.HGPCode.get_matrix_product(matrix_a, matrix_a)
+    )
 
 
 def test_bacon_shor_code() -> None:

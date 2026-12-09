@@ -325,9 +325,9 @@ class Group:
 
         The underlying group is the same as ``Group.product``, while the selected lift of a product
         element is the Kronecker product of its factor lifts.  If some factor lifts are arrays of a
-        field, each integer lift is mapped into that field, with each entry ``n`` becoming ``n·1``,
-        so the lift need not be faithful even if the factor lifts are.  The ``repeat`` argument
-        repeats the entire sequence of factors.
+        field, the integer lifts are mapped into that field, with each entry ``n`` becoming ``n·1``.
+        This mapping can make lifts of distinct members equal, as ``-1`` becomes ``1`` in
+        characteristic 2.  The ``repeat`` argument repeats the entire sequence of factors.
 
         Lifting a member raises a ValueError if the lifts of two factors are arrays of different
         fields.
@@ -352,11 +352,13 @@ class Group:
             if len(fields) > 1:
                 raise ValueError("Cannot take a Kronecker product of lifts over different fields")
             if fields:
+                # reduce through Python integers, which narrow integer dtypes cannot overflow
                 (field,) = fields
+                dtype = next(matrix.dtype for matrix in matrices if isinstance(matrix, field))
                 matrices = [
                     matrix
                     if isinstance(matrix, field)
-                    else field(np.asarray(matrix) % field.characteristic)
+                    else field(np.asarray(matrix, dtype=object) % field.characteristic, dtype=dtype)
                     for matrix in matrices
                 ]
             return functools.reduce(np.kron, matrices)
@@ -542,7 +544,7 @@ class Group:
             generator_indices.append(key_to_index[key])
         table_as_dict = {}
 
-        new_members: dict[int, npt.NDArray[np.int_]]
+        new_members: dict[int, npt.NDArray[np.int_] | galois.FieldArray]
 
         def _account_for_product(aa_idx: int, bb_idx: int) -> None:
             """Account for the product of two matrices."""
@@ -1571,7 +1573,7 @@ def _get_linear_rep(
         for mat in generating_mats
     ]
 
-    def lift(member: GroupMember) -> npt.NDArray[np.int_] | galois.FieldArray:
+    def lift(member: GroupMember) -> galois.FieldArray:
         """Lift a group member to the transpose of the matrix that it represents."""
         rows = [vectors[member(vector_index[_array_key(row)])] for row in field.Identity(dimension)]
         return field(np.vstack(rows))

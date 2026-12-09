@@ -279,9 +279,9 @@ class HGPCode(CSSCode):
 
         # construct the nontrivial blocks of the final parity check matrices
         mat_H1_In2 = _kron(matrix_a, _get_identity(matrix_a, matrix_b.shape[1]))
-        mat_In1_H2 = _kron(_get_identity(matrix_a, matrix_a.shape[1]), matrix_b)
+        mat_In1_H2 = _kron(_get_identity(matrix_b, matrix_a.shape[1]), matrix_b)
         mat_H1_T_Im2 = _kron(matrix_a.T, _get_identity(matrix_a, matrix_b.shape[0]))
-        mat_Im1_H2_T = _kron(_get_identity(matrix_a, matrix_a.shape[0]), matrix_b.T)
+        mat_Im1_H2_T = _kron(_get_identity(matrix_b, matrix_a.shape[0]), matrix_b.T)
 
         # construct the X-sector and Z-sector parity check matrices
         matrix_x = np.hstack([mat_H1_In2, mat_Im1_H2_T])
@@ -582,7 +582,7 @@ class SHPCode(CSSCode):
         _check_same_ring(matrix_a, matrix_b)
         _kron = abstract.kron if isinstance(matrix_a, abstract.RingArray) else np.kron
         matrix_x = _kron(matrix_a, _get_identity(matrix_a, matrix_b.shape[1]))
-        matrix_z = _kron(_get_identity(matrix_a, matrix_a.shape[1]), matrix_b)
+        matrix_z = _kron(_get_identity(matrix_b, matrix_a.shape[1]), matrix_b)
         return matrix_x.view(type(matrix_a)), matrix_z.view(type(matrix_a))
 
     @staticmethod
@@ -683,29 +683,23 @@ class SHYPSCode(SHPCode):
 
 
 def _check_same_ring(matrix_a: FieldOrRingArray, matrix_b: FieldOrRingArray) -> None:
-    """Raise a ValueError if two matrices are over different rings or fields.
-
-    A RingArray or field array paired with a matrix of another kind counts as over a different ring.
-    """
-    same_ring = True
+    """Raise a ValueError unless two matrices have one type and, for RingArrays, one ring."""
     if isinstance(matrix_a, abstract.RingArray) and isinstance(matrix_b, abstract.RingArray):
         same_ring = matrix_a.ring == matrix_b.ring
-    elif isinstance(matrix_a, galois.FieldArray) and isinstance(matrix_b, galois.FieldArray):
+    else:
         same_ring = type(matrix_a) is type(matrix_b)
-    elif isinstance(matrix_a, (abstract.RingArray, galois.FieldArray)) or isinstance(
-        matrix_b, (abstract.RingArray, galois.FieldArray)
-    ):
-        same_ring = False
     if not same_ring:
-        raise ValueError("Cannot take a product of matrices over different rings")
+        raise ValueError(
+            "Cannot take a product of matrices of different types or over different rings"
+        )
 
 
 def _get_identity(matrix: FieldOrRingArray, size: int) -> galois.FieldArray | npt.NDArray[np.int_]:
-    """An identity matrix of a given size, over the same field or ring as a given matrix.
+    """An identity matrix of a given size, to take a Kronecker product with a given matrix.
 
-    For a field array, the identity is an array of the same field and dtype, since galois takes
-    Kronecker products only of arrays of one field.  Otherwise, it is an integer array, since galois
-    cannot multiply a field array by a ring array.
+    For a field array, the identity is an array of the same field, since galois takes Kronecker
+    products only of arrays of one field, with the same dtype, which the product then takes.
+    Otherwise, it is an integer array.
     """
     if isinstance(matrix, galois.FieldArray):
         return type(matrix).Identity(size, dtype=matrix.dtype)

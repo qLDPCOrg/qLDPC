@@ -515,17 +515,26 @@ def test_group_tensor_product() -> None:
     expected = np.kron(np.kron(swap, diagonal.lift(diagonal_member)), swap)
     assert isinstance(mixed_lift, field) and np.array_equal(mixed_lift, expected)
 
-    # so the lift need not be faithful: here the square of the signed member, -I, lifts to I
+    # the mapping can make lifts of distinct members equal: here the square of the signed member,
+    # whose integer lift is -I, has the lift of the identity
     square_member = signed_member**2 @ diagonal.identity @ signed.identity
     assert square_member != mixed_group.identity
     assert np.array_equal(mixed_group.lift(square_member), field.Identity(8))
 
+    # narrow integer lifts reduce without overflow, and take the dtype of the field lifts
+    narrow = abstract.Group.from_generating_mats(np.array([[0, -1], [1, 0]], dtype=np.int8))
+    large_field = galois.GF(257)
+    scalar = abstract.Group.from_generating_mats(large_field([[3]], dtype=np.int64))
+    narrow_member, scalar_member = narrow.generators[0], scalar.generators[0]
+    product_lift = abstract.Group.tensor_product(narrow, scalar).lift(narrow_member @ scalar_member)
+    expected = np.kron(narrow.lift(narrow_member).astype(int), [[3]]) % 257
+    assert product_lift.dtype == np.int64 and np.array_equal(product_lift, expected)
+
     # lifts over different fields have no Kronecker product
-    special_linear_3 = abstract.SpecialLinearGroup(2, 3)
-    special_linear_4 = abstract.SpecialLinearGroup(2, 4)
-    incompatible_group = abstract.Group.tensor_product(special_linear_3, special_linear_4)
+    other_field = abstract.Group.from_generating_mats(galois.GF(3)([[2]]))
+    incompatible_group = abstract.Group.tensor_product(diagonal, other_field)
     with pytest.raises(ValueError, match="different fields"):
-        incompatible_group.lift(special_linear_3.generators[0] @ special_linear_4.generators[0])
+        incompatible_group.lift(diagonal_member @ other_field.generators[0])
 
     # repeat repeats the entire sequence of factors
     repeated_group = abstract.Group.tensor_product(top, bottom, repeat=2)

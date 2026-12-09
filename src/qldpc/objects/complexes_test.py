@@ -186,6 +186,17 @@ def test_chain_complex(pytestconfig: pytest.Config, field: int = 3) -> None:
         objects.ChainComplex.tensor_product(ring_matrix, ring_matrix)
 
 
+def test_tensor_product_dtypes() -> None:
+    """Operators of a tensor product over a field take the larger dtype of the factors."""
+    field = galois.GF(3)
+    matrix_a, matrix_b = field([[1, 2]], dtype=np.uint8), field([[1, 1]], dtype=np.uint16)
+    for chain in [
+        objects.ChainComplex.tensor_product(matrix_a, matrix_b),
+        objects.ChainComplex.tensor_product(matrix_b, matrix_a),
+    ]:
+        assert all(op.dtype == np.uint16 for op in chain.ops)
+
+
 def test_balanced_product() -> None:
     """Balanced products of chain complexes are quotients of tensor products."""
     # non-free symmetries

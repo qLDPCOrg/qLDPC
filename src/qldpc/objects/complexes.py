@@ -413,16 +413,18 @@ class ChainComplex:
 
         chain_field = chain_a.field
 
-        def get_identity(size: int) -> galois.FieldArray | npt.NDArray[np.int_]:
-            """An identity block to take a Kronecker product with a boundary operator.
+        def get_identity(
+            size: int, op: npt.NDArray[Any]
+        ) -> galois.FieldArray | npt.NDArray[np.int_]:
+            """An identity block of a given size, to take a Kronecker product with an operator.
 
-            Over a field, it is an array of the field with the field's default dtype, as are the
-            zero blocks, since galois takes Kronecker products only of arrays of one field.  Over a
+            Over a field, it is an array of the field, since galois takes Kronecker products only
+            of arrays of one field, with the operator's dtype, which the product then takes.  Over a
             ring, it is an integer array, since galois cannot multiply a field array by a ring
             array.
             """
             if chain_a.ring is None:
-                return chain_field.Identity(size)
+                return chain_field.Identity(size, dtype=op.dtype)
             return np.identity(size, dtype=int)
 
         def get_block_index(deg_a: int, deg_b: int) -> int:
@@ -457,11 +459,11 @@ class ChainComplex:
                 op_b = chain_b.op(deg_b)
                 if deg_a:
                     row = get_block_index(deg_a - 1, deg_b)
-                    iden_b = get_identity(op_b.shape[1])
+                    iden_b = get_identity(op_b.shape[1], op_a)
                     blocks[row][col] = np.kron(op_a, iden_b)
                 if deg_b:
                     row = get_block_index(deg_a, deg_b - 1)
-                    iden_a = get_identity(op_a.shape[1])
+                    iden_a = get_identity(op_a.shape[1], op_b)
                     blocks[row][col] = np.kron(iden_a, op_b) * (-1) ** deg_a
 
             matrices.append(np.block(blocks))
