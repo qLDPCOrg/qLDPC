@@ -66,7 +66,8 @@ def test_worked_example() -> None:
     assert str(table) == "error(0.125) T0\nerror(0.25)"
     # The X circuit error acts on |+>, so its output signature is 0, though its row is not.  The Z
     # circuit error keeps the bit of the earlier T gate T0.  The end-frame axes X and Z anticommute,
-    # which output signatures allow.
+    # so steps 3 to 5 of the module docstring do not apply, but the claim about output signatures
+    # still does.
     np.testing.assert_array_equal(table.output_signature_bits, [[0, 0, 0], [1, 0, 0]])
     fields = [field for field in dataclasses.fields(table) if not field.name.startswith("_")]
     arrays = [getattr(table, field.name) for field in fields]
@@ -258,8 +259,8 @@ def test_merging(rng: np.random.Generator) -> None:
     ]
     _check_merging(table, rng)
 
-    # the X errors leave different states, so the oracle that _check_merging uses can tell them
-    # apart, and the X error after the T gate changes the output
+    # the oracle that _check_merging uses tells apart the X errors, which leave different states,
+    # and the X error after the T gate changes the output
     get_state = _get_fault_state_getter(table)
     assert not equal_up_to_phase(get_state([0]), get_state([1]))
     assert not equal_up_to_phase(get_state([1]), get_state([]))
@@ -590,14 +591,16 @@ def _check_output_signatures(table: CircuitErrorPropagationTable, rng: np.random
         # add a circuit error of output signature 0
         zero = ~signatures.any(axis=1) & get_free(fault)
         faults += [[*fault, int(extra)] for extra in rng.permutation(np.flatnonzero(zero))[:2]]
-        # replace the first circuit error by another of equal output signature
-        equal = (signatures == signatures[fault[0]]).all(axis=1) & get_free(fault)
+        # replace the first circuit error by another of equal output signature, possibly on its
+        # channel
+        equal = (signatures == signatures[fault[0]]).all(axis=1) & get_free(fault[1:])
+        equal[fault[0]] = False
         others = rng.permutation(np.flatnonzero(equal))[:2]
         faults += [[int(other), *fault[1:]] for other in others]
         # replace the first two circuit errors by one whose output signature is their sum
         if size > 1:
             target = signatures[fault[0]] ^ signatures[fault[1]]
-            summed = (signatures == target).all(axis=1) & get_free(fault)
+            summed = (signatures == target).all(axis=1) & get_free(fault[2:])
             others = rng.permutation(np.flatnonzero(summed))[:2]
             faults += [[int(other), *fault[2:]] for other in others]
 
