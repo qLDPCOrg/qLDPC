@@ -38,7 +38,7 @@ class CircuitError:
     """One outcome of one noise channel of a circuit, whose Pauli string is not the identity.
 
     The circuit error applies, up to phase, the Pauli string with the letters ``letters`` on the
-    qubits ``qubits``, at its location, after the instructions before it.
+    qubits ``qubits``, at its location.
 
     Attributes:
         location: The index of the noise instruction in the flattened circuit, as in
@@ -138,7 +138,8 @@ def _get_outcomes(name: str, arguments: list[float]) -> list[tuple[float, str]]:
         return [(arguments[0] / 15, pair) for pair in _PAULI_CHANNEL_2_ORDER]
     if name == "PAULI_CHANNEL_1":
         return list(zip(arguments, _PAULI_CHANNEL_1_ORDER))
-    return list(zip(arguments, _PAULI_CHANNEL_2_ORDER))  # PAULI_CHANNEL_2
+    assert name == "PAULI_CHANNEL_2", name
+    return list(zip(arguments, _PAULI_CHANNEL_2_ORDER))
 
 
 def _multiply_letters(qubits: list[int], letters: str) -> tuple[tuple[int, ...], str]:

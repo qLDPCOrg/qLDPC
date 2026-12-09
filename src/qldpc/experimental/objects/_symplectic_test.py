@@ -16,18 +16,6 @@ from qldpc.experimental.objects import _symplectic as symplectic
 from qldpc.experimental.objects.conftest import get_random_pauli_string
 
 
-def _pack_axes(
-    axes: list[stim.PauliString], num_qubits: int
-) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
-    """Packed words and phases of a list of Hermitian axes."""
-    num_words = 2 * packed.get_num_words(num_qubits)
-    words = np.zeros((len(axes), num_words), dtype=np.uint64)
-    phases = np.zeros(len(axes), dtype=np.int64)
-    for row, axis in enumerate(axes):
-        words[row], phases[row] = packed.from_stim(axis, num_qubits)
-    return words, phases
-
-
 def _get_tableau(
     core: npt.NDArray[np.uint64],
     axes: npt.NDArray[np.uint64],
@@ -76,7 +64,7 @@ def test_canonical_forms(rng: np.random.Generator) -> None:
     for num_qubits in (1, 2, 3, 65):
         for _ in range(6):
             axes = [get_random_pauli_string(rng, num_qubits) for _ in range(rng.integers(6))]
-            words, phases = _pack_axes(axes, num_qubits)
+            words, phases = packed.pack_axes(axes, num_qubits)
             core = packed.from_stim(get_random_pauli_string(rng, num_qubits))[0]
             new_core, new_words, new_phases = symplectic.canonicalize(core, words, phases)
             tableau = _get_tableau(core, words, phases, num_qubits)
@@ -92,7 +80,7 @@ def test_canonical_forms(rng: np.random.Generator) -> None:
             extra = get_random_pauli_string(rng, num_qubits, nontrivial=True)
             position = rng.integers(len(axes) + 1)
             others = [*axes[:position], extra, -extra, *axes[position:], extra, extra, extra, extra]
-            other_words, other_phases = _pack_axes(others, num_qubits)
+            other_words, other_phases = packed.pack_axes(others, num_qubits)
             result = symplectic.canonicalize(core, other_words, other_phases)
             np.testing.assert_array_equal(result[0], new_core)
             np.testing.assert_array_equal(result[1], new_words)
@@ -103,11 +91,11 @@ def test_rotations_about_the_identity() -> None:
     """Rotations about the identity are global phases, so they do not change canonical forms."""
     axes = [stim.PauliString(axis) for axis in ("+XZ", "-YY")]
     identity = stim.PauliString("__")
-    words, phases = _pack_axes([identity, axes[0], -identity, axes[1], identity], 2)
+    words, phases = packed.pack_axes([identity, axes[0], -identity, axes[1], identity], 2)
     core = np.zeros(len(words[0]), dtype=np.uint64)
     result = symplectic.canonicalize(core, words, phases)
     assert _get_tableau(*result, 2) == _get_tableau(core, words, phases, 2)
-    expected = symplectic.canonicalize(core, *_pack_axes(axes, 2))
+    expected = symplectic.canonicalize(core, *packed.pack_axes(axes, 2))
     for actual, desired in zip(result, expected):
         np.testing.assert_array_equal(actual, desired)
 
@@ -141,14 +129,14 @@ def test_minimal_forms_on_two_qubits() -> None:
     # canonical forms are as short as these products
     core = np.zeros(2, dtype=np.uint64)
     for axes in shortest.values():
-        _, new_words, _ = symplectic.canonicalize(core, *_pack_axes(axes, 2))
+        _, new_words, _ = symplectic.canonicalize(core, *packed.pack_axes(axes, 2))
         assert len(new_words) == len(axes)
 
 
 def test_controlled_z_needs_an_extra_rotation() -> None:
     """CZ = R_{π/2}(Z0 Z1) R_{π/2}(-Z0) R_{π/2}(-Z1) has rank(M - I) = 2, but needs 3 rotations."""
     axes = [stim.PauliString(axis) for axis in ("+ZZ", "-Z_", "-_Z")]
-    words, phases = _pack_axes(axes, 2)
+    words, phases = packed.pack_axes(axes, 2)
     core = np.zeros(2, dtype=np.uint64)
     new_core, new_words, new_phases = symplectic.canonicalize(core, words, phases)
     assert len(new_words) == 3
@@ -162,7 +150,7 @@ def test_controlled_z_needs_an_extra_rotation() -> None:
 def test_choices_of_sums_of_basis_vectors(letters: tuple[str, ...]) -> None:
     """Inputs found by search, whose decompositions choose sums of two basis vectors."""
     num_qubits = len(letters[0])
-    words, phases = _pack_axes([stim.PauliString(axis) for axis in letters], num_qubits)
+    words, phases = packed.pack_axes([stim.PauliString(axis) for axis in letters], num_qubits)
     core = np.zeros(len(words[0]), dtype=np.uint64)
     tableau = _get_tableau(core, words, phases, num_qubits)
     assert _get_tableau(*symplectic.canonicalize(core, words, phases), num_qubits) == tableau
@@ -174,7 +162,9 @@ def test_lookahead_avoids_an_extra_rotation() -> None:
     The three rotations act as a matrix ``M`` with ``rank(M - I) = 3``, so their canonical form has
     the fewest rotations possible.
     """
-    words, phases = _pack_axes([stim.PauliString(axis) for axis in ("+_YX", "-YY_", "+__X")], 3)
+    words, phases = packed.pack_axes(
+        [stim.PauliString(axis) for axis in ("+_YX", "-YY_", "+__X")], 3
+    )
     core = np.zeros(len(words[0]), dtype=np.uint64)
     tableau = _get_tableau(core, words, phases, 3)
     new_core, new_words, new_phases = symplectic.canonicalize(core, words, phases)
@@ -189,7 +179,9 @@ def test_steps_without_continuable_choices() -> None:
     At one step, candidates ``g`` with ``β(g, g) = 1`` exist but none is continuable, and at another
     step, no candidate has ``β(g, g) = 1``.
     """
-    words, phases = _pack_axes([stim.PauliString(axis) for axis in ("_X", "_Y", "X_", "XX")], 2)
+    words, phases = packed.pack_axes(
+        [stim.PauliString(axis) for axis in ("_X", "_Y", "X_", "XX")], 2
+    )
     core = np.zeros(len(words[0]), dtype=np.uint64)
     tableau = _get_tableau(core, words, phases, 2)
     new_core, new_words, new_phases = symplectic.canonicalize(core, words, phases)

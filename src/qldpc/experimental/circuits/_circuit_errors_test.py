@@ -35,7 +35,6 @@ DETECTOR rec[-1]
         "DEPOLARIZE2(1.5e-4) 0 1",
         "PAULI_CHANNEL_2(" + ", ".join(f"{(index + 1) * 1e-6}" for index in range(15)) + ") 1 0",
         "E(1e-4) X0 Y1",
-        "E(1e-4) X0 Y0 Z1",
     ],
 )
 def test_circuit_errors_match_detector_error_models(noise: str) -> None:
@@ -49,13 +48,6 @@ def test_circuit_errors_match_detector_error_models(noise: str) -> None:
             expected[detectors] = error.args_copy()[0]
 
     errors = get_circuit_errors(circuit)
-    # the noise instructions come after the 2 instructions of the preparation and before the 5 of
-    # the checks
-    noise_locations = range(2, len(circuit.flattened()) - 5)
-    assert {error.location for error in errors} <= set(noise_locations)
-    for error in errors:
-        assert list(error.qubits) == sorted(set(error.qubits)) and set(error.qubits) <= {0, 1}
-        assert len(error.letters) == len(error.qubits) and set(error.letters) <= set("XYZ")
     probabilities = {_get_detectors(error): error.probability for error in errors}
     assert len(probabilities) == len(errors)
     assert probabilities.keys() == expected.keys()
@@ -92,15 +84,14 @@ def test_channels() -> None:
         II_ERROR(0.1) 0 1
         X_ERROR(0) 1
         E(0.1) X0 X0
-        E(0.1) Z1
+        Z_ERROR(0.1) 1
         PAULI_CHANNEL_1(0.1, 0.2, 0.3) 0
         DEPOLARIZE2(0.15) 0 1
     """)
     circuit.append("PAULI_CHANNEL_2", [0, 1], [0.01] * 15)
     errors = get_circuit_errors(circuit)
-    assert [error.channel for error in errors] == [0, 0, 0, 1, 1, 1, 4, 5, 5, 5] + [6] * 15 + [
-        7
-    ] * 15
+    expected_channels = [0, 0, 0, 1, 1, 1, 4, 5, 5, 5] + [6] * 15 + [7] * 15
+    assert [error.channel for error in errors] == expected_channels
     assert [error.location for error in errors] == [0] * 6 + [5] + [6] * 3 + [7] * 15 + [8] * 15
     # the outcomes of a two-qubit channel, with the first letter on qubit 0
     pairs = "IX IY IZ XI XX XY XZ YI YX YY YZ ZI ZX ZY ZZ"

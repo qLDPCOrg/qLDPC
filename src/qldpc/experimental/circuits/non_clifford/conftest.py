@@ -55,10 +55,10 @@ _STEANE_T_STATE = """
 
 
 def get_noisy_steane_t_state_preparation() -> stim.Circuit:
-    """``_STEANE_T_STATE`` with gate noise, noisy measurements, a detector, and an observable.
+    """``_STEANE_T_STATE`` with ``DEPOLARIZE2`` after each ``CX`` and ``CZ``, and noisy readouts.
 
-    The measurements of qubits 7 to 11 are in their deterministic bases, the detector is the
-    measurement of the flag qubit 7, and the observable is the measurement of syndrome qubit 11.
+    Its measurements of qubits 7 to 11 are in their deterministic bases.  Its detector is the
+    measurement of the flag qubit 7, and its observable is the measurement of syndrome qubit 11.
     """
     circuit = stim.Circuit()
     for instruction in stim.Circuit(_STEANE_T_STATE):
