@@ -237,7 +237,7 @@ def test_products_require_same_ring() -> None:
 
 
 def test_hypergraph_product_over_a_ring() -> None:
-    """A hypergraph product of scalar matrices over a group algebra equals that over its field."""
+    """A hypergraph product over the trivial group algebra equals the product over its field."""
     ring = abstract.GroupRing(abstract.TrivialGroup(), field=3)
     matrix_a, matrix_b = [[1, 2], [0, 1]], [[1, 0, 2]]
     ring_matrices = codes.HGPCode.get_matrix_product(

@@ -324,9 +324,10 @@ class Group:
         """Direct product of Groups with lifts combined by Kronecker products.
 
         The underlying group is the same as ``Group.product``, while the selected lift of a product
-        element is the Kronecker product of its factor lifts.  If some factor lifts are arrays of a
-        field, each integer lift is mapped into that field, with each integer ``n`` becoming
-        ``n·1``.  The ``repeat`` argument repeats the entire sequence of factors.
+        element is the Kronecker product of its factor lifts.  If the factor lifts that are arrays
+        of a field are all arrays of one field, each integer lift is mapped into that field
+        entrywise, with each entry ``n`` becoming ``n·1``.  The ``repeat`` argument repeats the
+        entire sequence of factors.
         """
         groups = groups * repeat
         product = Group.product(*groups)
