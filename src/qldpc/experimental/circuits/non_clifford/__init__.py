@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Error propagation through Clifford+T circuits.
+"""Error propagation through Clifford+T circuits, and the codes of their noiseless outputs.
 
 A Pauli error that occurs in a Clifford+T circuit propagates to the end of the circuit as a
 ``qldpc.experimental.objects.RotatedPauliString``: a Pauli string followed by π/2 and π/4 Pauli
@@ -11,14 +11,35 @@ docstring of ``RotatedPauliString``, following tsim.
 Clifford+T circuit: the commutation bits that determine how its circuit errors, the non-identity
 outcomes of its noise channels, propagate to the end of the circuit, for all circuit errors at once.
 The table also groups interchangeable circuit errors.
+
+``get_output_code`` takes such a table and finds the code of the noiseless output of the circuit,
+if the end-frame axes of the circuit commute.  These are the axes of its T gates, pushed to the end
+of the circuit.  It finds the stabilizer group of the output, with signs, and the noiseless values
+of the detectors, which must be deterministic.  On the data qubits, the qubits that hold the
+prepared state, it finds the stabilizer group of that state, with signs, and a logical basis of its
+code.  It uses linear algebra over GF(2) on Pauli strings, with no state vector.
 """
 
 from .circuit_error_propagation import (
     CircuitErrorPropagationTable,
     get_circuit_error_propagation_table,
 )
+from .output_code import (
+    NoncommutingAxesError,
+    NondeterministicDetectorError,
+    NondeterministicQubitError,
+    OutputCode,
+    OutputCodeError,
+    get_output_code,
+)
 
 __all__ = [
     "CircuitErrorPropagationTable",
+    "NoncommutingAxesError",
+    "NondeterministicDetectorError",
+    "NondeterministicQubitError",
+    "OutputCode",
+    "OutputCodeError",
     "get_circuit_error_propagation_table",
+    "get_output_code",
 ]
