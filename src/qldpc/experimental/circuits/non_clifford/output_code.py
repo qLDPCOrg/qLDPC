@@ -17,8 +17,8 @@ algebra over GF(2) on Pauli strings, without any state vector:
 * the Pauli stabilizer group of ``|Ψ>``, with signs;
 * the detectors, signed by their noiseless values, and the ``Z`` eigenvalue of each qubit outside
   the data qubits, after checking that all of them are deterministic;
-* the stabilizer code on the data qubits whose code space contains the prepared state, with signs,
-  and a logical basis.
+* the stabilizer group of the prepared state on the data qubits, with signs, and a logical basis of
+  its code.
 
 It does not identify which logical state the prepared state is: ``|Ψ>`` is described only as
 ``W|s>``, by the skeleton stabilizers and the signed end-frame axes.  The cost is polynomial in the
@@ -58,8 +58,8 @@ for ``N = A(P)``.
    stabilizes ``|Ψ>``.  Since ``<s|P R_N|s> ≠ 0`` and ``R_N`` is a linear combination of the
    ``a_M`` with ``M ⊆ N``, there is a set ``M`` for which ``P a_M`` commutes with every ``S_i``.
    Write ``P a_M = ν O``, where ``ν`` is a phase and ``O`` is a Hermitian Pauli string that
-   stabilizes ``|s>`` up to a sign ``e``.  The sign ``λ`` follows from ``ν``, ``e``, and the signs
-   ``χ_l``, and is computed exactly, in powers of ``exp(iπ/4)``.
+   stabilizes ``|s>`` up to a sign ``e``.  The sign is
+   ``λ = ν e ∏_{l ∈ M} χ_l ∏_{l ∈ N} exp(-iπχ_l/4)``, computed exactly, in powers of ``exp(iπ/4)``.
 5. The detectors and the ``Z`` operators of the qubits outside the data qubits are decomposed into
    the signed generators of steps 1 to 4.  If neither one of them nor its negative is in the
    stabilizer group of ``|Ψ>``, an error is raised.  Otherwise those ``Z`` operators are in the
@@ -337,13 +337,11 @@ def _get_output_stabilizers(
     kept_words, kept_phases = _multiply_selected(words, phases, kept)
 
     # step 3 (signs): signs χ_l of the axes, from the products of axes that stabilize |s> up to sign
-    products = get_kernel(commutation.T.copy())
+    products = get_kernel(commutation.T)
     product_words, product_phases = _multiply_selected(axis_words, axis_phases, products)
     negative = (skeleton.get_signs(product_words, product_phases) < 0).astype(np.uint8)
-    _, labels, pivots = row_reduce_binary(products, negative[:, None])
-    assert labels is not None
-    flipped = np.zeros(num_axes, dtype=np.uint8)  # 1 for the axes with χ_l = -1
-    flipped[pivots] = labels[: len(pivots), 0]
+    (flipped,), solved = _solve(products.T, negative[None])  # 1 for the axes with χ_l = -1
+    assert solved[0]
 
     # step 2: the sets N of axes for which R_N|s> has the stabilizers of |s> up to signs; the
     # condition is bilinear in the columns of C, so imposing it on pairs of basis columns suffices
@@ -356,9 +354,9 @@ def _get_output_stabilizers(
     candidates = get_kernel(conditions)
 
     # step 3 (sets): the sets N of step 2 in the span of the A(S_i), which are the columns of C
-    combinations = get_kernel(np.concatenate([candidates, commutation.T]).T.copy())
+    combinations = get_kernel(np.concatenate([candidates, commutation.T]).T)
     selections = combinations[:, : len(candidates)]
-    _, _, independent = row_reduce_binary(selections.T.copy())
+    _, _, independent = row_reduce_binary(selections.T)
     realized = multiply_binary(selections[independent], candidates)
 
     # step 3 (strings): P = P_N g, where P_N anticommutes with exactly the S_i of sign -1 on R_N|s>,
@@ -366,7 +364,7 @@ def _get_output_stabilizers(
     inverse = _RightInverse(words, num_qubits)
     images = inverse.find(_get_sign_bits(realized, commutation, flipped))
     shifts = realized ^ _get_anticommutation(images, axis_words)
-    factors, _ = _solve(commutation.T.copy(), shifts)
+    factors, _ = _solve(commutation.T, shifts)
     factor_words, _ = _multiply_selected(words, phases, factors)
     extra_words = images ^ factor_words
     assert np.array_equal(_get_anticommutation(extra_words, axis_words), realized)
@@ -433,14 +431,14 @@ def _get_data_code(
     columns = [*data, *(num_qubits + qubit for qubit in data)]
     bits = _unpack(words, num_qubits)
     assert not bits[:, [*others, *(num_qubits + qubit for qubit in others)]].any()
-    _, _, independent = row_reduce_binary(bits[:, columns].T.copy())
+    _, _, independent = row_reduce_binary(bits[:, columns].T)
     code_bits, phases = bits[independent][:, columns], phases[independent]
     assert len(code_bits) == num_data - num_qubits + len(generators)  # n_d - k generators
 
     # generators of X type and of Z type, if they generate the group
     code_words = packed.pack(code_bits[:, :num_data], code_bits[:, num_data:])
-    x_type = get_kernel(code_bits[:, num_data:].T.copy())
-    z_type = get_kernel(code_bits[:, :num_data].T.copy())
+    x_type = get_kernel(code_bits[:, num_data:].T)
+    z_type = get_kernel(code_bits[:, :num_data].T)
     if len(x_type) + len(z_type) == len(code_bits):
         selection = np.concatenate([x_type, z_type])
         code_words, phases = _multiply_selected(code_words, phases, selection)

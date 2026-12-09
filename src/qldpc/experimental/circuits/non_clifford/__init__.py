@@ -13,9 +13,9 @@ outcomes of its noise channels, propagate to the end of the circuit, for all cir
 The table also groups interchangeable circuit errors.
 
 ``get_output_code`` takes such a table and, if the end-frame axes of the circuit (the axes of its T
-gates, pushed to the end of the circuit) commute, finds the stabilizer group of the noiseless
-output, with signs, and the stabilizer code on the data qubits whose code space contains the
-prepared state.  It uses linear algebra over GF(2) on Pauli strings, with no state vector.
+gates, pushed to the end of the circuit) commute, finds the stabilizer groups of the noiseless
+output and of the prepared state on the data qubits, with signs, and a logical basis of the code of
+the prepared state.  It uses linear algebra over GF(2) on Pauli strings, with no state vector.
 """
 
 from .circuit_error_propagation import (
