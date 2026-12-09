@@ -40,7 +40,8 @@ for ``N = A(P)``.
    stabilizers of ``|s>`` up to signs if and only if every ``a_{h_i}`` commutes with every ``S_j``,
    which is the linear condition ``Σ_l N_l C_li C_lj = 0`` over GF(2) for all ``i`` and ``j``.  For
    ``i = j``, it says that every ``|h_i|`` is even.
-3. The products ``a_M`` that commute with every ``S_i`` are stabilizers of ``|s>`` up to sign.
+3. The products ``a_M`` that commute with every ``S_i`` are stabilizers of ``|s>`` up to sign; their
+   sets ``M`` form a subspace ``K``.
    Since the axes commute and square to the identity, ``a_M a_{M'} = a_{M ⊕ M'}``, so these signs
    are multiplicative in ``M``, and they are ``∏_{l ∈ M} χ_l`` for some choice of signs
    ``χ_l = ±1`` of the axes, which is found by solving a linear system.  Under the condition of
@@ -59,18 +60,23 @@ for ``N = A(P)``.
    the ``A(S_i)``.
 4. For such a ``P``, ``W† P W |s> = P R_N |s> = λ|s>`` for a sign ``λ = ±1``, and ``λ P``
    stabilizes ``|Ψ>``.  Since ``<s|P R_N|s> ≠ 0`` and ``R_N`` is a linear combination of the
-   ``a_M`` with ``M ⊆ N``, there is a set ``M`` for which ``P a_M`` commutes with every ``S_i``.
-   Write ``P a_M = ν O``, where ``ν`` is a phase and ``O`` is a Hermitian Pauli string that
-   stabilizes ``|s>`` up to a sign ``e``.  The sign is
-   ``λ = ν e ∏_{l ∈ M} χ_l ∏_{l ∈ N} exp(-iπχ_l/4)``, computed exactly, in powers of ``exp(iπ/4)``.
+   ``a_M`` with ``M ⊆ N``, there are sets ``M`` for which ``P a_M`` commutes with every ``S_i``;
+   take any of them, not necessarily a subset of ``N``.  Write ``P a_M = ν O``, where ``ν`` is a
+   phase and ``O`` is a Hermitian Pauli string that stabilizes ``|s>`` up to a sign ``e``.  The sign
+   is ``λ = ν e ∏_{l ∈ M} χ_l ∏_{l ∈ N} exp(-iπχ_l/4)``, computed exactly, in powers of
+   ``exp(iπ/4)``.
    To see this, expand ``R_N = ∏_{l ∈ N} (1 - i a_l)/√2`` into terms ``a_{M'}`` with ``M' ⊆ N``,
-   and group them by the coset of ``M'`` modulo the sets of the products of step 3.  The terms of a
-   coset map ``|s>`` to multiples of one state, and these states are orthogonal for distinct
-   cosets, so ``P R_N|s> = λ|s>`` leaves only the terms of the coset of ``M``, whose sum maps
-   ``|s>`` to ``λ ν^{-1} e a_M|s>``.  Replacing each ``a_l`` by ``χ_l`` in the expansion therefore
-   gives ``λ ν^{-1} e ∏_{l ∈ M} χ_l``, and ``(1 - iχ_l)/√2 = exp(-iπχ_l/4)``.  The products of
-   step 1, with one such ``λ P`` for each set ``N`` of a basis of the sets of step 3, generate the
-   stabilizer group of ``|Ψ>``.
+   and group them by the coset of ``M'`` modulo ``K``.  The terms of a coset map ``|s>`` to
+   multiples of one state, and these states are orthogonal for distinct cosets, so
+   ``P R_N|s> = λ|s>`` implies that the terms of every coset other than that of ``M`` together
+   annihilate ``|s>``, and that the terms of the coset of ``M`` map ``|s>`` to
+   ``λ ν^{-1} e a_M|s>``.  On the coset of a set ``M_c``, ``a_{M'}|s> = χ_{M'} χ_{M_c} a_{M_c}|s>``
+   with ``χ_{M'} = ∏_{l ∈ M'} χ_l``, so replacing each ``a_l`` by ``χ_l`` turns the sum of the terms
+   of the coset into ``χ_{M_c}`` times their coefficient on ``a_{M_c}|s>``: 0 for every coset other
+   than that of ``M``, and ``λ ν^{-1} e χ_M`` for the coset of ``M``.  Since
+   ``(1 - iχ_l)/√2 = exp(-iπχ_l/4)``, the formula follows.  The products of step 1, with one such
+   ``λ P`` for each set ``N`` of a basis of the sets ``N`` found in step 3, generate the stabilizer
+   group of ``|Ψ>``.
 5. The detectors and the ``Z`` operators of the qubits outside the data qubits are decomposed into
    the signed generators of steps 1 to 4.  If neither one of them nor its negative is in the
    stabilizer group of ``|Ψ>``, an error is raised.  Otherwise those ``Z`` operators are in the
@@ -117,8 +123,8 @@ class OutputCode:
     ``data_qubits[i]``.
 
     The logical operators are those that ``QuditCode.get_logical_ops`` returns for
-    ``QuditCode`` of ``stabilizers``, in that order, with sign +1.  They need not have minimum
-    weight in their logical classes.  The logical Z operators have Z type, and the logical X
+    ``QuditCode(stabilizers)``, in the order that it returns them, with sign +1.  They need not have
+    minimum weight in their logical classes.  The logical Z operators have Z type, and the logical X
     operators may have Z support too.
 
     The Pauli strings are mutable stim objects, which must not be modified.
@@ -373,7 +379,8 @@ def _get_output_stabilizers(
     blocks = [  # conditions (first, second) with first <= second
         (basis[:, first, None] & basis[:, first:]).T for first in range(len(basis_columns))
     ]
-    candidates = get_kernel(np.concatenate([np.zeros((0, num_axes), dtype=np.uint8), *blocks]))
+    conditions = np.concatenate(blocks) if blocks else np.zeros((0, num_axes), dtype=np.uint8)
+    candidates = get_kernel(conditions)
 
     # step 3 (sets): the sets N of step 2 in the span of the A(S_i), which are the columns of C
     combinations = get_kernel(np.concatenate([candidates, commutation.T]).T)
@@ -382,16 +389,17 @@ def _get_output_stabilizers(
     realized = multiply_binary(selections[independent], candidates)
 
     # step 3 (strings): P = P_N g, where P_N anticommutes with exactly the S_i of sign -1 on R_N|s>,
-    # and A(g) = N ⊕ A(P_N)
+    # and A(g) = N ⊕ A(P_N); the commutation bit of a Pauli string p with S_i is p · c(S_i), where c
+    # is the symplectic conjugate
     duals = symplectic_conjugate(_unpack(words, num_qubits).astype(np.int64)) % 2
     sign_bits = _get_sign_bits(realized, commutation, flipped)
-    image_bits, solved = _solve(duals.astype(np.uint8).T, sign_bits)
+    p_n_bits, solved = _solve(duals.astype(np.uint8).T, sign_bits)
     assert np.all(solved)
-    images = packed.pack(image_bits[:, :num_qubits], image_bits[:, num_qubits:])
-    shifts = realized ^ _get_anticommutation(images, axis_words)
+    p_n_words = packed.pack(p_n_bits[:, :num_qubits], p_n_bits[:, num_qubits:])
+    shifts = realized ^ _get_anticommutation(p_n_words, axis_words)
     factors, _ = _solve(commutation.T, shifts)
     factor_words, _ = _multiply_selected(words, phases, factors)
-    extra_words = images ^ factor_words
+    extra_words = p_n_words ^ factor_words
     assert np.array_equal(_get_anticommutation(extra_words, axis_words), realized)
 
     # step 4: the signs λ = ν e ∏_{l ∈ M} χ_l ∏_{l ∈ N} exp(-iπχ_l/4) of the new generators, from
@@ -526,9 +534,9 @@ def _multiply_selected(
 ) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
     """Products of the Pauli strings that each row of ``selection`` selects.
 
-    The product of the strings ``j_1 < ... < j_r`` is ``w_{j_r} ··· w_{j_1}``, so the order does not
-    matter if the selected strings commute.  Returns the words and phases of the
-    products, one per row of ``selection``.
+    The product of the strings ``j_1 < ... < j_r`` is ``w_{j_r} ··· w_{j_1}``; if the selected
+    strings commute, the order does not matter.  Returns the words and phases of the products, one
+    per row of ``selection``.
     """
     products = np.zeros((len(selection), words.shape[1]), dtype=np.uint64)
     product_phases = np.zeros(len(selection), dtype=np.int64)
