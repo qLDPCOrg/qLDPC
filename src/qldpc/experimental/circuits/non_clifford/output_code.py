@@ -101,7 +101,6 @@ from qldpc._binary import get_kernel, multiply_binary, row_reduce_binary
 from qldpc._compilation import always_compiled
 from qldpc.codes import QuditCode
 from qldpc.experimental.objects import _packed_paulis as packed
-from qldpc.math import symplectic_conjugate
 
 from .circuit_error_propagation import (
     CircuitErrorPropagationTable,
@@ -391,11 +390,12 @@ def _get_output_stabilizers(
     realized = multiply_binary(selections[independent], candidates)
 
     # step 3 (strings): P = P_N g, where P_N anticommutes with exactly the S_i of sign -1 on R_N|s>,
-    # and A(g) = N ⊕ A(P_N); the commutation bit of a Pauli string p with S_i is p · c(S_i), where c
-    # is the symplectic conjugate
-    duals = symplectic_conjugate(_unpack(words, num_qubits).astype(np.int64)) % 2
+    # and A(g) = N ⊕ A(P_N); the commutation bit of a Pauli string p with S_i is p · c(S_i), where
+    # c(S_i) is the symplectic conjugate of S_i, which over GF(2) swaps its X and Z bits
+    bits = _unpack(words, num_qubits)
+    duals = np.concatenate([bits[:, num_qubits:], bits[:, :num_qubits]], axis=1)
     sign_bits = _get_sign_bits(realized, commutation, flipped)
-    p_n_bits, solved = _solve(duals.astype(np.uint8).T, sign_bits)
+    p_n_bits, solved = _solve(duals.T, sign_bits)
     assert np.all(solved)
     p_n_words = packed.pack(p_n_bits[:, :num_qubits], p_n_bits[:, num_qubits:])
     shifts = realized ^ _get_anticommutation(p_n_words, axis_words)
