@@ -64,9 +64,9 @@ def test_worked_example() -> None:
     np.testing.assert_array_equal(table.error_bits, [[1, 0, 0], [1, 0, 0]])
     np.testing.assert_array_equal(table.t_gate_bits, [[0, 1, 1], [1, 0, 0]])
     assert str(table) == "error(0.125) T0\nerror(0.25)"
-    # The X circuit error acts on |+>, so its output signature is 0, though its row is not, and the
-    # Z circuit error keeps the bit of the earlier T gate T0.  The end-frame axes X and Z
-    # anticommute.
+    # The X circuit error acts on |+>, so its output signature is 0, though its row is not.  The Z
+    # circuit error keeps the bit of the earlier T gate T0.  The end-frame axes X and Z anticommute,
+    # which output signatures allow.
     np.testing.assert_array_equal(table.output_signature_bits, [[0, 0, 0], [1, 0, 0]])
     fields = [field for field in dataclasses.fields(table) if not field.name.startswith("_")]
     arrays = [getattr(table, field.name) for field in fields]
@@ -258,8 +258,8 @@ def test_merging(rng: np.random.Generator) -> None:
     ]
     _check_merging(table, rng)
 
-    # the X errors leave states that are not proportional, which the oracle of _check_merging sees,
-    # and the X error after the T gate changes the output
+    # the X errors leave different states, so the oracle that _check_merging uses can tell them
+    # apart, and the X error after the T gate changes the output
     get_state = _get_fault_state_getter(table)
     assert not equal_up_to_phase(get_state([0]), get_state([1]))
     assert not equal_up_to_phase(get_state([1]), get_state([]))
@@ -268,7 +268,7 @@ def test_merging(rng: np.random.Generator) -> None:
 def test_output_signatures(rng: np.random.Generator) -> None:
     """Sets of circuit errors whose output signatures have equal sums leave the same state.
 
-    The circuits are: the Steane preparation, whose end-frame axes commute; a circuit whose
+    The circuits are the Steane preparation, whose end-frame axes commute; a circuit whose
     end-frame axes do not commute; and random circuits.  Random faults, and faults built from them
     with equal sums, are grouped by their sums, and the faults of each group are compared.  Faults
     with different sums are also compared, and some pairs must leave different states, which shows
@@ -300,10 +300,11 @@ def test_output_signatures(rng: np.random.Generator) -> None:
     )
     np.testing.assert_array_equal(table.output_signature_bits, [[0, 1], [1, 1]])
     get_state = _get_fault_state_getter(table)
-    assert equal_up_to_phase(get_state([0]), get_state([1]))
+    assert equal_up_to_phase(get_state([0]), np.array([0, 1]))
+    assert equal_up_to_phase(get_state([1]), np.array([0, 1]))
 
-    # a circuit with no qubits has no S columns, so its output signatures have no columns, though
-    # its table has a detector column
+    # a circuit with no qubits has no T or S columns, so its output signatures have no columns,
+    # though its table has a detector column
     empty = get_circuit_error_propagation_table(stim.Circuit("DETECTOR"))
     assert empty.output_signature_bits.shape == (0, 0)
 
@@ -506,14 +507,13 @@ def _get_fault_state_getter(
 
 
 def _check_merging(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> None:
-    """Check the merged classes, and that merged circuit errors leave proportional states.
+    """Check the merged classes, their output signatures, and the states of their members.
 
-    The classes are checked by ``_check_merged_classes``, and their circuit errors have equal output
-    signatures.  The oracle for the states is ``_get_fault_state_getter``.  Merged circuit errors
-    are compared alone, and then with each of up
-    to two random circuit errors from other channels added to both, so that each compared set is a
-    fault.  Two merged circuit errors from distinct channels, together, leave the noiseless output
-    unchanged.
+    It checks the classes with ``_check_merged_classes``, and that the circuit errors of each class
+    have equal output signatures.  The oracle for the states is ``_get_fault_state_getter``.  Merged
+    circuit errors are compared alone, and then with each of up to two random circuit errors from
+    other channels added to both, so that each compared set is a fault.  Two merged circuit errors
+    from distinct channels, together, leave the noiseless output unchanged.
     """
     get_state = _get_fault_state_getter(table)
     state = get_state([])
@@ -581,22 +581,27 @@ def _check_output_signatures(table: CircuitErrorPropagationTable, rng: np.random
         """The sum modulo 2 of the output signatures of the circuit errors of a fault."""
         return np.bitwise_xor.reduce(signatures[fault], axis=0).tobytes()
 
+    # random faults, and faults built from them with equal sums
     faults = []
     for size in (1, 2, 3, 4):
         channels = rng.choice(np.unique(table.error_channels), size=size, replace=False)
         fault = [int(rng.choice(np.flatnonzero(table.error_channels == c))) for c in channels]
         faults.append(fault)
+        # add a circuit error of output signature 0
         zero = ~signatures.any(axis=1) & get_free(fault)
         faults += [[*fault, int(extra)] for extra in rng.permutation(np.flatnonzero(zero))[:2]]
+        # replace the first circuit error by another of equal output signature
         equal = (signatures == signatures[fault[0]]).all(axis=1) & get_free(fault)
         others = rng.permutation(np.flatnonzero(equal))[:2]
         faults += [[int(other), *fault[1:]] for other in others]
+        # replace the first two circuit errors by one whose output signature is their sum
         if size > 1:
             target = signatures[fault[0]] ^ signatures[fault[1]]
             summed = (signatures == target).all(axis=1) & get_free(fault)
             others = rng.permutation(np.flatnonzero(summed))[:2]
             faults += [[int(other), *fault[2:]] for other in others]
 
+    # faults with equal sums leave the same state, and some with different sums do not
     groups: dict[bytes, list[list[int]]] = {}
     for fault in faults:
         groups.setdefault(get_sum(fault), []).append(fault)
