@@ -269,13 +269,18 @@ def test_merging(rng: np.random.Generator) -> None:
 def test_output_signatures(rng: np.random.Generator) -> None:
     """Sets of circuit errors whose output signatures have equal sums leave the same state.
 
-    The circuits are the Steane preparation, whose end-frame axes commute; a circuit whose
-    end-frame axes do not commute; and a random circuit, with mid-circuit measurements and resets.
+    The circuits are:
+
+    * the Steane preparation, whose end-frame axes commute;
+    * a circuit whose end-frame axes do not commute;
+    * a random circuit, which may have mid-circuit measurements, resets, and T gates about
+      multi-qubit axes.
+
     Random faults, and faults built from them with equal sums, are grouped by their sums, and the
-    faults of each group are compared.  Faults with different sums are also compared, and some
-    pairs must leave different states, which shows that the comparison can fail.  On a hand example,
-    two circuit errors with different output signatures leave the same state, so the converse of
-    the claim fails.
+    faults of each group are compared.  Faults with different sums are also compared, and some pairs
+    must leave different states, which shows that the comparison can fail.  On a hand example, two
+    circuit errors with different output signatures leave the same state, so the converse of the
+    claim fails.
     """
     circuits = [
         get_noisy_steane_t_state_preparation(),
