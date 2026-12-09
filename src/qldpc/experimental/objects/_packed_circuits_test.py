@@ -72,7 +72,8 @@ def test_local_gates_of_packed_circuits(inverse: bool) -> None:
     circuit = stim.Circuit()
     for name, gate_data in stim.gate_data().items():
         if gate_data.is_unitary and (gate_data.is_single_qubit_gate or gate_data.is_two_qubit_gate):
-            circuit.append(name, [0] if gate_data.is_single_qubit_gate else [0, 1])
+            # the second qubit of a two-qubit gate is 0, which get_gate_qubits must keep
+            circuit.append(name, [0] if gate_data.is_single_qubit_gate else [1, 0])
     packed_circuit = packed_circuits.get_packed_circuit(circuit, 2, inverse=inverse)
     gate_indices = packed.get_conjugation_tables().gate_indices
 
@@ -83,6 +84,8 @@ def test_local_gates_of_packed_circuits(inverse: bool) -> None:
     for operation, instruction in enumerate(instructions):
         qubits = [target.value for target in instruction.targets_copy()]
         assert packed_circuit.operation_qubits[operation].tolist() == (qubits + [-1])[:2]
+        gate_qubits = packed_circuits.get_gate_qubits(packed_circuit.operation_qubits, operation)
+        assert gate_qubits.tolist() == qubits
         gate_data = stim.gate_data(instruction.name)
         gate_name = gate_data.inverse.name if inverse else gate_data.name
         assert packed_circuit.operation_indices[operation] == gate_indices[gate_name]
@@ -116,6 +119,17 @@ def test_packed_circuits_are_read_only_and_skip_annotations() -> None:
     assert packed_circuit.operation_types.tolist() == [packed_circuits.LOCAL_GATE]
     with pytest.raises(ValueError, match="read-only"):
         packed_circuit.operation_types[0] = packed_circuits.T_ROTATION
+
+
+def test_cache_of_packed_circuits() -> None:
+    """Repeated calls return the same packed circuit, until 64 other circuits have been packed."""
+    first = packed_circuits.get_packed_circuit(stim.Circuit("H 0"), 1)
+    for num_qubits in range(2, 65):
+        packed_circuits.get_packed_circuit(stim.Circuit("H 0"), num_qubits)
+    assert packed_circuits.get_packed_circuit(stim.Circuit("H 0"), 1) is first
+    for num_qubits in range(65, 129):
+        packed_circuits.get_packed_circuit(stim.Circuit("H 0"), num_qubits)
+    assert packed_circuits.get_packed_circuit(stim.Circuit("H 0"), 1) is not first
 
 
 def test_invalid_circuits() -> None:

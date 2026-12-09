@@ -26,7 +26,7 @@ This page shows what each package of qLDPC does, how the packages connect, and w
    * - `qldpc.cache <../../src/qldpc/cache.py>`__
      - Caching of function results on disk.
    * - `qldpc.experimental <../../src/qldpc/experimental>`__
-     - Research code for lattice surgery, bases of logical operators, and benchmarks of state preparation; its API can change without notice.
+     - Research code for lattice surgery, bases of logical operators, benchmarks of state preparation, and error propagation in Clifford+T circuits; its API can change without notice.
 
 Some code constructors take groups and rings from `qldpc.abstract <../../src/qldpc/abstract>`__, and some build complexes from `qldpc.objects <../../src/qldpc/objects>`__.
 Code-capacity estimates and some distance bounds use decoders from `qldpc.decoders <../../src/qldpc/decoders>`__.

@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 import stim
 
+from qldpc._binary import get_num_words
 from qldpc.experimental.objects import _packed_paulis as packed
 from qldpc.experimental.objects.conftest import get_random_pauli_string
 
@@ -27,7 +28,7 @@ def test_packing_round_trip(rng: np.random.Generator) -> None:
     for num_qubits in _NUM_QUBITS:
         xs, zs = rng.integers(2, size=(2, 3, 4, num_qubits)).astype(bool)
         words = packed.pack(xs, zs)
-        assert words.shape == (3, 4, 2 * packed.get_num_words(num_qubits))
+        assert words.shape == (3, 4, 2 * get_num_words(num_qubits))
         unpacked_xs, unpacked_zs = packed.unpack(words, num_qubits)
         np.testing.assert_array_equal(unpacked_xs, xs)
         np.testing.assert_array_equal(unpacked_zs, zs)

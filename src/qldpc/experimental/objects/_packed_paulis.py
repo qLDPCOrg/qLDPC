@@ -32,7 +32,7 @@ import numpy as np
 import numpy.typing as npt
 import stim
 
-from qldpc._binary import popcount_word
+from qldpc._binary import get_num_words, popcount_word
 from qldpc._compilation import always_compiled
 
 # The phase r of a stim sign s, with s = i^r.
@@ -41,11 +41,6 @@ _PHASE_TO_SIGN = (1, 1j, -1, -1j)
 
 ####################################################################################################
 # packing and conversion
-
-
-def get_num_words(num_qubits: int) -> int:
-    """The number of 64-bit words that hold the X bits, or the Z bits, of ``num_qubits`` qubits."""
-    return (num_qubits + 63) // 64
 
 
 def pack(xs: npt.ArrayLike, zs: npt.ArrayLike) -> npt.NDArray[np.uint64]:
