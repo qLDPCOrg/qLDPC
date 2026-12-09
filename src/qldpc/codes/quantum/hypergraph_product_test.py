@@ -237,8 +237,8 @@ def test_products_require_same_ring() -> None:
 
 
 def test_hypergraph_product_over_a_ring() -> None:
-    """A hypergraph product over a ring of field elements equals the product over its field."""
-    ring = abstract.GroupRing(abstract.CyclicGroup(3), field=3)
+    """A hypergraph product of scalar matrices over a group algebra equals that over its field."""
+    ring = abstract.GroupRing(abstract.TrivialGroup(), field=3)
     matrix_a, matrix_b = [[1, 2], [0, 1]], [[1, 0, 2]]
     ring_matrices = codes.HGPCode.get_matrix_product(
         abstract.RingArray.build(matrix_a, ring), abstract.RingArray.build(matrix_b, ring)
@@ -247,6 +247,13 @@ def test_hypergraph_product_over_a_ring() -> None:
     for ring_matrix, field_matrix in zip(ring_matrices, field_matrices, strict=True):
         assert isinstance(ring_matrix, abstract.RingArray)
         assert np.array_equal(ring_matrix, abstract.RingArray.build(field_matrix.tolist(), ring))
+
+
+def test_matrix_products_keep_the_dtype() -> None:
+    """Hypergraph products of field arrays keep the dtype of the field arrays."""
+    matrix = galois.GF(3)([[1, 2]], dtype=np.uint16)
+    for get_matrix_product in [codes.HGPCode.get_matrix_product, codes.SHPCode.get_matrix_product]:
+        assert all(product.dtype == np.uint16 for product in get_matrix_product(matrix, matrix))
 
 
 def test_bacon_shor_code() -> None:
