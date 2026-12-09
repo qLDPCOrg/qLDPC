@@ -258,6 +258,47 @@ class CircuitErrorPropagationTable:
         """
         return _read_only(unpack_bits(self.packed_t_gate_bits, self.num_columns).astype(bool))
 
+    @functools.cached_property
+    def output_signature_bits(self) -> npt.NDArray[np.bool_]:
+        """The output signatures of the circuit errors, unpacked and read-only.
+
+        The *output signature* of a circuit error is its bits with the T columns of the T gates
+        before it, followed by its bits with the S columns.  The array has the shape
+        ``(num_circuit_errors, num_t_gates + n)``, where ``n`` is the number of qubits of
+        ``circuit``, with 0 in the T columns of later T gates, and is computed once.
+
+        When all end-frame axes commute, two faults whose output signatures have equal sums modulo 2
+        leave the noiseless output ``|Ψ> = W D|0>`` in the same state up to a global phase.  In
+        particular, removing a circuit error whose output signature is 0 from a fault leaves the
+        fault's state unchanged up to phase.  Unlike merging, this compares the states that faults
+        leave, not their operators, so it needs commuting end-frame axes.  It follows in four steps,
+        with the notation of the module docstring and ``R_L = ∏_{l ∈ L} R_{π/2}(-a'_l)`` for a set
+        ``L`` of T gates:
+
+        1. A fault leaves ``V_F ∝ P_F R_{L_F}`` (module docstring, step 5).  For a Pauli string
+           ``P``, let ``A(P)`` hold the T gates whose end-frame axes anticommute with ``P``, and let
+           ``V(P, L) = P R_L``.
+        2. The T bits of a circuit error's row are ``A(P)`` for its skeleton Pauli string ``P``,
+           and those of later T gates are its flip set, so the T part of its output signature is
+           ``A(P) ⊕ L`` for its flip set ``L``.  Both sums are additive, so the output signatures
+           of the circuit errors of a fault sum to the S bits of ``P_F`` and to ``A(P_F) ⊕ L_F``.
+        3. Let ``g`` stabilize ``D|0>`` up to phase.  Moving ``g`` to the left past ``R_L`` negates
+           the axes in ``L ∩ A(g)``, and ``R_{π/2}(a) ∝ R_{π/2}(-a) a`` and
+           ``R_{π/2}(-a)² ∝ a``, so ``V(P, L) V(g, A(g)) ∝ V(P g, L ⊕ A(g))``.  Since
+           ``W† g W = g ∏_{l ∈ A(g)} R_{π/2}(a'_l)``, ``V(g, A(g)) W = W g``, so
+           ``V(g, A(g))|Ψ> ∝ |Ψ>``.
+        4. If two faults ``F`` and ``F'`` have equal sums, then ``P_F'`` and ``P_F`` have equal S
+           bits, so ``P_F' ∝ P_F g`` for a stabilizer ``g`` of ``D|0>``, and
+           ``L_F' = L_F ⊕ A(g)``.  By step 3, ``V_F'|Ψ> ∝ V_F V(g, A(g))|Ψ> ∝ V_F|Ψ>``.
+        """
+        num_t_gates = self.num_t_gates
+        earlier = np.arange(num_t_gates) < self.num_t_gates_before[:, None]
+        num_qubits = len(self.skeleton_stabilizers)
+        bits = self.error_bits
+        return _read_only(
+            np.concatenate([bits[:, :num_t_gates] & earlier, bits[:, -num_qubits:]], axis=1)
+        )
+
     def get_error_pauli(self, index: int) -> stim.PauliString:
         """The Pauli string ``E`` that a circuit error applies at its location, with sign +1.
 
