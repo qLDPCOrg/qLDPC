@@ -353,8 +353,8 @@ def _get_output_stabilizers(
 
     They are found by steps 1 to 4 of the module docstring.
     """
-    words, phases = packed.pack_axes(skeleton_stabilizers, num_qubits)
-    axis_words, axis_phases = packed.pack_axes(axes, num_qubits)
+    words, phases = packed.from_stim_strings(skeleton_stabilizers, num_qubits)
+    axis_words, axis_phases = packed.from_stim_strings(axes, num_qubits)
     skeleton = _PauliGroup(words, phases, num_qubits)
     num_axes = len(axes)
     commutation = _get_anticommutation(axis_words, words)  # C_li, shape (axes, stabilizers)

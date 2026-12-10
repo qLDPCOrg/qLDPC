@@ -522,7 +522,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     # their Pauli strings at their locations and of the end-frame axes of the T gates at the end
     errors = get_circuit_errors(circuit)
     num_errors = len(errors)
-    error_paulis, _ = packed.pack_axes(
+    error_paulis, _ = packed.from_stim_strings(
         [stim.PauliString(dict(zip(error.qubits, error.letters))) for error in errors], num_qubits
     )
     error_locations = np.array([error.location for error in errors], dtype=np.int64)

@@ -99,6 +99,20 @@ def to_stim(words: npt.ArrayLike, phase: int, num_qubits: int) -> stim.PauliStri
     return stim.PauliString.from_numpy(xs=xs, zs=zs, num_qubits=num_qubits, sign=sign)
 
 
+def from_stim_strings(
+    strings: Sequence[stim.PauliString], num_qubits: int
+) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
+    """The words and phases of stim Pauli strings, one per row.
+
+    The Pauli strings are padded with identities to ``num_qubits`` qubits, as by ``from_stim``.
+    """
+    words = np.zeros((len(strings), 2 * get_num_words(num_qubits)), dtype=np.uint64)
+    phases = np.zeros(len(strings), dtype=np.int64)
+    for row, string in enumerate(strings):
+        words[row], phases[row] = from_stim(string, num_qubits)
+    return words, phases
+
+
 def to_stim_strings(
     words: npt.NDArray[np.uint64], phases: npt.NDArray[np.int64], num_qubits: int
 ) -> tuple[stim.PauliString, ...]:
@@ -106,20 +120,6 @@ def to_stim_strings(
     return tuple(
         to_stim(row, int(phase), num_qubits) for row, phase in zip(words, phases, strict=True)
     )
-
-
-def pack_axes(
-    axes: Sequence[stim.PauliString], num_qubits: int
-) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
-    """The words and phases of stim Pauli strings, such as rotation axes, one per row.
-
-    The Pauli strings are padded with identities to ``num_qubits`` qubits, as by ``from_stim``.
-    """
-    words = np.zeros((len(axes), 2 * get_num_words(num_qubits)), dtype=np.uint64)
-    phases = np.zeros(len(axes), dtype=np.int64)
-    for row, axis in enumerate(axes):
-        words[row], phases[row] = from_stim(axis, num_qubits)
-    return words, phases
 
 
 ####################################################################################################

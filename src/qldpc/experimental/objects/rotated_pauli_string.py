@@ -180,8 +180,8 @@ class RotatedPauliString:
             if axis.sign not in (1, -1):
                 raise ValueError(f"Rotation axes must be Hermitian, but {axis} is not")
         core_words, _ = packed.from_stim(strings[0], num_qubits)
-        s_words, s_phases = packed.pack_axes(strings[1 : 1 + len(s_axes)], num_qubits)
-        t_words, t_phases = packed.pack_axes(strings[1 + len(s_axes) :], num_qubits)
+        s_words, s_phases = packed.from_stim_strings(strings[1 : 1 + len(s_axes)], num_qubits)
+        t_words, t_phases = packed.from_stim_strings(strings[1 + len(s_axes) :], num_qubits)
         return RotatedPauliString._new(
             num_qubits, _simplify(core_words, s_words, s_phases, t_words, t_phases)
         )

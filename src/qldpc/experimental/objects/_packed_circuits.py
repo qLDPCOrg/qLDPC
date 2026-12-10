@@ -200,7 +200,7 @@ def _get_packed_circuit(circuit_text: str, num_qubits: int, inverse: bool) -> Pa
             operation_indices.append(gate_indices[instruction.name])
 
     # pack the rotation axes
-    packed_axes, packed_axis_phases = packed.pack_axes(rotation_axes, num_qubits)
+    packed_axes, packed_axis_phases = packed.from_stim_strings(rotation_axes, num_qubits)
 
     # assemble the packed circuit, and make its arrays read-only, since it is cached and shared
     packed_circuit = PackedCircuit(
