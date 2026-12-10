@@ -3,7 +3,7 @@
 """Exact queries of the lightest Pauli errors with a given syndrome on a stabilizer state.
 
 :class:`CosetLeaderSearch` decides whether the lightest Pauli errors with a given syndrome weigh at
-most a given weight, and finds their weight, or one of them, up to such a limit.
+most a given weight, and finds their weight, or one such error, up to such a limit.
 :func:`qldpc.circuits.certify_bounded_fault_propagation` uses it to check whether the faults of a
 circuit leave errors that are too heavy.
 """
@@ -216,10 +216,10 @@ class CosetLeaderSearch:
         )
 
     def find_coset_leader(self, syndrome: int | npt.ArrayLike, max_weight: int) -> int | None:
-        """Find a lightest error with a syndrome, if it has weight at most ``max_weight``.
+        """Find a lightest error with a syndrome, if one weighs at most ``max_weight``.
 
-        Every syndrome has an error of weight at most ``num_qubits``, so a ``max_weight`` of
-        ``num_qubits`` always finds one.
+        No error weighs more than ``num_qubits``, so with ``max_weight=num_qubits``, the query
+        always finds one.
 
         Args:
             syndrome: The syndrome, packed into an integer, or a binary vector with one entry for
@@ -227,7 +227,7 @@ class CosetLeaderSearch:
             max_weight: The largest weight to search, a nonnegative integer.
 
         Returns:
-            A lightest error with the syndrome, packed into an integer as for ``unpack_pauli``, or
+            A lightest error with the syndrome, packed into an integer (see ``unpack_pauli``), or
             None if every error with the syndrome weighs more than ``max_weight``.  The lightest
             error with the zero syndrome is ``0``, so test the result with ``is None``.
 
