@@ -637,6 +637,8 @@ def test_errors() -> None:
         FaultAnalyzer(table, -1)
     with pytest.raises(TypeError):
         FaultAnalyzer(table, 1.5)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        FaultAnalyzer(table, True)
     with pytest.raises(ValueError, match="positive"):
         FaultAnalyzer(table, 0, max_branches=0)
     with pytest.raises(TypeError):
