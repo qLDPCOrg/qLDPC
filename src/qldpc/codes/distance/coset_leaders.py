@@ -89,11 +89,11 @@ class CosetLeaderSearch:
     :class:`~qldpc.codes.distance.MinWeightBound`).
 
     The calling thread starts each batch of :meth:`find_first_not_within_max_weight` and
-    :meth:`get_min_weights` alone, and a batch of cheap queries stays there.  These queries move the
-    rest of a costly batch to several threads.  The search fixes its number of threads when it is
-    built.  The results of the queries do not depend on the number of threads.  Programs that run
-    queries in several processes or threads at once should set ``QLDPC_NUM_THREADS`` to 1 before
-    Python starts (see ``help(qldpc)``).
+    :meth:`get_min_weights` alone.  It keeps a batch of cheap queries, and moves the rest of a
+    costly batch to several threads.  The search fixes its number of threads when it is built.  The
+    results of the queries do not depend on the number of threads.  Programs that run queries in
+    several processes or threads at once should set ``QLDPC_NUM_THREADS`` to 1 before Python starts
+    (see ``help(qldpc)``).
 
     The Brouwer-Zimmermann method caches its searches for recently used stabilizers, so that another
     ``CosetLeaderSearch`` for the same stabilizers and measure of weight reuses them.  A CSS state
