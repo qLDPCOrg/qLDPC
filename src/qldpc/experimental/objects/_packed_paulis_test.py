@@ -51,6 +51,8 @@ def test_stim_round_trip(rng: np.random.Generator) -> None:
     assert packed.to_stim_strings(words, phases, 3) == tuple(
         string + stim.PauliString(3 - len(string)) for string in strings
     )
+    with pytest.raises(ValueError):
+        packed.to_stim_strings(words, phases[:1], 3)
     assert packed.from_stim_strings([], 65)[0].shape == (0, 4)
 
 
