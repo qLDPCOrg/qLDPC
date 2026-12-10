@@ -62,9 +62,9 @@ _FLIPPED_DETECTOR = """
 def get_random_preparation(rng: np.random.Generator, base: stim.Circuit) -> stim.Circuit:
     """A noisy version of a Clifford+T circuit whose end-frame axes commute, with detectors.
 
-    Noise follows random instructions of the circuit, then random Pauli gates give the stabilizers
-    of the output random signs.  Noisy ``MPP`` measurements of up to two random stabilizers of the
-    noiseless output follow, each with a detector.
+    Random Pauli gates at the end give the output's stabilizers random signs.  Noise is then
+    inserted after random instructions, and noisy ``MPP`` measurements of up to two random
+    stabilizers of the noiseless output follow, each with a detector.
     """
     base = base.copy()
     for qubit in range(base.num_qubits):
@@ -313,10 +313,10 @@ def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> N
 
 
 def test_law_against_state_vectors(rng: np.random.Generator) -> None:
-    """The outcomes of the proxies on ``R_L|s>`` are uniform over the affine space of the law.
+    """The outcomes of the proxies on ``σ_L = R^-_L|s>`` are uniform over the space of the law.
 
     With no fault Pauli, the outcomes of the proxies equal the flips of the measured Paulis on
-    ``R_L|Ψ>``, which a state vector gives for every flip set ``L``, realized by a fault or not.
+    ``R^-_L|Ψ>``, which a state vector gives for every flip set ``L``, realized by a fault or not.
     The flip sets of the Steane preparation include some with random code stabilizers, and the
     flip set of both axes of ``_FLIPPED_DETECTOR`` flips its detector.
     """
@@ -396,8 +396,8 @@ def test_corrections_against_brute_force(
 def test_branches() -> None:
     """An X error before T gates on a Bell pair flips ``ZZ`` and makes ``XX`` random.
 
-    The noiseless output is the Bell state ``(|00> + |11>)/√2``, on which ``T ⊗ T†`` acts trivially,
-    with the stabilizers ``XX`` and ``ZZ``, in this order.  The error leaves ``X ⊗ I`` times a π/2
+    The noiseless output is the Bell state ``(|00> + |11>)/√2``, with the stabilizers ``XX`` and
+    ``ZZ`` in this order.  ``T ⊗ T†`` acts trivially on it.  The error leaves ``X ⊗ I`` times a π/2
     rotation about ``Z ⊗ I``, so the fault reaches two sectors, neither of which a Pauli string of
     weight 0 corrects.
     """
@@ -479,8 +479,10 @@ def test_errors() -> None:
     # product of X_1 with axes commutes with both stabilizers
     table = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0\nM 1\nDETECTOR rec[-1]"))
     code = get_output_code(table)
-    wrong_code = dataclasses.replace(code, detectors=(stim.PauliString("_X"),))
-    with pytest.raises(NoProxyError, match=r"Measured Pauli 0, \+_X,"):
+    wrong_code = dataclasses.replace(
+        code, data_qubits=(0, 1), stabilizers=(stim.PauliString("_X"),)
+    )
+    with pytest.raises(NoProxyError, match=r"Measured Pauli 1, \+_X,"):
         FaultAnalyzer(table, wrong_code, 0)
     with pytest.raises(ValueError, match="nonnegative"):
         FaultAnalyzer(table, code, -1)

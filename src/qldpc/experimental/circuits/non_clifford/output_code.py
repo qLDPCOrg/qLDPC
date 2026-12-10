@@ -428,7 +428,7 @@ def _get_flipped_axes(
     commutation: npt.NDArray[np.uint8],
     skeleton: _PauliGroup,
 ) -> npt.NDArray[np.uint8]:
-    """Signs ``χ_l`` of the axes, as in step 3, as bits that mark the axes with ``χ_l = -1``.
+    """The signs ``χ_l`` of step 3, as bits that are 1 for the axes with ``χ_l = -1``.
 
     They come from the products of axes that stabilize ``|s>`` up to sign, whose sets are the
     kernel of ``C^T`` for the commutation matrix ``C`` of the axes with the skeleton stabilizers.
