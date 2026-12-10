@@ -7,6 +7,7 @@ from __future__ import annotations
 import collections
 import dataclasses
 import itertools
+import random
 from collections.abc import Iterator, Sequence
 
 import numpy as np
@@ -194,6 +195,7 @@ def get_steane_preparation_with_more_detectors() -> stim.Circuit:
     """
     circuit = stim.Circuit()
     for instruction in get_noisy_steane_t_state_preparation():
+        # the measurement of qubit 12 shifts the earlier records by one
         if instruction.name == "DETECTOR":
             circuit.append("M", [12])
             for _ in range(64):
@@ -372,8 +374,8 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
     outcomes, such as that of axes 8 and 9, whose rows of ``M_L`` need a full reduction.  With 64
     more detectors, the pivots of these rows lie past bit 63.  The flip set of both axes of
     ``_FLIPPED_DETECTOR`` flips its detector.  The two circuits with 66 T gates test the axes past
-    axis 63: in the first, every axis is ``Z_0``; in the second, the axes past axis 63 differ from
-    those before them in their signs.
+    axis 63.  In the first, every axis is ``Z_0``.  In the second, axis 64 is ``-Z_0``, unlike axes
+    1 to 63 and 65, so that an axis past 63 has ``χ_l = -1``.
     """
     circuits: list[tuple[stim.Circuit, list[int]]] = [
         (get_random_preparation(rng, base), []) for base in get_random_bases(rng)
@@ -381,7 +383,7 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
     all_66_axes = (1 << 66) - 1
     fixed = [
         (get_steane_preparation_with_more_detectors(), [0b1100000000]),
-        (stim.Circuit(_FLIPPED_DETECTOR), []),
+        (stim.Circuit(_FLIPPED_DETECTOR), [0b11]),
         (stim.Circuit("H 0\n" + "S[T] 0\n" * 66), [all_66_axes]),
         (
             stim.Circuit("H 0 1\nSPP_DAG[T] Z0*X1\n" + "S[T] 0\n" * 63 + "S_DAG[T] 0\nS[T] 0"),
@@ -395,10 +397,11 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
         noiseless = get_state(table)
         measured = get_measured_paulis(code)
         axes = code.end_frame_t_axes
-        random_flip_sets = [
-            int.from_bytes(rng.bytes(9), "little") % (1 << len(axes)) for _ in range(8)
-        ]
-        for flip_set in [*fixed_flip_sets, *random_flip_sets]:
+        generator = random.Random(int(rng.integers(2**32)))
+        random_flip_sets: set[int] = set()
+        while len(random_flip_sets) < min(8, 1 << len(axes)):
+            random_flip_sets.add(generator.getrandbits(len(axes)))
+        for flip_set in [*fixed_flip_sets, *sorted(random_flip_sets)]:
             state = noiseless
             for axis in range(len(axes)):
                 if flip_set >> axis & 1:
@@ -426,9 +429,9 @@ def test_corrections_against_brute_force(
 ) -> None:
     """The logical class of the correction of each syndrome, against all light Pauli strings.
 
-    Each code has ``2w < d`` for ``w = max_weight``, and ``w + 1`` reaches the threshold
-    ``2w ≥ d``, where some syndrome has light Pauli strings of two logical classes.  The
-    ``[[15, 7, 3]]`` Hamming code has more than one logical qubit in CSS weight.
+    Each code has ``2w < d`` for ``w = max_weight``, and ``2(w + 1) ≥ d``, where some syndrome has
+    Pauli strings of weight at most ``w + 1`` in two logical classes.  The ``[[15, 7, 3]]`` Hamming
+    code tests CSS weight with more than one logical qubit.
     """
     table = get_circuit_error_propagation_table(get_magic_state_preparation(code))
     analyzer = FaultAnalyzer(table, max_weight, css_weight=css_weight)
@@ -553,9 +556,9 @@ def test_fixed_faults(
 def test_more_than_64_measured_paulis() -> None:
     """Repeating the detector of ``_FLIPPED_DETECTOR`` 70 times repeats its bits in ``A_L``.
 
-    Each copy of the detector measures ``Y_0`` through a fresh qubit, so the 70 detectors each have
-    equal outcomes, as do the ``Z`` of the 70 qubits outside the data qubits, and the code
-    stabilizers come after them.
+    Each copy of the detector measures ``Y_0`` through a fresh qubit.  So the 70 detectors have
+    equal outcomes, as do the ``Z`` of the 70 qubits outside the data qubits.  The code stabilizers
+    come after them.
     """
     copies = 70
     table = get_circuit_error_propagation_table(stim.Circuit(_FLIPPED_DETECTOR))
@@ -587,9 +590,9 @@ def test_rewritten_circuit_with_custom_data_qubits() -> None:
     """A discarded qubit, a measured qubit without a detector, and data qubits given explicitly.
 
     Resetting qubit 1 after it controls a ``CX`` gate moves its state onto the discarded qubit 3, so
-    that errors on qubit 1 before the gate reach the ``Z`` of qubit 3.  Qubit 2 is measured without
-    a detector.  The second analyzer takes qubit 2 as a data qubit, and lists the data qubits in an
-    order that no symmetry of the code undoes.
+    X and Y errors on qubit 1 before the gate flip the ``Z`` of qubit 3.  Qubit 2 is measured
+    without a detector.  The second analyzer takes qubit 2 as a data qubit, and lists the data
+    qubits in an order that no symmetry of the code undoes.
     """
     circuit = stim.Circuit(
         "H 0\nS[T] 0\nX 1\nDEPOLARIZE1(0.1) 1\nCX 1 0\nR 1\nH 1\nS_DAG[T] 1\n"
@@ -605,6 +608,38 @@ def test_rewritten_circuit_with_custom_data_qubits() -> None:
         itertools.combinations(range(num_errors), 2)
     )
     check_against_state_vectors(table, [default, custom], faults)
+
+
+def test_more_than_64_data_qubits() -> None:
+    """Errors on the Steane preparation with idle qubits up to 69, which are data qubits too.
+
+    The code is the Steane code with 58 qubits in ``|0>``: 65 data qubits, 64 stabilizers, and
+    distance 3, so the search of corrections has syndromes of more than 64 bits.  A ``Z`` error on
+    qubit 1 and an ``X`` error on qubit 69 at the end each leave a Pauli string of weight 1.
+    Together they leave ``Z_1 X_69``, whose syndrome no Pauli string of physical weight 1 has, but
+    whose CSS weight is 1.
+    """
+    circuit = get_noisy_steane_t_state_preparation() + stim.Circuit(
+        "X_ERROR(0.1) 69\nZ_ERROR(0.1) 1"
+    )
+    table = get_circuit_error_propagation_table(circuit)
+    # the appended circuit errors, which are the last with their Pauli strings
+    paulis = [table.get_error_pauli(index) for index in range(table.num_circuit_errors)]
+    x_error, z_error = (
+        max(index for index, pauli in enumerate(paulis) if pauli == target)
+        for target in (stim.PauliString("_" * 69 + "X"), stim.PauliString("_Z" + "_" * 68))
+    )
+    for css_weight in (False, True):
+        analyzer = FaultAnalyzer(table, 1, css_weight=css_weight)
+        assert len(analyzer.code.data_qubits) == 65
+        for fault, within_bound in (
+            ([x_error], True),
+            ([z_error], True),
+            ([x_error, z_error], css_weight),
+        ):
+            result = analyzer.analyze(analyzer.aggregate(fault))
+            assert result.acceptance_probability == 1 and len(result.sectors) == 1
+            assert result.within_bound == within_bound
 
 
 def test_flipped_detector() -> None:
@@ -676,6 +711,10 @@ def test_errors() -> None:
         FaultAnalyzer(table, 0, max_branches=1.5)  # type: ignore[arg-type]
     with pytest.raises(TypeError):
         FaultAnalyzer(table, 0, max_cache_entries=1.5)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        FaultAnalyzer(table, 0, max_branches=True)
+    with pytest.raises(TypeError):
+        FaultAnalyzer(table, 0, max_cache_entries=True)
     with pytest.raises(ValueError, match="positive"):
         FaultAnalyzer(table, 0, max_cache_entries=0)
 
@@ -686,18 +725,16 @@ def test_errors() -> None:
     with pytest.raises(NoncommutingAxesError):
         FaultAnalyzer(noncommuting, 0)
 
+    # the code, the cache, and the settings belong to the analyzer, and cannot be replaced
+    analyzer = FaultAnalyzer(table, 0)
+    read_only = ["code", "cache", "max_weight", "css_weight", "max_branches"]
+    for owner, name in [*((analyzer, name) for name in read_only), (analyzer.cache, "max_entries")]:
+        with pytest.raises(AttributeError):
+            setattr(owner, name, getattr(owner, name))
+
     # indices of circuit errors: a repeated index cancels, a negative index counts from the end,
     # and an index past the end is an error
-    analyzer = FaultAnalyzer(table, 0)
     num_errors = table.num_circuit_errors
-
-    # the code and the cache belong to the analyzer, and cannot be replaced
-    other = FaultAnalyzer(table, 0)
-    with pytest.raises(AttributeError):
-        analyzer.cache = other.cache  # type: ignore[misc]
-    with pytest.raises(AttributeError):
-        analyzer.code = other.code  # type: ignore[misc]
-
     assert analyzer.aggregate([0, 0]) == analyzer.aggregate([])
     assert analyzer.aggregate([-1]) == analyzer.aggregate([num_errors - 1])
     with pytest.raises(IndexError):
