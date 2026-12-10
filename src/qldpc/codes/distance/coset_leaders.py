@@ -73,7 +73,7 @@ class CosetLeaderSearch:
 
     The queries :meth:`get_min_weight_bound`, :meth:`find_coset_leader`,
     :meth:`find_first_not_within_max_weight`, and :meth:`get_min_weights` represent syndromes and
-    errors by packed integers and arrays, which the search uses directly:
+    errors by packed integers and arrays:
 
     - A syndrome is an integer with bit ``j`` set if the error anticommutes with stabilizer ``j``.
       :meth:`get_min_weight_bound` and :meth:`find_coset_leader` also take a syndrome as a binary
@@ -88,12 +88,12 @@ class CosetLeaderSearch:
     internal settings of qLDPC, but the error and the lower bound that a query returns can (see
     :class:`~qldpc.codes.distance.MinWeightBound`).
 
-    :meth:`find_first_not_within_max_weight` and :meth:`get_min_weights` move the rest of a costly
-    batch to several threads.  The calling thread starts a batch alone, and a batch of cheap queries
-    stays there.  The search fixes its number of threads when it is built.  The results of the
-    queries do not depend on the number of threads.  Programs that run queries in several processes
-    or threads at once should set ``QLDPC_NUM_THREADS`` to 1 before Python starts (see
-    ``help(qldpc)``).
+    The calling thread starts each batch of :meth:`find_first_not_within_max_weight` and
+    :meth:`get_min_weights` alone, and a batch of cheap queries stays there.  These queries move the
+    rest of a costly batch to several threads.  The search fixes its number of threads when it is
+    built.  The results of the queries do not depend on the number of threads.  Programs that run
+    queries in several processes or threads at once should set ``QLDPC_NUM_THREADS`` to 1 before
+    Python starts (see ``help(qldpc)``).
 
     The Brouwer-Zimmermann method caches its searches for recently used stabilizers, so that another
     ``CosetLeaderSearch`` for the same stabilizers and measure of weight reuses them.  A CSS state
@@ -192,10 +192,11 @@ class CosetLeaderSearch:
         Args:
             syndrome: The syndrome, packed into an integer, or a binary vector with one entry for
                 each stabilizer.
-            max_weight: The largest weight that the query accepts, a nonnegative integer.
+            max_weight: The weight limit, a nonnegative integer.
 
         Returns:
-            A ``MinWeightBound`` for the class of the syndrome.
+            A ``MinWeightBound`` for the class of the syndrome.  Its representative need not be a
+            lightest error; ``find_coset_leader`` finds one.
 
         Raises:
             TypeError: If ``max_weight`` is not an integer, or is a bool, or if a scalar syndrome is
@@ -256,16 +257,18 @@ class CosetLeaderSearch:
     def find_first_not_within_max_weight(
         self, syndromes: npt.NDArray[np.uint64], max_weight: int
     ) -> tuple[int, MinWeightBound | None]:
-        """Find the first syndrome whose class has no error of weight at most ``max_weight``.
+        """Return the index of the first syndrome of a batch whose errors all exceed ``max_weight``.
 
         Args:
             syndromes: A batch of syndromes, such as ``pack_syndromes`` makes.
-            max_weight: The largest weight that the queries accept, a nonnegative integer.
+            max_weight: The weight limit, a nonnegative integer.
 
         Returns:
-            The index of the first syndrome whose class has no error of weight at most
-            ``max_weight``, and a ``MinWeightBound`` for that syndrome, or the number of syndromes
-            and None if there is no such syndrome.
+            The index, in the order of the batch, of the first syndrome whose class has no error of
+            weight at most ``max_weight``, and a ``MinWeightBound`` for that syndrome; or the number
+            of syndromes and None if there is no such syndrome.  The lower bound of the
+            ``MinWeightBound`` exceeds ``max_weight``, and its representative is any error with the
+            syndrome, not necessarily a light one.
 
         Raises:
             TypeError: If ``max_weight`` is not an integer, or is a bool, or if ``syndromes`` is not
@@ -303,7 +306,7 @@ class CosetLeaderSearch:
     def get_min_weights(
         self, syndromes: npt.NDArray[np.uint64], max_weight: int | None = None
     ) -> npt.NDArray[np.int64]:
-        """Find the weight of the lightest errors with each syndrome, optionally capped at a limit.
+        """Find the minimum weight of each syndrome class, capped at ``max_weight + 1`` if given.
 
         A ``max_weight`` lets the search of a syndrome stop once it proves that every error with
         the syndrome is heavier, which can be much faster than finding a large weight exactly.
@@ -372,11 +375,12 @@ class CosetLeaderSearch:
         return pack_bits(np.ascontiguousarray(matrix))
 
     def unpack_pauli(self, pauli: int) -> npt.NDArray[np.uint8]:
-        """Unpack a packed Pauli error, such as a representative of a ``MinWeightBound``.
+        """Unpack a packed Pauli error, such as a result of ``find_coset_leader``.
 
         Args:
-            pauli: A Pauli error, packed into an integer with its X part in bits ``0`` to ``n - 1``
-                and its Z part in bits ``n`` to ``2 n - 1``, for ``n = num_qubits``.
+            pauli: A Pauli error, such as a representative of a ``MinWeightBound``, packed into an
+                integer with its X part in bits ``0`` to ``n - 1`` and its Z part in bits ``n`` to
+                ``2 n - 1``, for ``n = num_qubits``.
 
         Returns:
             The error as a binary vector of length ``2 n`` in ``[X|Z]`` order.
