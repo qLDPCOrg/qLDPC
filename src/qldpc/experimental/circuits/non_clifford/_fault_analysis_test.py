@@ -383,7 +383,7 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
     all_66_axes = (1 << 66) - 1
     fixed = [
         (get_steane_preparation_with_more_detectors(), [0b1100000000]),
-        (stim.Circuit(_FLIPPED_DETECTOR), [0b11]),
+        (stim.Circuit(_FLIPPED_DETECTOR), []),
         (stim.Circuit("H 0\n" + "S[T] 0\n" * 66), [all_66_axes]),
         (
             stim.Circuit("H 0 1\nSPP_DAG[T] Z0*X1\n" + "S[T] 0\n" * 63 + "S_DAG[T] 0\nS[T] 0"),
@@ -397,10 +397,11 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
         noiseless = get_state(table)
         measured = get_measured_paulis(code)
         axes = code.end_frame_t_axes
-        generator = random.Random(int(rng.integers(2**32)))
+        # Python's random draws integers wider than 64 bits, as flip sets of more than 64 axes need
+        wide_rng = random.Random(int(rng.integers(2**32)))
         random_flip_sets: set[int] = set()
         while len(random_flip_sets) < min(8, 1 << len(axes)):
-            random_flip_sets.add(generator.getrandbits(len(axes)))
+            random_flip_sets.add(wide_rng.getrandbits(len(axes)))
         for flip_set in [*fixed_flip_sets, *sorted(random_flip_sets)]:
             state = noiseless
             for axis in range(len(axes)):
@@ -429,7 +430,7 @@ def test_corrections_against_brute_force(
 ) -> None:
     """The logical class of the correction of each syndrome, against all light Pauli strings.
 
-    Each code has ``2w < d`` for ``w = max_weight``, and ``2(w + 1) ≥ d``, where some syndrome has
+    Each code has ``2w < d`` for ``w = max_weight``, but ``2(w + 1) ≥ d``, so that some syndrome has
     Pauli strings of weight at most ``w + 1`` in two logical classes.  The ``[[15, 7, 3]]`` Hamming
     code tests CSS weight with more than one logical qubit.
     """
@@ -613,25 +614,29 @@ def test_rewritten_circuit_with_custom_data_qubits() -> None:
 def test_more_than_64_data_qubits() -> None:
     """Errors on the Steane preparation with idle qubits up to 69, which are data qubits too.
 
-    The code is the Steane code with 58 qubits in ``|0>``: 65 data qubits, 64 stabilizers, and
-    distance 3, so the search of corrections has syndromes of more than 64 bits.  A ``Z`` error on
-    qubit 1 and an ``X`` error on qubit 69 at the end each leave a Pauli string of weight 1.
-    Together they leave ``Z_1 X_69``, whose syndrome no Pauli string of physical weight 1 has, but
-    whose CSS weight is 1.
+    The code is the Steane code with 58 idle qubits, 12 to 69, in ``|0>``: 65 data qubits, 64
+    stabilizers, and distance 3, so the search of corrections has syndromes of more than 64 bits.  A
+    ``Z`` error on qubit 2 and an ``X`` error on qubit 69 at the end each leave a Pauli string of
+    weight 1, so each is within the bound.  ``Z_2`` anticommutes with the logical X operator, so
+    the syndrome of its correction in the search has its extension bit, bit 64, set.  Together the
+    errors leave ``Z_2 X_69``, whose syndrome no Pauli string of physical weight 1 has, but whose
+    CSS weight is 1.  So the pair is within the bound only in CSS weight.
     """
     circuit = get_noisy_steane_t_state_preparation() + stim.Circuit(
-        "X_ERROR(0.1) 69\nZ_ERROR(0.1) 1"
+        "X_ERROR(0.1) 69\nZ_ERROR(0.1) 2"
     )
     table = get_circuit_error_propagation_table(circuit)
-    # the appended circuit errors, which are the last with their Pauli strings
+    # the appended circuit errors: each is the last circuit error with its Pauli string, since
+    # earlier circuit errors also apply Z on qubit 2 alone
     paulis = [table.get_error_pauli(index) for index in range(table.num_circuit_errors)]
     x_error, z_error = (
         max(index for index, pauli in enumerate(paulis) if pauli == target)
-        for target in (stim.PauliString("_" * 69 + "X"), stim.PauliString("_Z" + "_" * 68))
+        for target in (stim.PauliString("_" * 69 + "X"), stim.PauliString("__Z" + "_" * 67))
     )
     for css_weight in (False, True):
         analyzer = FaultAnalyzer(table, 1, css_weight=css_weight)
         assert len(analyzer.code.data_qubits) == 65
+        assert analyzer.aggregate([z_error]).logical_bits != 0
         for fault, within_bound in (
             ([x_error], True),
             ([z_error], True),
@@ -727,8 +732,15 @@ def test_errors() -> None:
 
     # the code, the cache, and the settings belong to the analyzer, and cannot be replaced
     analyzer = FaultAnalyzer(table, 0)
-    read_only = ["code", "cache", "max_weight", "css_weight", "max_branches"]
-    for owner, name in [*((analyzer, name) for name in read_only), (analyzer.cache, "max_entries")]:
+    read_only = [
+        (analyzer, "code"),
+        (analyzer, "cache"),
+        (analyzer, "max_weight"),
+        (analyzer, "css_weight"),
+        (analyzer, "max_branches"),
+        (analyzer.cache, "max_entries"),
+    ]
+    for owner, name in read_only:
         with pytest.raises(AttributeError):
             setattr(owner, name, getattr(owner, name))
 
