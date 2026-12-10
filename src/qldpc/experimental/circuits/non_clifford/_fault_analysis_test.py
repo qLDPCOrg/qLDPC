@@ -30,12 +30,14 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     OneClassError,
     Sector,
     TooManyBranchesError,
+    _restores_output,
 )
 from qldpc.experimental.circuits.non_clifford.conftest import (
     get_noisy_steane_t_state_preparation,
     get_random_commuting_circuit,
 )
 from qldpc.experimental.conftest import apply_pauli, apply_rotation, get_circuit_state
+from qldpc.experimental.objects import _packed_paulis as packed
 
 # The tolerance for probabilities and distances of normalized state vectors.
 _TOLERANCE = 1e-6
@@ -301,7 +303,10 @@ def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> N
     for fault in pairs:
         aggregate = physical.aggregate(fault)
         assert small.analyze(aggregate) == physical.analyze(aggregate)
-    physical.clear_caches()
+    assert small.cache.num_flip_sets == small.cache.num_syndromes == 1
+    assert small.cache.num_verdicts <= 1
+    physical.cache.clear()
+    assert physical.cache.num_flip_sets == physical.cache.num_verdicts == 0
     assert physical.analyze(aggregate) == small.analyze(aggregate)
 
 
@@ -435,6 +440,31 @@ def test_no_data_qubits() -> None:
     result = analyzer.analyze(analyzer.aggregate([]))
     assert result.acceptance_probability == 1
     assert result.sectors == (Sector(0, 1.0, True),)
+
+
+def test_residual_test_after_a_projection() -> None:
+    """A tableau test fails after projecting ``|0>`` onto either eigenstate of ``X``.
+
+    The test checks the rows that changed, so it must count the projected row among them.
+    """
+    stabilizers, phases = packed.from_stim_strings([stim.PauliString("Z")], 1)
+    destabilizers, _ = packed.from_stim_strings([stim.PauliString("X")], 1)
+    proxies, proxy_phases = packed.from_stim_strings([stim.PauliString("X")], 1)
+    no_axes = np.zeros((0, 2), dtype=np.uint64)
+    for outcome in (0, 1):
+        assert not _restores_output(
+            stabilizers,
+            phases,
+            destabilizers,
+            no_axes,
+            np.zeros(0, dtype=np.int64),
+            proxies,
+            proxy_phases,
+            np.zeros(0, dtype=np.int64),
+            np.zeros(1, dtype=np.int64),
+            np.array([outcome], dtype=np.uint8),
+            np.zeros(2, dtype=np.uint64),
+        )
 
 
 def test_errors() -> None:
