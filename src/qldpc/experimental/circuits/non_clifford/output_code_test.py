@@ -22,7 +22,7 @@ from qldpc.experimental.circuits.non_clifford import (
     get_circuit_error_propagation_table,
     get_output_code,
 )
-from qldpc.experimental.circuits.non_clifford.conftest import get_random_commuting_circuit
+from qldpc.experimental.circuits.non_clifford.conftest import embed, get_random_commuting_circuit
 from qldpc.experimental.conftest import get_circuit_state
 from qldpc.experimental.objects.conftest import get_pauli_matrix
 
@@ -134,14 +134,6 @@ def check_logical_basis(code: OutputCode) -> None:
         assert first.commutes(second)
     rows = (*code.stabilizers, *code.logical_xs, *code.logical_zs)
     assert get_rank(get_bits(rows, num_data)) == len(rows) == num_data + code.num_logical_qubits
-
-
-def embed(string: stim.PauliString, qubits: tuple[int, ...], num_qubits: int) -> stim.PauliString:
-    """A Pauli string on the given qubits, as a Pauli string on all qubits."""
-    result = stim.PauliString(num_qubits)
-    for index, qubit in enumerate(qubits):
-        result[qubit] = string[index]
-    return result * string.sign
 
 
 ####################################################################################################

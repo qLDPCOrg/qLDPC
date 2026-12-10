@@ -156,3 +156,11 @@ def get_random_commuting_circuit(rng: np.random.Generator, num_qubits: int) -> s
             circuit.append("CX", rng.choice(num_qubits, size=2, replace=False).tolist())
     append_cliffords()
     return circuit
+
+
+def embed(string: stim.PauliString, qubits: tuple[int, ...], num_qubits: int) -> stim.PauliString:
+    """A Pauli string on the given qubits, as a Pauli string on all qubits, with its sign."""
+    result = stim.PauliString(num_qubits)
+    for index, qubit in enumerate(qubits):
+        result[qubit] = string[index]
+    return result * string.sign
