@@ -188,6 +188,11 @@ def test_x_and_z_syndromes_span_several_words(pytestconfig: pytest.Config) -> No
             bound = search.get_min_weight_bound(syndrome, max_weight)
             assert bound.within_max_weight == (minimum <= max_weight)
             assert get_syndrome(matrix, bound.representative) == syndrome
+            leader = search.find_coset_leader(syndrome, max_weight)
+            assert (leader is not None) == (minimum <= max_weight)
+            if leader is not None:
+                assert get_syndrome(matrix, leader) == syndrome
+                assert get_pauli_weight(leader, num_qubits, True) == minimum
         words = split_syndromes_into_words(syndromes, num_qubits)
         found = _find_each_not_within_max_weight(search, matrix, words, max_weight)
         assert found == np.flatnonzero(np.array(minima) > max_weight).tolist()
@@ -419,8 +424,40 @@ def test_properties_are_read_only() -> None:
         search.css_weight = False  # type: ignore[misc]
 
 
+@pytest.mark.parametrize("css_weight", [False, True])
+def test_coset_leaders_are_lightest_errors(css_weight: bool, pytestconfig: pytest.Config) -> None:
+    """``find_coset_leader`` gives a lightest error per syndrome, or None above ``max_weight``."""
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    num_qubits = 5
+    edges = [pair for pair in itertools.combinations(range(num_qubits), 2) if rng.integers(2)]
+    graph_state = get_graph_state(num_qubits, edges, phase=True)
+    both: list[CosetMethod] = ["brouwer_zimmermann", "connected_cluster"]
+    # The graph state with phases is not CSS, so by CSS weight only the BZ method searches it.  By
+    # CSS weight, searches of the CSS state split into X and Z parts.
+    cases: list[tuple[npt.NDArray[np.uint8], list[CosetMethod]]]
+    if css_weight:
+        css_state = get_random_css_state(num_qubits, int(rng.integers(num_qubits + 1)), rng)
+        cases = [(graph_state, ["brouwer_zimmermann"]), (css_state, both)]
+    else:
+        cases = [(graph_state, both)]
+    for matrix, methods in cases:
+        minima = get_exhaustive_minima(matrix, css_weight)
+        for method in methods:
+            search = CosetLeaderSearch(matrix, css_weight=css_weight, method=method)
+            for syndrome, max_weight in itertools.product(
+                range(1 << num_qubits), range(num_qubits + 1)
+            ):
+                leader = search.find_coset_leader(syndrome, max_weight)
+                if minima[syndrome] > max_weight:
+                    assert leader is None
+                    continue
+                assert leader is not None
+                assert get_syndrome(matrix, leader) == syndrome
+                assert get_pauli_weight(leader, num_qubits, css_weight) == minima[syndrome]
+
+
 def test_max_weight_must_be_a_nonnegative_integer() -> None:
-    """Every query rejects a maximum weight that is negative or not an integer, such as a bool."""
+    """Every query rejects a maximum weight that is negative, or a non-integer such as a bool."""
     search = CosetLeaderSearch(get_stabilizer_matrix(["X_", "_Z"]))
     batch = search.pack_syndromes([1, 0])
     for max_weight, error in [(-1, ValueError), (1.0, TypeError), (True, TypeError)]:
@@ -428,34 +465,56 @@ def test_max_weight_must_be_a_nonnegative_integer() -> None:
         with pytest.raises(error, match="max_weight"):
             search.get_min_weight_bound(1, invalid)
         with pytest.raises(error, match="max_weight"):
+            search.find_coset_leader(1, invalid)
+        with pytest.raises(error, match="max_weight"):
             search.find_first_not_within_max_weight(batch, invalid)
         with pytest.raises(error, match="max_weight"):
             search.get_min_weights(batch, invalid)
 
     # No error weighs more than the number of qubits, so larger maximum weights answer alike.
     assert search.get_min_weight_bound(1, 2**70) == search.get_min_weight_bound(1, 2)
+    assert search.find_coset_leader(1, 2**70) == search.find_coset_leader(1, 2)
     assert search.find_first_not_within_max_weight(batch, 2**70) == (1, None)
     np.testing.assert_array_equal(search.get_min_weights(batch, 2**70), [1])
+
+
+def test_queries_that_find_minima_have_no_limit_by_default() -> None:
+    """Without ``max_weight``, minima are exact; queries that compare against it require it."""
+    # On |0000>, the syndrome 1111 needs X or Y on every qubit, so its minimum weight is the number
+    # of qubits.
+    matrix = np.hstack([np.zeros((4, 4), np.uint8), np.eye(4, dtype=np.uint8)])
+    search = CosetLeaderSearch(matrix)
+    batch = search.pack_syndromes([1, 1, 1, 1])
+    leader = search.find_coset_leader(0b1111)
+    assert leader is not None
+    assert get_syndrome(matrix, leader) == 0b1111
+    assert get_pauli_weight(leader, 4, css_weight=False) == 4
+    np.testing.assert_array_equal(search.get_min_weights(batch), [4])
+    with pytest.raises(TypeError, match="max_weight"):
+        search.get_min_weight_bound(0b1111, cast(Any, None))
+    with pytest.raises(TypeError, match="max_weight"):
+        search.find_first_not_within_max_weight(batch, cast(Any, None))
 
 
 def test_syndromes_of_queries_are_integers_or_binary_vectors() -> None:
     """A query gives the same answer for a packed syndrome as for its vector, and checks both."""
     matrix = get_graph_state(5, [(0, 1), (0, 2), (2, 3), (3, 4)], phase=True)
     search = CosetLeaderSearch(matrix)
-    for syndrome in (0b00110, 0b10011):
-        bits = (syndrome >> np.arange(5)) & 1
-        assert search.get_min_weight_bound(bits.tolist(), 2) == search.get_min_weight_bound(
-            syndrome, 2
-        )
-    for packed in (-1, 1 << 5):
-        with pytest.raises(ValueError, match="out of range"):
-            search.get_min_weight_bound(packed, 2)
-    for not_an_integer in (True, 1.0, None, "1"):
-        with pytest.raises(TypeError, match="syndrome"):
-            search.get_min_weight_bound(cast(Any, not_an_integer), 2)
-    for vector in ([], [1, 0, 0, 0], [2, 0, 0, 0, 0], [[1, 0, 0, 0, 0]]):
-        with pytest.raises(ValueError, match="syndrome"):
-            search.get_min_weight_bound(vector, 2)
+    for query in (search.get_min_weight_bound, search.find_coset_leader):
+        # At the maximum weight 5, the number of qubits, find_coset_leader never returns None, so
+        # the comparison checks the error that it finds.
+        for syndrome in (0b00110, 0b10011):
+            bits = (syndrome >> np.arange(5)) & 1
+            assert query(bits.tolist(), 5) == query(syndrome, 5)
+        for packed in (-1, 1 << 5):
+            with pytest.raises(ValueError, match="out of range"):
+                query(packed, 5)
+        for not_an_integer in (True, 1.0, None, "1"):
+            with pytest.raises(TypeError, match="syndrome"):
+                query(cast(Any, not_an_integer), 5)
+        for vector in ([], [1, 0, 0, 0], [2, 0, 0, 0, 0], [[1, 0, 0, 0, 0]]):
+            with pytest.raises(ValueError, match="syndrome"):
+                query(vector, 5)
 
 
 def test_packed_syndromes_unpack_to_their_bits(pytestconfig: pytest.Config) -> None:
