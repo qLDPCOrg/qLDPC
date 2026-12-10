@@ -1,0 +1,463 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Tests for the per-flip-set analysis of faults, against state vectors and brute force."""
+
+from __future__ import annotations
+
+import collections
+import dataclasses
+import itertools
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+import stim
+
+from qldpc.circuits import get_encoding_circuit
+from qldpc.codes import C4Code, FiveQubitCode, QuditCode, SteaneCode
+from qldpc.experimental.circuits.non_clifford import (
+    CircuitErrorPropagationTable,
+    OutputCode,
+    get_circuit_error_propagation_table,
+    get_output_code,
+)
+from qldpc.experimental.circuits.non_clifford._fault_analysis import (
+    CssWeightError,
+    FaultAggregate,
+    FlipSetAnalysisError,
+    FlipSetAnalyzer,
+    NoProxyError,
+    OneClassError,
+    Sector,
+    TooManyBranchesError,
+)
+from qldpc.experimental.circuits.non_clifford.conftest import (
+    get_noisy_steane_t_state_preparation,
+    get_random_commuting_circuit,
+)
+from qldpc.experimental.conftest import apply_pauli, apply_rotation, get_circuit_state
+
+# The tolerance for probabilities and distances of normalized state vectors.
+_TOLERANCE = 1e-6
+
+# The end-frame axes Z_0 and Z_0 X_1 act on |++> as an S gate on qubit 0, so the output |+i>|+> has
+# the stabilizer Y_0, which the detector measures.  Its proxy is X_0, and rotating about both axes
+# by -π/2 applies Z_0 up to phase, which flips Y_0: the law needs a nonzero offset.  An X error on
+# qubit 0 before the T gates has that flip set and also anticommutes with Y_0, so it is accepted.
+_FLIPPED_DETECTOR = """
+    H 0 1
+    X_ERROR(0.1) 0
+    S[T] 0
+    SPP[T] Z0*X1
+    MPP Y0
+    DETECTOR rec[-1]
+"""
+
+####################################################################################################
+# helpers
+
+
+def get_random_preparation(rng: np.random.Generator, base: stim.Circuit) -> stim.Circuit:
+    """A noisy version of a Clifford+T circuit whose end-frame axes commute, with detectors.
+
+    Noise follows random instructions of the circuit, then random Pauli gates give the stabilizers
+    of the output random signs.  Noisy ``MPP`` measurements of up to two random stabilizers of the
+    noiseless output follow, each with a detector.
+    """
+    base = base.copy()
+    for qubit in range(base.num_qubits):
+        base.append("IXYZ"[rng.integers(4)], [qubit])
+    stabilizers = get_output_code(get_circuit_error_propagation_table(base)).output_stabilizers
+    circuit = stim.Circuit()
+    for instruction in base:
+        circuit.append(instruction)
+        if rng.random() < 0.3:
+            qubits = [target.value for target in instruction.targets_copy()]
+            circuit.append("DEPOLARIZE1", qubits, 0.01)
+    for _ in range(min(2, len(stabilizers))):
+        bits = rng.integers(2, size=len(stabilizers))
+        bits[rng.integers(len(stabilizers))] = 1
+        stabilizer = stim.PauliString(len(stabilizers[0]))
+        for generator in itertools.compress(stabilizers, bits):
+            stabilizer *= generator
+        circuit.append("MPP", stim.target_combined_paulis(stabilizer), 0.01)
+        circuit.append("DETECTOR", [stim.target_rec(-1)])
+    return circuit
+
+
+def get_random_bases(rng: np.random.Generator) -> list[stim.Circuit]:
+    """Random Clifford+T circuits whose end-frame axes commute, for ``get_random_preparation``.
+
+    Most are from ``get_random_commuting_circuit``, whose codes on few qubits rarely have distance
+    3.  Two encode ``T|+>`` or ``T†|+>`` in the Steane code, whose distance 3 allows the bound 1.
+    """
+    commuting = [get_random_commuting_circuit(rng, int(rng.integers(2, 5))) for _ in range(6)]
+    steane = [
+        get_magic_state_preparation(SteaneCode(), ("S", "S_DAG")[rng.integers(2)]) for _ in range(2)
+    ]
+    return commuting + steane
+
+
+def get_magic_state_preparation(code: QuditCode, injection: str = "S") -> stim.Circuit:
+    """Encode ``T|+>``, or ``T†|+>`` for the injection ``"S_DAG"``, on every logical qubit."""
+    circuit = stim.Circuit()
+    circuit.append("H", range(code.dimension))
+    circuit.append(injection, range(code.dimension), tag="T")
+    return circuit + get_encoding_circuit(code)
+
+
+def embed(string: stim.PauliString, qubits: tuple[int, ...], num_qubits: int) -> stim.PauliString:
+    """A Pauli string on the given qubits, as a Pauli string on all qubits, with its sign."""
+    result = stim.PauliString(num_qubits)
+    for index, qubit in enumerate(qubits):
+        result[qubit] = string[index]
+    return result * string.sign
+
+
+def get_measured_paulis(code: OutputCode) -> list[stim.PauliString]:
+    """The measured Paulis, in the order of ``FlipSetAnalyzer``, with their noiseless signs."""
+    num_qubits = code.num_qubits
+    others = [
+        sign * stim.PauliString({qubit: "Z"}) * stim.PauliString(num_qubits)
+        for qubit, sign in zip(code.other_qubits, code.other_signs)
+    ]
+    stabilizers = [embed(h, code.data_qubits, num_qubits) for h in code.stabilizers]
+    return [*code.detectors, *others, *stabilizers]
+
+
+def project(
+    state: npt.NDArray[np.complex128], pauli: stim.PauliString, flipped: bool
+) -> npt.NDArray[np.complex128]:
+    """Project a state onto the ``-1`` eigenspace of a Pauli string if flipped, else onto ``+1``."""
+    return (state + (-1) ** flipped * apply_pauli(state, pauli)) / 2
+
+
+def get_outcomes(
+    state: npt.NDArray[np.complex128], paulis: list[stim.PauliString]
+) -> dict[int, npt.NDArray[np.complex128]]:
+    """The projections of a state onto the joint outcomes of commuting Pauli strings.
+
+    Outcome bit ``j`` is 1 for the ``-1`` eigenspace of Pauli string ``j``.  Outcomes with zero
+    projections are left out.
+    """
+    projections = {0: state}
+    for index, pauli in enumerate(paulis):
+        projections = {
+            outcome | flipped << index: projected
+            for outcome, branch in projections.items()
+            for flipped in (0, 1)
+            if np.linalg.norm(projected := project(branch, pauli, bool(flipped))) > _TOLERANCE
+        }
+    return projections
+
+
+def get_state(
+    table: CircuitErrorPropagationTable, fault: tuple[int, ...] = ()
+) -> npt.NDArray[np.complex128]:
+    """The state before the terminal measurements of the rewritten circuit, with a fault."""
+    errors = collections.defaultdict(list)
+    for index in fault:
+        errors[int(table.error_locations[index])].append(table.get_error_pauli(index))
+    circuit = stim.Circuit()
+    for location, instruction in enumerate(table.circuit):
+        for pauli in errors[location]:
+            for qubit in pauli.pauli_indices():
+                circuit.append("_XYZ"[pauli[qubit]], [qubit])
+        if stim.gate_data(instruction.name).is_unitary:
+            circuit.append(instruction)
+    return get_circuit_state(circuit, table.circuit.num_qubits)
+
+
+def get_span_basis(
+    code: OutputCode, state: npt.NDArray[np.complex128], max_weight: int, css_weight: bool
+) -> npt.NDArray[np.complex128]:
+    """An orthonormal basis of ``span{E|Ψ>}`` over the Pauli strings ``E`` on the data qubits.
+
+    The Pauli strings have weight at most ``max_weight``, physical or CSS.
+    """
+    num_data = len(code.data_qubits)
+    vectors = []
+    for xs in itertools.product((0, 1), repeat=num_data):
+        for zs in itertools.product((0, 1), repeat=num_data):
+            weights = (sum(xs), sum(zs)) if css_weight else (sum(map(max, xs, zs)),)
+            if max(weights) <= max_weight:
+                pauli = stim.PauliString.from_numpy(
+                    xs=np.array(xs, dtype=bool), zs=np.array(zs, dtype=bool)
+                )
+                vectors.append(apply_pauli(state, embed(pauli, code.data_qubits, code.num_qubits)))
+    left, values, _ = np.linalg.svd(np.array(vectors).T, full_matrices=False)
+    return left[:, values > _TOLERANCE]
+
+
+def get_dense_analysis(
+    table: CircuitErrorPropagationTable,
+    code: OutputCode,
+    fault: tuple[int, ...],
+    span_basis: npt.NDArray[np.complex128],
+) -> tuple[float, dict[int, tuple[float, bool]]]:
+    """The acceptance probability, and the probability and verdict of each sector, by definition.
+
+    A sector is within the bound if the state of each of its branches, with the qubits outside the
+    data qubits reset to their noiseless ``Z`` values, lies in the span of ``span_basis``.
+    """
+    state = get_state(table, fault)
+    for detector in code.detectors:
+        state = project(state, detector, False)
+    acceptance = float(np.vdot(state, state).real)
+    if acceptance < _TOLERANCE:
+        return 0.0, {}
+    measured = get_measured_paulis(code)[len(code.detectors) :]
+    others, stabilizers = measured[: len(code.other_qubits)], measured[len(code.other_qubits) :]
+    sectors = {}
+    for syndrome, sector in get_outcomes(state, stabilizers).items():
+        within_bound = True
+        for flips, branch in get_outcomes(sector, others).items():
+            for index, qubit in enumerate(code.other_qubits):
+                if flips >> index & 1:
+                    branch = apply_pauli(branch, stim.PauliString({qubit: "X"}))
+            branch = branch / np.linalg.norm(branch)
+            residual = branch - span_basis @ (span_basis.conj().T @ branch)
+            within_bound &= bool(np.linalg.norm(residual) < _TOLERANCE)
+        sectors[syndrome] = (float(np.vdot(sector, sector).real) / acceptance, within_bound)
+    return acceptance, sectors
+
+
+def check_against_state_vectors(
+    table: CircuitErrorPropagationTable,
+    code: OutputCode,
+    analyzers: list[FlipSetAnalyzer],
+    faults: list[tuple[int, ...]],
+) -> None:
+    """Check the analyses of faults against ``get_dense_analysis``."""
+    noiseless = get_state(table)
+    bases = [
+        get_span_basis(code, noiseless, analyzer.max_weight, analyzer.css_weight)
+        for analyzer in analyzers
+    ]
+    for fault in faults:
+        for analyzer, basis in zip(analyzers, bases):
+            acceptance, sectors = get_dense_analysis(table, code, fault, basis)
+            result = analyzer.analyze(analyzer.aggregate(fault))
+            assert np.isclose(result.acceptance_probability, acceptance)
+            assert [sector.syndrome for sector in result.sectors] == sorted(sectors)
+            for sector in result.sectors:
+                probability, within_bound = sectors[sector.syndrome]
+                assert np.isclose(sector.probability, probability)
+                assert sector.within_bound == within_bound
+            assert result.within_bound == all(within for _, within in sectors.values())
+
+
+def get_analyzers(table: CircuitErrorPropagationTable, code: OutputCode) -> list[FlipSetAnalyzer]:
+    """Analyzers in physical weight and, for a CSS code, CSS weight, at the bound 1 if ``2 < d``.
+
+    Otherwise, the bound is 0.
+    """
+    analyzers = []
+    for css_weight in (False, True):
+        for max_weight in (1, 0):
+            try:
+                analyzers.append(FlipSetAnalyzer(table, code, max_weight, css_weight=css_weight))
+                break
+            except (OneClassError, CssWeightError):
+                pass
+    return analyzers
+
+
+####################################################################################################
+# tests
+
+
+def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None:
+    """Every single circuit error and random faults of random circuits, against state vectors."""
+    for base in get_random_bases(rng):
+        table = get_circuit_error_propagation_table(get_random_preparation(rng, base))
+        code = get_output_code(table)
+        num_errors = table.num_circuit_errors
+        faults = [(index,) for index in range(num_errors)] + [
+            tuple(int(index) for index in rng.choice(num_errors, size=size, replace=False))
+            for size in rng.integers(2, 4, size=10)
+            if size <= num_errors
+        ]
+        check_against_state_vectors(table, code, get_analyzers(table, code), faults)
+
+
+def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> None:
+    """Every single circuit error and random pairs of the Steane preparation, at ``w = 1``.
+
+    A cache of one entry gives the same results as a large one.
+    """
+    table = get_circuit_error_propagation_table(get_noisy_steane_t_state_preparation())
+    code = get_output_code(table)
+    num_errors = table.num_circuit_errors
+    pairs = [
+        tuple(int(index) for index in rng.choice(num_errors, size=2, replace=False))
+        for _ in range(30)
+    ]
+    physical, css = analyzers = get_analyzers(table, code)
+    assert physical.max_weight == css.max_weight == 1 and css.css_weight
+    check_against_state_vectors(table, code, [physical], [(j,) for j in range(num_errors)])
+    check_against_state_vectors(table, code, analyzers, pairs)
+    small = FlipSetAnalyzer(table, code, 1, max_cache_entries=1)
+    for fault in pairs:
+        aggregate = physical.aggregate(fault)
+        assert small.analyze(aggregate) == physical.analyze(aggregate)
+    physical.clear_caches()
+    assert physical.analyze(aggregate) == small.analyze(aggregate)
+
+
+def test_law_against_state_vectors(rng: np.random.Generator) -> None:
+    """The outcomes of the proxies on ``R_L|s>`` are uniform over the affine space of the law.
+
+    With no fault Pauli, the outcomes of the proxies equal the flips of the measured Paulis on
+    ``R_L|Ψ>``, which a state vector gives for every flip set ``L``, realized by a fault or not.
+    The flip sets of the Steane preparation include some with random code stabilizers, and the
+    flip set of both axes of ``_FLIPPED_DETECTOR`` flips its detector.
+    """
+    circuits = [get_random_preparation(rng, base) for base in get_random_bases(rng)]
+    fixed = [get_noisy_steane_t_state_preparation(), stim.Circuit(_FLIPPED_DETECTOR)]
+    for circuit in [*circuits, *fixed]:
+        table = get_circuit_error_propagation_table(circuit)
+        code = get_output_code(table)
+        analyzer = FlipSetAnalyzer(table, code, 0)
+        noiseless = get_state(table)
+        measured = get_measured_paulis(code)
+        axes = code.end_frame_t_axes
+        for flip_set in rng.choice(2 ** len(axes), size=min(8, 2 ** len(axes)), replace=False):
+            state = noiseless
+            for axis in range(len(axes)):
+                if flip_set >> axis & 1:
+                    state = apply_rotation(state, -axes[axis], np.pi / 2)
+            outcomes = get_outcomes(state, measured)
+            entry = analyzer._get_flip_set_entry(int(flip_set))
+            points = {entry.offset}
+            for row in [row for _, row in entry.detector_rows] + list(entry.branch_rows):
+                points |= {point ^ row for point in points}
+            assert set(outcomes) == points
+            for projection in outcomes.values():
+                assert np.isclose(np.vdot(projection, projection).real, 1 / len(points))
+
+
+@pytest.mark.parametrize(
+    ("code", "css_weight", "max_weight"),
+    [
+        (SteaneCode(), False, 1),
+        (SteaneCode(), True, 1),
+        (C4Code(), False, 0),
+        (C4Code(), True, 0),
+        (FiveQubitCode(), False, 1),
+    ],
+)
+def test_corrections_against_brute_force(
+    code: QuditCode, css_weight: bool, max_weight: int
+) -> None:
+    """The logical class of the correction of each syndrome, against all light Pauli strings.
+
+    Each code has ``2 max_weight < d``, and ``max_weight + 1`` reaches the threshold
+    ``2 w ≥ d``, where some syndrome has light Pauli strings of two logical classes.
+    """
+    table = get_circuit_error_propagation_table(get_magic_state_preparation(code))
+    output = get_output_code(table)
+    num_data = len(output.data_qubits)
+    stabilizers = [h * h.sign for h in output.stabilizers]
+    logicals = [*output.logical_xs, *output.logical_zs]
+
+    # the logical classes of the Pauli strings of weight at most w + 1, by syndrome and weight
+    classes: dict[tuple[int, int], set[int]] = collections.defaultdict(set)
+    for letters in itertools.product("_XYZ", repeat=num_data):
+        pauli = stim.PauliString("".join(letters))
+        xs, zs = pauli.to_numpy()
+        weight = max(sum(xs), sum(zs)) if css_weight else pauli.weight
+        if weight > max_weight + 1:
+            continue
+        syndrome = sum((not pauli.commutes(h)) << i for i, h in enumerate(stabilizers))
+        logical_class = sum((not pauli.commutes(op)) << i for i, op in enumerate(logicals))
+        classes[syndrome, weight] |= {logical_class}
+
+    def get_light_classes(syndrome: int, weight: int) -> set[int]:
+        return set().union(*(classes[syndrome, w] for w in range(weight + 1)))
+
+    analyzer = FlipSetAnalyzer(table, output, max_weight, css_weight=css_weight)
+    for syndrome in range(2 ** len(stabilizers)):
+        light = get_light_classes(syndrome, max_weight)
+        assert len(light) <= 1
+        assert analyzer._corrections.get_class(syndrome) == (light.pop() if light else None)
+    assert any(len(get_light_classes(s, max_weight + 1)) > 1 for s in range(2 ** len(stabilizers)))
+    with pytest.raises(OneClassError, match="not below the distance"):
+        FlipSetAnalyzer(table, output, max_weight + 1, css_weight=css_weight)
+
+
+def test_branches() -> None:
+    """An X error before T gates on a Bell pair flips ``ZZ`` and makes ``XX`` random.
+
+    The noiseless output is the Bell state ``(|00> + |11>)/√2``, on which ``T ⊗ T†`` acts trivially,
+    with the stabilizers ``XX`` and ``ZZ``, in this order.  The error leaves ``X ⊗ I`` times a π/2
+    rotation about ``Z ⊗ I``, so the fault reaches two sectors, neither of which a Pauli string of
+    weight 0 corrects.
+    """
+    circuit = stim.Circuit("RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1")
+    table = get_circuit_error_propagation_table(circuit)
+    analyzer = FlipSetAnalyzer(table, get_output_code(table), 0)
+    result = analyzer.analyze(analyzer.aggregate([0]))
+    assert result.acceptance_probability == 1
+    assert [(sector.syndrome, sector.probability) for sector in result.sectors] == [
+        (2, 0.5),
+        (3, 0.5),
+    ]
+    assert [sector.within_bound for sector in result.sectors] == [False, False]
+    assert not result.within_bound
+    assert analyzer.aggregate([]) == FaultAggregate(0, 0, 0)
+    noiseless = analyzer.analyze(analyzer.aggregate([]))
+    assert noiseless.acceptance_probability == 1 and noiseless.within_bound
+    with pytest.raises(TooManyBranchesError, match="2 branches"):
+        FlipSetAnalyzer(table, get_output_code(table), 0, max_branches=1).analyze(
+            analyzer.aggregate([0])
+        )
+
+
+def test_flipped_detector() -> None:
+    """The fault of ``_FLIPPED_DETECTOR`` is accepted, and leaves the noiseless output."""
+    table = get_circuit_error_propagation_table(stim.Circuit(_FLIPPED_DETECTOR))
+    analyzer = FlipSetAnalyzer(table, get_output_code(table), 0)
+    aggregate = analyzer.aggregate([0])
+    assert aggregate.flip_set == 0b11 and aggregate.measured_bits & 1
+    result = analyzer.analyze(aggregate)
+    assert result.acceptance_probability == 1 and result.within_bound
+    assert [sector.syndrome for sector in result.sectors] == [0]
+
+
+def test_no_data_qubits() -> None:
+    """When every qubit is measured, the only sector is the empty syndrome of the empty code."""
+    table = get_circuit_error_propagation_table(
+        stim.Circuit("X_ERROR(0.1) 0\nM 0\nDETECTOR rec[-1]")
+    )
+    analyzer = FlipSetAnalyzer(table, get_output_code(table), 1)
+    assert analyzer.analyze(analyzer.aggregate([0])).acceptance_probability == 0
+    result = analyzer.analyze(analyzer.aggregate([]))
+    assert result.acceptance_probability == 1
+    assert result.sectors == (Sector(0, 1.0, True),)
+
+
+def test_errors() -> None:
+    """Invalid arguments and unsupported codes raise the documented errors."""
+    for error in (NoProxyError, CssWeightError, OneClassError, TooManyBranchesError):
+        assert issubclass(error, FlipSetAnalysisError)
+
+    # the skeleton state |+0> has the stabilizers X_0 and Z_1, and the only axis is Z_0, so no
+    # product of X_1 with axes commutes with both stabilizers
+    table = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0\nM 1\nDETECTOR rec[-1]"))
+    code = get_output_code(table)
+    wrong_code = dataclasses.replace(code, detectors=(stim.PauliString("_X"),))
+    with pytest.raises(NoProxyError, match=r"Measured Pauli 0, \+_X,"):
+        FlipSetAnalyzer(table, wrong_code, 0)
+    with pytest.raises(ValueError, match="nonnegative"):
+        FlipSetAnalyzer(table, code, -1)
+    with pytest.raises(ValueError, match="positive"):
+        FlipSetAnalyzer(table, code, 0, max_branches=0)
+    other_table = get_circuit_error_propagation_table(stim.Circuit("H 0\nS_DAG[T] 0\nM 1"))
+    with pytest.raises(ValueError, match="code of the output"):
+        FlipSetAnalyzer(other_table, code, 0)
+
+    # the five-qubit code is not CSS
+    table = get_circuit_error_propagation_table(get_magic_state_preparation(FiveQubitCode()))
+    with pytest.raises(CssWeightError, match="CSS"):
+        FlipSetAnalyzer(table, get_output_code(table), 1, css_weight=True)
