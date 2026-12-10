@@ -3,7 +3,7 @@
 """Exact queries of the lightest Pauli errors with a given syndrome on a stabilizer state.
 
 :class:`CosetLeaderSearch` decides whether the lightest Pauli errors with a given syndrome weigh at
-most a given weight, and, up to such a limit, finds their weight or one of these errors.
+most a given weight, and finds their weight or one of these errors, optionally up to such a limit.
 :func:`qldpc.circuits.certify_bounded_fault_propagation` uses it to check whether the faults of a
 circuit leave errors that are too heavy.
 """
@@ -215,16 +215,19 @@ class CosetLeaderSearch:
             searches[1].get_min_weight_bound(z_syndrome, max_weight),
         )
 
-    def find_coset_leader(self, syndrome: int | npt.ArrayLike, max_weight: int) -> int | None:
+    def find_coset_leader(
+        self, syndrome: int | npt.ArrayLike, max_weight: int | None = None
+    ) -> int | None:
         """Find a lightest error with a syndrome, if one weighs at most ``max_weight``.
 
-        No error weighs more than ``num_qubits``, so with ``max_weight=num_qubits``, the query
-        always finds one.
+        No error weighs more than ``num_qubits``, so without ``max_weight``, the query always finds
+        one.
 
         Args:
             syndrome: The syndrome, packed into an integer, or a binary vector with one entry for
                 each stabilizer.
-            max_weight: The largest weight to search, a nonnegative integer.
+            max_weight: The largest weight to search, a nonnegative integer, or None (the default)
+                for no limit.
 
         Returns:
             A lightest error with the syndrome, packed into an integer (see ``unpack_pauli``), or
@@ -232,14 +235,14 @@ class CosetLeaderSearch:
             error with the zero syndrome is ``0``, so test the result with ``is None``.
 
         Raises:
-            TypeError: If ``max_weight``, or a syndrome that is not a vector, is not an integer, or
-                is a bool.
+            TypeError: If ``max_weight`` is neither None nor an integer, or is a bool, or if a
+                syndrome that is not a vector is not an integer, or is a bool.
             ValueError: If ``max_weight`` is negative, if a packed syndrome is negative or has a
                 bit at or above ``num_qubits``, or if a syndrome vector is not binary or does not
                 have one entry for each stabilizer.
         """
         packed_syndrome = self._pack_syndrome(syndrome)
-        max_weight = self._as_max_weight(max_weight)
+        max_weight = self._as_max_weight(self.num_qubits if max_weight is None else max_weight)
 
         # Find the weight of the lightest errors with the syndrome.  An error within that weight is
         # then one of them.
@@ -297,27 +300,28 @@ class CosetLeaderSearch:
         return index, self.get_min_weight_bound(words_to_int(syndromes[index]), max_weight)
 
     def get_min_weights(
-        self, syndromes: npt.NDArray[np.uint64], max_weight: int
+        self, syndromes: npt.NDArray[np.uint64], max_weight: int | None = None
     ) -> npt.NDArray[np.int64]:
         """Find the weight of the lightest errors with each syndrome, up to ``max_weight + 1``.
 
         Args:
             syndromes: A batch of syndromes, such as ``pack_syndromes`` makes.
-            max_weight: The largest weight to find, a nonnegative integer.
+            max_weight: The largest weight to find, a nonnegative integer, or None (the default)
+                for no limit.
 
         Returns:
             For each syndrome, the weight of the lightest errors with the syndrome, or
-            ``max_weight + 1`` if that is smaller.
+            ``max_weight + 1`` if that is smaller.  Without ``max_weight``, every weight is exact.
 
         Raises:
-            TypeError: If ``max_weight`` is not an integer, or is a bool, or if ``syndromes`` is not
-                a ``uint64`` array.
+            TypeError: If ``max_weight`` is neither None nor an integer, or is a bool, or if
+                ``syndromes`` is not a ``uint64`` array.
             ValueError: If ``max_weight`` is negative, if the batch does not have
                 ``ceil(num_qubits / 64)`` words per row, or if a syndrome has a bit at or above
                 ``num_qubits``.
         """
         self._check_syndromes(syndromes)
-        max_weight = self._as_max_weight(max_weight)
+        max_weight = self._as_max_weight(self.num_qubits if max_weight is None else max_weight)
 
         # Every search starts from weight zero, except those of the Z parts below.
         floors = np.zeros(len(syndromes), dtype=np.int64)

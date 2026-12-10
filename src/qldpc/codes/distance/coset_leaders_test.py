@@ -478,6 +478,24 @@ def test_max_weight_must_be_a_nonnegative_integer() -> None:
     np.testing.assert_array_equal(search.get_min_weights(batch, 2**70), [1])
 
 
+def test_queries_that_find_minima_have_no_limit_by_default() -> None:
+    """Without ``max_weight``, minima are exact; queries that decide against it require it."""
+    # On |0000>, the syndrome 1111 needs X or Y on every qubit, so its minimum weight is the number
+    # of qubits.
+    matrix = np.hstack([np.zeros((4, 4), np.uint8), np.eye(4, dtype=np.uint8)])
+    search = CosetLeaderSearch(matrix)
+    batch = search.pack_syndromes([1, 1, 1, 1])
+    leader = search.find_coset_leader(0b1111)
+    assert leader is not None
+    assert get_syndrome(matrix, leader) == 0b1111
+    assert get_pauli_weight(leader, 4, css_weight=False) == 4
+    np.testing.assert_array_equal(search.get_min_weights(batch), [4])
+    with pytest.raises(TypeError, match="max_weight"):
+        search.get_min_weight_bound(0b1111, cast(Any, None))
+    with pytest.raises(TypeError, match="max_weight"):
+        search.find_first_not_within_max_weight(batch, cast(Any, None))
+
+
 def test_syndromes_of_queries_are_integers_or_binary_vectors() -> None:
     """A query gives the same answer for a packed syndrome as for its vector, and checks both."""
     matrix = get_graph_state(5, [(0, 1), (0, 2), (2, 3), (3, 4)], phase=True)
