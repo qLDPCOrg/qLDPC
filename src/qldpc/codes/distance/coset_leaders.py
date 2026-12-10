@@ -198,11 +198,11 @@ class CosetLeaderSearch:
             A ``MinWeightBound`` for the class of the syndrome.
 
         Raises:
-            TypeError: If ``max_weight``, or a syndrome that is not a vector, is not an integer, or
-                is a bool.
+            TypeError: If ``max_weight`` is not an integer, or is a bool, or if a scalar syndrome is
+                not an integer, or is a bool.
             ValueError: If ``max_weight`` is negative, if a packed syndrome is negative or has a
-                bit at or above ``num_qubits``, or if a syndrome vector is not binary or does not
-                have one entry for each stabilizer.
+                bit at or above ``num_qubits``, or if a syndrome array is not a binary vector with
+                one entry for each stabilizer.
         """
         packed_syndrome = self._pack_syndrome(syndrome)
         max_weight = self._as_max_weight(max_weight)
@@ -221,7 +221,8 @@ class CosetLeaderSearch:
         """Find a lightest error with a syndrome, if one weighs at most ``max_weight``.
 
         No error weighs more than ``num_qubits``, so without ``max_weight``, the query always finds
-        one.
+        one.  A ``max_weight`` lets the search stop once it proves that every error with the
+        syndrome is heavier, which can be much faster than finding a heavy lightest error.
 
         Args:
             syndrome: The syndrome, packed into an integer, or a binary vector with one entry for
@@ -236,16 +237,16 @@ class CosetLeaderSearch:
 
         Raises:
             TypeError: If ``max_weight`` is neither None nor an integer, or is a bool, or if a
-                syndrome that is not a vector is not an integer, or is a bool.
+                scalar syndrome is not an integer, or is a bool.
             ValueError: If ``max_weight`` is negative, if a packed syndrome is negative or has a
-                bit at or above ``num_qubits``, or if a syndrome vector is not binary or does not
-                have one entry for each stabilizer.
+                bit at or above ``num_qubits``, or if a syndrome array is not a binary vector with
+                one entry for each stabilizer.
         """
         packed_syndrome = self._pack_syndrome(syndrome)
         max_weight = self._as_max_weight(self.num_qubits if max_weight is None else max_weight)
 
-        # Find the weight of the lightest errors with the syndrome.  An error within that weight is
-        # then one of them.
+        # Find the least weight of the errors with the syndrome.  A query at that weight returns an
+        # error of at most that weight, which is then a lightest one.
         batch = int_to_words(packed_syndrome, get_num_words(self.num_qubits))[None]
         weight = int(self.get_min_weights(batch, max_weight)[0])
         if weight > max_weight:
@@ -302,7 +303,10 @@ class CosetLeaderSearch:
     def get_min_weights(
         self, syndromes: npt.NDArray[np.uint64], max_weight: int | None = None
     ) -> npt.NDArray[np.int64]:
-        """Find the weight of the lightest errors with each syndrome, up to ``max_weight + 1``.
+        """Find the weight of the lightest errors with each syndrome, optionally capped at a limit.
+
+        A ``max_weight`` lets the search of a syndrome stop once it proves that every error with
+        the syndrome is heavier, which can be much faster than finding a large weight exactly.
 
         Args:
             syndromes: A batch of syndromes, such as ``pack_syndromes`` makes.

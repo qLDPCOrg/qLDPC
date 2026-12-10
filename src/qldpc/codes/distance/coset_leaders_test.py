@@ -457,7 +457,7 @@ def test_coset_leaders_are_lightest_errors(css_weight: bool, pytestconfig: pytes
 
 
 def test_max_weight_must_be_a_nonnegative_integer() -> None:
-    """Every query rejects a maximum weight that is negative or not an integer, such as a bool."""
+    """Every query rejects a maximum weight that is negative, or a non-integer such as a bool."""
     search = CosetLeaderSearch(get_stabilizer_matrix(["X_", "_Z"]))
     batch = search.pack_syndromes([1, 0])
     for max_weight, error in [(-1, ValueError), (1.0, TypeError), (True, TypeError)]:
@@ -479,7 +479,7 @@ def test_max_weight_must_be_a_nonnegative_integer() -> None:
 
 
 def test_queries_that_find_minima_have_no_limit_by_default() -> None:
-    """Without ``max_weight``, minima are exact; queries that decide against it require it."""
+    """Without ``max_weight``, minima are exact; queries that compare against it require it."""
     # On |0000>, the syndrome 1111 needs X or Y on every qubit, so its minimum weight is the number
     # of qubits.
     matrix = np.hstack([np.zeros((4, 4), np.uint8), np.eye(4, dtype=np.uint8)])
