@@ -180,8 +180,8 @@ class RotatedPauliString:
             if axis.sign not in (1, -1):
                 raise ValueError(f"Rotation axes must be Hermitian, but {axis} is not")
         core_words, _ = packed.from_stim(strings[0], num_qubits)
-        s_words, s_phases = packed.pack_axes(strings[1 : 1 + len(s_axes)], num_qubits)
-        t_words, t_phases = packed.pack_axes(strings[1 + len(s_axes) :], num_qubits)
+        s_words, s_phases = packed.from_stim_strings(strings[1 : 1 + len(s_axes)], num_qubits)
+        t_words, t_phases = packed.from_stim_strings(strings[1 + len(s_axes) :], num_qubits)
         return RotatedPauliString._new(
             num_qubits, _simplify(core_words, s_words, s_phases, t_words, t_phases)
         )
@@ -203,12 +203,12 @@ class RotatedPauliString:
     @property
     def s_axes(self) -> list[stim.PauliString]:
         """The axes of the π/2 rotations, innermost (first applied) first."""
-        return _unpack_axes(self._s_axes, self._s_phases, self._num_qubits)
+        return list(packed.to_stim_strings(self._s_axes, self._s_phases, self._num_qubits))
 
     @property
     def t_axes(self) -> list[stim.PauliString]:
         """The axes of the π/4 rotations, innermost (first applied) first."""
-        return _unpack_axes(self._t_axes, self._t_phases, self._num_qubits)
+        return list(packed.to_stim_strings(self._t_axes, self._t_phases, self._num_qubits))
 
     @property
     def is_pauli(self) -> bool:
@@ -715,13 +715,6 @@ def _remove_row(
 
 ####################################################################################################
 # helpers
-
-
-def _unpack_axes(
-    words: npt.NDArray[np.uint64], phases: npt.NDArray[np.int64], num_qubits: int
-) -> list[stim.PauliString]:
-    """The Hermitian axes with the given packed words and phases."""
-    return [packed.to_stim(row, int(phase), num_qubits) for row, phase in zip(words, phases)]
 
 
 def _pad(

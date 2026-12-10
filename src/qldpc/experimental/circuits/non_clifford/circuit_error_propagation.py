@@ -522,7 +522,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     # their Pauli strings at their locations and of the end-frame axes of the T gates at the end
     errors = get_circuit_errors(circuit)
     num_errors = len(errors)
-    error_paulis, _ = packed.pack_axes(
+    error_paulis, _ = packed.from_stim_strings(
         [stim.PauliString(dict(zip(error.qubits, error.letters))) for error in errors], num_qubits
     )
     error_locations = np.array([error.location for error in errors], dtype=np.int64)
@@ -556,9 +556,13 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         ),
         packed_error_bits=_read_only(pauli_bits[:num_errors, :num_column_words].copy()),
         t_locations=_read_only(operation_locations[t_operations]),
-        end_frame_t_axes=_to_stim(packed_end_frame_axes, phases[num_qubits:], num_qubits),
+        end_frame_t_axes=packed.to_stim_strings(
+            packed_end_frame_axes, phases[num_qubits:], num_qubits
+        ),
         packed_t_gate_bits=_read_only(pauli_bits[num_errors:, :num_column_words].copy()),
-        skeleton_stabilizers=_to_stim(packed_stabilizers, phases[:num_qubits], num_qubits),
+        skeleton_stabilizers=packed.to_stim_strings(
+            packed_stabilizers, phases[:num_qubits], num_qubits
+        ),
         packed_skeleton_paulis=_read_only(pauli_bits[:num_errors, num_column_words:].copy()),
         discarded_qubits=tuple(
             qubit for qubit in range(num_input_qubits, num_qubits) if qubit not in measured_qubits
@@ -655,13 +659,6 @@ def _read_only(array: _Array) -> _Array:
     """Make an array read-only, and return it."""
     array.flags.writeable = False
     return array
-
-
-def _to_stim(
-    words: npt.NDArray[np.uint64], phases: npt.NDArray[np.int64], num_qubits: int
-) -> tuple[stim.PauliString, ...]:
-    """Convert packed Pauli strings with phases to stim Pauli strings."""
-    return tuple(packed.to_stim(row, int(phase), num_qubits) for row, phase in zip(words, phases))
 
 
 ####################################################################################################

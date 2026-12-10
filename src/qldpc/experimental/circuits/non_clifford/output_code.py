@@ -106,7 +106,6 @@ from .circuit_error_propagation import (
     CircuitErrorPropagationTable,
     _get_measured_qubits,
     _get_z_supports,
-    _to_stim,
 )
 
 ####################################################################################################
@@ -274,16 +273,16 @@ def get_output_code(
         bits: npt.NDArray[np.uint8], phases: npt.NDArray[np.int64]
     ) -> tuple[stim.PauliString, ...]:
         words = packed.pack(bits[:, :num_data], bits[:, num_data:])
-        return _to_stim(words, phases, num_data)
+        return packed.to_stim_strings(words, phases, num_data)
 
     return OutputCode(
         data_qubits=tuple(data),
         stabilizers=to_data_strings(code_bits, code_phases),
         logical_xs=to_data_strings(logical_ops[:num_logical], logical_phases[:num_logical]),
         logical_zs=to_data_strings(logical_ops[num_logical:], logical_phases[num_logical:]),
-        detectors=_to_stim(detector_words, 1 - detector_signs, num_qubits),
+        detectors=packed.to_stim_strings(detector_words, 1 - detector_signs, num_qubits),
         other_signs=tuple(int(sign) for sign in other_signs),
-        output_stabilizers=_to_stim(generators, generator_phases, num_qubits),
+        output_stabilizers=packed.to_stim_strings(generators, generator_phases, num_qubits),
         skeleton_stabilizers=tuple(skeleton_stabilizers),
         end_frame_t_axes=tuple(axes),
     )
@@ -354,8 +353,8 @@ def _get_output_stabilizers(
 
     They are found by steps 1 to 4 of the module docstring.
     """
-    words, phases = packed.pack_axes(skeleton_stabilizers, num_qubits)
-    axis_words, axis_phases = packed.pack_axes(axes, num_qubits)
+    words, phases = packed.from_stim_strings(skeleton_stabilizers, num_qubits)
+    axis_words, axis_phases = packed.from_stim_strings(axes, num_qubits)
     skeleton = _PauliGroup(words, phases, num_qubits)
     num_axes = len(axes)
     commutation = _get_anticommutation(axis_words, words)  # C_li, shape (axes, stabilizers)

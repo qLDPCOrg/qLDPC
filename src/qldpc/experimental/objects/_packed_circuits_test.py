@@ -104,11 +104,10 @@ def test_packed_circuits_of_tagged_instructions() -> None:
         s_rotation,
         local_gate,
     ]
-    axes = [
-        packed.to_stim(words, int(phase), 2)
-        for words, phase in zip(packed_circuit.rotation_axes, packed_circuit.rotation_axis_phases)
-    ]
-    assert axes == [stim.PauliString(axis) for axis in ("+Z_", "+_Z", "+XZ", "+_Y")]
+    axes = packed.to_stim_strings(
+        packed_circuit.rotation_axes, packed_circuit.rotation_axis_phases, 2
+    )
+    assert axes == tuple(stim.PauliString(axis) for axis in ("+Z_", "+_Z", "+XZ", "+_Y"))
     gate_index = packed.get_conjugation_tables().gate_indices["H"]
     assert packed_circuit.operation_qubits.tolist() == [[-1, -1]] * 4 + [[0, -1]]
     assert packed_circuit.operation_indices.tolist() == [0, 1, 2, 3, gate_index]
