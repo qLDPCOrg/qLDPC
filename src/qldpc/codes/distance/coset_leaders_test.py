@@ -426,18 +426,20 @@ def test_properties_are_read_only() -> None:
 
 @pytest.mark.parametrize("css_weight", [False, True])
 def test_coset_leaders_are_lightest_errors(css_weight: bool, pytestconfig: pytest.Config) -> None:
-    """``find_coset_leader`` finds a lightest error, or None if all exceed ``max_weight``."""
+    """``find_coset_leader`` gives a lightest error per syndrome, or None above ``max_weight``."""
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
-    # The graph state with phases is not CSS, so by CSS weight only the BZ method searches it.  By
-    # CSS weight, searches of the CSS state split into X and Z parts.
     num_qubits = 5
     edges = [pair for pair in itertools.combinations(range(num_qubits), 2) if rng.integers(2)]
     graph_state = get_graph_state(num_qubits, edges, phase=True)
     both: list[CosetMethod] = ["brouwer_zimmermann", "connected_cluster"]
-    cases = [(graph_state, both)]
+    # The graph state with phases is not CSS, so by CSS weight only the BZ method searches it.  By
+    # CSS weight, searches of the CSS state split into X and Z parts.
+    cases: list[tuple[npt.NDArray[np.uint8], list[CosetMethod]]]
     if css_weight:
         css_state = get_random_css_state(num_qubits, int(rng.integers(num_qubits + 1)), rng)
         cases = [(graph_state, ["brouwer_zimmermann"]), (css_state, both)]
+    else:
+        cases = [(graph_state, both)]
     for matrix, methods in cases:
         minima = get_exhaustive_minima(matrix, css_weight)
         for method in methods:
@@ -480,8 +482,9 @@ def test_syndromes_of_queries_are_integers_or_binary_vectors() -> None:
     """A query gives the same answer for a packed syndrome as for its vector, and checks both."""
     matrix = get_graph_state(5, [(0, 1), (0, 2), (2, 3), (3, 4)], phase=True)
     search = CosetLeaderSearch(matrix)
-    # With a maximum weight of five, every query finds an error.
     for query in (search.get_min_weight_bound, search.find_coset_leader):
+        # At the maximum weight 5, the number of qubits, find_coset_leader never returns None, so
+        # the comparison checks the error that it finds.
         for syndrome in (0b00110, 0b10011):
             bits = (syndrome >> np.arange(5)) & 1
             assert query(bits.tolist(), 5) == query(syndrome, 5)

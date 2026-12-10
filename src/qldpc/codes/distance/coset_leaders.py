@@ -3,7 +3,7 @@
 """Exact queries of the lightest Pauli errors with a given syndrome on a stabilizer state.
 
 :class:`CosetLeaderSearch` decides whether the lightest Pauli errors with a given syndrome weigh at
-most a given weight, and finds their weight, or one such error, up to such a limit.
+most a given weight, and, up to such a limit, finds their weight or one of these errors.
 :func:`qldpc.circuits.certify_bounded_fault_propagation` uses it to check whether the faults of a
 circuit leave errors that are too heavy.
 """
