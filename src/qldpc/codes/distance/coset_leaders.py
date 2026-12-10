@@ -52,7 +52,8 @@ CosetMethod = Literal["auto", "brouwer_zimmermann", "connected_cluster"]
   :guide:`connected-cluster guide <codes/distance/connected_cluster.md>`).  For searches by physical
   weight, it can be much faster than ``"brouwer_zimmermann"`` on states whose stabilizer groups have
   sparse generators, such as encoded states of surface codes, and much slower on other states.  It
-  weighs errors by CSS weight only on CSS states.  For a syndrome whose errors all weigh more than a
+  weighs errors by CSS weight only on CSS states, whose stabilizer groups have generators without Z
+  parts and generators without X parts.  For a syndrome whose errors all weigh more than a
   positive maximum weight, the lower bound that it gives is that maximum weight plus one, whereas
   ``"brouwer_zimmermann"`` often proves a higher one.
 """
@@ -91,13 +92,13 @@ class CosetLeaderSearch:
 
     The batch queries :meth:`find_first_not_within_max_weight` and :meth:`get_min_weights` can run
     on several threads, and the :class:`~qldpc.codes.distance.MinWeightBound` that
-    :meth:`find_first_not_within_max_weight` returns does not depend on their number.  Programs
-    that run queries in several processes or threads at once should set ``QLDPC_NUM_THREADS`` to 1
-    before Python starts (see ``help(qldpc)``).
+    :meth:`find_first_not_within_max_weight` returns does not depend on the number of threads.
+    Programs that run queries in several processes or threads at once should set
+    ``QLDPC_NUM_THREADS`` to 1 before Python starts (see ``help(qldpc)``).
 
     With the Brouwer-Zimmermann method, currently the default, a ``CosetLeaderSearch`` for recently
-    used stabilizers and the same ``css_weight`` is cheap to build, since it reuses their cached
-    searches.
+    used stabilizers, with the same ``css_weight`` and tuning, is cheap to build, since it reuses
+    their cached searches.
 
     Args:
         stabilizers: A binary matrix with ``2 n`` columns in ``[X|Z]`` order, whose rows are ``n``
@@ -176,7 +177,7 @@ class CosetLeaderSearch:
 
     @property
     def num_qubits(self) -> int:
-        """The number of qubits ``n``, which is also the number of stabilizers."""
+        """The number of qubits ``n`` of the state, which is also its number of stabilizers."""
         return self._num_qubits
 
     @property
@@ -443,7 +444,7 @@ class CosetLeaderSearch:
             raise ValueError("A syndrome of the batch is out of range")
 
     def _split_syndrome(self, syndrome: int) -> tuple[int, int]:
-        """Map a syndrome for the given stabilizers to the syndromes of the X and Z parts."""
+        """Map a syndrome for the given stabilizers to the syndromes of the parts of its errors."""
         part_syndromes = xor_selected(self._joint_map_columns, syndrome)
         x_syndrome = part_syndromes & ((1 << self._num_x_syndrome_bits) - 1)
         return x_syndrome, part_syndromes >> self._num_x_syndrome_bits
@@ -494,7 +495,8 @@ def _as_state_stabilizers(stabilizers: npt.ArrayLike) -> npt.NDArray[np.uint8]:
         )
 
     # Commuting stabilizers of rank ``n`` define a state, and of a lower rank a code.  With rank
-    # ``n``, more than ``n`` stabilizers are dependent.
+    # ``n``, the most that commuting stabilizers can have, more than ``n`` stabilizers are
+    # dependent.
     rank = len(row_reduce_binary(matrix)[2])
     if rank < num_qubits:
         raise ValueError(
@@ -548,8 +550,8 @@ def _split_css_stabilizers(
         stabilizers, to the syndrome of its X part for the checks ``z_rows``, and
         ``z_syndrome_map`` likewise for Z parts.
     """
-    # Row reduce the pure-X and pure-Z generators, and keep how their rows combine the given
-    # stabilizers.
+    # Row reduce the pure-X and pure-Z generators, and keep the transforms that give the reduced
+    # rows from the generators.
     num_qubits = len(stabilizers)
     x_rows, x_transform, _ = row_reduce_binary(
         multiply_binary(x_combinations, stabilizers[:, :num_qubits]),
@@ -649,8 +651,8 @@ def _map_syndromes(
 ) -> npt.NDArray[np.uint64]:
     """Map packed syndromes by a binary matrix, given by its packed columns.
 
-    Each set bit of a syndrome must index a column.  This function does not check that, so callers
-    check the batch first, as ``_check_syndromes`` does.
+    Each set bit of a syndrome must index a column.  This function does not check that, so its
+    callers first check the batch with ``_check_syndromes``.
     """
     mapped = np.zeros((len(syndromes), map_columns.shape[1]), dtype=np.uint64)
     for row in range(len(syndromes)):
