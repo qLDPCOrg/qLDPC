@@ -195,8 +195,9 @@ class FlipSetAnalyzer:
     """Exact analysis of faults of a noisy Clifford+T circuit whose end-frame axes commute.
 
     The method and the terms are described in the module docstring.  ``aggregate`` maps a fault, a
-    set of circuit errors, to its ``FaultAggregate``, and ``analyze`` takes the aggregate.  The
-    analyzer post-selects on all detectors of the circuit.
+    set of circuit errors, to its ``FaultAggregate``, and ``analyze`` takes the aggregate, as does
+    ``get_acceptance_probability``, which decides acceptance alone.  The analyzer post-selects on
+    all detectors of the circuit.
 
     The measured Paulis are, in this order: the detectors of ``code``, the ``Z`` of each qubit of
     ``code.other_qubits``, and the stabilizers of ``code``.  The syndromes of sectors refer to the
@@ -374,6 +375,21 @@ class FlipSetAnalyzer:
             logical_bits ^= error_logical_bits
         return FaultAggregate(flip_set, measured_bits, logical_bits)
 
+    def get_acceptance_probability(self, aggregate: FaultAggregate) -> float:
+        """The probability that post-selection on all detectors accepts a fault.
+
+        It is the ``acceptance_probability`` of ``analyze``, found without the sectors and their
+        verdicts: 0, or ``2^-c`` for an integer ``c``, exactly.
+
+        Args:
+            aggregate: The aggregate of the fault.
+
+        Returns:
+            The acceptance probability of the fault.
+        """
+        accepted = self._accept(aggregate)
+        return 0.0 if accepted is None else accepted[0].acceptance_probability
+
     def analyze(self, aggregate: FaultAggregate) -> FaultAnalysis:
         """Decide the acceptance, the sectors, and the residual verdicts of a fault.
 
@@ -386,22 +402,11 @@ class FlipSetAnalyzer:
         Raises:
             TooManyBranchesError: If the accepted fault has more than ``max_branches`` branches.
         """
-        cache = self.cache
+        accepted = self._accept(aggregate)
+        if accepted is None:
+            return FaultAnalysis(0.0, ())
+        entry, point = accepted
         flip_set, measured_bits = aggregate.flip_set, aggregate.measured_bits
-        entry = cache._flip_sets.get(flip_set)
-        if entry is None:
-            entry = cache._store(cache._flip_sets, flip_set, self._get_flip_set_entry(flip_set))
-
-        # find a point of A_L whose detector bits are those of f, if there is one
-        point = entry.offset
-        residual = (point ^ measured_bits) & self._detector_mask
-        if residual:
-            for pivot, row in entry.detector_rows:
-                if residual & pivot:
-                    point ^= row
-                    residual ^= row & self._detector_mask
-            if residual:
-                return FaultAnalysis(0.0, ())
 
         # enumerate the branches, and decide them sector by sector
         if 1 << len(entry.branch_rows) > self.max_branches:
@@ -426,6 +431,27 @@ class FlipSetAnalyzer:
             for syndrome in sorted(counts)
         )
         return FaultAnalysis(entry.acceptance_probability, sectors)
+
+    def _accept(self, aggregate: FaultAggregate) -> tuple[_FlipSetEntry, int] | None:
+        """The entry of a fault's flip set and a point of ``A_L`` with the detector bits of ``f``.
+
+        Returns None if no point of ``A_L`` has those detector bits, so that the fault is rejected.
+        """
+        cache = self.cache
+        flip_set = aggregate.flip_set
+        entry = cache._flip_sets.get(flip_set)
+        if entry is None:
+            entry = cache._store(cache._flip_sets, flip_set, self._get_flip_set_entry(flip_set))
+        point = entry.offset
+        residual = (point ^ aggregate.measured_bits) & self._detector_mask
+        if residual:
+            for pivot, row in entry.detector_rows:
+                if residual & pivot:
+                    point ^= row
+                    residual ^= row & self._detector_mask
+            if residual:
+                return None
+        return entry, point
 
     def _decide_branch(
         self, entry: _FlipSetEntry, flip_set: int, point: int, syndrome: int, logical_bits: int

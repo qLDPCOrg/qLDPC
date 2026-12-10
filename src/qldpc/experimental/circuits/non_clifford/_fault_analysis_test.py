@@ -239,8 +239,10 @@ def check_against_state_vectors(
     for fault in faults:
         for analyzer, basis in zip(analyzers, bases):
             acceptance, sectors = get_dense_analysis(table, code, fault, basis)
-            result = analyzer.analyze(analyzer.aggregate(fault))
+            aggregate = analyzer.aggregate(fault)
+            result = analyzer.analyze(aggregate)
             assert np.isclose(result.acceptance_probability, acceptance)
+            assert np.isclose(analyzer.get_acceptance_probability(aggregate), acceptance)
             assert [sector.syndrome for sector in result.sectors] == sorted(sectors)
             for sector in result.sectors:
                 probability, within_bound = sectors[sector.syndrome]
@@ -413,10 +415,11 @@ def test_branches() -> None:
     assert analyzer.aggregate([]) == FaultAggregate(0, 0, 0)
     noiseless = analyzer.analyze(analyzer.aggregate([]))
     assert noiseless.acceptance_probability == 1 and noiseless.within_bound
+    # acceptance alone enumerates no branches, so the cap on branches does not limit it
+    capped = FlipSetAnalyzer(table, get_output_code(table), 0, max_branches=1)
+    assert capped.get_acceptance_probability(analyzer.aggregate([0])) == 1
     with pytest.raises(TooManyBranchesError, match="2 branches"):
-        FlipSetAnalyzer(table, get_output_code(table), 0, max_branches=1).analyze(
-            analyzer.aggregate([0])
-        )
+        capped.analyze(analyzer.aggregate([0]))
 
 
 def test_flipped_detector() -> None:
