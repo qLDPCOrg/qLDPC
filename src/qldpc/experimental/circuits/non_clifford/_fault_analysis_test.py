@@ -177,6 +177,35 @@ def get_outcomes(
     return projections
 
 
+def get_points(analyzer: FaultAnalyzer, flip_set: int) -> set[int]:
+    """The points of the affine space ``A_L`` of a flip set, as integers."""
+    entry = analyzer._get_flip_set_entry(flip_set)
+    points = {entry.offset}
+    for row in [row for _, row in entry.detector_rows] + list(entry.branch_rows):
+        points |= {point ^ row for point in points}
+    return points
+
+
+def get_steane_preparation_with_more_detectors() -> stim.Circuit:
+    """The noisy Steane preparation, with 64 deterministic detectors before its own detector.
+
+    The detectors measure ``Z`` of the fresh qubit 12, so that the pivots of the rows of ``M_L``
+    lie past bit 63 of the measured Paulis.
+    """
+    circuit = stim.Circuit()
+    for instruction in get_noisy_steane_t_state_preparation():
+        if instruction.name == "DETECTOR":
+            circuit.append("M", [12])
+            for _ in range(64):
+                circuit.append("DETECTOR", [stim.target_rec(-1)])
+            circuit.append("DETECTOR", [stim.target_rec(-6)])
+        elif instruction.name == "OBSERVABLE_INCLUDE":
+            circuit.append("OBSERVABLE_INCLUDE", [stim.target_rec(-2)], 0)
+        else:
+            circuit.append(instruction)
+    return circuit
+
+
 def get_state(
     table: CircuitErrorPropagationTable, fault: tuple[int, ...] = ()
 ) -> npt.NDArray[np.complex128]:
@@ -340,15 +369,24 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
     With no fault Pauli, the outcomes of the proxies equal the flips of the measured Paulis on
     ``R^-_L|Ψ>``, which a state vector gives for every flip set ``L``, realized by a fault or not.
     The flip sets of the Steane preparation include some under which code stabilizers have random
-    outcomes, such as that of axes 8 and 9, whose rows of ``M_L`` need a full reduction.  The flip
-    set of both axes of ``_FLIPPED_DETECTOR`` flips its detector.
+    outcomes, such as that of axes 8 and 9, whose rows of ``M_L`` need a full reduction.  With 64
+    more detectors, the pivots of these rows lie past bit 63.  The flip set of both axes of
+    ``_FLIPPED_DETECTOR`` flips its detector.  The two circuits with 66 T gates test the axes past
+    axis 63: in the first, every axis is ``Z_0``; in the second, the axes past axis 63 differ from
+    those before them in their signs.
     """
     circuits: list[tuple[stim.Circuit, list[int]]] = [
         (get_random_preparation(rng, base), []) for base in get_random_bases(rng)
     ]
+    all_66_axes = (1 << 66) - 1
     fixed = [
-        (get_noisy_steane_t_state_preparation(), [0b1100000000]),
+        (get_steane_preparation_with_more_detectors(), [0b1100000000]),
         (stim.Circuit(_FLIPPED_DETECTOR), []),
+        (stim.Circuit("H 0\n" + "S[T] 0\n" * 66), [all_66_axes]),
+        (
+            stim.Circuit("H 0 1\nSPP_DAG[T] Z0*X1\n" + "S[T] 0\n" * 63 + "S_DAG[T] 0\nS[T] 0"),
+            [all_66_axes],
+        ),
     ]
     for circuit, fixed_flip_sets in [*circuits, *fixed]:
         table = get_circuit_error_propagation_table(circuit)
@@ -357,17 +395,16 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
         noiseless = get_state(table)
         measured = get_measured_paulis(code)
         axes = code.end_frame_t_axes
-        random_flip_sets = rng.choice(2 ** len(axes), size=min(8, 2 ** len(axes)), replace=False)
+        random_flip_sets = [
+            int.from_bytes(rng.bytes(9), "little") % (1 << len(axes)) for _ in range(8)
+        ]
         for flip_set in [*fixed_flip_sets, *random_flip_sets]:
             state = noiseless
             for axis in range(len(axes)):
                 if flip_set >> axis & 1:
                     state = apply_rotation(state, -axes[axis], np.pi / 2)
             outcomes = get_outcomes(state, measured)
-            entry = analyzer._get_flip_set_entry(int(flip_set))
-            points = {entry.offset}
-            for row in [row for _, row in entry.detector_rows] + list(entry.branch_rows):
-                points |= {point ^ row for point in points}
+            points = get_points(analyzer, flip_set)
             assert set(outcomes) == points
             for projection in outcomes.values():
                 assert np.isclose(np.vdot(projection, projection).real, 1 / len(points))
@@ -490,7 +527,7 @@ def test_branches() -> None:
             + "S[T] 0\nSPP[T] Z0*X1\n" * 32
             + "M 2\n"
             + "DETECTOR rec[-1]\n" * 66
-            + "MPP Y0\nDETECTOR rec[-1]\nMPP X1\nDETECTOR rec[-1]",
+            + "MPP Y0\nDETECTOR rec[-1]",
             ([0],),
             0.5,
             [(0, 1.0, True)],
@@ -516,9 +553,9 @@ def test_fixed_faults(
 def test_more_than_64_measured_paulis() -> None:
     """Repeating the detector of ``_FLIPPED_DETECTOR`` 70 times repeats its bits in ``A_L``.
 
-    Each copy of the detector measures ``Y_0`` through a fresh qubit, so the 70 detectors, and the
-    ``Z`` of the 70 qubits outside the data qubits, have equal outcomes, and the code stabilizers
-    follow them.
+    Each copy of the detector measures ``Y_0`` through a fresh qubit, so the 70 detectors each have
+    equal outcomes, as do the ``Z`` of the 70 qubits outside the data qubits, and the code
+    stabilizers come after them.
     """
     copies = 70
     table = get_circuit_error_propagation_table(stim.Circuit(_FLIPPED_DETECTOR))
@@ -538,13 +575,6 @@ def test_more_than_64_measured_paulis() -> None:
             | (point >> 2) << (2 * copies)
         )
 
-    def get_points(analyzer: FaultAnalyzer, flip_set: int) -> set[int]:
-        entry = analyzer._get_flip_set_entry(flip_set)
-        points = {entry.offset}
-        for row in [row for _, row in entry.detector_rows] + list(entry.branch_rows):
-            points |= {point ^ row for point in points}
-        return points
-
     for flip_set in range(4):
         expected = {repeat(point) for point in get_points(analyzer, flip_set)}
         assert get_points(repeated_analyzer, flip_set) == expected
@@ -556,19 +586,20 @@ def test_more_than_64_measured_paulis() -> None:
 def test_rewritten_circuit_with_custom_data_qubits() -> None:
     """A discarded qubit, a measured qubit without a detector, and data qubits given explicitly.
 
-    Resetting qubit 1 after an ``X`` gate moves its state onto the discarded qubit 3, and qubit 2
-    is measured without a detector.  The second analyzer takes qubit 2 as a data qubit, and lists
-    the data qubits out of order.
+    Resetting qubit 1 after it controls a ``CX`` gate moves its state onto the discarded qubit 3, so
+    that errors on qubit 1 before the gate reach the ``Z`` of qubit 3.  Qubit 2 is measured without
+    a detector.  The second analyzer takes qubit 2 as a data qubit, and lists the data qubits in an
+    order that no symmetry of the code undoes.
     """
     circuit = stim.Circuit(
-        "H 0\nS[T] 0\nX 1\nX_ERROR(0.1) 1\nR 1\nH 1\nS_DAG[T] 1\nDEPOLARIZE1(0.1) 0 1\n"
-        "CX 0 2\nX_ERROR(0.1) 2\nCX 0 2\nM 2"
+        "H 0\nS[T] 0\nX 1\nDEPOLARIZE1(0.1) 1\nCX 1 0\nR 1\nH 1\nS_DAG[T] 1\n"
+        "DEPOLARIZE1(0.1) 0 1\nCX 0 2\nX_ERROR(0.1) 2\nCX 0 2\nM 2"
     )
     table = get_circuit_error_propagation_table(circuit)
     assert table.discarded_qubits == (3,)
-    default, custom = FaultAnalyzer(table, 0), FaultAnalyzer(table, 0, data_qubits=[1, 0, 2])
+    default, custom = FaultAnalyzer(table, 0), FaultAnalyzer(table, 0, data_qubits=[2, 1, 0])
     assert default.code.data_qubits == (0, 1) and default.code.other_qubits == (2, 3)
-    assert custom.code.data_qubits == (1, 0, 2) and custom.code.other_qubits == (3,)
+    assert custom.code.data_qubits == (2, 1, 0) and custom.code.other_qubits == (3,)
     num_errors = table.num_circuit_errors
     faults = [(index,) for index in range(num_errors)] + list(
         itertools.combinations(range(num_errors), 2)
@@ -659,6 +690,14 @@ def test_errors() -> None:
     # and an index past the end is an error
     analyzer = FaultAnalyzer(table, 0)
     num_errors = table.num_circuit_errors
+
+    # the code and the cache belong to the analyzer, and cannot be replaced
+    other = FaultAnalyzer(table, 0)
+    with pytest.raises(AttributeError):
+        analyzer.cache = other.cache  # type: ignore[misc]
+    with pytest.raises(AttributeError):
+        analyzer.code = other.code  # type: ignore[misc]
+
     assert analyzer.aggregate([0, 0]) == analyzer.aggregate([])
     assert analyzer.aggregate([-1]) == analyzer.aggregate([num_errors - 1])
     with pytest.raises(IndexError):
