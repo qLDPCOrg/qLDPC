@@ -7,7 +7,7 @@ from __future__ import annotations
 import collections
 import dataclasses
 import itertools
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 import numpy as np
 import numpy.typing as npt
@@ -15,7 +15,7 @@ import pytest
 import stim
 
 from qldpc.circuits import get_encoding_circuit
-from qldpc.codes import C4Code, FiveQubitCode, QuditCode, SteaneCode
+from qldpc.codes import C4Code, FiveQubitCode, QuantumHammingCode, QuditCode, SteaneCode
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
     NoncommutingAxesError,
@@ -110,6 +110,26 @@ def get_gottesman_code() -> QuditCode:
     """
     rows = ["XXXXXXXX", "ZZZZZZZZ", "_X_XYZYZ", "_XZY_XZY", "_YXZXZ_Y"]
     return QuditCode([np.concatenate(stim.PauliString(row).to_numpy()) for row in rows])
+
+
+def get_light_paulis(
+    num_qubits: int, max_weight: int, css_weight: bool
+) -> Iterator[stim.PauliString]:
+    """All Pauli strings of physical or CSS weight at most ``max_weight``."""
+    supports = [
+        support
+        for size in range(max_weight + 1)
+        for support in itertools.combinations(range(num_qubits), size)
+    ]
+    if css_weight:
+        for x_support, z_support in itertools.product(supports, repeat=2):
+            xs, zs = np.zeros(num_qubits, dtype=bool), np.zeros(num_qubits, dtype=bool)
+            xs[list(x_support)], zs[list(z_support)] = True, True
+            yield stim.PauliString.from_numpy(xs=xs, zs=zs)
+        return
+    for support in supports:
+        for letters in itertools.product("XYZ", repeat=len(support)):
+            yield stim.PauliString(dict(zip(support, letters))) * stim.PauliString(num_qubits)
 
 
 def get_magic_state_preparation(code: QuditCode, injection: str = "S") -> stim.Circuit:
@@ -361,6 +381,7 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
         (C4Code(), False, 0),
         (FiveQubitCode(), False, 1),
         (get_gottesman_code(), False, 1),
+        (QuantumHammingCode(4), True, 1),
     ],
 )
 def test_corrections_against_brute_force(
@@ -368,8 +389,9 @@ def test_corrections_against_brute_force(
 ) -> None:
     """The logical class of the correction of each syndrome, against all light Pauli strings.
 
-    Each code has ``2 max_weight < d``, and ``max_weight + 1`` reaches the threshold
-    ``2 w ≥ d``, where some syndrome has light Pauli strings of two logical classes.
+    Each code has ``2w < d`` for ``w = max_weight``, and ``w + 1`` reaches the threshold
+    ``2w ≥ d``, where some syndrome has light Pauli strings of two logical classes.  The
+    ``[[15, 7, 3]]`` Hamming code has more than one logical qubit in CSS weight.
     """
     table = get_circuit_error_propagation_table(get_magic_state_preparation(code))
     analyzer = FaultAnalyzer(table, max_weight, css_weight=css_weight)
@@ -380,12 +402,9 @@ def test_corrections_against_brute_force(
 
     # the logical classes of the Pauli strings of weight at most w + 1, by syndrome and weight
     classes: dict[tuple[int, int], set[int]] = collections.defaultdict(set)
-    for letters in itertools.product("_XYZ", repeat=num_data):
-        pauli = stim.PauliString("".join(letters))
+    for pauli in get_light_paulis(num_data, max_weight + 1, css_weight):
         xs, zs = pauli.to_numpy()
         weight = max(sum(xs), sum(zs)) if css_weight else pauli.weight
-        if weight > max_weight + 1:
-            continue
         syndrome = sum((not pauli.commutes(h)) << i for i, h in enumerate(stabilizers))
         logical_class = sum((not pauli.commutes(op)) << i for i, op in enumerate(logicals))
         classes[syndrome, weight] |= {logical_class}
