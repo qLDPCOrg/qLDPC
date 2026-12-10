@@ -22,38 +22,12 @@ from qldpc.experimental.circuits.non_clifford import (
     get_circuit_error_propagation_table,
     get_output_code,
 )
+from qldpc.experimental.circuits.non_clifford.conftest import get_random_commuting_circuit
 from qldpc.experimental.conftest import get_circuit_state
 from qldpc.experimental.objects.conftest import get_pauli_matrix
 
 ####################################################################################################
 # helpers
-
-
-def get_random_circuit(rng: np.random.Generator, num_qubits: int) -> stim.Circuit:
-    """A random Clifford+T circuit whose end-frame axes commute.
-
-    Random Clifford gates prepare a stabilizer state.  Then layers of T gates and their inverses
-    alternate with networks of CX gates, which map Z-type Pauli strings to Z-type ones, so the axes
-    commute.  Random Clifford gates follow.  Several layers of Z-type axes on few qubits are often
-    linearly dependent, which exercises the signs ``χ_l`` of step 3 of the module docstring of
-    ``output_code``.
-    """
-    circuit = stim.Circuit()
-
-    def append_cliffords() -> None:
-        for _ in range(4 * num_qubits):
-            gate = ("H", "S", "CX")[rng.integers(3)]
-            qubits = rng.choice(num_qubits, size=2 if gate == "CX" else 1, replace=False)
-            circuit.append(gate, qubits.tolist())
-
-    append_cliffords()
-    for _ in range(rng.integers(1, 4)):
-        for qubit in rng.choice(num_qubits, size=rng.integers(1, num_qubits + 1), replace=False):
-            circuit.append(("S", "S_DAG")[rng.integers(2)], [int(qubit)], tag="T")
-        for _ in range(num_qubits):
-            circuit.append("CX", rng.choice(num_qubits, size=2, replace=False).tolist())
-    append_cliffords()
-    return circuit
 
 
 def get_steane_h_xy_preparation(injection: str) -> stim.Circuit:
@@ -187,7 +161,9 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
     """
     no_stabilizers = stim.Circuit("H 0\nCX 0 1\nH 2 0\nS_DAG[T] 0\nCX 1 0 2 1\nS_DAG[T] 0 1 2")
     cx_t = stim.Circuit("RX 0\nR 1\nCX 0 1\nS[T] 0\nS_DAG[T] 1")
-    random_circuits = [get_random_circuit(rng, int(rng.integers(2, 7))) for _ in range(20)]
+    random_circuits = [
+        get_random_commuting_circuit(rng, int(rng.integers(2, 7))) for _ in range(20)
+    ]
     for circuit in [no_stabilizers, cx_t, *random_circuits]:
         num_qubits = circuit.num_qubits
         table = get_circuit_error_propagation_table(circuit)
