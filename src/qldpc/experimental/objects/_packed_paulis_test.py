@@ -48,9 +48,9 @@ def test_stim_round_trip(rng: np.random.Generator) -> None:
 
     strings = [stim.PauliString("-XY"), stim.PauliString("Z")]
     words, phases = packed.pack_axes(strings, 3)
-    assert [packed.to_stim(*row, 3) for row in zip(words, phases)] == [
+    assert packed.to_stim_strings(words, phases, 3) == tuple(
         string + stim.PauliString(3 - len(string)) for string in strings
-    ]
+    )
     assert packed.pack_axes([], 65)[0].shape == (0, 4)
 
 
