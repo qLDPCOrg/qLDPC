@@ -24,11 +24,11 @@ from qldpc.experimental.circuits.non_clifford import (
 from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     CssWeightError,
     FaultAggregate,
-    FlipSetAnalysisError,
-    FlipSetAnalyzer,
+    FaultAnalysisError,
+    FaultAnalyzer,
     NoProxyError,
     OneClassError,
-    Sector,
+    SyndromeSector,
     TooManyBranchesError,
     _restores_output,
 )
@@ -117,7 +117,7 @@ def embed(string: stim.PauliString, qubits: tuple[int, ...], num_qubits: int) ->
 
 
 def get_measured_paulis(code: OutputCode) -> list[stim.PauliString]:
-    """The measured Paulis, in the order of ``FlipSetAnalyzer``, with their noiseless signs."""
+    """The measured Paulis, in the order of ``FaultAnalyzer``, with their noiseless signs."""
     num_qubits = code.num_qubits
     others = [
         sign * stim.PauliString({qubit: "Z"}) * stim.PauliString(num_qubits)
@@ -227,7 +227,7 @@ def get_dense_analysis(
 def check_against_state_vectors(
     table: CircuitErrorPropagationTable,
     code: OutputCode,
-    analyzers: list[FlipSetAnalyzer],
+    analyzers: list[FaultAnalyzer],
     faults: list[tuple[int, ...]],
 ) -> None:
     """Check the analyses of faults against ``get_dense_analysis``."""
@@ -251,7 +251,7 @@ def check_against_state_vectors(
             assert result.within_bound == all(within for _, within in sectors.values())
 
 
-def get_analyzers(table: CircuitErrorPropagationTable, code: OutputCode) -> list[FlipSetAnalyzer]:
+def get_analyzers(table: CircuitErrorPropagationTable, code: OutputCode) -> list[FaultAnalyzer]:
     """Analyzers in physical weight and, for a CSS code, CSS weight, at the bound 1 if ``2 < d``.
 
     Otherwise, the bound is 0.
@@ -260,7 +260,7 @@ def get_analyzers(table: CircuitErrorPropagationTable, code: OutputCode) -> list
     for css_weight in (False, True):
         for max_weight in (1, 0):
             try:
-                analyzers.append(FlipSetAnalyzer(table, code, max_weight, css_weight=css_weight))
+                analyzers.append(FaultAnalyzer(table, code, max_weight, css_weight=css_weight))
                 break
             except (OneClassError, CssWeightError):
                 pass
@@ -301,7 +301,7 @@ def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> N
     assert physical.max_weight == css.max_weight == 1 and css.css_weight
     check_against_state_vectors(table, code, [physical], [(j,) for j in range(num_errors)])
     check_against_state_vectors(table, code, analyzers, pairs)
-    small = FlipSetAnalyzer(table, code, 1, max_cache_entries=1)
+    small = FaultAnalyzer(table, code, 1, max_cache_entries=1)
     for fault in pairs:
         aggregate = physical.aggregate(fault)
         assert small.analyze(aggregate) == physical.analyze(aggregate)
@@ -325,7 +325,7 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
     for circuit in [*circuits, *fixed]:
         table = get_circuit_error_propagation_table(circuit)
         code = get_output_code(table)
-        analyzer = FlipSetAnalyzer(table, code, 0)
+        analyzer = FaultAnalyzer(table, code, 0)
         noiseless = get_state(table)
         measured = get_measured_paulis(code)
         axes = code.end_frame_t_axes
@@ -383,14 +383,14 @@ def test_corrections_against_brute_force(
     def get_light_classes(syndrome: int, weight: int) -> set[int]:
         return set().union(*(classes[syndrome, w] for w in range(weight + 1)))
 
-    analyzer = FlipSetAnalyzer(table, output, max_weight, css_weight=css_weight)
+    analyzer = FaultAnalyzer(table, output, max_weight, css_weight=css_weight)
     for syndrome in range(2 ** len(stabilizers)):
         light = get_light_classes(syndrome, max_weight)
         assert len(light) <= 1
         assert analyzer._corrections.get_class(syndrome) == (light.pop() if light else None)
     assert any(len(get_light_classes(s, max_weight + 1)) > 1 for s in range(2 ** len(stabilizers)))
     with pytest.raises(OneClassError, match="not below the distance"):
-        FlipSetAnalyzer(table, output, max_weight + 1, css_weight=css_weight)
+        FaultAnalyzer(table, output, max_weight + 1, css_weight=css_weight)
 
 
 def test_branches() -> None:
@@ -403,7 +403,7 @@ def test_branches() -> None:
     """
     circuit = stim.Circuit("RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1")
     table = get_circuit_error_propagation_table(circuit)
-    analyzer = FlipSetAnalyzer(table, get_output_code(table), 0)
+    analyzer = FaultAnalyzer(table, get_output_code(table), 0)
     result = analyzer.analyze(analyzer.aggregate([0]))
     assert result.acceptance_probability == 1
     assert [(sector.syndrome, sector.probability) for sector in result.sectors] == [
@@ -416,7 +416,7 @@ def test_branches() -> None:
     noiseless = analyzer.analyze(analyzer.aggregate([]))
     assert noiseless.acceptance_probability == 1 and noiseless.within_bound
     # acceptance alone enumerates no branches, so the cap on branches does not limit it
-    capped = FlipSetAnalyzer(table, get_output_code(table), 0, max_branches=1)
+    capped = FaultAnalyzer(table, get_output_code(table), 0, max_branches=1)
     assert capped.get_acceptance_probability(analyzer.aggregate([0])) == 1
     with pytest.raises(TooManyBranchesError, match="2 branches"):
         capped.analyze(analyzer.aggregate([0]))
@@ -425,7 +425,7 @@ def test_branches() -> None:
 def test_flipped_detector() -> None:
     """The fault of ``_FLIPPED_DETECTOR`` is accepted, and leaves the noiseless output."""
     table = get_circuit_error_propagation_table(stim.Circuit(_FLIPPED_DETECTOR))
-    analyzer = FlipSetAnalyzer(table, get_output_code(table), 0)
+    analyzer = FaultAnalyzer(table, get_output_code(table), 0)
     aggregate = analyzer.aggregate([0])
     assert aggregate.flip_set == 0b11 and aggregate.measured_bits & 1
     result = analyzer.analyze(aggregate)
@@ -438,11 +438,11 @@ def test_no_data_qubits() -> None:
     table = get_circuit_error_propagation_table(
         stim.Circuit("X_ERROR(0.1) 0\nM 0\nDETECTOR rec[-1]")
     )
-    analyzer = FlipSetAnalyzer(table, get_output_code(table), 1)
+    analyzer = FaultAnalyzer(table, get_output_code(table), 1)
     assert analyzer.analyze(analyzer.aggregate([0])).acceptance_probability == 0
     result = analyzer.analyze(analyzer.aggregate([]))
     assert result.acceptance_probability == 1
-    assert result.sectors == (Sector(0, 1.0, True),)
+    assert result.sectors == (SyndromeSector(0, 1.0, True),)
 
 
 def test_residual_test_after_a_projection() -> None:
@@ -473,7 +473,7 @@ def test_residual_test_after_a_projection() -> None:
 def test_errors() -> None:
     """Invalid arguments and unsupported codes raise the documented errors."""
     for error in (NoProxyError, CssWeightError, OneClassError, TooManyBranchesError):
-        assert issubclass(error, FlipSetAnalysisError)
+        assert issubclass(error, FaultAnalysisError)
 
     # the skeleton state |+0> has the stabilizers X_0 and Z_1, and the only axis is Z_0, so no
     # product of X_1 with axes commutes with both stabilizers
@@ -481,16 +481,16 @@ def test_errors() -> None:
     code = get_output_code(table)
     wrong_code = dataclasses.replace(code, detectors=(stim.PauliString("_X"),))
     with pytest.raises(NoProxyError, match=r"Measured Pauli 0, \+_X,"):
-        FlipSetAnalyzer(table, wrong_code, 0)
+        FaultAnalyzer(table, wrong_code, 0)
     with pytest.raises(ValueError, match="nonnegative"):
-        FlipSetAnalyzer(table, code, -1)
+        FaultAnalyzer(table, code, -1)
     with pytest.raises(ValueError, match="positive"):
-        FlipSetAnalyzer(table, code, 0, max_branches=0)
+        FaultAnalyzer(table, code, 0, max_branches=0)
     other_table = get_circuit_error_propagation_table(stim.Circuit("H 0\nS_DAG[T] 0\nM 1"))
     with pytest.raises(ValueError, match="code of the output"):
-        FlipSetAnalyzer(other_table, code, 0)
+        FaultAnalyzer(other_table, code, 0)
 
     # the five-qubit code is not CSS
     table = get_circuit_error_propagation_table(get_magic_state_preparation(FiveQubitCode()))
     with pytest.raises(CssWeightError, match="CSS"):
-        FlipSetAnalyzer(table, get_output_code(table), 1, css_weight=True)
+        FaultAnalyzer(table, get_output_code(table), 1, css_weight=True)

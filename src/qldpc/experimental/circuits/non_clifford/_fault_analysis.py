@@ -2,7 +2,7 @@
 
 """Exact acceptance, syndrome sectors, and residual verdicts of faults, cached per flip set.
 
-``FlipSetAnalyzer`` takes a fault of a noisy Clifford+T circuit whose end-frame axes commute, and
+``FaultAnalyzer`` takes a fault of a noisy Clifford+T circuit whose end-frame axes commute, and
 decides exactly:
 
 * whether post-selection on the detectors accepts the fault, and with which probability;
@@ -138,13 +138,13 @@ _Value = TypeVar("_Value")
 class FaultAggregate:
     """The bits of a fault that its analysis needs: sums modulo 2 over its circuit errors.
 
-    ``FlipSetAnalyzer.aggregate`` computes them.  Bit ``j`` of each integer is entry ``j``.
+    ``FaultAnalyzer.aggregate`` computes them.  Bit ``j`` of each integer is entry ``j``.
 
     Attributes:
         flip_set: The flip set ``L``: the T gates, in the order of the propagation table, whose
             end-frame axes the fault's operator rotates about.
         measured_bits: The bits ``f``: which measured Paulis ``P_F`` anticommutes with, in the
-            order of ``FlipSetAnalyzer``.
+            order of ``FaultAnalyzer``.
         logical_bits: Which logical operators ``P_F`` anticommutes with: the logical X operators of
             the code, then its logical Z operators.
     """
@@ -155,7 +155,7 @@ class FaultAggregate:
 
 
 @dataclasses.dataclass(frozen=True)
-class Sector:
+class SyndromeSector:
     """A syndrome sector that an accepted fault reaches.
 
     Attributes:
@@ -183,7 +183,7 @@ class FaultAnalysis:
     """
 
     acceptance_probability: float
-    sectors: tuple[Sector, ...]
+    sectors: tuple[SyndromeSector, ...]
 
     @property
     def within_bound(self) -> bool:
@@ -191,7 +191,7 @@ class FaultAnalysis:
         return all(sector.within_bound for sector in self.sectors)
 
 
-class FlipSetAnalyzer:
+class FaultAnalyzer:
     """Exact analysis of faults of a noisy Clifford+T circuit whose end-frame axes commute.
 
     The method and the terms are described in the module docstring.  ``aggregate`` maps a fault, a
@@ -427,7 +427,7 @@ class FlipSetAnalyzer:
                     entry, flip_set, point, syndrome, aggregate.logical_bits
                 )
         sectors = tuple(
-            Sector(syndrome, counts[syndrome] / len(points), within_bound[syndrome])
+            SyndromeSector(syndrome, counts[syndrome] / len(points), within_bound[syndrome])
             for syndrome in sorted(counts)
         )
         return FaultAnalysis(entry.acceptance_probability, sectors)
@@ -518,7 +518,7 @@ class FlipSetAnalyzer:
 
 
 class FaultAnalysisCache:
-    """The work that the analyses of faults by a ``FlipSetAnalyzer`` share.
+    """The work that the analyses of faults by a ``FaultAnalyzer`` share.
 
     Its analyzer fills it, and it lives as long as the analyzer, unless ``clear`` empties it.  It
     has three tables, each with at most ``max_entries`` entries, which drop their oldest entry when
@@ -572,23 +572,23 @@ class FaultAnalysisCache:
         return value
 
 
-class FlipSetAnalysisError(ValueError):
-    """``FlipSetAnalyzer`` cannot analyze the faults of a circuit, or a fault."""
+class FaultAnalysisError(ValueError):
+    """``FaultAnalyzer`` cannot analyze the faults of a circuit, or a fault."""
 
 
-class NoProxyError(FlipSetAnalysisError):
+class NoProxyError(FaultAnalysisError):
     """A measured Pauli has no proxy, so its outcome depends on more than the flip set."""
 
 
-class CssWeightError(FlipSetAnalysisError):
+class CssWeightError(FaultAnalysisError):
     """CSS weights were requested for a code whose stabilizers are not of X type and Z type."""
 
 
-class OneClassError(FlipSetAnalysisError):
+class OneClassError(FaultAnalysisError):
     """Twice the bound reaches the distance, so a sector can hold several light logical classes."""
 
 
-class TooManyBranchesError(FlipSetAnalysisError):
+class TooManyBranchesError(FaultAnalysisError):
     """An accepted fault has more branches than the analyzer enumerates."""
 
 
