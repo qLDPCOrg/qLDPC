@@ -3,7 +3,7 @@
 """Exact queries of the lightest Pauli errors with a given syndrome on a stabilizer state.
 
 :class:`CosetLeaderSearch` decides whether the lightest Pauli errors with a given syndrome weigh at
-most a given weight, and finds their weight up to such a limit.
+most a given weight, and finds their weight, or one of them, up to such a limit.
 :func:`qldpc.circuits.certify_bounded_fault_propagation` uses it to check whether the faults of a
 circuit leave errors that are too heavy.
 """
@@ -18,6 +18,7 @@ import numpy.typing as npt
 from qldpc._binary import (
     get_kernel,
     get_num_words,
+    int_to_words,
     multiply_binary,
     pack_bits,
     row_ints,
@@ -70,12 +71,13 @@ class CosetLeaderSearch:
     leaders.  The weight of an error is either its physical weight, the number of qubits that it
     acts on, or its CSS weight ``max(|x|, |z|)``, where ``x`` and ``z`` are its X and Z parts.
 
-    The queries :meth:`get_min_weight_bound`, :meth:`find_first_not_within_max_weight`, and
-    :meth:`get_min_weights` represent syndromes and errors by packed integers and arrays, which the
-    search uses directly:
+    The queries :meth:`get_min_weight_bound`, :meth:`find_coset_leader`,
+    :meth:`find_first_not_within_max_weight`, and :meth:`get_min_weights` represent syndromes and
+    errors by packed integers and arrays, which the search uses directly:
 
     - A syndrome is an integer with bit ``j`` set if the error anticommutes with stabilizer ``j``.
-      :meth:`get_min_weight_bound` also takes a syndrome as a binary vector.
+      :meth:`get_min_weight_bound` and :meth:`find_coset_leader` also take a syndrome as a binary
+      vector.
     - A Pauli error is an integer with its X part in bits ``0`` to ``n - 1`` and its Z part in bits
       ``n`` to ``2 n - 1``.  :meth:`unpack_pauli` turns it into a binary vector.
     - A batch of syndromes is a two-dimensional ``uint64`` array with one row per syndrome and
@@ -212,6 +214,40 @@ class CosetLeaderSearch:
             searches[0].get_min_weight_bound(x_syndrome, max_weight),
             searches[1].get_min_weight_bound(z_syndrome, max_weight),
         )
+
+    def find_coset_leader(self, syndrome: int | npt.ArrayLike, max_weight: int) -> int | None:
+        """Find a lightest error with a syndrome, if it has weight at most ``max_weight``.
+
+        Every syndrome has an error of weight at most ``num_qubits``, so a ``max_weight`` of
+        ``num_qubits`` always finds one.
+
+        Args:
+            syndrome: The syndrome, packed into an integer, or a binary vector with one entry for
+                each stabilizer.
+            max_weight: The largest weight to search, a nonnegative integer.
+
+        Returns:
+            A lightest error with the syndrome, packed into an integer as for ``unpack_pauli``, or
+            None if every error with the syndrome weighs more than ``max_weight``.  The lightest
+            error with the zero syndrome is ``0``, so test the result with ``is None``.
+
+        Raises:
+            TypeError: If ``max_weight``, or a syndrome that is not a vector, is not an integer, or
+                is a bool.
+            ValueError: If ``max_weight`` is negative, if a packed syndrome is negative or has a
+                bit at or above ``num_qubits``, or if a syndrome vector is not binary or does not
+                have one entry for each stabilizer.
+        """
+        packed_syndrome = self._pack_syndrome(syndrome)
+        max_weight = self._as_max_weight(max_weight)
+
+        # Find the weight of the lightest errors with the syndrome.  An error within that weight is
+        # then one of them.
+        batch = int_to_words(packed_syndrome, get_num_words(self.num_qubits))[None]
+        weight = int(self.get_min_weights(batch, max_weight)[0])
+        if weight > max_weight:
+            return None
+        return self.get_min_weight_bound(packed_syndrome, weight).representative
 
     def find_first_not_within_max_weight(
         self, syndromes: npt.NDArray[np.uint64], max_weight: int
