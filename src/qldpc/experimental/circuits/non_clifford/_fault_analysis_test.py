@@ -26,6 +26,7 @@ from qldpc.experimental.circuits.non_clifford import (
 )
 from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     FaultAggregate,
+    FaultAnalysis,
     FaultAnalysisError,
     FaultAnalyzer,
     MaxWeightTooLargeError,
@@ -373,7 +374,8 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
     The flip sets of the Steane preparation include some under which code stabilizers have random
     outcomes, such as that of axes 8 and 9, whose rows of ``M_L`` need a full reduction.  With 64
     more detectors, the pivots of these rows lie past bit 63.  The flip set of both axes of
-    ``_FLIPPED_DETECTOR`` flips its detector.  The two circuits with 66 T gates test the axes past
+    ``_FLIPPED_DETECTOR`` flips its detector; the random flip sets include all four flip sets of its
+    two axes.  The two circuits with 66 T gates test the axes past
     axis 63.  In the first, every axis is ``Z_0``.  In the second, axis 64 is ``-Z_0``, unlike axes
     1 to 63 and 65, so that an axis past 63 has ``χ_l = -1``.
     """
@@ -397,7 +399,9 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
         noiseless = get_state(table)
         measured = get_measured_paulis(code)
         axes = code.end_frame_t_axes
-        # Python's random draws integers wider than 64 bits, as flip sets of more than 64 axes need
+        # numpy draws integers of at most 64 bits, but flip sets of more than 64 axes need wider
+        # ones, which Python's random draws; with at most 3 axes, as in _FLIPPED_DETECTOR, the
+        # random flip sets are all flip sets
         wide_rng = random.Random(int(rng.integers(2**32)))
         random_flip_sets: set[int] = set()
         while len(random_flip_sets) < min(8, 1 << len(axes)):
@@ -615,28 +619,46 @@ def test_more_than_64_data_qubits() -> None:
     """Errors on the Steane preparation with idle qubits up to 69, which are data qubits too.
 
     The code is the Steane code with 58 idle qubits, 12 to 69, in ``|0>``: 65 data qubits, 64
-    stabilizers, and distance 3, so the search of corrections has syndromes of more than 64 bits.  A
-    ``Z`` error on qubit 2 and an ``X`` error on qubit 69 at the end each leave a Pauli string of
-    weight 1, so each is within the bound.  ``Z_2`` anticommutes with the logical X operator, so
-    the syndrome of its correction in the search has its extension bit, bit 64, set.  Together the
-    errors leave ``Z_2 X_69``, whose syndrome no Pauli string of physical weight 1 has, but whose
-    CSS weight is 1.  So the pair is within the bound only in CSS weight.
+    stabilizers, and distance 3, so the search for corrections has syndromes of more than 64 bits.
+    A ``Z`` error on qubit 2 and an ``X`` error on qubit 69 at the end each leave a Pauli string of
+    weight 1, so each is within the bound.  ``Z_2`` anticommutes with the code's logical X
+    operator, which has ``X`` on qubit 2, as its X part does.  So in the search, the syndrome of its
+    correction has bit 64, the bit of the logical X operator, set.  Together the errors leave
+    ``Z_2 X_69``, whose syndrome no Pauli string of physical weight 1 has, but whose CSS weight is
+    1.  So the pair is within the bound only in CSS weight.
+
+    Every other circuit error is one of the Steane preparation, which acts on its 12 qubits alone,
+    and is analyzed as in that preparation, whose single faults the state-vector test checks.  With
+    the idle qubits, their analyses take logical classes and measured Paulis past bit 63.
     """
     circuit = get_noisy_steane_t_state_preparation() + stim.Circuit(
         "X_ERROR(0.1) 69\nZ_ERROR(0.1) 2"
     )
     table = get_circuit_error_propagation_table(circuit)
     # the appended circuit errors: each is the last circuit error with its Pauli string, since
-    # earlier circuit errors also apply Z on qubit 2 alone
+    # earlier circuit errors of two-qubit channels also apply Z on qubit 2 alone
     paulis = [table.get_error_pauli(index) for index in range(table.num_circuit_errors)]
     x_error, z_error = (
         max(index for index, pauli in enumerate(paulis) if pauli == target)
         for target in (stim.PauliString("_" * 69 + "X"), stim.PauliString("__Z" + "_" * 67))
     )
+
+    # the other circuit errors, in order, are those of the Steane preparation
+    steane_table = get_circuit_error_propagation_table(get_noisy_steane_t_state_preparation())
+    others = [index for index in range(table.num_circuit_errors) if index not in (x_error, z_error)]
+    assert len(others) == steane_table.num_circuit_errors
+    for index, steane_index in zip(others, range(steane_table.num_circuit_errors)):
+        steane_pauli = steane_table.get_error_pauli(steane_index)
+        assert paulis[index] == steane_pauli * stim.PauliString(70)
+
+    def get_summary(result: FaultAnalysis) -> tuple[float, list[tuple[float, bool]]]:
+        """The acceptance probability, and the probability and verdict of each sector, sorted."""
+        sectors = [(sector.probability, sector.within_bound) for sector in result.sectors]
+        return result.acceptance_probability, sorted(sectors)
+
     for css_weight in (False, True):
         analyzer = FaultAnalyzer(table, 1, css_weight=css_weight)
         assert len(analyzer.code.data_qubits) == 65
-        assert analyzer.aggregate([z_error]).logical_bits != 0
         for fault, within_bound in (
             ([x_error], True),
             ([z_error], True),
@@ -645,6 +667,14 @@ def test_more_than_64_data_qubits() -> None:
             result = analyzer.analyze(analyzer.aggregate(fault))
             assert result.acceptance_probability == 1 and len(result.sectors) == 1
             assert result.within_bound == within_bound
+        steane_analyzer = FaultAnalyzer(steane_table, 1, css_weight=css_weight)
+        for index, steane_index in zip(others, range(steane_table.num_circuit_errors)):
+            result = analyzer.analyze(analyzer.aggregate([index]))
+            steane_result = steane_analyzer.analyze(steane_analyzer.aggregate([steane_index]))
+            assert get_summary(result) == get_summary(steane_result)
+
+    # the logical bits of Z_2: it anticommutes with the logical X operator, bit 0, alone
+    assert FaultAnalyzer(table, 1).aggregate([z_error]).logical_bits == 1
 
 
 def test_flipped_detector() -> None:
