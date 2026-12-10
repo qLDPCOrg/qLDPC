@@ -103,7 +103,9 @@ def to_stim_strings(
     words: npt.NDArray[np.uint64], phases: npt.NDArray[np.int64], num_qubits: int
 ) -> tuple[stim.PauliString, ...]:
     """The stim Pauli strings with the given words and phases, one per row."""
-    return tuple(to_stim(row, int(phase), num_qubits) for row, phase in zip(words, phases))
+    return tuple(
+        to_stim(row, int(phase), num_qubits) for row, phase in zip(words, phases, strict=True)
+    )
 
 
 def pack_axes(

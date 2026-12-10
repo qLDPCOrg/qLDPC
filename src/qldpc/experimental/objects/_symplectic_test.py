@@ -29,8 +29,7 @@ def _get_tableau(
     for qubit in range(num_qubits):
         if pauli[qubit]:
             circuit.append("_XYZ"[pauli[qubit]], [qubit])
-    for words, phase in zip(axes, phases):
-        axis = packed.to_stim(words, int(phase), num_qubits)
+    for axis in packed.to_stim_strings(axes, phases, num_qubits):
         if not axis.weight:  # a rotation about the identity is a global phase
             continue
         gate = "SPP" if axis.sign == 1 else "SPP_DAG"
@@ -73,7 +72,7 @@ def test_canonical_forms(rng: np.random.Generator) -> None:
             rank = _get_rank(_get_symplectic_matrix(tableau) ^ identity)
             assert len(new_words) - rank in (0, 1)
             assert all(
-                packed.to_stim(*row, num_qubits).sign == 1 for row in zip(new_words, new_phases)
+                axis.sign == 1 for axis in packed.to_stim_strings(new_words, new_phases, num_qubits)
             )
 
             # another product of rotations for the same operator has the same canonical form
