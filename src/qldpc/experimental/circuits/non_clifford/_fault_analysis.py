@@ -260,9 +260,9 @@ class FaultAnalyzer:
             integer, or if ``get_output_code`` rejects ``data_qubits``.
         OutputCodeError: If ``get_output_code`` raises it, as for end-frame axes that do not
             commute; its subclasses name the cause.
-        CssWeightError: If ``css_weight`` is True and the stabilizers of the code are not all of X
+        NonCssCodeError: If ``css_weight`` is True and the stabilizers of the code are not all of X
             type or Z type.
-        OneClassError: If ``2 max_weight`` is at least the distance of the code.
+        MaxWeightTooLargeError: If ``2 max_weight`` is at least the distance of the code.
 
     """
 
@@ -356,7 +356,7 @@ class FaultAnalyzer:
         error_paulis = table.packed_skeleton_paulis
         self._error_bits = tuple(
             zip(
-                row_ints(np.ascontiguousarray(flip_sets)),
+                row_ints(flip_sets),
                 row_ints(_get_anticommutation(error_paulis, measured_words)),
                 row_ints(_get_anticommutation(error_paulis, logical_words)),
             )
@@ -439,7 +439,7 @@ class FaultAnalyzer:
         accepted = self._accept(aggregate)
         if accepted is None:
             return FaultAnalysis(0.0, ())
-        entry, first_branch = accepted
+        entry, branch = accepted
         flip_set, measured_bits = aggregate.flip_set, aggregate.measured_bits
 
         # enumerate the branches, and decide them sector by sector
@@ -448,9 +448,9 @@ class FaultAnalyzer:
                 f"The fault has {1 << len(entry.branch_rows)} branches, more than the"
                 f" {self._max_branches} that max_branches allows"
             )
-        branches = [first_branch]
+        branches = [branch]
         for row in entry.branch_rows:
-            branches += [branch ^ row for branch in branches]
+            branches += [other ^ row for other in branches]
         counts: dict[int, int] = {}
         within_bound: dict[int, bool] = {}
         for branch in branches:
@@ -476,19 +476,19 @@ class FaultAnalyzer:
         entry = cache._flip_sets.get(flip_set)
         if entry is None:
             entry = cache._store(cache._flip_sets, flip_set, self._get_flip_set_entry(flip_set))
-        point = entry.offset
-        mismatch = (point ^ aggregate.measured_bits) & self._detector_mask
+        branch = entry.offset
+        mismatch = (branch ^ aggregate.measured_bits) & self._detector_mask
         if mismatch:
-            for pivot, row in entry.detector_rows:
-                if mismatch & pivot:
-                    point ^= row
+            for pivot_bit, row in entry.detector_rows:
+                if mismatch & pivot_bit:
+                    branch ^= row
                     mismatch ^= row & self._detector_mask
             if mismatch:
                 return None
-        return entry, point
+        return entry, branch
 
     def _decide_branch(
-        self, entry: _FlipSetEntry, flip_set: int, point: int, syndrome: int, logical_bits: int
+        self, entry: _FlipSetEntry, flip_set: int, branch: int, syndrome: int, logical_bits: int
     ) -> bool:
         """Whether the correction ``E(z_h)`` of a branch exists and restores the output."""
         cache = self._cache
@@ -499,12 +499,12 @@ class FaultAnalyzer:
             )
         if correction_class is None:
             return False
-        class_bits = logical_bits ^ correction_class
-        key = (flip_set, point, class_bits)
+        logical_class = logical_bits ^ correction_class
+        key = (flip_set, branch, logical_class)
         verdict = cache._verdicts.get(key)
         if verdict is None:
             verdict = cache._store(
-                cache._verdicts, key, self._test_correction(entry, point, class_bits)
+                cache._verdicts, key, self._test_correction(entry, branch, logical_class)
             )
         return verdict
 
@@ -536,17 +536,17 @@ class FaultAnalyzer:
             pivots,
         )
 
-    def _test_correction(self, entry: _FlipSetEntry, point: int, logical_bits: int) -> bool:
+    def _test_correction(self, entry: _FlipSetEntry, branch: int, logical_class: int) -> bool:
         """Whether a correction ``R`` with the given logical bits restores the output on a branch.
 
         The point ``y`` of ``A_L`` gives the class of ``R`` on the stabilizers of ``|Ψ>``.
         """
-        class_bits = point >> self._num_detectors | logical_bits << (
+        class_bits = branch >> self._num_detectors | logical_class << (
             self._num_measured - self._num_detectors
         )
         selected = _to_bits(class_bits, len(self._class_duals)).astype(bool)
         correction = np.bitwise_xor.reduce(self._class_duals[selected], axis=0)
-        outcomes = _to_bits(point, self._num_measured)[entry.pivots]
+        outcomes = _to_bits(branch, self._num_measured)[entry.pivots]
         return bool(
             _restores_output(
                 self._skeleton_words,
@@ -626,11 +626,11 @@ class FaultAnalysisError(ValueError):
     """``FaultAnalyzer`` cannot analyze the faults of a circuit, or a fault."""
 
 
-class CssWeightError(FaultAnalysisError):
+class NonCssCodeError(FaultAnalysisError):
     """CSS weights were requested for a code whose stabilizers are not all of X type or Z type."""
 
 
-class OneClassError(FaultAnalysisError):
+class MaxWeightTooLargeError(FaultAnalysisError):
     """``2w ≥ d``, so a sector can hold light Pauli strings of several logical classes."""
 
 
@@ -683,12 +683,12 @@ class _Corrections:
         # the code must be CSS for CSS weights, and satisfy 2w < d
         code = QuditCode(stabilizers).maybe_to_css()
         if css_weight and not isinstance(code, CSSCode):
-            raise CssWeightError(
+            raise NonCssCodeError(
                 "CSS weights need a CSS code, but the stabilizers of the code are not all of X type"
                 " or Z type"
             )
         if num_logical and max_weight and 2 * max_weight >= (distance := code.get_distance()):
-            raise OneClassError(
+            raise MaxWeightTooLargeError(
                 f"2 max_weight = {2 * max_weight} is not below the distance {distance} of the code,"
                 " so a syndrome sector can hold several logical classes of weight at most"
                 " max_weight"
@@ -909,7 +909,8 @@ def _restores_output(
                 )
                 changed[row] = True
 
-    # project each proxy onto its outcome, at a row that anticommutes with it
+    # project each proxy onto its outcome, at a row that anticommutes with it, which exists since
+    # its outcome is random
     for index in range(len(projected)):
         proxy = projected[index]
         pivot = -1
@@ -922,10 +923,10 @@ def _restores_output(
                         rows[row], phases[row], rows[pivot], phases[pivot]
                     )
                     changed[row] = True
-        if pivot >= 0:
-            rows[pivot] = proxy_words[proxy]
-            phases[pivot] = (proxy_phases[proxy] + 2 * outcomes[index]) % 4
-            changed[pivot] = True
+        assert pivot >= 0
+        rows[pivot] = proxy_words[proxy]
+        phases[pivot] = (proxy_phases[proxy] + 2 * outcomes[index]) % 4
+        changed[pivot] = True
 
     # apply W† R W = R R^+_{A(R)}: the π/2 rotations about the axes in A(R), then R
     for axis in range(len(axis_words)):

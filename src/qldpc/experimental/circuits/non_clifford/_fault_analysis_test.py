@@ -23,11 +23,11 @@ from qldpc.experimental.circuits.non_clifford import (
     get_output_code,
 )
 from qldpc.experimental.circuits.non_clifford._fault_analysis import (
-    CssWeightError,
     FaultAggregate,
     FaultAnalysisError,
     FaultAnalyzer,
-    OneClassError,
+    MaxWeightTooLargeError,
+    NonCssCodeError,
     SyndromeSector,
     TooManyBranchesError,
     _restores_output,
@@ -271,7 +271,7 @@ def get_analyzers(table: CircuitErrorPropagationTable) -> list[FaultAnalyzer]:
             try:
                 analyzers.append(FaultAnalyzer(table, max_weight, css_weight=css_weight))
                 break
-            except (OneClassError, CssWeightError):
+            except (MaxWeightTooLargeError, NonCssCodeError):
                 pass
     return analyzers
 
@@ -397,7 +397,7 @@ def test_corrections_against_brute_force(
         assert len(light) <= 1
         assert analyzer._corrections.get_class(syndrome) == (light.pop() if light else None)
     assert any(len(get_light_classes(s, max_weight + 1)) > 1 for s in range(2 ** len(stabilizers)))
-    with pytest.raises(OneClassError, match="not below the distance"):
+    with pytest.raises(MaxWeightTooLargeError, match="not below the distance"):
         FaultAnalyzer(table, max_weight + 1, css_weight=css_weight)
 
 
@@ -528,7 +528,7 @@ def test_residual_test_after_a_projection() -> None:
 
 def test_errors() -> None:
     """Invalid arguments and unsupported codes raise the documented errors."""
-    for error in (CssWeightError, OneClassError, TooManyBranchesError):
+    for error in (NonCssCodeError, MaxWeightTooLargeError, TooManyBranchesError):
         assert issubclass(error, FaultAnalysisError)
     table = get_circuit_error_propagation_table(
         stim.Circuit(
@@ -559,5 +559,5 @@ def test_errors() -> None:
 
     # the five-qubit code is not CSS
     table = get_circuit_error_propagation_table(get_magic_state_preparation(FiveQubitCode()))
-    with pytest.raises(CssWeightError, match="CSS"):
+    with pytest.raises(NonCssCodeError, match="CSS"):
         FaultAnalyzer(table, 1, css_weight=True)
