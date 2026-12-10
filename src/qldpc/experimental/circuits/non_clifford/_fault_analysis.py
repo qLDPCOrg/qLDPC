@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Exact acceptance, syndrome sectors, and residual verdicts of faults, cached per flip set.
+"""Exact acceptance, syndrome sectors, and residual verdicts of faults of Clifford+T circuits.
 
 ``FaultAnalyzer`` takes a fault of a noisy Clifford+T circuit whose end-frame axes commute, and
 decides exactly:
@@ -13,28 +13,32 @@ decides exactly:
 
 It uses linear algebra over GF(2) and stabilizer tableaus of the Clifford skeleton, with no state
 vector.  It does the work that depends only on the circuit once.  It caches, in a
-``FaultAnalysisCache``, the work that depends only on the flip set, the syndrome, or the branch and
-correction class.
+``FaultAnalysisCache``, the work that depends only on the flip set of a fault, on a syndrome, or on
+a branch and the logical class of its correction, which are defined below.
 
-**Notation.**  As in ``circuit_error_propagation`` and ``output_code``, the noiseless output is
-``|Ψ> = W|s>``.  Here ``|s>`` is the skeleton state, with stabilizers ``S_i``, and ``W`` applies the
-π/4 rotations about the commuting end-frame axes ``a_l``.  ``A(P)`` is the set of axes that
-anticommute with a Pauli string ``P``, ``a_M = ∏_{l ∈ M} a_l``, and
-``R^±_N = ∏_{l ∈ N} R_{π/2}(±a_l)``, so that ``W† P W = P R^+_{A(P)}`` (``output_code``).  By steps
-4 and 5 of the module docstring of ``circuit_error_propagation``, a fault leaves
-``V_F ∝ P_F R^-_L``, where ``P_F`` is the product of the skeleton Pauli strings of its circuit
-errors and ``L`` is its flip set.  The axes commute with ``R^-_L``, so ``V_F|Ψ> ∝ P_F W σ_L`` with
-``σ_L = R^-_L|s>``.
+**Notation.**  As in ``circuit_error_propagation`` and ``output_code``:
+
+* ``R_θ(P) = exp(-iθP/2)`` is the rotation by ``θ`` about a Pauli string ``P``;
+* the noiseless output is ``|Ψ> = W|s>``, where ``|s>`` is the skeleton state, with stabilizers
+  ``S_i``, and ``W`` applies the π/4 rotations about the commuting end-frame axes ``a_l``;
+* ``A(P)`` is the set of axes that anticommute with a Pauli string ``P``, and
+  ``a_M = ∏_{l ∈ M} a_l`` for a set ``M`` of axes;
+* ``R^±_N = ∏_{l ∈ N} R_{π/2}(±a_l)`` for a set ``N`` of axes, so that ``W† P W = P R^+_{A(P)}``.
+
+By steps 4 and 5 of the module docstring of ``circuit_error_propagation``, a fault leaves the
+operator ``V_F ∝ P_F R^-_L`` at the end of the noiseless circuit, where ``P_F`` is the product of
+the skeleton Pauli strings of its circuit errors and ``L`` is its flip set.  The axes commute with
+``R^-_L``, so ``V_F|Ψ> ∝ P_F W σ_L`` with ``σ_L = R^-_L|s>``.
 
 **Measured Paulis and proxies.**  The *measured Paulis* ``b`` are, in this order, the detectors,
 the ``Z`` of each qubit outside the data qubits, and the stabilizers ``h_i`` of the code on the
 data qubits.  Each stabilizes ``|Ψ>`` up to a noiseless sign ``s_b``.  The bit ``z_b`` of a
 measured Pauli is 1 if its outcome differs from ``s_b``.  The *proxy* of ``b`` is a Pauli string
-``p_b ∝ b a_X``, for a set ``X`` of axes, with ``p_b|s> = |s>``.  Step 4 of the module docstring of
-``output_code`` shows that every stabilizer of ``|Ψ>`` has one: since ``W† b W|s> = s_b|s>`` and
-``W† b W`` is ``b`` times a sum of products of axes, some ``b a_X`` has a nonzero expectation on
-``|s>``, so it stabilizes ``|s>`` up to sign.  The outcomes of the measured
-Paulis follow from those of the proxies on ``σ_L``:
+``p_b ∝ b a_X``, for a set ``X`` of axes, with ``p_b|s> = |s>``.  Every stabilizer of ``|Ψ>`` has
+one, as step 4 of the module docstring of ``output_code`` shows: ``W† b W|s> = s_b|s>``, and
+``W† b W`` is ``b`` times a linear combination of products of axes, so some ``b a_X`` has a nonzero
+expectation on ``|s>`` and stabilizes it up to sign.  The outcomes of the measured Paulis follow
+from those of the proxies on ``σ_L``:
 
 1. The measured Paulis commute with each other, as do the proxies.  For a set ``J`` of measured
    Paulis, let ``b_J`` and ``p_J`` be their products, and ``s_J`` the product of their signs.
@@ -50,25 +54,26 @@ Paulis follow from those of the proxies on ``σ_L``:
 
 **The law of the outcomes of the proxies.**  Isaac H. Kim, "Extended detector error model,"
 arXiv:2612.09313 (2026), Eqs. (8) and (9) and Section 4.1, gives the exact distribution of these
-outcomes for a set of error mechanisms that occurred.  In the notation here, it reads as follows.
-For each axis ``l``, let ``κ_l`` mark the ``S_i`` that anticommute with ``a_l``, and ``g_l`` the
-measured Paulis that anticommute with ``a_l``.  Since the axes commute, these are also the measured
-Paulis whose proxies anticommute with ``a_l``.  Then:
+outcomes for a set of circuit errors (error mechanisms in the paper) that occurred.  In the notation
+here, it reads as follows.  For each axis ``l``, let ``κ_l`` mark the ``S_i`` that anticommute
+with ``a_l``, and ``g_l`` the measured Paulis that anticommute with ``a_l``.  Since the axes
+commute, these are also the measured Paulis whose proxies anticommute with ``a_l``.  Then:
 
 1. ``R^-_L† p_J R^-_L = (-i)^{|B|} a_B p_J``, where ``B = L ∩ A(p_J)`` holds the axes ``l`` of
    ``L`` with ``g_l · J = 1``.
 2. Its expectation on ``|s>`` is 0 unless ``a_B`` stabilizes ``|s>`` up to sign, which holds
    exactly if ``Σ_{l ∈ B} κ_l = 0``.  So it is nonzero exactly for the ``J`` in the kernel ``U_L``
    of ``M_L = Σ_{l ∈ L} κ_l g_lᵀ``.
-3. On ``U_L``, the expectation is ``(-1)^{|B|/2} χ_B``, where ``χ_B = ∏_{l ∈ B} χ_l`` is the sign
-   of ``a_B`` on ``|s>``, with the signs ``χ_l`` of step 3 of the module docstring of
-   ``output_code``.  It is a character of ``U_L``, since ``σ_L`` is a stabilizer state.
+3. On ``U_L``, the expectation is real, so ``|B|`` is even, and it equals ``(-1)^{|B|/2} χ_B``.
+   Here ``χ_B = ∏_{l ∈ B} χ_l`` is the sign of ``a_B`` on ``|s>``, with the signs ``χ_l`` of step 3
+   of the module docstring of ``output_code``, whose ``h_i`` are not the code stabilizers here.
+   The expectation is a character of ``U_L``, since ``σ_L`` is a stabilizer state.
 4. So the outcomes ``y`` are uniform over the affine space ``A_L = v_L + rowspace(M_L)``, where the
-   offset ``v_L`` satisfies ``v_L · J = |B|/2 + |{l ∈ B : χ_l = -1}|`` modulo 2 for a basis of
-   ``U_L``.
+   offset ``v_L`` satisfies ``v_L · J = |B|/2 + |{l ∈ B : χ_l = -1}|`` modulo 2 for each ``J`` in a
+   basis of ``U_L``.
 
-So ``A_L`` follows from the vectors ``κ_l`` and ``g_l`` and the signs ``χ_l``, which are computed
-once per axis, by linear algebra over GF(2) once per flip set.
+The vectors ``κ_l`` and ``g_l`` and the signs ``χ_l`` are computed once per circuit.  ``A_L``
+follows from them by linear algebra over GF(2), once per flip set.
 
 **Acceptance and sectors.**  A fault can be accepted exactly if some point ``y`` of ``A_L`` has the
 detector bits of ``f``, so that the bits ``z`` of the detectors are 0.  Its acceptance probability
@@ -79,30 +84,35 @@ qubits outside the data qubits.  The branches with equal syndromes form a *syndr
 
 A reduced basis of ``rowspace(M_L)`` is stored: the lowest set bit of each row, its *pivot*, is set
 in no other row.  The detectors come first among the measured Paulis, so the rows whose pivots are
-detectors span the projection of ``A_L`` onto the detector bits.  The other rows have no detector
-bits, and their span, added to one point, gives all branches.
+detectors span the directions of the projection of ``A_L`` onto the detector bits.  The other rows
+have no detector bits, and their span, added to one point, gives all branches.
 
 **Residual verdicts.**  A sector is *within the bound* if, on each branch of the sector, the state
 of the data qubits lies in ``span{E|ψ> : wt(E) ≤ w}``.  Here ``|ψ>`` is the noiseless state of the
-data qubits, and ``E`` runs over the Pauli strings on them of weight at most ``w``, physical or CSS
-(``max(|x|, |z|)``).  The verdict follows in three steps:
+data qubits, and ``E`` runs over the Pauli strings on them of weight at most ``w``.  The weight is
+the physical weight, or, if ``css_weight`` is set, the CSS weight ``max(|x|, |z|)`` for the X and Z
+supports ``x`` and ``z``.  The verdict follows in three steps:
 
-1. If ``2w < d`` for the distance ``d`` of the code, the Pauli strings of weight at most ``w`` with
-   the syndrome ``z_h`` lie in one logical class, so they map ``|ψ>`` to one state up to phase.  Let
-   ``E(z_h)`` be any such Pauli string, if one exists.  The sector is within the bound exactly if
-   ``E(z_h)`` exists and, on each branch, ``R = P_F E(z_h) X_{z_o}`` restores the noiseless output:
-   ``R W Π_y σ_L ∝ |Ψ>``.
+1. Each ``E|ψ>`` has a definite syndrome, so the span splits by syndrome, and a branch with the
+   syndrome ``z_h`` lies in it exactly if it lies in the span of the ``E|ψ>`` with that syndrome.
+   If the code has logical qubits, let ``2w < d`` for its distance ``d``.  The product of two such
+   ``E`` then has the syndrome 0 and weight at most ``2w``, in CSS weight too, since the X and Z
+   supports of a product are at most the sums of those of the factors.  So it is not a nontrivial
+   logical operator, and all such ``E`` lie in one logical class and map ``|ψ>`` to one state up to
+   phase.  Let ``E(z_h)`` be any of them, if
+   one exists.  The sector is within the bound exactly if ``E(z_h)`` exists and, on each branch,
+   ``R = P_F E(z_h) X_{z_o}`` restores the noiseless output: ``R W Π_y σ_L ∝ |Ψ>``.
 2. ``R`` restores the output exactly if ``g R`` does, for any stabilizer ``g`` of ``|Ψ>``.  So
    whether it does depends only on ``L``, ``y``, and the class of ``R`` modulo those stabilizers.
    The class is given by the commutation of ``R`` with three sets of operators: the ``Z`` of the
    qubits outside the data qubits, the ``h_i``, and the logical operators.  On the first two, it
-   equals the bits of ``y``.
+   equals the bits of ``y``; on the logical operators, it is the *logical class* of ``R``.
 3. Since ``W† R W = R R^+_{A(R)}``, the residual test checks ``R R^+_{A(R)} Π_y σ_L ∝ |s>`` on a
    stabilizer tableau, for one Pauli string ``R`` of the class.  It projects only the proxies at the
-   pivots of ``M_L``: their outcomes are uniform and determine the point of ``A_L``.  After
-   projecting them, the state has every other proxy's outcome from ``y``.
+   pivots of ``M_L``: their outcomes are uniform and determine the point of ``A_L``.  The remaining
+   proxies then have the outcomes that ``y`` gives.
 
-The class of ``E(z_h)`` comes from ``qldpc.codes.distance.CosetLeaderSearch`` for the group
+The class of ``E(z_h)`` comes from a ``qldpc.codes.distance.CosetLeaderSearch`` for the group
 generated by the ``h_i`` and the logical X operators.  In one batch of the ``2^k`` syndromes that
 extend ``z_h``, it finds the one with an error of weight at most ``w``, if any; since ``2w < d``,
 there is at most one.  The search returns such an error, which is an ``E(z_h)``, and its commutation
@@ -229,20 +239,19 @@ class FaultAnalyzer:
     docstring describes what each entry holds.  For ``n`` qubits, ``m`` axes, ``K`` measured Paulis,
     and ``k`` logical qubits, each new entry of the cache costs:
 
-    - for a flip set ``L``: building and reducing the ``n × K`` matrix ``M_L``, at
-      ``O((n + |L|) |L| K / 64)`` word operations;
+    - for a flip set ``L``: building and reducing the ``n × K`` matrix ``M_L``, in
+      ``O((n + |L|) |L| K)`` bit operations;
     - for a syndrome of the code: a batch of ``2^k`` queries of ``CosetLeaderSearch``, and one more
       query if a correction exists;
-    - for a flip set ``L``, branch ``y``, and logical class of ``R``: a tableau of ``n``
-      stabilizers, updated by ``|L| + |A(R)|`` rotations and at most ``|L|`` projections, at
-      ``O((2 |L| + |A(R)|) n²/64 + m n/64)`` word operations, and checked on its ``c`` changed rows
-      at ``O(c n²/64)``.
+    - for a flip set ``L``, a branch, and a logical class of ``R``: a tableau of ``n`` stabilizers,
+      updated by ``|L| + |A(R)|`` rotations and at most ``|L|`` projections, and checked on its
+      ``r`` changed rows, in ``O((|L| + |A(R)| + r) n² + m n)`` bit operations.
 
-    Otherwise, a fault costs a few operations on integers of ``K`` bits, and dictionary lookups for
-    its branches.  Building the analyzer costs linear algebra over GF(2) on matrices with a row or
-    column for each qubit, axis, measured Pauli, and circuit error.  If the code has logical qubits
-    and ``max_weight`` is positive, it also costs the exact distance of the code and ``2^k``
-    syndromes for the search of corrections.
+    With every entry cached, a fault costs a few operations on integers of ``K`` bits, and
+    dictionary lookups for its branches.  Building the analyzer costs linear algebra over GF(2) on
+    matrices with a row or column for each qubit, axis, measured Pauli, and circuit error.  If the
+    code has logical qubits and ``max_weight`` is positive, it also costs the exact distance of the
+    code and ``2^k`` syndromes for the search of corrections.
 
     Args:
         table: The propagation table of the circuit.
@@ -266,8 +275,8 @@ class FaultAnalyzer:
             commute; its subclasses name the cause.
         NonCssCodeError: If ``css_weight`` is True and the stabilizers of the code are not all of X
             type or Z type.
-        MaxWeightTooLargeError: If ``2 max_weight`` is at least the distance of the code.
-
+        MaxWeightTooLargeError: If the code has logical qubits and ``2 max_weight`` is at least its
+            distance.
     """
 
     def __init__(
@@ -347,15 +356,15 @@ class FaultAnalyzer:
         self._axis_words, self._axis_phases = axis_words, axis_phases
         self._proxy_words, self._proxy_phases = proxy_words, (num_ys + 1 - signs) % 4
 
-        # Paulis that each anticommute only with one of the Z of the qubits outside the data
+        # Paulis that each anticommute with exactly one of the Z of the qubits outside the data
         # qubits, the h_i, and the logical operators, whose products represent the classes of
         # corrections
         self._class_duals = _get_dual_words(
             np.concatenate([measured_words[self._num_detectors :], logical_words]), num_qubits
         )
 
-        # the bits of each circuit error: its flip set, which is the T part of its signature, f, and
-        # its logical bits
+        # the bits of each circuit error: its flip set, which is the T part of its signature, its
+        # bits f, and its logical bits
         flip_sets = table._signature_bits[:, : table.num_t_gates].astype(np.uint8)
         error_paulis = table.packed_skeleton_paulis
         self._error_bits = tuple(
@@ -396,7 +405,7 @@ class FaultAnalyzer:
 
         Args:
             circuit_errors: The indices of the circuit errors of the fault in the propagation
-                table, from 0 to ``num_circuit_errors - 1``, each once; a repeated index cancels.
+                table, from 0 to ``num_circuit_errors - 1``; a repeated index cancels.
                 Negative indices count from the end, as in Python sequences.
 
         Returns:
@@ -494,7 +503,10 @@ class FaultAnalyzer:
     def _decide_branch(
         self, entry: _FlipSetEntry, flip_set: int, branch: int, syndrome: int, logical_bits: int
     ) -> bool:
-        """Whether the correction ``E(z_h)`` of a branch exists and restores the output."""
+        """Whether ``E(z_h)`` exists and ``R = P_F E(z_h) X_{z_o}`` restores the output on a branch.
+
+        ``logical_bits`` are those of ``P_F``.
+        """
         cache = self._cache
         correction_class = cache._syndromes.get(syndrome, -1)
         if correction_class == -1:
@@ -543,7 +555,8 @@ class FaultAnalyzer:
     def _test_correction(self, entry: _FlipSetEntry, branch: int, logical_class: int) -> bool:
         """Whether a correction ``R`` with the given logical bits restores the output on a branch.
 
-        The point ``y`` of ``A_L`` gives the class of ``R`` on the stabilizers of ``|Ψ>``.
+        The branch ``y`` gives the commutation of ``R`` with the ``Z`` of the qubits outside the
+        data qubits and with the ``h_i``.
         """
         class_bits = branch >> self._num_detectors | logical_class << (
             self._num_measured - self._num_detectors
@@ -572,9 +585,8 @@ class FaultAnalysisCache:
     """The work that the analyses of faults by a ``FaultAnalyzer`` share.
 
     Its analyzer fills it, and ``clear`` empties it.  Its entries hold only for the analyzer that
-    made it.  It has three tables, each with at most
-    ``max_entries`` entries, which drop their oldest entry when full.  For ``K`` measured Paulis and
-    ``k`` logical qubits, an entry holds:
+    made it.  It has three tables, each with at most ``max_entries`` entries; each table drops its
+    oldest entry when full.  For ``K`` measured Paulis and ``k`` logical qubits, an entry holds:
 
     - for a flip set ``L``: the space ``A_L``, as at most ``|L| + 1`` integers of ``K`` bits, and
       the indices of the axes of ``L`` and of at most ``|L|`` pivots;
@@ -821,8 +833,9 @@ def _get_affine_space(
                     matrix[row, column_word] ^= axis_measured_words[axis, column_word]
                 remaining &= remaining - one
 
-    # reduce them: each new row is reduced by the rows so far, and then clears its pivot from them;
-    # this skips zero rows and costs n × rank, where a reduction over all K columns would scan them
+    # reduce them: each new row is reduced by the rows so far, and then clears its pivot from them.
+    # Reducing row by row skips the zero rows and costs n × rank, while a reduction column by
+    # column would scan all K columns.
     rows = np.zeros((min(num_axes, num_measured), num_words), dtype=np.uint64)
     pivots = np.zeros(len(rows), dtype=np.int64)
     rank = 0
@@ -962,9 +975,9 @@ def _restores_output(
             phases[row] = (phases[row] + 2) % 4
             changed[row] = True
 
-    # every changed row must equal the product of the stabilizers of |s> that its destabilizers
-    # select, with its phase; the other rows still are stabilizers of |s>, and skipping them makes
-    # the test about 4 times faster on a distance-7 preparation
+    # every changed row must equal, with its phase, the product of the stabilizers of |s> whose
+    # destabilizers anticommute with it.  The other rows are still stabilizers of |s>, and skipping
+    # them makes the test about 4 times faster on a distance-7 preparation.
     product = np.zeros(rows.shape[1], dtype=np.uint64)
     for row in range(num_rows):
         if not changed[row]:

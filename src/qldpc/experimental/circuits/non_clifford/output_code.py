@@ -140,7 +140,8 @@ class OutputCode:
         logical_xs: The logical X operators of the logical qubits, on the data qubits.
         logical_zs: The logical Z operators of the logical qubits, on the data qubits.  Each
             ``logical_zs[j]`` anticommutes with ``logical_xs[j]`` and commutes with every other
-            logical operator.
+            logical operator, and the logical X operators commute with each other, so that the
+            logical operators form a symplectic basis.
         detectors: The detectors, each the product of ``Z`` on the qubits of its measurement
             records, as Pauli strings on all qubits, with sign ``(-1)^v``, where ``v`` is the
             noiseless parity of the detector.  A detector fires when its parity differs from ``v``.
