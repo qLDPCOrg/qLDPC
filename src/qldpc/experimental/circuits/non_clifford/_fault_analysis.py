@@ -31,7 +31,9 @@ the ``Z`` of each qubit outside the data qubits, and the stabilizers ``h_i`` of 
 data qubits.  Each stabilizes ``|Ψ>`` up to a noiseless sign ``s_b``.  The bit ``z_b`` of a
 measured Pauli is 1 if its outcome differs from ``s_b``.  The *proxy* of ``b`` is a Pauli string
 ``p_b ∝ b a_X``, for a set ``X`` of axes, with ``p_b|s> = |s>``.  Step 4 of the module docstring of
-``output_code`` shows that every stabilizer of ``|Ψ>`` has one.  The outcomes of the measured
+``output_code`` shows that every stabilizer of ``|Ψ>`` has one: since ``W† b W|s> = s_b|s>`` and
+``W† b W`` is ``b`` times a sum of products of axes, some ``b a_X`` has a nonzero expectation on
+``|s>``, so it stabilizes ``|s>`` up to sign.  The outcomes of the measured
 Paulis follow from those of the proxies on ``σ_L``:
 
 1. The measured Paulis commute with each other, as do the proxies.  For a set ``J`` of measured
@@ -111,7 +113,7 @@ from __future__ import annotations
 
 import dataclasses
 import operator
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import TypeVar
 
 import numpy as np
@@ -130,11 +132,7 @@ from qldpc.codes import CSSCode, QuditCode
 from qldpc.codes.distance import CosetLeaderSearch
 from qldpc.experimental.objects import _packed_paulis as packed
 
-from .circuit_error_propagation import (
-    CircuitErrorPropagationTable,
-    _get_measured_qubits,
-    _get_z_supports,
-)
+from .circuit_error_propagation import CircuitErrorPropagationTable
 from .output_code import (
     OutputCode,
     _get_anticommutation,
@@ -144,6 +142,7 @@ from .output_code import (
     _PauliGroup,
     _solve,
     _unpack,
+    get_output_code,
 )
 
 _Key = TypeVar("_Key")
@@ -219,7 +218,8 @@ class FaultAnalyzer:
     aggregate, and decides acceptance alone.  The analyzer post-selects on all detectors of the
     circuit.
 
-    The measured Paulis are, in this order: the detectors of ``code``, the ``Z`` of each qubit of
+    The analyzer finds the code of the output with ``get_output_code``, as ``code``.  The measured
+    Paulis are, in this order: the detectors of ``code``, the ``Z`` of each qubit of
     ``code.other_qubits``, and the stabilizers of ``code``.  The syndromes of sectors refer to the
     stabilizers of ``code``.
 
@@ -242,9 +242,10 @@ class FaultAnalyzer:
 
     Args:
         table: The propagation table of the circuit.
-        code: The code of the noiseless output of the circuit, from ``get_output_code(table)``.
         max_weight: The bound ``w`` on the weights of the Pauli strings ``E``, a nonnegative
-            integer with ``2 w < d``.
+            integer, with ``2 w < d`` if the code has logical qubits.
+        data_qubits: The qubits that hold the prepared state, as for ``get_output_code``.  Default:
+            the qubits of the rewritten circuit that are neither measured at its end nor discarded.
         css_weight: True to weigh Pauli strings by their CSS weight, which needs a CSS code, or
             False (the default) to weigh them by their physical weight.
         max_branches: The largest number of branches that ``analyze`` enumerates for a fault; it
@@ -253,43 +254,29 @@ class FaultAnalyzer:
             ``2**16``.
 
     Raises:
-        ValueError: If ``code`` does not belong to ``table``, or if ``max_weight`` is negative or
-            ``max_branches`` or ``max_cache_entries`` is not positive.
-        TypeError: If ``max_weight``, ``max_branches``, or ``max_cache_entries`` is not an integer.
-        NoProxyError: If a measured Pauli of ``code`` has no proxy, which happens only if it does
-            not stabilize the output, so never for a code from ``get_output_code(table)``.
+        ValueError: If ``max_weight`` is negative, if ``max_branches`` or ``max_cache_entries`` is
+            not positive, or if ``get_output_code`` rejects ``data_qubits``.
+        TypeError: If ``max_weight``, ``max_branches``, or ``max_cache_entries`` is not an
+            integer, or if ``get_output_code`` rejects ``data_qubits``.
+        OutputCodeError: If ``get_output_code`` raises it, as for end-frame axes that do not
+            commute; its subclasses name the cause.
         CssWeightError: If ``css_weight`` is True and the stabilizers of the code are not all of X
             type or Z type.
         OneClassError: If ``2 max_weight`` is at least the distance of the code.
 
-    Attributes:
-        cache: The work that the analyses of faults share.
     """
 
     def __init__(
         self,
         table: CircuitErrorPropagationTable,
-        code: OutputCode,
         max_weight: int,
         *,
+        data_qubits: Sequence[int] | None = None,
         css_weight: bool = False,
         max_branches: int = 2**10,
         max_cache_entries: int = 2**16,
     ) -> None:
-        # check the arguments: the code must have the skeleton, the axes, and the detectors of the
-        # table, each detector the product of Z on the qubits of its records
-        num_qubits = code.num_qubits
-        _, detector_qubits, _ = _get_measured_qubits(table.circuit)
-        detector_xs, detector_zs = np.split(
-            _unpack(packed.from_stim_strings(code.detectors, num_qubits)[0], num_qubits), 2, axis=1
-        )
-        if (
-            code.skeleton_stabilizers != table.skeleton_stabilizers
-            or code.end_frame_t_axes != table.end_frame_t_axes
-            or detector_xs.any()
-            or not np.array_equal(detector_zs, _get_z_supports(detector_qubits, num_qubits))
-        ):
-            raise ValueError("The code must be the code of the output of the propagation table")
+        # check the arguments, and find the code of the output
         max_weight, max_branches, max_cache_entries = (
             operator.index(value) for value in (max_weight, max_branches, max_cache_entries)
         )
@@ -299,7 +286,9 @@ class FaultAnalyzer:
                 f" not {max_weight}, {max_branches}, and {max_cache_entries}"
             )
         self._max_branches = max_branches
-        self.cache = FaultAnalysisCache(max_cache_entries)
+        self._cache = FaultAnalysisCache(max_cache_entries)
+        self._code = code = get_output_code(table, data_qubits)
+        num_qubits = code.num_qubits
 
         # the code, and the corrections, which hold the bound and the measure of weight
         num_data = len(code.data_qubits)
@@ -337,16 +326,11 @@ class FaultAnalyzer:
             axis_words, axis_phases, axis_stabilizer_bits, skeleton
         )
 
-        # the proxies p_b ∝ b a_X, with sign +1 on |s>, where b a_X commutes with every S_i
+        # the proxies p_b ∝ b a_X, with sign +1 on |s>, where b a_X commutes with every S_i; every
+        # stabilizer of |Ψ> has one (step 4 of the module docstring of output_code)
         targets = _get_anticommutation(measured_words, skeleton_words)
         axis_sets, solved = _solve(axis_stabilizer_bits, targets)
-        if not np.all(solved):
-            index = int(np.argmin(solved))
-            pauli = packed.to_stim(measured_words[index], 0, num_qubits)
-            raise NoProxyError(
-                f"Measured Pauli {index}, {pauli}, has no proxy: it does not stabilize the output of"
-                " the circuit"
-            )
+        assert np.all(solved)
         proxy_words = _multiply_selected(axis_words, axis_phases, axis_sets)[0] ^ measured_words
         num_ys = np.array([packed.count_y(row) for row in proxy_words], dtype=np.int64)
         signs = skeleton.get_signs(proxy_words, num_ys % 4)
@@ -377,6 +361,16 @@ class FaultAnalyzer:
                 row_ints(_get_anticommutation(error_paulis, logical_words)),
             )
         )
+
+    @property
+    def code(self) -> OutputCode:
+        """The code of the noiseless output, from ``get_output_code``."""
+        return self._code
+
+    @property
+    def cache(self) -> FaultAnalysisCache:
+        """The work that the analyses of faults share, which holds only for this analyzer."""
+        return self._cache
 
     @property
     def max_weight(self) -> int:
@@ -477,7 +471,7 @@ class FaultAnalyzer:
 
         Returns None if no point of ``A_L`` has those detector bits, so that the fault is rejected.
         """
-        cache = self.cache
+        cache = self._cache
         flip_set = aggregate.flip_set
         entry = cache._flip_sets.get(flip_set)
         if entry is None:
@@ -497,7 +491,7 @@ class FaultAnalyzer:
         self, entry: _FlipSetEntry, flip_set: int, point: int, syndrome: int, logical_bits: int
     ) -> bool:
         """Whether the correction ``E(z_h)`` of a branch exists and restores the output."""
-        cache = self.cache
+        cache = self._cache
         correction_class = cache._syndromes.get(syndrome, -1)
         if correction_class == -1:
             correction_class = cache._store(
@@ -573,7 +567,8 @@ class FaultAnalyzer:
 class FaultAnalysisCache:
     """The work that the analyses of faults by a ``FaultAnalyzer`` share.
 
-    Its analyzer fills it, and ``clear`` empties it.  It has three tables, each with at most
+    Its analyzer fills it, and ``clear`` empties it.  Its entries hold only for the analyzer that
+    made it.  It has three tables, each with at most
     ``max_entries`` entries, which drop their oldest entry when full.  For ``K`` measured Paulis and
     ``k`` logical qubits, an entry holds:
 
@@ -585,16 +580,18 @@ class FaultAnalysisCache:
 
     Args:
         max_entries: The largest number of entries of each table, a positive integer.
-
-    Attributes:
-        max_entries: The largest number of entries of each table.
     """
 
     def __init__(self, max_entries: int) -> None:
-        self.max_entries = max_entries
+        self._max_entries = max_entries
         self._flip_sets: dict[int, _FlipSetEntry] = {}
         self._syndromes: dict[int, int | None] = {}
         self._verdicts: dict[tuple[int, int, int], bool] = {}
+
+    @property
+    def max_entries(self) -> int:
+        """The largest number of entries of each table."""
+        return self._max_entries
 
     @property
     def num_flip_sets(self) -> int:
@@ -619,7 +616,7 @@ class FaultAnalysisCache:
 
     def _store(self, table: dict[_Key, _Value], key: _Key, value: _Value) -> _Value:
         """Store an entry in a table, after dropping its oldest entry if it is full."""
-        if len(table) >= self.max_entries:
+        if len(table) >= self._max_entries:
             del table[next(iter(table))]
         table[key] = value
         return value
@@ -627,10 +624,6 @@ class FaultAnalysisCache:
 
 class FaultAnalysisError(ValueError):
     """``FaultAnalyzer`` cannot analyze the faults of a circuit, or a fault."""
-
-
-class NoProxyError(FaultAnalysisError):
-    """A measured Pauli has no proxy, so its outcome depends on more than the flip set."""
 
 
 class CssWeightError(FaultAnalysisError):

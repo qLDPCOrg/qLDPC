@@ -17,6 +17,7 @@ from qldpc.circuits import get_encoding_circuit
 from qldpc.codes import C4Code, FiveQubitCode, QuditCode, SteaneCode
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
+    NoncommutingAxesError,
     OutputCode,
     get_circuit_error_propagation_table,
     get_output_code,
@@ -26,7 +27,6 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     FaultAggregate,
     FaultAnalysisError,
     FaultAnalyzer,
-    NoProxyError,
     OneClassError,
     SyndromeSector,
     TooManyBranchesError,
@@ -236,19 +236,18 @@ def get_dense_analysis(
 
 def check_against_state_vectors(
     table: CircuitErrorPropagationTable,
-    code: OutputCode,
     analyzers: list[FaultAnalyzer],
     faults: list[tuple[int, ...]],
 ) -> None:
-    """Check the analyses of faults against ``get_dense_analysis``."""
+    """Check the analyses of faults against ``get_dense_analysis``, with each analyzer's code."""
     noiseless = get_state(table)
     bases = [
-        get_span_basis(code, noiseless, analyzer.max_weight, analyzer.css_weight)
+        get_span_basis(analyzer.code, noiseless, analyzer.max_weight, analyzer.css_weight)
         for analyzer in analyzers
     ]
     for fault in faults:
         for analyzer, basis in zip(analyzers, bases):
-            acceptance, sectors = get_dense_analysis(table, code, fault, basis)
+            acceptance, sectors = get_dense_analysis(table, analyzer.code, fault, basis)
             aggregate = analyzer.aggregate(fault)
             result = analyzer.analyze(aggregate)
             assert np.isclose(result.acceptance_probability, acceptance)
@@ -261,7 +260,7 @@ def check_against_state_vectors(
             assert result.within_bound == all(within for _, within in sectors.values())
 
 
-def get_analyzers(table: CircuitErrorPropagationTable, code: OutputCode) -> list[FaultAnalyzer]:
+def get_analyzers(table: CircuitErrorPropagationTable) -> list[FaultAnalyzer]:
     """Analyzers in physical weight and, for a CSS code, CSS weight, at the bound 1 if ``2 < d``.
 
     Otherwise, the bound is 0.
@@ -270,7 +269,7 @@ def get_analyzers(table: CircuitErrorPropagationTable, code: OutputCode) -> list
     for css_weight in (False, True):
         for max_weight in (1, 0):
             try:
-                analyzers.append(FaultAnalyzer(table, code, max_weight, css_weight=css_weight))
+                analyzers.append(FaultAnalyzer(table, max_weight, css_weight=css_weight))
                 break
             except (OneClassError, CssWeightError):
                 pass
@@ -285,14 +284,13 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
     """Every single circuit error and random faults of random circuits, against state vectors."""
     for base in get_random_bases(rng):
         table = get_circuit_error_propagation_table(get_random_preparation(rng, base))
-        code = get_output_code(table)
         num_errors = table.num_circuit_errors
         faults = [(index,) for index in range(num_errors)] + [
             tuple(int(index) for index in rng.choice(num_errors, size=size, replace=False))
             for size in rng.integers(2, 4, size=10)
             if size <= num_errors
         ]
-        check_against_state_vectors(table, code, get_analyzers(table, code), faults)
+        check_against_state_vectors(table, get_analyzers(table), faults)
 
 
 def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> None:
@@ -301,17 +299,16 @@ def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> N
     A cache of one entry gives the same results as a large one.
     """
     table = get_circuit_error_propagation_table(get_noisy_steane_t_state_preparation())
-    code = get_output_code(table)
     num_errors = table.num_circuit_errors
     pairs = [
         tuple(int(index) for index in rng.choice(num_errors, size=2, replace=False))
         for _ in range(30)
     ]
-    physical, css = analyzers = get_analyzers(table, code)
+    physical, css = analyzers = get_analyzers(table)
     assert physical.max_weight == css.max_weight == 1 and css.css_weight
-    check_against_state_vectors(table, code, [physical], [(j,) for j in range(num_errors)])
-    check_against_state_vectors(table, code, analyzers, pairs)
-    small = FaultAnalyzer(table, code, 1, max_cache_entries=1)
+    check_against_state_vectors(table, [physical], [(j,) for j in range(num_errors)])
+    check_against_state_vectors(table, analyzers, pairs)
+    small = FaultAnalyzer(table, 1, max_cache_entries=1)
     for fault in pairs:
         aggregate = physical.aggregate(fault)
         assert small.analyze(aggregate) == physical.analyze(aggregate)
@@ -335,8 +332,8 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
     fixed = [get_noisy_steane_t_state_preparation(), stim.Circuit(_FLIPPED_DETECTOR)]
     for circuit in [*circuits, *fixed]:
         table = get_circuit_error_propagation_table(circuit)
-        code = get_output_code(table)
-        analyzer = FaultAnalyzer(table, code, 0)
+        analyzer = FaultAnalyzer(table, 0)
+        code = analyzer.code
         noiseless = get_state(table)
         measured = get_measured_paulis(code)
         axes = code.end_frame_t_axes
@@ -374,7 +371,8 @@ def test_corrections_against_brute_force(
     ``2 w ≥ d``, where some syndrome has light Pauli strings of two logical classes.
     """
     table = get_circuit_error_propagation_table(get_magic_state_preparation(code))
-    output = get_output_code(table)
+    analyzer = FaultAnalyzer(table, max_weight, css_weight=css_weight)
+    output = analyzer.code
     num_data = len(output.data_qubits)
     stabilizers = [h * h.sign for h in output.stabilizers]
     logicals = [*output.logical_xs, *output.logical_zs]
@@ -394,14 +392,13 @@ def test_corrections_against_brute_force(
     def get_light_classes(syndrome: int, weight: int) -> set[int]:
         return set().union(*(classes[syndrome, w] for w in range(weight + 1)))
 
-    analyzer = FaultAnalyzer(table, output, max_weight, css_weight=css_weight)
     for syndrome in range(2 ** len(stabilizers)):
         light = get_light_classes(syndrome, max_weight)
         assert len(light) <= 1
         assert analyzer._corrections.get_class(syndrome) == (light.pop() if light else None)
     assert any(len(get_light_classes(s, max_weight + 1)) > 1 for s in range(2 ** len(stabilizers)))
     with pytest.raises(OneClassError, match="not below the distance"):
-        FaultAnalyzer(table, output, max_weight + 1, css_weight=css_weight)
+        FaultAnalyzer(table, max_weight + 1, css_weight=css_weight)
 
 
 def test_branches() -> None:
@@ -414,7 +411,7 @@ def test_branches() -> None:
     """
     circuit = stim.Circuit("RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1")
     table = get_circuit_error_propagation_table(circuit)
-    analyzer = FaultAnalyzer(table, get_output_code(table), 0)
+    analyzer = FaultAnalyzer(table, 0)
     result = analyzer.analyze(analyzer.aggregate([0]))
     assert result.acceptance_probability == 1
     assert [(sector.syndrome, sector.probability) for sector in result.sectors] == [
@@ -427,11 +424,11 @@ def test_branches() -> None:
     noiseless = analyzer.analyze(analyzer.aggregate([]))
     assert noiseless.acceptance_probability == 1 and noiseless.within_bound
     # acceptance alone enumerates no branches, so the cap on branches does not limit it
-    capped = FaultAnalyzer(table, get_output_code(table), 0, max_branches=1)
+    capped = FaultAnalyzer(table, 0, max_branches=1)
     assert capped.get_acceptance_probability(analyzer.aggregate([0])) == 1
     with pytest.raises(TooManyBranchesError, match="2 branches"):
         capped.analyze(analyzer.aggregate([0]))
-    at_cap = FaultAnalyzer(table, get_output_code(table), 0, max_branches=2)
+    at_cap = FaultAnalyzer(table, 0, max_branches=2)
     assert at_cap.analyze(analyzer.aggregate([0])) == result
     assert at_cap.max_branches == 2 and at_cap.max_weight == 0 and not at_cap.css_weight
 
@@ -473,19 +470,18 @@ def test_fixed_faults(
 ) -> None:
     """Small faults with known acceptance and sectors at ``w = 0``, also against state vectors."""
     table = get_circuit_error_propagation_table(stim.Circuit(circuit))
-    code = get_output_code(table)
-    analyzer = FaultAnalyzer(table, code, 0)
+    analyzer = FaultAnalyzer(table, 0)
     for fault in faults:
         result = analyzer.analyze(analyzer.aggregate(fault))
         assert result.acceptance_probability == acceptance
         assert [dataclasses.astuple(sector) for sector in result.sectors] == sectors
-    check_against_state_vectors(table, code, [analyzer], [tuple(fault) for fault in faults])
+    check_against_state_vectors(table, [analyzer], [tuple(fault) for fault in faults])
 
 
 def test_flipped_detector() -> None:
     """The fault of ``_FLIPPED_DETECTOR`` is accepted, and leaves the noiseless output."""
     table = get_circuit_error_propagation_table(stim.Circuit(_FLIPPED_DETECTOR))
-    analyzer = FaultAnalyzer(table, get_output_code(table), 0)
+    analyzer = FaultAnalyzer(table, 0)
     aggregate = analyzer.aggregate([0])
     assert aggregate.flip_set == 0b11 and aggregate.measured_bits & 1
     result = analyzer.analyze(aggregate)
@@ -498,7 +494,7 @@ def test_no_data_qubits() -> None:
     table = get_circuit_error_propagation_table(
         stim.Circuit("X_ERROR(0.1) 0\nM 0\nDETECTOR rec[-1]")
     )
-    analyzer = FaultAnalyzer(table, get_output_code(table), 1)
+    analyzer = FaultAnalyzer(table, 1)
     assert analyzer.analyze(analyzer.aggregate([0])).acceptance_probability == 0
     result = analyzer.analyze(analyzer.aggregate([]))
     assert result.acceptance_probability == 1
@@ -532,55 +528,36 @@ def test_residual_test_after_a_projection() -> None:
 
 def test_errors() -> None:
     """Invalid arguments and unsupported codes raise the documented errors."""
-    for error in (NoProxyError, CssWeightError, OneClassError, TooManyBranchesError):
+    for error in (CssWeightError, OneClassError, TooManyBranchesError):
         assert issubclass(error, FaultAnalysisError)
-
-    # the skeleton state |+0> has the stabilizers X_0 and Z_1, and the only axis is Z_0, so no
-    # product of X_1 with axes commutes with both stabilizers
-    table = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0\nM 1\nDETECTOR rec[-1]"))
-    code = get_output_code(table)
-    wrong_code = dataclasses.replace(
-        code, data_qubits=(0, 1), stabilizers=(stim.PauliString("_X"),)
+    table = get_circuit_error_propagation_table(
+        stim.Circuit(
+            "RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1\nMPP X0*X1\nDETECTOR rec[-1]"
+        )
     )
-    with pytest.raises(NoProxyError, match=r"Measured Pauli 1, \+_X,"):
-        FaultAnalyzer(table, wrong_code, 0)
     with pytest.raises(ValueError, match="nonnegative"):
-        FaultAnalyzer(table, code, -1)
+        FaultAnalyzer(table, -1)
     with pytest.raises(TypeError):
-        FaultAnalyzer(table, code, 1.5)  # type: ignore[arg-type]
+        FaultAnalyzer(table, 1.5)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="positive"):
-        FaultAnalyzer(table, code, 0, max_branches=0)
+        FaultAnalyzer(table, 0, max_branches=0)
     with pytest.raises(ValueError, match="positive"):
-        FaultAnalyzer(table, code, 0, max_cache_entries=0)
+        FaultAnalyzer(table, 0, max_cache_entries=0)
 
-    # a code must belong to the table: its axes (here negated), its skeleton, and its detectors
-    other_table = get_circuit_error_propagation_table(
-        stim.Circuit("H 0\nS_DAG[T] 0\nM 1\nDETECTOR rec[-1]")
-    )
-    other_skeleton = dataclasses.replace(
-        code, skeleton_stabilizers=(stim.PauliString("Z_"), stim.PauliString("_Z"))
-    )
-    for wrong_table, wrong_code in (
-        (other_table, code),
-        (table, other_skeleton),
-        (table, dataclasses.replace(code, detectors=())),
-        (table, dataclasses.replace(code, detectors=(stim.PauliString("_Y"),))),
-    ):
-        with pytest.raises(ValueError, match="code of the output"):
-            FaultAnalyzer(wrong_table, wrong_code, 0)
-    bell = "RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1\nMPP X0*X1 Z0*Z1\n"
-    first = get_circuit_error_propagation_table(stim.Circuit(bell + "DETECTOR rec[-1]"))
-    second = get_circuit_error_propagation_table(stim.Circuit(bell + "DETECTOR rec[-2]"))
-    with pytest.raises(ValueError, match="code of the output"):
-        FaultAnalyzer(first, get_output_code(second), 0)
+    # errors of get_output_code propagate
+    with pytest.raises(ValueError, match="distinct qubits"):
+        FaultAnalyzer(table, 0, data_qubits=[0, 0])
+    noncommuting = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0\nH 0\nS[T] 0"))
+    with pytest.raises(NoncommutingAxesError):
+        FaultAnalyzer(noncommuting, 0)
 
     # indices of circuit errors: a repeated index cancels, and an index past the end is an error
-    analyzer = FaultAnalyzer(first, get_output_code(first), 0)
+    analyzer = FaultAnalyzer(table, 0)
     assert analyzer.aggregate([0, 0]) == analyzer.aggregate([])
     with pytest.raises(IndexError):
-        analyzer.aggregate([first.num_circuit_errors])
+        analyzer.aggregate([table.num_circuit_errors])
 
     # the five-qubit code is not CSS
     table = get_circuit_error_propagation_table(get_magic_state_preparation(FiveQubitCode()))
     with pytest.raises(CssWeightError, match="CSS"):
-        FaultAnalyzer(table, get_output_code(table), 1, css_weight=True)
+        FaultAnalyzer(table, 1, css_weight=True)
