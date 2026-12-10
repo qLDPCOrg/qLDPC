@@ -90,9 +90,9 @@ class CosetLeaderSearch:
 
     The batch queries :meth:`find_first_not_within_max_weight` and :meth:`get_min_weights` start
     each batch on the thread that calls them.  If a batch proves costly, they search the rest of it
-    on several threads.  The search fixes its number of threads when it is built, and the results of
-    the queries do not depend on that number.  Programs that run queries in several processes or
-    threads at once should set ``QLDPC_NUM_THREADS`` to 1 before Python starts (see
+    on the threads of the search.  The search fixes its number of threads when it is built, and the
+    results of the queries do not depend on that number.  Programs that run queries in several
+    processes or threads at once should set ``QLDPC_NUM_THREADS`` to 1 before Python starts (see
     ``help(qldpc)``).
 
     The Brouwer-Zimmermann method caches its searches for recently used stabilizers, so that another
@@ -275,7 +275,7 @@ class CosetLeaderSearch:
         Raises:
             TypeError: If ``max_weight`` is not an integer, or is a bool, or if ``syndromes`` is not
                 a ``uint64`` array.
-            ValueError: If ``max_weight`` is negative, if the batch does not have
+            ValueError: If ``max_weight`` is negative, if ``syndromes`` does not have
                 ``ceil(num_qubits / 64)`` words per row, or if a syndrome has a bit at or above
                 ``num_qubits``.
         """
@@ -308,7 +308,7 @@ class CosetLeaderSearch:
     def get_min_weights(
         self, syndromes: npt.NDArray[np.uint64], max_weight: int | None = None
     ) -> npt.NDArray[np.int64]:
-        """Find the minimum weight of the errors with each of ``syndromes``.
+        """Find, for each of ``syndromes``, the minimum weight of the errors with it.
 
         A ``max_weight`` lets the search of a syndrome stop once it proves that every error with
         the syndrome weighs more than ``max_weight``, which can be much faster than finding a large
@@ -326,7 +326,7 @@ class CosetLeaderSearch:
         Raises:
             TypeError: If ``max_weight`` is neither None nor an integer, or is a bool, or if
                 ``syndromes`` is not a ``uint64`` array.
-            ValueError: If ``max_weight`` is negative, if the batch does not have
+            ValueError: If ``max_weight`` is negative, if ``syndromes`` does not have
                 ``ceil(num_qubits / 64)`` words per row, or if a syndrome has a bit at or above
                 ``num_qubits``.
         """
