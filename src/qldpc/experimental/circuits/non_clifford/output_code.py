@@ -140,7 +140,7 @@ class OutputCode:
         logical_xs: The logical X operators of the logical qubits, on the data qubits.
         logical_zs: The logical Z operators of the logical qubits, on the data qubits.  Each
             ``logical_zs[j]`` anticommutes with ``logical_xs[j]`` and commutes with every other
-            logical operator.
+            logical operator, and the logical X operators commute with each other.
         detectors: The detectors, each the product of ``Z`` on the qubits of its measurement
             records, as Pauli strings on all qubits, with sign ``(-1)^v``, where ``v`` is the
             noiseless parity of the detector.  A detector fires when its parity differs from ``v``.
@@ -363,12 +363,8 @@ def _get_output_stabilizers(
     kept = get_kernel(commutation)
     kept_words, kept_phases = _multiply_selected(words, phases, kept)
 
-    # step 3 (signs): signs χ_l of the axes, from the products of axes that stabilize |s> up to sign
-    products = get_kernel(commutation.T)
-    product_words, product_phases = _multiply_selected(axis_words, axis_phases, products)
-    negative = (skeleton.get_signs(product_words, product_phases) < 0).astype(np.uint8)
-    (flipped,), solved = _solve(products.T, negative[None])  # 1 for the axes with χ_l = -1
-    assert solved[0]
+    # step 3 (signs): signs χ_l of the axes
+    flipped = _get_flipped_axes(axis_words, axis_phases, commutation, skeleton)
 
     # step 2: the sets N of axes for which R_N|s> has the stabilizers of |s> up to signs; the
     # condition is bilinear in the columns of C, so imposing it on pairs of basis columns suffices
@@ -424,6 +420,24 @@ def _get_output_stabilizers(
     assert np.all(exponents % 4 == 0)  # λ = ±1
     extra_phases = (extra_phases + exponents // 2) % 4
     return np.concatenate([kept_words, extra_words]), np.concatenate([kept_phases, extra_phases])
+
+
+def _get_flipped_axes(
+    axis_words: npt.NDArray[np.uint64],
+    axis_phases: npt.NDArray[np.int64],
+    commutation: npt.NDArray[np.uint8],
+    skeleton: _PauliGroup,
+) -> npt.NDArray[np.uint8]:
+    """The signs ``χ_l`` of step 3, as bits that are 1 for the axes with ``χ_l = -1``.
+
+    ``commutation`` is the matrix ``C`` of step 2.
+    """
+    products = get_kernel(commutation.T)
+    product_words, product_phases = _multiply_selected(axis_words, axis_phases, products)
+    negative = (skeleton.get_signs(product_words, product_phases) < 0).astype(np.uint8)
+    (flipped,), solved = _solve(products.T, negative[None])
+    assert solved[0]
+    return flipped
 
 
 def _get_sign_bits(
