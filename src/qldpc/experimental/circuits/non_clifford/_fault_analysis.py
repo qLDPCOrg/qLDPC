@@ -101,8 +101,8 @@ class SyndromeSector:
             differs from its noiseless value.
         probability: The probability of the sector given acceptance.
         within_bound: Whether, on each branch of the sector (see the module docstring), the state
-            of the data qubits lies in the span of the states ``E|ψ>``, for their noiseless state
-            ``|ψ>`` and the Pauli strings ``E`` of weight at most the analyzer's ``max_weight``.
+            of the data qubits lies in the span of ``E|ψ>``, for their noiseless state ``|ψ>``
+            and Pauli strings ``E`` of weight at most the analyzer's ``max_weight``.
     """
 
     syndrome: int
@@ -254,7 +254,7 @@ class FaultAnalyzer:
 
     @property
     def cache(self) -> FaultAnalysisCache:
-        """The work that the analyses of faults share, which holds only for this analyzer."""
+        """The cache that this analyzer shares between faults."""
         return self._cache
 
     @property
@@ -294,6 +294,9 @@ class FaultAnalyzer:
         """The probability that post-selection on all detectors accepts a fault.
 
         It does not enumerate branches, so ``max_branches`` does not limit it.
+
+        Raises:
+            FaultAnalysisError: If the probability is below ``2^-1074``, the smallest float.
         """
         accepted = self._accept(aggregate)
         return 0.0 if accepted is None else accepted[0].acceptance_probability
@@ -303,6 +306,8 @@ class FaultAnalyzer:
 
         Raises:
             TooManyBranchesError: If the accepted fault has more than ``max_branches`` branches.
+            FaultAnalysisError: If the acceptance probability is below ``2^-1074``, the smallest
+                float.
         """
         accepted = self._accept(aggregate)
         if accepted is None:
@@ -396,7 +401,7 @@ class FaultAnalyzer:
             words_to_int(offset),
             detector_rows,
             branch_rows,
-            2.0 ** -len(detector_rows),
+            _get_acceptance_probability(len(detector_rows)),
             axes,
             pivots,
         )
@@ -431,7 +436,7 @@ class FaultAnalyzer:
 
 
 class FaultAnalysisCache:
-    """The work that a ``FaultAnalyzer`` shares between faults, which holds only for it."""
+    """The cache that a ``FaultAnalyzer`` shares between faults, valid only for it."""
 
     def __init__(self, max_entries: int) -> None:
         self._max_entries = max_entries
@@ -495,9 +500,8 @@ class _FlipSetEntry:
 
     The offset and rows are integers with bit ``b`` for measured Pauli ``b``.  ``detector_rows``
     pairs each row whose pivot is a detector with the bit of its pivot, and ``branch_rows`` holds
-    the others, which have no detector bits since the detectors come first.  ``pivots`` holds the
-    pivots of all rows.  ``acceptance_probability`` is ``2^-len(detector_rows)``, stored so that
-    faults need not compute it.
+    the others, which have no detector bits since the detectors come first.
+    ``acceptance_probability`` is ``2^-len(detector_rows)``.
     """
 
     offset: int
@@ -614,6 +618,16 @@ def _get_dual_words(words: npt.NDArray[np.uint64], num_qubits: int) -> npt.NDArr
     return packed.pack(duals[:, :num_qubits], duals[:, num_qubits:])
 
 
+def _get_acceptance_probability(num_random_detectors: int) -> float:
+    """``2^-num_random_detectors``, if it does not round to zero."""
+    probability = 2.0**-num_random_detectors
+    if not probability:
+        raise FaultAnalysisError(
+            f"The acceptance probability 2^-{num_random_detectors} of a fault rounds to zero"
+        )
+    return probability
+
+
 def _to_bits(value: int, width: int) -> npt.NDArray[np.uint8]:
     """The bits of a nonnegative integer, with bit ``j`` at index ``j``."""
     data = np.frombuffer(value.to_bytes((width + 7) // 8, "little"), dtype=np.uint8)
@@ -661,7 +675,7 @@ def _get_affine_space(
                     matrix[row, column_word] ^= axis_measured_words[axis, column_word]
                 remaining &= remaining - one
 
-    # reduce them row by row, which skips the zero rows, unlike a reduction column by column
+    # reduce them row by row, skipping the zero rows
     rows = np.zeros((min(num_axes, num_measured), num_words), dtype=np.uint64)
     pivots = np.zeros(len(rows), dtype=np.int64)
     rank = 0

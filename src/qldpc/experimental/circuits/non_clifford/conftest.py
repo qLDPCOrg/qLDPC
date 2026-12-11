@@ -134,8 +134,8 @@ def get_random_noisy_circuit(
 def get_random_commuting_circuit(rng: np.random.Generator, num_qubits: int) -> stim.Circuit:
     """A random Clifford+T circuit whose end-frame axes commute.
 
-    Between random Clifford gates, layers of T gates and their inverses alternate with networks of
-    CX gates, which map Z-type Pauli strings to Z-type ones, so that the axes commute.
+    Between random Clifford circuits, layers of T gates and their inverses alternate with networks
+    of CX gates, which map Z-type Pauli strings to Z-type ones, so that the axes commute.
     """
     circuit = stim.Circuit()
 

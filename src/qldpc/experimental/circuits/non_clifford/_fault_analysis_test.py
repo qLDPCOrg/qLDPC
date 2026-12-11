@@ -32,6 +32,7 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     NonCssCodeError,
     SyndromeSector,
     TooManyBranchesError,
+    _get_acceptance_probability,
     _restores_output,
 )
 from qldpc.experimental.circuits.non_clifford.conftest import (
@@ -277,7 +278,7 @@ def check_against_state_vectors(
 
 
 def get_analyzers(table: CircuitErrorPropagationTable) -> list[FaultAnalyzer]:
-    """Analyzers in physical and, for a CSS code, CSS weight, at the bound 1 if possible, else 0."""
+    """Analyzers in physical and, for a CSS code, CSS weight, with bound 1 if valid, else 0."""
     analyzers = []
     for css_weight in (False, True):
         for max_weight in (1, 0):
@@ -307,7 +308,7 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
 
 
 def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> None:
-    """Single and paired faults of the Steane preparation, and a cache of one entry."""
+    """Single and paired faults of the Steane preparation, also with a one-entry cache."""
     table = get_circuit_error_propagation_table(get_noisy_steane_t_state_preparation())
     num_errors = table.num_circuit_errors
     pairs = [
@@ -354,7 +355,7 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
         noiseless = get_state(table)
         measured = get_measured_paulis(code)
         axes = code.end_frame_t_axes
-        # Python's random draws flip sets of more than 64 axes
+        # Python's random generator draws flip sets wider than 64 bits
         wide_rng = random.Random(int(rng.integers(2**32)))
         random_flip_sets: set[int] = set()
         while len(random_flip_sets) < min(8, 1 << len(axes)):
@@ -415,7 +416,7 @@ def test_corrections_against_brute_force(
 
 
 def test_branches() -> None:
-    """An X error before ``T ⊗ T†`` on a Bell pair reaches two sectors, and ``max_branches``."""
+    """Two sectors and ``max_branches`` for an X error before ``T ⊗ T†`` on a Bell pair."""
     circuit = stim.Circuit("RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1")
     table = get_circuit_error_propagation_table(circuit)
     analyzer = FaultAnalyzer(table, 0)
@@ -686,6 +687,11 @@ def test_errors() -> None:
     assert analyzer.aggregate([-1]) == analyzer.aggregate([num_errors - 1])
     with pytest.raises(IndexError):
         analyzer.aggregate([num_errors])
+
+    # an acceptance probability that a float cannot hold, which needs over 1074 qubits in a circuit
+    assert _get_acceptance_probability(1074) == 2.0**-1074
+    with pytest.raises(FaultAnalysisError, match="rounds to zero"):
+        _get_acceptance_probability(1075)
 
     table = get_circuit_error_propagation_table(get_magic_state_preparation(FiveQubitCode()))
     with pytest.raises(NonCssCodeError, match="CSS"):
