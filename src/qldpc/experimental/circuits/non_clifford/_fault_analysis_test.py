@@ -462,6 +462,12 @@ def test_branches() -> None:
     assert at_cap.analyze(analyzer.aggregate([0])) == result
     assert at_cap.max_branches == 2 and at_cap.max_weight == 0 and not at_cap.css_weight
 
+    # a rejected fault is not capped
+    circuit.append(stim.Circuit("X_ERROR(0.1) 2\nM 2\nDETECTOR rec[-1]"))
+    capped = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0, max_branches=1)
+    rejected = capped.analyze(capped.aggregate([0, 1]))
+    assert rejected.acceptance_probability == 0 and rejected.sectors == ()
+
 
 @pytest.mark.parametrize(
     ("circuit", "faults", "acceptance", "sectors"),
@@ -743,8 +749,11 @@ def test_acceptance_probability_too_small_for_a_float() -> None:
     accepted, rejected = analyzer.aggregate([]), analyzer.aggregate([0])
     assert analyzer.get_acceptance_probability(rejected) == 0
 
-    # the entry of a flip set with over 1074 random detectors, which needs over 1074 qubits
+    # entries of flip sets with 1074 and 1075 random detectors, which need over 1073 qubits
     entries = analyzer.cache._flip_sets
+    entries[0] = dataclasses.replace(entries[0], acceptance_probability=2.0**-1074)
+    assert analyzer.get_acceptance_probability(accepted) == 2.0**-1074
+    assert analyzer.analyze(accepted).acceptance_probability == 2.0**-1074
     entries[0] = dataclasses.replace(entries[0], acceptance_probability=2.0**-1075)
     with pytest.raises(FaultAnalysisError, match="rounds to zero"):
         analyzer.get_acceptance_probability(accepted)
