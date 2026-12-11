@@ -645,8 +645,12 @@ class _ErrorMechanismDescriber:
         representatives = self._explain(indices, reduce=True)
         descriptions = {}
         for index, representative in zip(indices, representatives):
+            # On some platforms, Stim writes the probabilities in a DEM's text with more digits than
+            # in the text of one of its instructions.
             description = (
-                _describe_location(representative[0]) if representative else self._errors[index]
+                _describe_location(representative[0])
+                if representative
+                else str(stim.DetectorErrorModel(self._errors[index])[0])
             )
             circuit_errors = {str(loc) for jj in self._classes[index] for loc in locations[jj]}
             num_others = len(circuit_errors) - (1 if representative else 0)
