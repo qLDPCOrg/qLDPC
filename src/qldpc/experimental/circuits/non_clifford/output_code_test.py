@@ -150,13 +150,16 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
     The circuit ``cx_t`` prepares its qubits in the ``X`` and ``Z`` bases, then applies only CX
     gates and T gates and their inverses, so its end-frame axes commute: conjugation by CX gates
     keeps Z-type axes of Z type.  Its output has the stabilizer ``XX``, which steps 2 to 4 find.
+
+    The circuit ``many_conditions`` has more conditions in step 2 than twice its axes.
     """
     no_stabilizers = stim.Circuit("H 0\nCX 0 1\nH 2 0\nS_DAG[T] 0\nCX 1 0 2 1\nS_DAG[T] 0 1 2")
     cx_t = stim.Circuit("RX 0\nR 1\nCX 0 1\nS[T] 0\nS_DAG[T] 1")
+    many_conditions = stim.Circuit("H 0 1 2 3\nCX 0 1 2 3\nS[T] 0 1 2 3\nCX 1 2")
     random_circuits = [
         get_random_commuting_circuit(rng, int(rng.integers(2, 7))) for _ in range(20)
     ]
-    for circuit in [no_stabilizers, cx_t, *random_circuits]:
+    for circuit in [no_stabilizers, cx_t, many_conditions, *random_circuits]:
         num_qubits = circuit.num_qubits
         table = get_circuit_error_propagation_table(circuit)
         code = get_output_code(table)
