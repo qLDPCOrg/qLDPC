@@ -194,13 +194,14 @@ class CosetLeaderSearch:
         """Decide whether some error with a syndrome has weight at most ``max_weight``.
 
         Args:
-            syndrome: The syndrome, as an integer whose bit ``j`` is set if its errors anticommute
-                with stabilizer ``j``, or as a binary vector with one entry for each stabilizer.
+            syndrome: The syndrome, as an integer whose bit ``j`` is set if the errors anticommute
+                with row ``j`` of the search's stabilizers, or as a binary vector with one entry for
+                each stabilizer.
             max_weight: The weight limit, a nonnegative integer.
 
         Returns:
-            A ``MinWeightBound`` for the errors with the syndrome, whose ``within_max_weight`` gives
-            the answer.  Its representative need not be a lightest error; ``find_coset_leader``
+            A ``MinWeightBound`` for the errors with the syndrome.  Its ``within_max_weight`` gives
+            the answer, and its representative need not be a lightest error; ``find_coset_leader``
             finds one.
 
         Raises:
@@ -230,16 +231,18 @@ class CosetLeaderSearch:
         much faster for a syndrome whose lightest errors weigh more than it.
 
         Args:
-            syndrome: The syndrome, as an integer whose bit ``j`` is set if its errors anticommute
-                with stabilizer ``j``, or as a binary vector with one entry for each stabilizer.
+            syndrome: The syndrome, as an integer whose bit ``j`` is set if the errors anticommute
+                with row ``j`` of the search's stabilizers, or as a binary vector with one entry for
+                each stabilizer.
             max_weight: The largest weight to search, a nonnegative integer, or None (the default)
                 for no limit.
 
         Returns:
             A lightest error with the syndrome, packed into an integer (see ``unpack_pauli``), or
             None if every error with the syndrome weighs more than ``max_weight``.  Which lightest
-            error it returns can depend on ``method`` and on the version of qLDPC.  The lightest
-            error with the zero syndrome is ``0``, so test the result with ``is None``.
+            error the query returns can depend on the search's ``method`` and on the version of
+            qLDPC.  The lightest error with the zero syndrome is ``0``, so test the result with
+            ``is None``.
 
         Raises:
             TypeError: If ``max_weight`` is neither None nor an integer, or is a bool, or if a
