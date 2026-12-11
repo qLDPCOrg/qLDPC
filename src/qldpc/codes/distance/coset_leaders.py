@@ -78,17 +78,18 @@ class CosetLeaderSearch:
     :meth:`find_first_not_within_max_weight`, and :meth:`get_min_weights` represent syndromes and
     errors by packed integers and arrays:
 
-    - A syndrome is an integer whose bit ``j`` is set if its errors anticommute with stabilizer
-      ``j``.  :meth:`get_min_weight_bound` and :meth:`find_coset_leader` also take a syndrome as a
-      binary vector.
+    - A syndrome is an integer whose bit ``j`` is set if the errors with the syndrome anticommute
+      with row ``j`` of ``stabilizers``.  :meth:`get_min_weight_bound` and :meth:`find_coset_leader`
+      also take a syndrome as a binary vector.
     - A Pauli error is an integer with its X part in bits ``0`` to ``n - 1`` and its Z part in bits
       ``n`` to ``2 n - 1``.  :meth:`unpack_pauli` turns it into a binary vector.
     - A batch of syndromes is a two-dimensional ``uint64`` array with one row per syndrome and
       ``ceil(n / 64)`` words per row.  Bit ``k`` of word ``j`` of a row is bit ``64 j + k`` of its
       syndrome.  :meth:`pack_syndromes` makes a batch from binary syndromes.
 
-    The error and the lower bound that a query returns can depend on ``method`` and on the version
-    of qLDPC (see :class:`~qldpc.codes.distance.MinWeightBound`).
+    The error and the lower bound that a query returns can depend on ``method``, on which
+    stabilizers generate the state, and on the version of qLDPC (see
+    :class:`~qldpc.codes.distance.MinWeightBound`).
 
     The batch queries :meth:`find_first_not_within_max_weight` and :meth:`get_min_weights` can run
     on several threads, and the :class:`~qldpc.codes.distance.MinWeightBound` that
@@ -240,9 +241,9 @@ class CosetLeaderSearch:
         Returns:
             A lightest error with the syndrome, packed into an integer (see ``unpack_pauli``), or
             None if every error with the syndrome weighs more than ``max_weight``.  Which lightest
-            error the query returns can depend on the search's ``method`` and on the version of
-            qLDPC.  The lightest error with the zero syndrome is ``0``, so test the result with
-            ``is None``.
+            error the query returns can depend on the search's ``method``, on which stabilizers
+            generate its state, and on the version of qLDPC.  The lightest error with the zero
+            syndrome is ``0``, so test the result with ``is None``.
 
         Raises:
             TypeError: If ``max_weight`` is neither None nor an integer, or is a bool, or if a
