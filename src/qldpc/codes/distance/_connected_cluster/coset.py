@@ -235,7 +235,7 @@ class ConnectedClusterCosetSearch:
         num_threads: int = 1,
         split_work: int = 0,
     ) -> npt.NDArray[np.int64]:
-        """Find the minimum weight of the coset of each syndrome, if it is at most ``max_weight``.
+        """Find the minimum weight of each syndrome's coset, given its floor and ``max_weight``.
 
         The syndromes are packed as for ``find_first_not_within_max_weight``.  The search of a
         syndrome tries the weight limits from the larger of two and its floor in ``floors``, which
@@ -245,7 +245,7 @@ class ConnectedClusterCosetSearch:
 
         Returns:
             For each syndrome, a weight at most its floor if its coset has a word within the floor,
-            and otherwise the minimum weight of its coset, or ``max_weight + 1`` if that is larger.
+            and otherwise the minimum weight of its coset, or ``max_weight + 1`` if that is smaller.
             So the larger of the floor and this weight is the larger of the floor and the minimum
             weight, up to ``max_weight + 1``.
         """
