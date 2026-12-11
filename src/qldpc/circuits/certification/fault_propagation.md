@@ -199,7 +199,7 @@ As in [the first violation](#sec-first-violation), each minimal violation of kep
 The search checks each fault of the first kind alone, and [lists each fault](#sec-listing-once) of the second kind once.
 It skips the oracle for a listed fault that satisfies the bound for one of two reasons: the product of the representatives of its primitive faults has Pauli weight at most its fault weight ([Checking one fault](#sec-checking-one-fault), case 1), or its syndrome is zero.
 Unlike the certifier, it skips no other fault by its syndrome, since a fault with the syndrome of an earlier violation can violate the bound too.
-It reports each fault that the oracle finds violating, and lists nothing else, so it reports exactly the minimal violations of kept primitive faults, each once, by increasing fault weight.
+It reports each fault that the oracle finds violating, and nothing else, so it reports exactly the minimal violations of kept primitive faults, each once, by increasing fault weight.
 
 <a name="sec-threads"></a>
 ## Threads

@@ -296,9 +296,9 @@ class BoundedFaultPropagationCertificate:
 
         Returns:
             A map, in increasing order of index, from each error mechanism equivalent to ``index``,
-            ``index`` included, to the circuit errors that produce it.  Copies of an error
-            mechanism, which flip the same detectors and observables, as from the iterations of a
-            REPEAT block, each get the circuit errors of all copies.
+            ``index`` included, to the circuit errors that produce it.  Error mechanisms that flip
+            the same detectors and observables, such as copies from the iterations of a REPEAT
+            block, each get the circuit errors of all of them.
 
         Raises:
             TypeError: If ``index`` is not an integer, or is a bool.
@@ -394,8 +394,8 @@ class BoundedFaultPropagationViolations:
         limit = f"up to fault weight {self.max_weight} {settings}"
         if not self.violations:
             return f"No fault violates bounded fault propagation {limit}"
-        number = _count(len(self.violations), "minimal violation")
-        lines = [f"{number}, up to equivalence, of bounded fault propagation {limit}"]
+        number = _count(len(self.violations), "inequivalent minimal violation")
+        lines = [f"{number} of bounded fault propagation {limit}"]
 
         # Describe each fault, after locating all of their error mechanisms at once.
         descriptions = self._describer.describe(

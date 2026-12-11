@@ -569,6 +569,14 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     describer = fault_propagation._ErrorMechanismDescriber(cast(Any, noiseless))
     assert describer.describe([0]) == {0: "error(0.1) D0 D1"}
 
+    # The count includes the circuit errors of equivalent mechanisms, even when Stim finds none for
+    # the mechanism itself.
+    noiseless.diagnostic_circuit.insert(0, stim.CircuitInstruction("X_ERROR", [1], [0.1]))
+    noiseless.detector_error_model = stim.DetectorErrorModel("error(0.1) D0 D1\nerror(0.1) D0")
+    noiseless.post_selection_detectors = (0,)
+    describer = fault_propagation._ErrorMechanismDescriber(cast(Any, noiseless))
+    assert describer.describe([0]) == {0: "error(0.1) D0 D1 (+1 equivalent circuit error)"}
+
 
 def test_flagged_circuit_with_permuted_signed_outputs() -> None:
     """With many flags, a signed Y stabilizer, and permuted outputs, only a damaging fault fails."""
@@ -832,7 +840,7 @@ def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
     lines = str(circuits.find_violating_faults(circuit, max_weight=2, post_select=[0])).splitlines()
     assert lines[:5] == [
         (
-            "2 minimal violations, up to equivalence, of bounded fault propagation up to fault weight 2"
+            "2 inequivalent minimal violations of bounded fault propagation up to fault weight 2"
             " (CSS weight, post-selecting on 1 detector)"
         ),
         "  fault of 1 error mechanism, which passes post-selection:",
@@ -870,7 +878,7 @@ def test_copies_of_an_error_mechanism_share_their_circuit_errors() -> None:
     assert {index: len(locations) for index, locations in errors.items()} == {0: 2, 1: 2}
     lines = str(result).splitlines()
     assert lines[0].startswith(
-        "1 minimal violation, up to equivalence, of bounded fault propagation up to fault weight 1"
+        "1 inequivalent minimal violation of bounded fault propagation up to fault weight 1"
     )
     assert lines[1] == "  fault of 1 error mechanism:"
     assert lines[2].endswith("(+1 equivalent circuit error)")
@@ -920,11 +928,7 @@ def test_certificates_give_the_equivalent_circuit_errors_of_their_counterexample
 
 
 def test_printed_results_can_be_pickled_and_copied() -> None:
-    """Printing caches Stim objects that cannot be pickled, which copies leave out.
-
-    Pickling can round the probabilities of a DEM, so the copies are compared by their faults and
-    printouts.
-    """
+    """Printing caches Stim objects that cannot be pickled, which copies leave out."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT)
     certificate = circuits.certify_bounded_fault_propagation(circuit, post_select=[0])
     violations = circuits.find_violating_faults(circuit, max_weight=2, post_select=[0])
@@ -932,11 +936,7 @@ def test_printed_results_can_be_pickled_and_copied() -> None:
         printout = str(result)
         pickled = pickle.loads(pickle.dumps(result))  # noqa: S301 - trusted in-memory round trip
         for duplicate in (pickled, copy.deepcopy(result)):
-            assert str(duplicate) == printout
-            if isinstance(duplicate, circuits.BoundedFaultPropagationCertificate):
-                assert duplicate.counterexample == certificate.counterexample
-            else:
-                assert duplicate.violations == violations.violations
+            assert duplicate == result and str(duplicate) == printout
 
 
 @pytest.mark.parametrize("max_weight, error", [(None, TypeError), (0, ValueError)])
