@@ -15,7 +15,7 @@ import numpy.typing as npt
 import pytest
 import stim
 
-from qldpc.circuits import get_encoding_circuit
+from qldpc.circuits import get_encoding_circuit, with_remapped_qubits
 from qldpc.codes import C4Code, FiveQubitCode, QuantumHammingCode, QuditCode, SteaneCode
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
@@ -26,7 +26,6 @@ from qldpc.experimental.circuits.non_clifford import (
 )
 from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     FaultAggregate,
-    FaultAnalysis,
     FaultAnalysisError,
     FaultAnalyzer,
     MaxWeightTooLargeError,
@@ -540,6 +539,13 @@ def test_branches() -> None:
             0.5,
             [(0, 1.0, True)],
         ),
+        (
+            "RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1\nM 2\n"
+            + "DETECTOR rec[-1]\n" * 64,
+            ([0],),
+            1.0,
+            [(2, 0.5, False), (3, 0.5, False)],
+        ),
     ],
 )
 def test_fixed_faults(
@@ -616,65 +622,42 @@ def test_rewritten_circuit_with_custom_data_qubits() -> None:
 
 
 def test_more_than_64_data_qubits() -> None:
-    """Errors on the Steane preparation with idle qubits up to 69, which are data qubits too.
+    """Single faults of the Steane preparation analyze alike with its qubits moved past qubit 63."""
+    steane = get_noisy_steane_t_state_preparation()
+    order = [4, 3, 5, 6, 1, 2, 7, 8, 9, 10, 11]
+    moved = with_remapped_qubits(steane, {0: 0} | {qubit: 64 + i for i, qubit in enumerate(order)})
+    table = get_circuit_error_propagation_table(moved)
+    steane_table = get_circuit_error_propagation_table(steane)
+    assert table.num_circuit_errors == steane_table.num_circuit_errors
 
-    The code is the Steane code with 58 idle qubits, 12 to 69, in ``|0>``: 65 data qubits, 64
-    stabilizers, and distance 3, so the search for corrections has syndromes of more than 64 bits.
-    A ``Z`` error on qubit 2 and an ``X`` error on qubit 69 at the end each leave a Pauli string of
-    weight 1, so each is within the bound.  ``Z_2`` anticommutes with the code's logical X
-    operator, which has ``X`` on qubit 2, as its X part does.  So in the search, the syndrome of its
-    correction has bit 64, the bit of the logical X operator, set.  Together the errors leave
-    ``Z_2 X_69``, whose syndrome no Pauli string of physical weight 1 has, but whose CSS weight is
-    1.  So the pair is within the bound only in CSS weight.
-
-    Every other circuit error is one of the Steane preparation, which acts on its 12 qubits alone,
-    and is analyzed as in that preparation, whose single faults the state-vector test checks.  With
-    the idle qubits, their analyses take logical classes and measured Paulis past bit 63.
-    """
-    circuit = get_noisy_steane_t_state_preparation() + stim.Circuit(
-        "X_ERROR(0.1) 69\nZ_ERROR(0.1) 2"
-    )
-    table = get_circuit_error_propagation_table(circuit)
-    # the appended circuit errors: each is the last circuit error with its Pauli string, since
-    # earlier circuit errors of two-qubit channels also apply Z on qubit 2 alone
-    paulis = [table.get_error_pauli(index) for index in range(table.num_circuit_errors)]
-    x_error, z_error = (
-        max(index for index, pauli in enumerate(paulis) if pauli == target)
-        for target in (stim.PauliString("_" * 69 + "X"), stim.PauliString("__Z" + "_" * 67))
-    )
-
-    # the other circuit errors, in order, are those of the Steane preparation
-    steane_table = get_circuit_error_propagation_table(get_noisy_steane_t_state_preparation())
-    others = [index for index in range(table.num_circuit_errors) if index not in (x_error, z_error)]
-    assert len(others) == steane_table.num_circuit_errors
-    for index, steane_index in zip(others, range(steane_table.num_circuit_errors)):
-        steane_pauli = steane_table.get_error_pauli(steane_index)
-        assert paulis[index] == steane_pauli * stim.PauliString(70)
-
-    def get_summary(result: FaultAnalysis) -> tuple[float, list[tuple[float, bool]]]:
-        """The acceptance probability, and the probability and verdict of each sector, sorted."""
+    def get_summary(analyzer: FaultAnalyzer, index: int) -> tuple[float, list[tuple[float, bool]]]:
+        result = analyzer.analyze(analyzer.aggregate([index]))
         sectors = [(sector.probability, sector.within_bound) for sector in result.sectors]
         return result.acceptance_probability, sorted(sectors)
 
     for css_weight in (False, True):
         analyzer = FaultAnalyzer(table, 1, css_weight=css_weight)
-        assert len(analyzer.code.data_qubits) == 65
-        for fault, within_bound in (
-            ([x_error], True),
-            ([z_error], True),
-            ([x_error, z_error], css_weight),
-        ):
-            result = analyzer.analyze(analyzer.aggregate(fault))
-            assert result.acceptance_probability == 1 and len(result.sectors) == 1
-            assert result.within_bound == within_bound
         steane_analyzer = FaultAnalyzer(steane_table, 1, css_weight=css_weight)
-        for index, steane_index in zip(others, range(steane_table.num_circuit_errors)):
-            result = analyzer.analyze(analyzer.aggregate([index]))
-            steane_result = steane_analyzer.analyze(steane_analyzer.aggregate([steane_index]))
-            assert get_summary(result) == get_summary(steane_result)
+        assert len(analyzer.code.data_qubits) == 70
+        for index in range(table.num_circuit_errors):
+            assert get_summary(analyzer, index) == get_summary(steane_analyzer, index)
 
-    # the logical bits of Z_2: it anticommutes with the logical X operator, bit 0, alone
-    assert FaultAnalyzer(table, 1).aggregate([z_error]).logical_bits == 1
+
+def test_bits_past_bit_63() -> None:
+    """Flip sets and logical bits of single faults past bit 63."""
+    circuit = stim.Circuit(
+        "H 0 1\nS[T] 0\nX_ERROR(0.1) 0\nSPP[T] Z0*X1\n" + "S[T] 0\nSPP[T] Z0*X1\n" * 32
+    )
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
+    assert analyzer.aggregate([0]).flip_set == (1 << 66) - 2
+
+    qubits = " ".join(map(str, range(33)))
+    circuit = stim.Circuit(f"H {qubits}\nS[T] {qubits}\nX_ERROR(0.1) 32")
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
+    aggregate = analyzer.aggregate([0])
+    assert aggregate.logical_bits >> 64
+    result = analyzer.analyze(aggregate)
+    assert result.acceptance_probability == 1 and not result.within_bound
 
 
 def test_flipped_detector() -> None:
@@ -700,28 +683,37 @@ def test_no_data_qubits() -> None:
     assert result.sectors == (SyndromeSector(0, 1.0, True),)
 
 
-def test_residual_test_after_a_projection() -> None:
+@pytest.mark.parametrize(("num_qubits", "qubit"), [(1, 0), (65, 64)])
+def test_residual_test_after_a_projection(num_qubits: int, qubit: int) -> None:
     """A tableau test fails after projecting ``|0>`` onto either eigenstate of ``X``.
 
     The test checks the rows that changed, so it must count the projected row among them.
     """
-    stabilizers, phases = packed.from_stim_strings([stim.PauliString("Z")], 1)
-    destabilizers, _ = packed.from_stim_strings([stim.PauliString("X")], 1)
-    proxies, proxy_phases = packed.from_stim_strings([stim.PauliString("X")], 1)
-    no_axes = np.zeros((0, 2), dtype=np.uint64)
+
+    def get_words(letter: str, qubits: range) -> npt.NDArray[np.uint64]:
+        strings = [stim.PauliString({q: letter}) * stim.PauliString(num_qubits) for q in qubits]
+        return packed.from_stim_strings(strings, num_qubits)[0]
+
+    stabilizers, destabilizers = (
+        get_words("Z", range(num_qubits)),
+        get_words("X", range(num_qubits)),
+    )
+    proxies = get_words("X", range(qubit, qubit + 1))
+    phases = np.zeros(num_qubits, dtype=np.int64)
+    num_words = stabilizers.shape[1]
     for outcome in (0, 1):
         assert not _restores_output(
             stabilizers,
             phases,
             destabilizers,
-            no_axes,
+            np.zeros((0, num_words), dtype=np.uint64),
             np.zeros(0, dtype=np.int64),
             proxies,
-            proxy_phases,
+            np.zeros(1, dtype=np.int64),
             np.zeros(0, dtype=np.int64),
             np.zeros(1, dtype=np.int64),
             np.array([outcome], dtype=np.uint8),
-            np.zeros(2, dtype=np.uint64),
+            np.zeros(num_words, dtype=np.uint64),
         )
 
 
