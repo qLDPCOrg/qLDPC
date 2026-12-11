@@ -300,7 +300,7 @@ def check_against_state_vectors(
             assert [sector.syndrome for sector in result.sectors] == sorted(sectors)
             for sector in result.sectors:
                 probability, within_bound = sectors[sector.syndrome]
-                assert np.isclose(sector.probability, probability)
+                assert np.isclose(probability, 1 / len(result.sectors))
                 assert sector.within_bound == within_bound
 
 
@@ -451,15 +451,11 @@ def test_branches() -> None:
     analyzer = FaultAnalyzer(table, 0)
     result = analyzer.analyze(analyzer.aggregate([0]))
     assert result.acceptance_probability == 1
-    assert [(sector.syndrome, sector.probability) for sector in result.sectors] == [
-        (2, 0.5),
-        (3, 0.5),
-    ]
-    assert [sector.within_bound for sector in result.sectors] == [False, False]
+    assert result.sectors == (SyndromeSector(2, False), SyndromeSector(3, False))
     assert analyzer.aggregate([]) == FaultAggregate(0, 0, 0)
     noiseless = analyzer.analyze(analyzer.aggregate([]))
     assert noiseless.acceptance_probability == 1
-    assert noiseless.sectors == (SyndromeSector(0, 1.0, True),)
+    assert noiseless.sectors == (SyndromeSector(0, True),)
     capped = FaultAnalyzer(table, 0, max_branches=1)
     assert capped.get_acceptance_probability(analyzer.aggregate([0])) == 1
     with pytest.raises(TooManyBranchesError, match="2 branches"):
@@ -477,7 +473,7 @@ def test_branches() -> None:
             "H 0\nS[T] 0\nSPP[T] Z0*X1\nZ_ERROR(0.1) 1\nSPP_DAG[T] Z0*X1\nZ_ERROR(0.1) 0\nM 1",
             ([0], [0, 1]),
             1.0,
-            [(0, 1.0, False)],
+            [(0, False)],
         ),
         # a detector row with two detector bits
         (
@@ -485,14 +481,14 @@ def test_branches() -> None:
             + "MPP X0*X1\nDETECTOR rec[-1]\n" * 2,
             ([0],),
             0.5,
-            [(2, 1.0, False)],
+            [(2, False)],
         ),
         # axes with χ_0 χ_1 = -1
         (
             "H 0 1\nX_ERROR(0.1) 0\nS[T] 0\nSPP_DAG[T] Z0*X1\nMPP X0\nDETECTOR rec[-1]",
             ([0],),
             1.0,
-            [(0, 1.0, True)],
+            [(0, True)],
         ),
         # a random detector past bit 63, from a flip set of 65 axes
         (
@@ -503,14 +499,14 @@ def test_branches() -> None:
             + "MPP Y0\nDETECTOR rec[-1]",
             ([0],),
             0.5,
-            [(0, 1.0, True)],
+            [(0, True)],
         ),
         (
             "RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1\nM 2\n"
             + "DETECTOR rec[-1]\n" * 64,
             ([0],),
             1.0,
-            [(2, 0.5, False), (3, 0.5, False)],
+            [(2, False), (3, False)],
         ),
     ],
 )
@@ -518,7 +514,7 @@ def test_fixed_faults(
     circuit: str,
     faults: tuple[list[int], ...],
     acceptance: float,
-    sectors: list[tuple[int, float, bool]],
+    sectors: list[tuple[int, bool]],
 ) -> None:
     """Small faults with known acceptance and sectors at ``w = 0``."""
     table = get_circuit_error_propagation_table(stim.Circuit(circuit))
@@ -557,7 +553,7 @@ def test_more_than_64_measured_paulis() -> None:
     result = repeated_analyzer.analyze(repeated_analyzer.aggregate([0]))
     assert result == analyzer.analyze(aggregate)
     assert result.acceptance_probability == 1
-    assert result.sectors == (SyndromeSector(0, 1.0, True),)
+    assert result.sectors == (SyndromeSector(0, True),)
 
 
 def test_rewritten_circuit_with_custom_data_qubits() -> None:
@@ -587,10 +583,11 @@ def test_more_than_64_data_qubits() -> None:
     steane_table = get_circuit_error_propagation_table(steane)
     assert table.num_circuit_errors == steane_table.num_circuit_errors
 
-    def get_summary(analyzer: FaultAnalyzer, index: int) -> tuple[float, list[tuple[float, bool]]]:
+    def get_summary(analyzer: FaultAnalyzer, index: int) -> tuple[float, list[bool]]:
         result = analyzer.analyze(analyzer.aggregate([index]))
-        sectors = [(sector.probability, sector.within_bound) for sector in result.sectors]
-        return result.acceptance_probability, sorted(sectors)
+        return result.acceptance_probability, sorted(
+            sector.within_bound for sector in result.sectors
+        )
 
     for css_weight in (False, True):
         analyzer = FaultAnalyzer(table, 1, css_weight=css_weight)
@@ -627,7 +624,7 @@ def test_no_data_qubits() -> None:
     assert analyzer.analyze(analyzer.aggregate([0])).acceptance_probability == 0
     result = analyzer.analyze(analyzer.aggregate([]))
     assert result.acceptance_probability == 1
-    assert result.sectors == (SyndromeSector(0, 1.0, True),)
+    assert result.sectors == (SyndromeSector(0, True),)
 
 
 @pytest.mark.parametrize(("num_qubits", "qubit"), [(1, 0), (65, 64)])

@@ -99,14 +99,12 @@ class SyndromeSector:
     Attributes:
         syndrome: Bit ``i`` is set if the outcome of stabilizer ``i`` of the analyzer's code
             differs from its noiseless value.
-        probability: The probability of the sector given acceptance.
         within_bound: Whether, on each branch of the sector (see the module docstring), the state
             of the data qubits lies in the span of ``E|ψ>``, for their noiseless state ``|ψ>``
             and Pauli strings ``E`` of weight at most the analyzer's ``max_weight``.
     """
 
     syndrome: int
-    probability: float
     within_bound: bool
 
 
@@ -117,8 +115,8 @@ class FaultAnalysis:
     Attributes:
         acceptance_probability: The probability that post-selection on all detectors accepts the
             fault.
-        sectors: The syndrome sectors that the accepted state reaches, in increasing order of their
-            syndromes; empty if the fault is rejected.
+        sectors: The syndrome sectors that the accepted state reaches, which are equally likely,
+            in increasing order of their syndromes; empty if the fault is rejected.
     """
 
     acceptance_probability: float
@@ -324,18 +322,15 @@ class FaultAnalyzer:
         branches = [first_branch]
         for row in entry.branch_rows:
             branches += [other ^ row for other in branches]
-        counts: dict[int, int] = {}
         within_bound: dict[int, bool] = {}
         for branch in branches:
             syndrome = (measured_bits ^ branch) >> self._syndrome_shift
-            counts[syndrome] = counts.get(syndrome, 0) + 1
             if within_bound.get(syndrome, True):
                 within_bound[syndrome] = self._decide_branch(
                     entry, flip_set, branch, syndrome, aggregate.logical_bits
                 )
         sectors = tuple(
-            SyndromeSector(syndrome, counts[syndrome] / len(branches), within_bound[syndrome])
-            for syndrome in sorted(counts)
+            SyndromeSector(syndrome, within_bound[syndrome]) for syndrome in sorted(within_bound)
         )
         return FaultAnalysis(entry.acceptance_probability, sectors)
 
