@@ -2,10 +2,6 @@
 
 """Exact analysis of the faults of noisy Clifford+T circuits whose end-frame axes commute.
 
-``FaultAnalyzer`` finds, for a fault of such a circuit, the probability that post-selection on the
-detectors accepts it, the syndrome sectors of the code of the output that the accepted state
-reaches, with their probabilities, and whether each sector is within a weight bound ``w``.
-
 The notation is that of ``circuit_error_propagation`` and ``output_code``: the noiseless output is
 ``|Ψ> = W|s>``, with skeleton stabilizers ``S_i`` and end-frame axes ``a_l`` with signs ``χ_l``,
 and ``R^±_N = ∏_{l ∈ N} R_{π/2}(±a_l)``.  A fault with skeleton Pauli string ``P_F`` and flip set
@@ -17,24 +13,18 @@ expectation +1 on ``|s>`` whose outcome on ``σ_L`` is that of the measured Paul
 4 of ``output_code``).  So the outcome bits are ``f ⊕ y``, where ``f`` marks the measured Paulis
 that ``P_F`` anticommutes with, and ``y`` holds the outcomes of the proxies on ``σ_L``.  By Isaac H.
 Kim, "Extended detector error model," arXiv:2612.09313 (2026), Eqs. (8) and (9), ``y`` is uniform
-over ``A_L = v_L + rowspace(M_L)``.  Here ``M_L = Σ_{l ∈ L} κ_l g_lᵀ``, where ``κ_l`` and ``g_l``
-mark the ``S_i`` and the measured Paulis that anticommute with ``a_l``, and on the kernel ``U_L``
-of ``M_L``, ``v_L · J = |B|/2 + |{l ∈ B : χ_l = -1}|`` modulo 2 for the axes ``B`` of ``L`` with
-``g_l · J = 1``.  The points of ``A_L`` with the detector bits of ``f`` are the equally likely
-*branches* of an accepted fault, and branches with equal syndromes ``z_h`` form a *syndrome sector*.
+over an affine space ``A_L``, which ``_get_affine_space`` finds.  The points of ``A_L`` with the
+detector bits of ``f`` are the equally likely *branches* of an accepted fault, and branches with
+equal syndromes ``z_h`` form a *syndrome sector*.
 
-**Residual verdicts.**  A sector is *within the bound* if, on each of its branches, the state of the
-data qubits lies in the span of the ``E|ψ>``, for their noiseless state ``|ψ>`` and the Pauli
-strings ``E`` of weight at most ``w``: physical weight, or, for a CSS code, CSS weight.  If the code
-has logical qubits and ``2w < d`` for its distance ``d``, the ``E`` with a syndrome ``z_h`` differ
-by stabilizers, so they map ``|ψ>`` to one state; let ``E(z_h)`` be one of them, if any.  A
-``qldpc.codes.distance.CosetLeaderSearch`` on the ``h_i`` and the logical X operators (for CSS
-weight, their X parts) finds it.  The sector is then within the bound exactly if ``E(z_h)`` exists
-and, on each branch ``y``, ``R = P_F E(z_h) X_{z_o}`` gives ``R R^+_{A(R)} Π_y σ_L ∝ |s>``.  Here
-``z_o`` holds the bits of the qubits outside the data qubits, ``Π_y`` projects the proxies onto
-``y``, and ``A(R)`` is the set of axes that anticommute with ``R``.  A stabilizer tableau decides
-this, which depends only on ``L``, ``y``, and the *logical class* of ``R``, its commutation with the
-logical operators.
+**Residual verdicts.**  Let ``w = max_weight``.  If the code has logical qubits and ``2w < d`` for
+its distance ``d``, the Pauli strings ``E`` of weight at most ``w`` with a syndrome ``z_h`` differ
+by stabilizers, so they map the noiseless state of the data qubits to one state; let ``E(z_h)`` be
+one of them, if any.  A sector is then within the bound exactly if ``E(z_h)`` exists and, on each
+branch ``y``, ``R = P_F E(z_h) X_{z_o}`` gives ``R R^+_{A(R)} Π_y σ_L ∝ |s>``.  Here ``z_o`` holds
+the bits of the qubits outside the data qubits, ``Π_y`` projects the proxies onto ``y``, and
+``A(R)`` is the set of axes that anticommute with ``R``.  This depends only on ``L``, ``y``, and the
+*logical class* of ``R``, its commutation with the logical operators.
 """
 
 from __future__ import annotations
@@ -84,12 +74,12 @@ _Value = TypeVar("_Value")
 class FaultAggregate:
     """The bits of a fault that ``FaultAnalyzer.analyze`` needs, from ``FaultAnalyzer.aggregate``.
 
-    Each is the sum modulo 2 of the bits of the fault's circuit errors, with entry ``j`` in bit
-    ``j``.  ``P_F`` is the product of the skeleton Pauli strings of the circuit errors.
+    In each field, bit ``j`` stands for item ``j`` of the sequence below.  ``P_F`` is the product of
+    the skeleton Pauli strings of the fault's circuit errors.
 
     Attributes:
-        flip_set: The flip set: the T gates, in the order of the propagation table, about whose
-            end-frame axes the fault rotates.
+        flip_set: The T gates, in the order of the propagation table, about whose end-frame axes
+            the fault rotates.
         measured_bits: Which of the following ``P_F`` anticommutes with, in this order: the
             detectors of the analyzer's code, the ``Z`` of each of its ``other_qubits``, and its
             stabilizers.
@@ -107,9 +97,9 @@ class SyndromeSector:
     """A syndrome sector that an accepted fault reaches.
 
     Attributes:
-        syndrome: The syndrome, with bit ``i`` set if the outcome of stabilizer ``i`` of the code
+        syndrome: Bit ``i`` is set if the outcome of stabilizer ``i`` of the analyzer's code
             differs from its noiseless value.
-        probability: The probability of the sector given acceptance, a dyadic fraction.
+        probability: The probability of the sector given acceptance.
         within_bound: Whether, on each branch of the sector (see the module docstring), the state
             of the data qubits lies in the span of the states ``E|ψ>``, for their noiseless state
             ``|ψ>`` and the Pauli strings ``E`` of weight at most the analyzer's ``max_weight``.
@@ -126,7 +116,7 @@ class FaultAnalysis:
 
     Attributes:
         acceptance_probability: The probability that post-selection on all detectors accepts the
-            fault: 0, or ``2^-c`` for an integer ``c``.
+            fault.
         sectors: The syndrome sectors that the accepted state reaches, in increasing order of their
             syndromes; empty if the fault is rejected.
     """
@@ -138,40 +128,28 @@ class FaultAnalysis:
 class FaultAnalyzer:
     """Exact analysis of faults of a noisy Clifford+T circuit whose end-frame axes commute.
 
-    ``aggregate`` maps a fault, a set of circuit errors, to its ``FaultAggregate``.  From that,
-    ``analyze`` finds the probability that post-selection on all detectors accepts the fault, the
-    syndrome sectors that the accepted state reaches, and whether each is within the bound
-    ``max_weight``.  ``get_acceptance_probability`` finds the acceptance probability alone.  The
-    module docstring describes the method and its terms, such as branches.
-
-    ``code`` is the code of the output, from ``get_output_code``, and syndromes refer to its
-    stabilizers.  The analyzer keeps the work that faults share in ``cache``.  If ``max_weight`` is
-    positive and the code has logical qubits, building the analyzer computes the code's distance.
+    ``aggregate`` maps a fault, a set of circuit errors, to the ``FaultAggregate`` that ``analyze``
+    and ``get_acceptance_probability`` take.  The module docstring describes the method and its
+    terms, such as branches.  If ``max_weight`` is positive and the code has logical qubits,
+    building the analyzer computes the code's distance.
 
     Args:
-        table: The propagation table of the circuit.
-        max_weight: The bound of ``SyndromeSector.within_bound``, a nonnegative integer.  If the
-            code has logical qubits, twice ``max_weight`` must be less than its distance.
-        data_qubits: The qubits that hold the prepared state, as for ``get_output_code``.  Default:
-            the qubits of the rewritten circuit that are neither measured at its end nor discarded.
-        css_weight: True to weigh Pauli strings by their CSS weight ``max(|x|, |z|)``, which needs
-            a CSS code, or False (the default) to weigh them by their physical weight.
+        max_weight: The weight bound of ``SyndromeSector.within_bound``.  If the code has logical
+            qubits, twice ``max_weight`` must be less than its distance.
+        data_qubits: The qubits that hold the prepared state, as for ``get_output_code``.
+        css_weight: Whether to weigh Pauli strings by CSS weight ``max(|x|, |z|)``, not physical
+            weight.
         max_branches: The largest number of branches that ``analyze`` enumerates for a fault.
-            Default: ``2**10``.
-        max_cache_entries: The largest number of entries of each table of the cache.  Default:
-            ``2**16``.
+        max_cache_entries: The largest number of entries of each table of ``cache``.
 
     Raises:
-        ValueError: If ``max_weight`` is negative, if ``max_branches`` or ``max_cache_entries`` is
-            not positive, or if ``get_output_code`` rejects ``data_qubits``.
-        TypeError: If ``max_weight``, ``max_branches``, or ``max_cache_entries`` is not an
-            integer, or is a bool, or if ``get_output_code`` rejects ``data_qubits``.
-        OutputCodeError: If ``get_output_code`` raises it, as for end-frame axes that do not
-            commute.
-        NonCssCodeError: If ``css_weight`` is True and the stabilizers of the code are not all of X
-            type or Z type.
-        MaxWeightTooLargeError: If the code has logical qubits and twice ``max_weight`` is at least
-            its distance.
+        ValueError: If ``max_weight`` is negative, ``max_branches`` or ``max_cache_entries`` is not
+            positive, or ``get_output_code`` rejects ``data_qubits``.
+        TypeError: If ``max_weight``, ``max_branches``, or ``max_cache_entries`` is not an integer
+            or is a bool, or ``get_output_code`` rejects ``data_qubits``.
+        OutputCodeError: If ``get_output_code`` raises it.
+        NonCssCodeError: If ``css_weight`` is True and the code is not CSS.
+        MaxWeightTooLargeError: If ``max_weight`` is too large for the code's distance.
     """
 
     def __init__(
@@ -237,7 +215,7 @@ class FaultAnalyzer:
             axis_words, axis_phases, axis_stabilizer_bits, skeleton
         )
 
-        # the proxies p_b ∝ b a_Q with p_b|s> = |s>, which exist by step 4 of output_code
+        # the proxies, which exist by step 4 of output_code
         targets = _get_anticommutation(measured_words, skeleton_words)
         axis_sets, solved = _solve(axis_stabilizer_bits, targets)
         assert np.all(solved)
@@ -281,7 +259,7 @@ class FaultAnalyzer:
 
     @property
     def max_weight(self) -> int:
-        """The bound of ``SyndromeSector.within_bound``."""
+        """The weight bound of ``SyndromeSector.within_bound``."""
         return self._corrections.max_weight
 
     @property
@@ -295,14 +273,11 @@ class FaultAnalyzer:
         return self._max_branches
 
     def aggregate(self, circuit_errors: Iterable[int]) -> FaultAggregate:
-        """The aggregate of a fault, for ``analyze`` and ``get_acceptance_probability``.
+        """Aggregate a fault for ``analyze`` and ``get_acceptance_probability``.
 
         Args:
             circuit_errors: The indices of the circuit errors of the fault in the propagation
                 table; a repeated index cancels, and a negative index counts from the end.
-
-        Returns:
-            The aggregate of the fault.
 
         Raises:
             IndexError: If an index is out of range.
@@ -318,26 +293,13 @@ class FaultAnalyzer:
     def get_acceptance_probability(self, aggregate: FaultAggregate) -> float:
         """The probability that post-selection on all detectors accepts a fault.
 
-        It is the ``acceptance_probability`` of ``analyze``, found without the sectors, so
-        ``max_branches`` does not limit it.
-
-        Args:
-            aggregate: The aggregate of the fault.
-
-        Returns:
-            The acceptance probability of the fault.
+        It does not enumerate branches, so ``max_branches`` does not limit it.
         """
         accepted = self._accept(aggregate)
         return 0.0 if accepted is None else accepted[0].acceptance_probability
 
     def analyze(self, aggregate: FaultAggregate) -> FaultAnalysis:
         """Find the acceptance probability and the syndrome sectors of a fault.
-
-        Args:
-            aggregate: The aggregate of the fault.
-
-        Returns:
-            The analysis of the fault.
 
         Raises:
             TooManyBranchesError: If the accepted fault has more than ``max_branches`` branches.
@@ -373,10 +335,7 @@ class FaultAnalyzer:
         return FaultAnalysis(entry.acceptance_probability, sectors)
 
     def _accept(self, aggregate: FaultAggregate) -> tuple[_FlipSetEntry, int] | None:
-        """The entry of a fault's flip set and a point of ``A_L`` with the detector bits of ``f``.
-
-        Returns None if no point of ``A_L`` has those detector bits, so that the fault is rejected.
-        """
+        """The entry of a fault's flip set and a branch, or None if the fault is rejected."""
         cache = self._cache
         flip_set = aggregate.flip_set
         entry = cache._flip_sets.get(flip_set)
@@ -396,10 +355,7 @@ class FaultAnalyzer:
     def _decide_branch(
         self, entry: _FlipSetEntry, flip_set: int, branch: int, syndrome: int, logical_bits: int
     ) -> bool:
-        """Whether ``E(z_h)`` exists and ``R = P_F E(z_h) X_{z_o}`` restores the output on a branch.
-
-        ``logical_bits`` are those of ``P_F``.
-        """
+        """Whether ``E(z_h)`` exists and ``P_F E(z_h) X_{z_o}`` restores the output on a branch."""
         cache = self._cache
         correction_class = cache._syndromes.get(syndrome, -1)
         if correction_class == -1:
@@ -418,7 +374,7 @@ class FaultAnalyzer:
         return verdict
 
     def _get_flip_set_entry(self, flip_set: int) -> _FlipSetEntry:
-        """The affine space ``A_L = v_L + rowspace(M_L)`` of a flip set, by the law."""
+        """The affine space ``A_L`` of a flip set."""
         axes = np.flatnonzero(_to_bits(flip_set, len(self._flipped_axes)))
         offset, rows, pivots = _get_affine_space(
             axes,
@@ -475,14 +431,7 @@ class FaultAnalyzer:
 
 
 class FaultAnalysisCache:
-    """The work that the analyses of faults by a ``FaultAnalyzer`` share.
-
-    Its analyzer fills it, and its entries hold only for that analyzer.  It has a table of flip
-    sets, one of syndromes, and one of residual verdicts, each of at most ``max_entries`` entries.
-
-    Args:
-        max_entries: The largest number of entries of each table, a positive integer.
-    """
+    """The work that a ``FaultAnalyzer`` shares between faults, which holds only for it."""
 
     def __init__(self, max_entries: int) -> None:
         self._max_entries = max_entries
@@ -542,13 +491,13 @@ class TooManyBranchesError(FaultAnalysisError):
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class _FlipSetEntry:
-    """The affine space ``A_L`` of a flip set, as integers with bit ``b`` for measured Pauli ``b``.
+    """The affine space ``A_L`` of a flip set: the offset plus the span of the reduced rows.
 
-    ``A_L`` is the offset plus the span of the reduced rows.  ``detector_rows`` holds each row
-    whose pivot is a detector, with the bit of its pivot, and ``branch_rows`` the others, which have
-    no detector bits since the detectors come first.  ``flip_axes`` holds the axes of ``L``, and
-    ``pivots`` the pivots of all rows.  The acceptance probability ``2^-len(detector_rows)`` is
-    stored so that a fault need not compute it.
+    The offset and rows are integers with bit ``b`` for measured Pauli ``b``.  ``detector_rows``
+    pairs each row whose pivot is a detector with the bit of its pivot, and ``branch_rows`` holds
+    the others, which have no detector bits since the detectors come first.  ``pivots`` holds the
+    pivots of all rows.  ``acceptance_probability`` is ``2^-len(detector_rows)``, stored so that
+    faults need not compute it.
     """
 
     offset: int
@@ -562,14 +511,10 @@ class _FlipSetEntry:
 class _Corrections:
     """The logical classes of the Pauli strings of weight at most ``max_weight`` with each syndrome.
 
-    The code is given by its stabilizers and by its logical X operators followed by its logical Z
-    operators, as binary matrices in ``[X|Z]`` order.  The logical operators must form a symplectic
-    basis, and for CSS weight the logical Z operators must have Z type.  A logical class is the
-    commutation with the logical operators, as bits in this order.
-
-    Attributes:
-        max_weight: The weight bound ``w``.
-        css_weight: Whether to weigh Pauli strings by CSS weight, rather than physical weight.
+    ``stabilizers`` and ``logical_ops`` are binary matrices in ``[X|Z]`` order.  ``logical_ops``
+    holds the logical X operators, then the logical Z operators, which must form a symplectic basis,
+    and for CSS weight the logical Z operators must have Z type.  A logical class holds the
+    commutation with ``logical_ops`` as bits, in their order.
     """
 
     def __init__(
@@ -628,22 +573,17 @@ class _Corrections:
         self._num_stabilizers = len(stabilizers)
 
     def get_class(self, syndrome: int) -> int | None:
-        """The logical class of the Pauli strings with a syndrome and weight at most ``w``.
-
-        Returns None if there are none.
-        """
+        """The logical class of the light Pauli strings with a syndrome, or None if none exist."""
         if self._search is None:
             return 0 if syndrome == 0 else None
 
-        # the extension of the syndrome with an error of weight at most w, which is unique
+        # the extension of the syndrome with an error of weight at most max_weight, which is unique
         batch = self._extensions ^ int_to_words(syndrome, self._extensions.shape[1])
         weights = self._search.get_min_weights(batch, self.max_weight)
         (light,) = np.nonzero(weights <= self.max_weight)
         if not len(light):
             return None
         assert len(light) == 1
-
-        # the logical class of such an error
         extended = syndrome | int(light[0]) << self._num_stabilizers
         bound = self._search.get_min_weight_bound(extended, self.max_weight)
         assert bound.within_max_weight
@@ -666,10 +606,7 @@ def _embed(
 
 
 def _get_dual_words(words: npt.NDArray[np.uint64], num_qubits: int) -> npt.NDArray[np.uint64]:
-    """Pauli strings ``d_i`` that anticommute only with Pauli string ``i`` of ``words``.
-
-    The Pauli strings must be independent.
-    """
+    """Pauli strings ``d_i`` that anticommute only with ``words[i]``, which must be independent."""
     bits = _unpack(words, num_qubits)
     swapped = np.concatenate([bits[:, num_qubits:], bits[:, :num_qubits]], axis=1)
     duals, solved = _solve(np.ascontiguousarray(swapped.T), np.eye(len(words), dtype=np.uint8))
@@ -695,17 +632,19 @@ def _get_affine_space(
     flipped_axes: npt.NDArray[np.uint8],
     num_measured: int,
 ) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
-    """The affine space ``A_L = v_L + rowspace(M_L)`` of the flip set with the given axes.
+    """The affine space ``A_L = v_L + rowspace(M_L)`` of the flip set ``L`` with the given axes.
 
-    Row ``l`` of ``axis_stabilizer_words`` and of ``axis_measured_words`` holds the packed vectors
-    ``κ_l`` and ``g_l``, and ``flipped_axes[l]`` is 1 if ``χ_l = -1``.  The rows of ``M_L`` are
-    reduced, so that the lowest set bit of each, its pivot, is set in no other row.  Then the
-    kernel ``U_L`` has the basis ``J_c = e_c + Σ_{rows i with bit c} e_{p_i}`` over the columns
-    ``c`` that are not pivots, for the pivots ``p_i``.  The offset has the bit of ``v_L · J_c`` in
-    each such column ``c``, and zeros at the pivots.
+    By Eqs. (8) and (9) of the paper of Kim that the module docstring cites,
+    ``M_L = Σ_{l ∈ L} κ_l g_lᵀ``, where ``κ_l`` and ``g_l`` mark the ``S_i`` and the measured Paulis
+    that anticommute with ``a_l``.  On the kernel ``U_L`` of ``M_L``,
+    ``v_L · J = |B|/2 + |{l ∈ B : χ_l = -1}|`` modulo 2 for the axes ``B`` of ``L`` with
+    ``g_l · J = 1``.  Row ``l`` of ``axis_stabilizer_words`` and of ``axis_measured_words`` holds
+    ``κ_l`` and ``g_l``, packed, and ``flipped_axes[l]`` is 1 if ``χ_l = -1``.
 
     Returns:
-        The offset, the reduced rows, and their pivots, with the measured Paulis packed into words.
+        The offset, the rows of ``M_L`` reduced so that the lowest set bit of each, its pivot, is
+        set in no other row, and their pivots, with the measured Paulis packed into words.  The
+        offset is zero at the pivots.
     """
     num_words = axis_measured_words.shape[1]
     num_axes = len(axes)
@@ -763,8 +702,8 @@ def _get_affine_space(
                 sets[64 * word + int(trailing_zeros_word(remaining)), local // 64] |= bit
                 remaining &= remaining - one
 
-    # the set B of J_c for each column c, from the columns of the g_l at c and at the pivots of
-    # the rows with bit c
+    # the set B of the basis vector J_c = e_c + Σ_{rows i with bit c} e_{pivot i} of U_L for each
+    # column c, from the columns of the g_l at c and at the pivots of the rows with bit c
     totals = sets.copy()
     is_pivot = np.zeros(num_measured, dtype=np.bool_)
     for index in range(rank):
@@ -807,7 +746,7 @@ def _restores_output(
     outcomes: npt.NDArray[np.uint8],
     correction: npt.NDArray[np.uint64],
 ) -> bool:
-    """Whether ``R R^+_{A(R)} Π_y σ_L ∝ |s>``, for a Pauli string ``R``, by a stabilizer tableau.
+    """Whether ``R R^+_{A(R)} Π_y σ_L ∝ |s>`` for a Pauli string ``R``.
 
     The stabilizers of ``|s>`` have sign +1 on it, and ``destabilizer_words[i]`` anticommutes with
     stabilizer ``i`` only.  ``flip_axes`` holds the axes of ``L``.  ``projected`` holds the proxies
@@ -863,8 +802,7 @@ def _restores_output(
             changed[row] = True
 
     # every changed row must equal, with its phase, the product of the stabilizers of |s> whose
-    # destabilizers anticommute with it; the other rows still stabilize |s>, and skipping them
-    # makes the test about 4 times faster
+    # destabilizers anticommute with it; the other rows still stabilize |s>
     product = np.zeros(rows.shape[1], dtype=np.uint64)
     for row in range(num_rows):
         if not changed[row]:
