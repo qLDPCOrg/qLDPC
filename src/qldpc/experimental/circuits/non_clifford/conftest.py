@@ -129,3 +129,35 @@ def get_random_noisy_circuit(
         record = int(rng.integers(num_records)) - num_records
         circuit.append("OBSERVABLE_INCLUDE", [stim.target_rec(record)], observable)
     return circuit
+
+
+def get_random_commuting_circuit(rng: np.random.Generator, num_qubits: int) -> stim.Circuit:
+    """A random Clifford+T circuit whose end-frame axes commute.
+
+    Between random Clifford circuits, layers of T gates and their inverses alternate with networks
+    of CX gates, which map Z-type Pauli strings to Z-type ones, so that the axes commute.
+    """
+    circuit = stim.Circuit()
+
+    def append_cliffords() -> None:
+        for _ in range(4 * num_qubits):
+            gate = ("H", "S", "CX")[rng.integers(3)]
+            qubits = rng.choice(num_qubits, size=2 if gate == "CX" else 1, replace=False)
+            circuit.append(gate, qubits.tolist())
+
+    append_cliffords()
+    for _ in range(rng.integers(1, 4)):
+        for qubit in rng.choice(num_qubits, size=rng.integers(1, num_qubits + 1), replace=False):
+            circuit.append(("S", "S_DAG")[rng.integers(2)], [int(qubit)], tag="T")
+        for _ in range(num_qubits):
+            circuit.append("CX", rng.choice(num_qubits, size=2, replace=False).tolist())
+    append_cliffords()
+    return circuit
+
+
+def embed(string: stim.PauliString, qubits: tuple[int, ...], num_qubits: int) -> stim.PauliString:
+    """A Pauli string on the given qubits, as a Pauli string on all qubits, with its sign."""
+    result = stim.PauliString(num_qubits)
+    for index, qubit in enumerate(qubits):
+        result[qubit] = string[index]
+    return result * string.sign
