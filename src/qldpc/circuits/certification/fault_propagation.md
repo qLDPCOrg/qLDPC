@@ -76,7 +76,7 @@ With `W_X` and `W_Z` the X and Z parts of `g_1, ..., g_n`, these two kinds of st
 ### Checking one fault
 
 The search decides exactly whether `μ(S F) ≤ |F|`, and whether a primitive fault is heavy, with the minimum-weight oracle `qldpc.codes.distance.CosetLeaderSearch`.
-The method and tuning of the oracle can change the error that it returns and its lower bound, but never whether it finds an error of weight at most the threshold (see the docstring of `CosetLeaderSearch`), and only that decides the verdict and the smallest violating fault.
+The method and tuning of the oracle can change the error that it returns and its lower bound, but never whether it finds an error of weight at most the threshold (see the docstring of `qldpc.codes.distance.MinWeightBound`), and only that decides the verdict and the smallest violating fault.
 
 The search skips the oracle for a fault `F` in two cases, neither of which can hide a violation.
 
