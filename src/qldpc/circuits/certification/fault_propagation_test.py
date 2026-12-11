@@ -46,10 +46,11 @@ def _true_minimum(
 
 
 def _primitive_fault_detectors(
-    certificate: circuits.BoundedFaultPropagationCertificate,
+    result: circuits.BoundedFaultPropagationCertificate
+    | circuits.BoundedFaultPropagationViolations,
 ) -> list[set[int]]:
     """The detectors that each primitive fault flips, in DEM order."""
-    mechanisms = [inst for inst in certificate.detector_error_model if inst.type == "error"]
+    mechanisms = [inst for inst in result.detector_error_model if inst.type == "error"]
     return [
         {tt.val for tt in mechanism.targets_copy() if tt.is_relative_detector_id()}
         for mechanism in mechanisms
@@ -77,30 +78,38 @@ def _assert_valid_counterexample(
     circuit: stim.Circuit,
 ) -> None:
     """Check a counterexample against the returned DEM and a brute-force minimum, not the search."""
+    assert certificate.counterexample is not None and not certificate.certified
+    _assert_valid_violation(certificate, certificate.counterexample, circuit)
+
+
+def _assert_valid_violation(
+    result: circuits.BoundedFaultPropagationCertificate
+    | circuits.BoundedFaultPropagationViolations,
+    failure: circuits.BoundedFaultPropagationCounterexample,
+    circuit: stim.Circuit,
+) -> None:
+    """Check a violating fault against the result's DEM and a brute-force minimum."""
     # Recompute the detection events of the fault from the DEM, and check that the fault passes
     # post-selection and has the reported output syndrome.
-    failure = certificate.counterexample
-    assert failure is not None and not certificate.certified
-    detectors = _primitive_fault_detectors(certificate)
+    detectors = _primitive_fault_detectors(result)
     events: set[int] = set()
     for index in failure.fault_indices:
         events ^= detectors[index]
-    assert not events & set(certificate.post_selection_detectors)
+    assert not events & set(result.post_selection_detectors)
     syndrome = tuple(
-        int(circuit.num_detectors + jj in events)
-        for jj in range(len(certificate.state_stabilizers))
+        int(circuit.num_detectors + jj in events) for jj in range(len(result.state_stabilizers))
     )
     assert syndrome == failure.output_syndrome
 
     # Check that ``output_pauli`` has this syndrome.
     pauli = failure.output_pauli
-    stabilizers = certificate.state_stabilizers
+    stabilizers = result.state_stabilizers
     assert tuple(int(not pauli.commutes(ss)) for ss in stabilizers) == failure.output_syndrome
 
     # Check that the lower bound on the residual weight exceeds the fault weight, and is at most the
     # residual weight that brute force finds.
     assert failure.residual_weight_lower_bound > failure.fault_weight
-    minimum = _true_minimum(certificate.state_stabilizers, syndrome, certificate.css_weight)
+    minimum = _true_minimum(result.state_stabilizers, syndrome, result.css_weight)
     assert failure.residual_weight_lower_bound <= minimum
 
 
@@ -721,6 +730,113 @@ def test_added_flags_match_explicit_flag_detectors() -> None:
     for selection, expected in selections:
         certificate = certify(with_detector, selection, add_flags=True)
         assert certificate.post_selection_detectors == expected
+
+
+# Output qubits 0-3 start in |0000>, and post-selection on detector 0 checks qubit 4.  The error on
+# qubits 0 and 1 passes post-selection alone and leaves an error of weight two.  The errors on
+# qubits 0-2 and 4, one of which also flips qubit 5 with detector 1, which is not post-selected,
+# fire detector 0, and so does the error on qubits 3 and 4, which two instructions produce.
+_VIOLATING_CIRCUIT = """
+    R 0 1 2 3 4 5
+    CORRELATED_ERROR(0.01) X0 X1
+    CORRELATED_ERROR(0.01) X0 X1 X2 X4
+    CORRELATED_ERROR(0.01) X0 X1 X2 X4 X5
+    CORRELATED_ERROR(0.01) X3 X4
+    CORRELATED_ERROR(0.01) X3 X4
+    M 4 5
+    DETECTOR rec[-2]
+    DETECTOR rec[-1]
+"""
+
+
+def _error_index(result: circuits.BoundedFaultPropagationViolations, detectors: set[int]) -> int:
+    """The index of the error mechanism of a result's DEM that flips exactly these detectors."""
+    return _primitive_fault_detectors(result).index(detectors)
+
+
+def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() -> None:
+    """Each violating fault is listed once, with its equivalent mechanisms and circuit errors."""
+    circuit = stim.Circuit(_VIOLATING_CIRCUIT)
+    result = circuits.find_violating_faults(circuit, max_weight=3, post_select=[0])
+
+    # Detectors 2-5 measure the stabilizers Z0-Z3.  The errors on qubits 0-2 and 4 differ only in
+    # detector 1, which is not post-selected, so they are equivalent, and the listed fault of fault
+    # weight two stands for both of the faults that contain one of them.
+    single = _error_index(result, {2, 3})
+    flagged = _error_index(result, {0, 2, 3, 4})
+    equivalent = _error_index(result, {0, 1, 2, 3, 4})
+    repeated = _error_index(result, {0, 5})
+    pairs = [{flagged, repeated}, {equivalent, repeated}]
+    assert [violation.fault_indices for violation in result.violations[:1]] == [(single,)]
+    assert len(result.violations) == 2 and set(result.violations[1].fault_indices) in pairs
+    for violation in result.violations:
+        _assert_valid_violation(result, violation, circuit)
+    assert (
+        result.violations[0]
+        == circuits.certify_bounded_fault_propagation(circuit, post_select=[0]).counterexample
+    )
+
+    # The equivalent error mechanisms and the circuit errors behind them.
+    errors = result.get_equivalent_errors(flagged)
+    assert list(errors) == sorted([flagged, equivalent])
+    assert [len(locations) for locations in errors.values()] == [1, 1]
+    assert {
+        index: len(locations) for index, locations in result.get_equivalent_errors(repeated).items()
+    } == {repeated: 2}
+    for index in (-1, len(_primitive_fault_detectors(result))):
+        with pytest.raises(IndexError, match="no error mechanism"):
+            result.get_equivalent_errors(index)
+
+
+def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
+    """The printout counts the other circuit errors and equivalent error mechanisms of each."""
+    circuit = stim.Circuit(_VIOLATING_CIRCUIT)
+    lines = str(circuits.find_violating_faults(circuit, max_weight=2, post_select=[0])).splitlines()
+    assert lines[0] == (
+        "2 faults violate bounded fault propagation up to fault weight 2"
+        " (CSS weight, post-selecting on 1 detector)"
+    )
+    assert (
+        lines[1]
+        == "  fault of 1 error mechanism, which passes post-selection, residual weight >= 2:"
+    )
+    assert lines[2] == "    X0 X1 from E on qubits [0, 1] at instruction 1, tick 0"
+    assert (
+        lines[4]
+        == "  fault of 2 error mechanisms, which passes post-selection, residual weight >= 4:"
+    )
+    # Either of the equivalent error mechanisms can stand for both, in either order.
+    repeated = "    X3 X4 from E on qubits [3, 4] at instruction 4, tick 0 (+1 other circuit error)"
+    assert repeated in lines[5:7]
+    (other,) = [line for line in lines[5:7] if line != repeated]
+    assert other.startswith("    X0 X1 X2 X4") and other.endswith("(+1 equivalent error mechanism)")
+    assert lines[7] == "    output error, up to stabilizers: X on [0, 1, 2, 3], Z on []"
+
+    # Without post-selection, the error mechanisms that flip detector 1 or not are equivalent too.
+    # The certificate's printout counts the alternatives as well.
+    lines = str(circuits.find_violating_faults(circuit, max_weight=1)).splitlines()
+    assert lines[0].startswith("2 faults violate bounded fault propagation up to fault weight 1")
+    clean = stim.Circuit("R 0 1\nX_ERROR(0.01) 0 1\nX_ERROR(0.01) 0")
+    assert str(circuits.find_violating_faults(clean, max_weight=2)) == (
+        "No fault violates bounded fault propagation up to fault weight 2"
+        " (CSS weight, no post-selection)"
+    )
+    flagged_only = stim.Circuit(_VIOLATING_CIRCUIT.replace("CORRELATED_ERROR(0.01) X0 X1\n", "", 1))
+    certificate = circuits.certify_bounded_fault_propagation(flagged_only, post_select=[0])
+    assert "(+1 other circuit error)" in str(certificate)
+    assert "(+1 equivalent error mechanism)" in str(certificate)
+
+
+@pytest.mark.parametrize(
+    "max_weight, error", [(None, TypeError), (True, TypeError), (1.0, TypeError), (0, ValueError)]
+)
+def test_violating_faults_need_a_positive_integer_max_weight(
+    max_weight: object, error: type[Exception]
+) -> None:
+    """The listing has no default limit, and its limit must be a positive integer."""
+    circuit = stim.Circuit(_VIOLATING_CIRCUIT)
+    with pytest.raises(error, match="max_weight"):
+        circuits.find_violating_faults(circuit, max_weight=cast(Any, max_weight))
 
 
 def test_invalid_post_selection_is_rejected() -> None:

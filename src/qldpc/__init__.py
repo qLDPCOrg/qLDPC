@@ -15,8 +15,8 @@ Threads.  The costly parts of the following work run on several threads:
 - fault distances of circuits, computed by ``qldpc.circuits.get_fault_distance``;
 - the batch queries ``find_first_not_within_max_weight`` and ``get_min_weights`` of
   ``qldpc.codes.distance.CosetLeaderSearch``;
-- ``qldpc.circuits.certify_bounded_fault_propagation`` and
-  ``qldpc.experimental.circuits.estimate_residual_weight_histogram``.
+- ``qldpc.circuits.certify_bounded_fault_propagation``, ``qldpc.circuits.find_violating_faults``,
+  and ``qldpc.experimental.circuits.estimate_residual_weight_histogram``.
 
 Brute-force searches run on one thread.  Functions that call these distance searches, such as
 those of ``qldpc.experimental.logical_bases``, use threads too.

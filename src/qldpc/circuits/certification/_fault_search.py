@@ -118,6 +118,88 @@ def find_smallest_violation(
     finds a violating accepted fault of the smallest fault weight, up to ``max_weight``, if there is
     one.
     """
+    signatures, max_fault_weight, oracle = _prepare_search(
+        flags, syndromes, stabilizers, max_weight, css_weight, method
+    )
+    return _search_irreducible_faults(signatures, max_fault_weight, oracle, memory_limit)
+
+
+def find_all_violations(
+    flags: Sequence[int],
+    syndromes: Sequence[int],
+    stabilizers: npt.ArrayLike,
+    max_weight: int,
+    css_weight: bool,
+    method: CosetMethod = "auto",
+) -> list[Violation]:
+    """List the violating irreducible accepted faults of the kept primitive faults.
+
+    The arguments are those of ``find_smallest_violation``, except that ``max_weight`` must be a
+    positive integer.  The list holds each violating irreducible accepted fault of fault weight at
+    most ``max_weight`` whose primitive faults are kept primitive faults, once, by increasing fault
+    weight.  ``fault_propagation.md#sec-all-violations`` proves this, and shows that every other
+    violating irreducible accepted fault comes from a listed one by replacing its primitive faults
+    with primitive faults of the same signatures.
+    """
+    signatures, max_fault_weight, oracle = _prepare_search(
+        flags, syndromes, stabilizers, max_weight, css_weight, method
+    )
+
+    # Check each primitive fault with zero flags alone (see
+    # ``fault_propagation.md#sec-listing-once``), and keep the others for ``FaultLister``.
+    violations: list[Violation] = []
+    flagged: list[tuple[int, int, int]] = []
+    for (flag, syndrome), index in signatures.items():
+        if flag:
+            flagged.append((flag, syndrome, index))
+            continue
+        failure = _check_fault((index,), syndrome, oracle)
+        if failure is not None:
+            violations.append(failure)
+
+    # List the other faults with a lister that leaves out only faults that satisfy the bound.
+    prepared = _get_fault_lister(flagged, oracle, memory_limit=0, remember_syndromes=False)
+    if prepared is None:
+        return violations
+    primitives, lister = prepared
+
+    # Keep every violating row of each batch, with the oracle's bound for it.
+    bounds: list[MinWeightBound] = []
+
+    def find_violations(batch: npt.NDArray[np.uint64], fault_weight: int) -> list[int]:
+        rows: list[int] = []
+        start = 0
+        while start < len(batch):
+            index, bound = oracle.find_first_not_within_max_weight(batch[start:], fault_weight)
+            if bound is None:
+                break
+            rows.append(start + index)
+            bounds.append(bound)
+            start += index + 1
+        return rows
+
+    for fault_weight in range(2, max_fault_weight + 1):
+        bounds.clear()
+        listed = lister.find_all(fault_weight, find_violations)
+        for (positions, syndrome), bound in zip(listed, bounds, strict=True):
+            indices = tuple(primitives[jj][2] for jj in positions)
+            violations.append(Violation(indices, syndrome, bound))
+    return violations
+
+
+def _prepare_search(
+    flags: Sequence[int],
+    syndromes: Sequence[int],
+    stabilizers: npt.ArrayLike,
+    max_weight: int | None,
+    css_weight: bool,
+    method: CosetMethod,
+) -> tuple[dict[tuple[int, int], int], int, CosetLeaderSearch]:
+    """Keep the primitive faults, bound the fault weight to check, and build the oracle.
+
+    Return a map from the signature of each kept primitive fault to its DEM index, the largest fault
+    weight to check, and the oracle.
+    """
     # Keep the first primitive fault of each distinct nonzero signature (see
     # ``fault_propagation.md#sec-dropped-signatures``).
     signatures: dict[tuple[int, int], int] = {}
@@ -138,7 +220,7 @@ def find_smallest_violation(
         max_fault_weight = get_rank_packed(flag_rows, min(max_weight - 1, len(flag_rows))) + 1
 
     oracle = CosetLeaderSearch(stabilizers, css_weight=css_weight, method=method)
-    return _search_irreducible_faults(signatures, max_fault_weight, oracle, memory_limit)
+    return signatures, max_fault_weight, oracle
 
 
 def _search_irreducible_faults(
@@ -164,12 +246,51 @@ def _search_irreducible_faults(
         if failure is not None:
             return failure
 
-    # Split the other primitive faults into heavy and light ones.  A fault that contains no heavy
+    # Build a lister of the other primitive faults, if any is heavy.
+    prepared = _get_fault_lister(flagged, oracle, memory_limit)
+    if prepared is None:
+        return None
+    primitives, lister = prepared
+
+    # Check the faults by increasing fault weight, and keep the oracle's bound for a violating
+    # syndrome, so that it is not searched again.
+    bounds: list[MinWeightBound] = []
+
+    def find_violation(syndromes: npt.NDArray[np.uint64], max_weight: int) -> int:
+        index, bound = oracle.find_first_not_within_max_weight(syndromes, max_weight)
+        if bound is not None:
+            bounds.append(bound)
+        return index
+
+    for fault_weight in range(2, max_fault_weight + 1):
+        violation = lister.find_first(fault_weight, find_violation)
+        if violation is not None:
+            positions, syndrome = violation
+            indices = tuple(primitives[jj][2] for jj in positions)
+            return Violation(indices, syndrome, bounds[-1])
+    return None
+
+
+def _get_fault_lister(
+    flagged: list[tuple[int, int, int]],
+    oracle: CosetLeaderSearch,
+    memory_limit: int,
+    *,
+    remember_syndromes: bool = True,
+) -> tuple[list[tuple[int, int, int, int]], FaultLister] | None:
+    """Order the primitive faults with nonzero flags, and build a ``FaultLister`` of them.
+
+    ``flagged`` holds the (flags, syndrome, DEM index) of each kept primitive fault with nonzero
+    flags.  Return the primitive faults as (flags, syndrome, DEM index, representative), in the
+    order of the lister's positions, and the lister, or None if no primitive fault is heavy.
+    ``remember_syndromes`` is that of ``FaultLister``.
+    """
+    # Split the primitive faults into heavy and light ones.  A fault that contains no heavy
     # primitive fault satisfies the bound (see ``fault_propagation.md#sec-heavy-primitive-fault``),
-    # so the search stops if none is heavy.  Heaviness depends only on the syndrome, and any error
-    # with the syndrome serves as a representative (see
-    # ``fault_propagation.md#sec-checking-one-fault``), so the search queries the oracle once for
-    # each distinct syndrome.
+    # so there is nothing to list if none is heavy.  Heaviness depends only on the syndrome, and any
+    # error with the syndrome serves as a representative (see
+    # ``fault_propagation.md#sec-checking-one-fault``), so the oracle is queried once for each
+    # distinct syndrome.
     bounds_by_syndrome = {
         distinct_syndrome: oracle.get_min_weight_bound(distinct_syndrome, 1)
         for distinct_syndrome in dict.fromkeys(syndrome for _, syndrome, _ in flagged)
@@ -225,25 +346,9 @@ def _search_irreducible_faults(
         len(heavy),
         memory_limit,
         num_threads=get_num_threads(get_tuning().num_threads),
+        remember_syndromes=remember_syndromes,
     )
-
-    # Check the faults by increasing fault weight, and keep the oracle's bound for a violating
-    # syndrome, so that it is not searched again.
-    bounds: list[MinWeightBound] = []
-
-    def find_violation(syndromes: npt.NDArray[np.uint64], max_weight: int) -> int:
-        index, bound = oracle.find_first_not_within_max_weight(syndromes, max_weight)
-        if bound is not None:
-            bounds.append(bound)
-        return index
-
-    for fault_weight in range(2, max_fault_weight + 1):
-        violation = lister.find_first(fault_weight, find_violation)
-        if violation is not None:
-            positions, syndrome = violation
-            indices = tuple(primitives[jj][2] for jj in positions)
-            return Violation(indices, syndrome, bounds[-1])
-    return None
+    return primitives, lister
 
 
 def _check_fault(
@@ -302,6 +407,11 @@ class FaultLister:
             lists class codewords are extra (see ``_MAX_ROOT_CODEWORDS``).
         num_threads: The number of threads of a costly listing, counting the calling thread; with
             fewer than two, the calling thread lists alone.
+        remember_syndromes: True to leave out faults whose syndromes are in the table of
+            syndromes, as ``find_first`` needs, or False to leave out by the table only faults of
+            zero syndrome, as ``find_all`` needs.  Without remembered syndromes, the table holds
+            just the zero syndrome and is full, so the expansion neither adds syndromes to it nor
+            skips faults by remembered choices (see ``_expand_class_tuples``).
 
     Raises:
         ValueError: If a primitive fault has zero flags.
@@ -317,6 +427,8 @@ class FaultLister:
         num_starts: int,
         memory_limit: int,
         num_threads: int = 1,
+        *,
+        remember_syndromes: bool = True,
     ) -> None:
         # Group the primitive faults into classes by their flags, each with its members in order,
         # and order the classes by their first members, so that the start classes come first.  The
@@ -376,6 +488,15 @@ class FaultLister:
             self._num_syndrome_words
         )
         self._num_syndromes = 0
+        self._remember_syndromes = remember_syndromes
+        if not remember_syndromes:
+            # A table of one row, the zero syndrome, whose hash is zero, since the hash is linear.
+            # The table is full and cannot grow, so it takes no other syndromes.
+            self._max_syndromes = 0
+            self._syndrome_rows = np.zeros((1, 1 + self._num_syndrome_words), dtype=np.uint64)
+            self._syndrome_slots = np.full(2, -1, dtype=np.int64)
+            self._syndrome_slots[_get_first_slot(np.uint64(0), 2)] = 0
+            self._num_syndromes = 1
 
     def find_first(
         self, fault_weight: int, find_violation: Callable[[npt.NDArray[np.uint64], int], int]
@@ -402,32 +523,81 @@ class FaultLister:
             The positions of the primitive faults of the first violating fault that was passed, in
             increasing order, and its syndrome, or None if there is none.
         """
+
+        def check_batch(
+            members: npt.NDArray[np.int64], syndromes: npt.NDArray[np.uint64]
+        ) -> tuple[tuple[int, ...], int] | None:
+            """Return the positions and the syndrome of the first violating fault, if any."""
+            index = find_violation(syndromes, fault_weight)
+            if index == len(syndromes):
+                return None
+            self._syndrome_rows, self._syndrome_slots = _get_empty_syndrome_table(
+                self._num_syndrome_words
+            )
+            self._num_syndromes = 0
+            return _get_fault(members[index], syndromes[index])
+
+        return self._check_listed_faults(fault_weight, check_batch)
+
+    def find_all(
+        self,
+        fault_weight: int,
+        find_violations: Callable[[npt.NDArray[np.uint64], int], list[int]],
+    ) -> list[tuple[tuple[int, ...], int]]:
+        """List every listed fault of a fault weight that violates the bound.
+
+        The lister must not remember syndromes (see ``remember_syndromes``).  The listed faults that
+        are not left out are passed to ``find_violations(syndromes, fault_weight)`` as in
+        ``find_first``, which returns the indices of the syndromes that violate the bound at this
+        fault weight, in increasing order.  A listed fault is left out if the product of the
+        representatives of its primitive faults has Pauli weight at most its fault weight, or if its
+        syndrome is zero, and such a fault satisfies the bound
+        (``fault_propagation.md#sec-all-violations``).
+
+        Returns:
+            For each violating fault, in the order of the listing, the positions of its primitive
+            faults, in increasing order, and its syndrome.
+
+        Raises:
+            ValueError: If the lister remembers syndromes.
+        """
+        if self._remember_syndromes:
+            raise ValueError("A lister that remembers syndromes cannot list every violation")
+        violations: list[tuple[tuple[int, ...], int]] = []
+
+        def check_batch(members: npt.NDArray[np.int64], syndromes: npt.NDArray[np.uint64]) -> None:
+            """Keep the positions and the syndrome of each violating fault."""
+            for index in find_violations(syndromes, fault_weight):
+                violations.append(_get_fault(members[index], syndromes[index]))
+
+        self._check_listed_faults(fault_weight, check_batch)
+        return violations
+
+    def _check_listed_faults(
+        self,
+        fault_weight: int,
+        check_batch: Callable[
+            [npt.NDArray[np.int64], npt.NDArray[np.uint64]], tuple[tuple[int, ...], int] | None
+        ],
+    ) -> tuple[tuple[int, ...], int] | None:
+        """Pass the listed faults of a fault weight that are not left out to ``check_batch``.
+
+        The faults go in batches of growing size (see ``_INITIAL_BATCH_SIZE``), as the primitive
+        faults of each fault, in the order of its classes, and the syndromes, one fault per row.
+        The listing stops at the first batch for which ``check_batch`` returns something other than
+        None, and returns that.
+        """
         # A batch holds, for each fault to check, the positions of its primitive faults and its
         # syndrome.
         batch_members = np.empty((_BATCH_SIZE, fault_weight), dtype=np.int64)
         batch_syndromes = np.empty((_BATCH_SIZE, self._num_syndrome_words), dtype=np.uint64)
         batch_size = _INITIAL_BATCH_SIZE
 
-        def check_batch(num_faults: int) -> tuple[tuple[int, ...], int] | None:
-            """Check the first ``num_faults`` faults of the batch.
-
-            Return the positions and the syndrome of the first violating fault, or None if there is
-            none.
-            """
+        def check_first(num_faults: int) -> tuple[tuple[int, ...], int] | None:
+            """Check the first ``num_faults`` faults of the batch, if any."""
             if num_faults == 0:
                 return None
-            index = find_violation(batch_syndromes[:num_faults], fault_weight)
-            if index == num_faults:
-                return None
-            self._syndrome_rows, self._syndrome_slots = _get_empty_syndrome_table(
-                self._num_syndrome_words
-            )
-            self._num_syndromes = 0
-            # A row of the batch holds the primitive faults of a fault in the order of its classes,
-            # so sort them.
-            positions = tuple(sorted(batch_members[index].tolist()))
-            syndrome = words_to_int(batch_syndromes[index])
-            return positions, syndrome
+            return check_batch(batch_members[:num_faults], batch_syndromes[:num_faults])
 
         # The state of the expansion of class tuples into faults (see ``_expand_class_tuples``).
         next_member_entries = np.empty(fault_weight, dtype=np.int64)
@@ -445,7 +615,7 @@ class FaultLister:
         # Expand each batch of class tuples into faults.  Whenever the expansion pauses, grow the
         # table of syndromes if it should grow, and check the batch of faults if it is full.  At the
         # end, check the last batch.  Closing the batches of class tuples stops the threads that
-        # list them, if any, when a violation ends the listing early or an exception is raised
+        # list them, if any, when ``check_batch`` ends the listing early or an exception is raised
         # (``fault_propagation.md#sec-thread-requirements``).
         with contextlib.closing(self._iter_class_tuples(fault_weight)) as class_tuple_batches:
             for class_tuples in class_tuple_batches:
@@ -480,12 +650,12 @@ class FaultLister:
                             self._syndrome_rows, self._num_syndromes
                         )
                     if expansion_state[2] == batch_size:
-                        violation = check_batch(batch_size)
+                        violation = check_first(batch_size)
                         if violation is not None:
                             return violation
                         expansion_state[2] = 0
                         batch_size = min(2 * batch_size, _BATCH_SIZE)
-        return check_batch(int(expansion_state[2]))
+        return check_first(int(expansion_state[2]))
 
     def _iter_class_tuples(self, fault_weight: int) -> Generator[npt.NDArray[np.int64], None, None]:
         """Yield the class tuples of a fault weight in batches, one class tuple per row.
@@ -570,6 +740,17 @@ class FaultLister:
                 start_walk,
                 cumulative_weights=cumulative_weights[num_listed:] - listed_weight,
             )
+
+
+def _get_fault(
+    members: npt.NDArray[np.int64], syndrome: npt.NDArray[np.uint64]
+) -> tuple[tuple[int, ...], int]:
+    """The positions of a fault's primitive faults, in increasing order, and its syndrome.
+
+    A row of a batch of ``FaultLister`` holds the primitive faults of a fault in the order of its
+    classes, so this sorts them.
+    """
+    return tuple(sorted(members.tolist())), words_to_int(syndrome)
 
 
 class _SharedFlagWalk:
