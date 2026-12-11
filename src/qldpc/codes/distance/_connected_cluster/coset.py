@@ -245,7 +245,7 @@ class ConnectedClusterCosetSearch:
 
         Returns:
             For each syndrome, a weight at most its floor if its coset has a word within the floor,
-            and otherwise the minimum weight of its coset, or ``max_weight + 1`` if that is larger.
+            and otherwise the minimum weight of its coset, or ``max_weight + 1`` if that is smaller.
             So the larger of the floor and this weight is the larger of the floor and the minimum
             weight, up to ``max_weight + 1``.
         """
