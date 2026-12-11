@@ -12,11 +12,10 @@ class MinWeightBound:
     """Whether a syndrome class has an error within a maximum weight, with an error and a bound.
 
     The queries ``get_min_weight_bound`` and ``find_first_not_within_max_weight`` of
-    :class:`~qldpc.codes.distance.CosetLeaderSearch` return it.  Which error and which lower bound
-    they return for a syndrome class can depend on more than the stabilizer group, such as on the
-    query, on the search's ``method``, on the stabilizer matrix that the search was built from, and
-    on the version of qLDPC.  They always meet the guarantees below, and ``within_max_weight``
-    depends only on the syndrome class and the maximum weight.
+    :class:`~qldpc.codes.distance.CosetLeaderSearch` return it.  Of its fields, only
+    ``within_max_weight`` is determined by the syndrome class and ``max_weight``; the error and the
+    lower bound can differ between queries, between searches of the same state, and between versions
+    of qLDPC, within the guarantees below.
 
     Attributes:
         within_max_weight: Whether some error with the syndrome has weight at most ``max_weight``.

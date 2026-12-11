@@ -87,9 +87,9 @@ class CosetLeaderSearch:
       ``ceil(n / 64)`` words per row.  Bit ``k`` of word ``j`` of a row is bit ``64 j + k`` of its
       syndrome.  :meth:`pack_syndromes` makes a batch from binary syndromes.
 
-    The error and the lower bound that a query returns for a syndrome class can depend on more than
-    the stabilizer group, such as on the query, on ``method``, on the rows of ``stabilizers`` and
-    their order, and on the version of qLDPC (see :class:`~qldpc.codes.distance.MinWeightBound`).
+    The error and the lower bound that a query returns can differ between queries, between searches
+    of the same state, and between versions of qLDPC (see
+    :class:`~qldpc.codes.distance.MinWeightBound`).
 
     The batch queries :meth:`find_first_not_within_max_weight` and :meth:`get_min_weights` can run
     on several threads, and the :class:`~qldpc.codes.distance.MinWeightBound` that
@@ -183,10 +183,7 @@ class CosetLeaderSearch:
 
     @property
     def css_weight(self) -> bool:
-        """Whether the search weighs errors by CSS weight, rather than physical weight.
-
-        The CSS weight of an error with X part ``x`` and Z part ``z`` is ``max(|x|, |z|)``.
-        """
+        """Whether the search weighs errors by CSS weight ``max(|x|, |z|)``, not physical weight."""
         return self._css_weight
 
     def get_min_weight_bound(
@@ -201,9 +198,8 @@ class CosetLeaderSearch:
             max_weight: The weight limit, a nonnegative integer.
 
         Returns:
-            A ``MinWeightBound`` for the errors with the syndrome.  Its ``within_max_weight`` gives
-            the answer, and its representative need not be a lightest error; ``find_coset_leader``
-            finds one.
+            A ``MinWeightBound`` for the errors with the syndrome.  Its representative need not be a
+            lightest error; ``find_coset_leader`` finds one.
 
         Raises:
             TypeError: If ``max_weight`` is not an integer, or is a bool, or if a scalar syndrome is
@@ -240,11 +236,8 @@ class CosetLeaderSearch:
 
         Returns:
             A lightest error with the syndrome, packed into an integer (see ``unpack_pauli``), or
-            None if every error with the syndrome weighs more than ``max_weight``.  Which lightest
-            error the query returns for a syndrome class can depend on more than the stabilizer
-            group, such as on the search's ``method``, on the rows of its stabilizers and their
-            order, and on the version of qLDPC.  The lightest error with the zero syndrome is
-            ``0``, so test the result with ``is None``.
+            None if every error with the syndrome weighs more than ``max_weight``.  The lightest
+            error with the zero syndrome is ``0``, so test the result with ``is None``.
 
         Raises:
             TypeError: If ``max_weight`` is neither None nor an integer, or is a bool, or if a
