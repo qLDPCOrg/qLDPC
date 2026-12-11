@@ -189,8 +189,8 @@ def find_violating_faults(
     passes post-selection.  Every violating fault of fault weight at most ``max_weight`` that passes
     post-selection contains a listed fault or a fault equivalent to one (see the
     :guide:`guide to the listing <circuits/certification/fault_propagation.md#sec-all-violations>`).
-    ``BoundedFaultPropagationViolations.get_equivalent_errors`` gives the error mechanisms that are
-    equivalent to a listed one, and the circuit errors that produce each.
+    ``BoundedFaultPropagationViolations.get_equivalent_error_mechanisms`` gives the error
+    mechanisms that are equivalent to a listed one, and the circuit errors that produce each.
 
     The listing time and the number of listed faults can grow exponentially with ``max_weight``.
     The search runs on threads as in ``certify_bounded_fault_propagation``.
@@ -279,13 +279,34 @@ class BoundedFaultPropagationCertificate:
         """Whether fault propagation is bounded, within the limit ``max_weight``."""
         return self.counterexample is None
 
+    def get_equivalent_error_mechanisms(
+        self, index: int
+    ) -> dict[int, tuple[stim.CircuitErrorLocation, ...]]:
+        """Find the error mechanisms equivalent to a given one, and the circuit errors behind them.
+
+        This works as ``BoundedFaultPropagationViolations.get_equivalent_error_mechanisms`` does.
+
+        Args:
+            index: The index of an error mechanism among the error instructions of
+                ``detector_error_model``, such as one of the ``fault_indices`` of the
+                counterexample.
+
+        Returns:
+            A map, in increasing order of index, from each error mechanism equivalent to ``index``,
+            ``index`` included, to the circuit errors that produce it.
+
+        Raises:
+            IndexError: If no error mechanism has this index.
+        """
+        return self._describer.get_equivalent_error_mechanisms(index)
+
     def __str__(self) -> str:
         """Summarize the certificate, and locate the faults of a counterexample in the circuit.
 
         Each error mechanism of a counterexample is traced to one circuit error that produces it,
         given by its Pauli error, noise instruction, qubits, instruction index, and tick, with the
         number of other circuit errors that produce it or an equivalent error mechanism, if any
-        (see ``find_violating_faults``).
+        (see ``get_equivalent_error_mechanisms``).
         Instruction indices start at 0 and index the instructions of the certified circuit, which
         are also the first instructions of ``diagnostic_circuit``.  Inside a REPEAT block, an index
         counts within the block, and the printout names the iteration, from 0, and the block's own
@@ -344,7 +365,9 @@ class BoundedFaultPropagationViolations:
     css_weight: bool
     violations: tuple[BoundedFaultPropagationCounterexample, ...]
 
-    def get_equivalent_errors(self, index: int) -> dict[int, tuple[stim.CircuitErrorLocation, ...]]:
+    def get_equivalent_error_mechanisms(
+        self, index: int
+    ) -> dict[int, tuple[stim.CircuitErrorLocation, ...]]:
         """Find the error mechanisms equivalent to a given one, and the circuit errors behind them.
 
         Two error mechanisms are equivalent if they flip the same post-selection detectors and leave
@@ -363,10 +386,7 @@ class BoundedFaultPropagationViolations:
         Raises:
             IndexError: If no error mechanism has this index.
         """
-        describer = self._describer
-        if not 0 <= index < describer.num_errors:
-            raise IndexError(f"There is no error mechanism with index {index}")
-        return {jj: describer.get_locations(jj) for jj in describer.get_equivalents(index)}
+        return self._describer.get_equivalent_error_mechanisms(index)
 
     def __str__(self) -> str:
         """Summarize the listed faults, and locate their error mechanisms in the circuit.
@@ -574,10 +594,13 @@ class _ErrorMechanismDescriber:
             )
         self._locations: dict[str, tuple[stim.CircuitErrorLocation, ...]] = {}
 
-    @property
-    def num_errors(self) -> int:
-        """The number of error mechanisms."""
-        return len(self._errors)
+    def get_equivalent_error_mechanisms(
+        self, index: int
+    ) -> dict[int, tuple[stim.CircuitErrorLocation, ...]]:
+        """Map each error mechanism equivalent to one to its circuit errors, after checking it."""
+        if not 0 <= index < len(self._errors):
+            raise IndexError(f"There is no error mechanism with index {index}")
+        return {jj: self.get_locations(jj) for jj in self.get_equivalents(index)}
 
     def __call__(self, index: int) -> str:
         """Locate one circuit error of an error mechanism, and count the equivalent ones."""

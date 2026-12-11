@@ -777,18 +777,18 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
     )
 
     # The equivalent error mechanisms, in increasing order, and the circuit errors behind them.
-    errors = result.get_equivalent_errors(equivalent)
+    errors = result.get_equivalent_error_mechanisms(equivalent)
     assert list(errors) == sorted([flagged, equivalent])
     assert [len(locations) for locations in errors.values()] == [1, 1]
-    errors = result.get_equivalent_errors(repeated)
+    errors = result.get_equivalent_error_mechanisms(repeated)
     assert {index: len(locations) for index, locations in errors.items()} == {repeated: 2}
     for index in (-1, len(_primitive_fault_detectors(result))):
         with pytest.raises(IndexError, match="no error mechanism"):
-            result.get_equivalent_errors(index)
+            result.get_equivalent_error_mechanisms(index)
 
     # Post-selected on detector 1 too, the errors on qubits 0-2 and 4 are not equivalent.
     result = circuits.find_violating_faults(circuit, max_weight=3, post_select=[0, 1])
-    assert list(result.get_equivalent_errors(flagged)) == [flagged]
+    assert list(result.get_equivalent_error_mechanisms(flagged)) == [flagged]
 
 
 def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
@@ -831,7 +831,7 @@ def test_copies_of_an_error_mechanism_share_their_circuit_errors() -> None:
     """The two iterations of a REPEAT block give two copies of one error mechanism."""
     circuit = stim.Circuit("R 0 1 2\nREPEAT 2 {\n    CORRELATED_ERROR(0.01) X0 X1 X2\n}")
     result = circuits.find_violating_faults(circuit, max_weight=1)
-    errors = result.get_equivalent_errors(0)
+    errors = result.get_equivalent_error_mechanisms(0)
     assert {index: len(locations) for index, locations in errors.items()} == {0: 2, 1: 2}
     lines = str(result).splitlines()
     assert lines[0].startswith("1 fault violates bounded fault propagation up to fault weight 1,")
@@ -855,10 +855,19 @@ def test_violating_faults_take_the_settings_of_a_certification() -> None:
     assert result.violations[0] == certificate.counterexample
 
 
-def test_certificates_print_the_equivalent_circuit_errors_of_their_counterexamples() -> None:
-    """A certificate's printout counts the equivalent circuit errors of each error mechanism."""
+def test_certificates_give_the_equivalent_circuit_errors_of_their_counterexamples() -> None:
+    """A certificate's printout counts the equivalent circuit errors that its method lists."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT.replace("CORRELATED_ERROR(0.01) X0 X1\n", "", 1))
-    lines = str(circuits.certify_bounded_fault_propagation(circuit, post_select=[0])).splitlines()
+    certificate = circuits.certify_bounded_fault_propagation(circuit, post_select=[0])
+    violations = circuits.find_violating_faults(circuit, max_weight=1, post_select=[0])
+    assert certificate.counterexample is not None
+    for index in certificate.counterexample.fault_indices:
+        errors = certificate.get_equivalent_error_mechanisms(index)
+        assert len(errors) + sum(len(locations) for locations in errors.values()) > 2
+        assert errors == violations.get_equivalent_error_mechanisms(index)
+    with pytest.raises(IndexError, match="no error mechanism"):
+        certificate.get_equivalent_error_mechanisms(-1)
+    lines = str(certificate).splitlines()
     assert lines[3] == (
         "    X3 X4 from E on qubits [3, 4] at instruction 3, tick 0 (+1 equivalent circuit error)"
     )
