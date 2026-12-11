@@ -88,7 +88,7 @@ class CosetLeaderSearch:
       syndrome.  :meth:`pack_syndromes` makes a batch from binary syndromes.
 
     The error and the lower bound that a query returns can differ between kinds of query, between
-    searches of the same state, and between versions of qLDPC (see
+    differently built searches of the same state, and between versions of qLDPC (see
     :class:`~qldpc.codes.distance.MinWeightBound`).
 
     The batch queries :meth:`find_first_not_within_max_weight` and :meth:`get_min_weights` can run
