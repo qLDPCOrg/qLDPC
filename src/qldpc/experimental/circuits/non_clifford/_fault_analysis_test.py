@@ -29,7 +29,6 @@ from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
     NoncommutingAxesError,
     OutputCode,
-    _fault_analysis,
     get_circuit_error_propagation_table,
     get_output_code,
 )
@@ -41,7 +40,6 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     NonCssCodeError,
     SyndromeSector,
     TooManyBranchesError,
-    _get_acceptance_probability,
     _restores_output,
 )
 from qldpc.experimental.circuits.non_clifford.conftest import (
@@ -575,7 +573,7 @@ def test_rewritten_circuit_with_custom_data_qubits() -> None:
 
 
 def test_more_than_64_data_qubits() -> None:
-    """Single faults of the Steane preparation analyze alike with its qubits moved past qubit 63."""
+    """Single faults of the Steane preparation give the same analyses with its qubits past 63."""
     steane = get_noisy_steane_t_state_preparation()
     order = [4, 3, 5, 6, 1, 2, 7, 8, 9, 10, 11]
     moved = with_remapped_qubits(steane, {0: 0} | {qubit: 64 + i for i, qubit in enumerate(order)})
@@ -736,23 +734,21 @@ def test_errors() -> None:
         FaultAnalyzer(table, 1, css_weight=True)
 
 
-def test_acceptance_probability_too_small_for_a_float(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Both public methods compute acceptance with the helper that raises below ``2^-1074``."""
-    assert _get_acceptance_probability(1074) == 2.0**-1074
+def test_acceptance_probability_too_small_for_a_float() -> None:
+    """An accepted fault raises if its acceptance probability rounds to zero; a rejected one not."""
+    table = get_circuit_error_propagation_table(
+        stim.Circuit("X_ERROR(0.1) 0\nM 0\nDETECTOR rec[-1]")
+    )
+    analyzer = FaultAnalyzer(table, 0)
+    accepted, rejected = analyzer.aggregate([]), analyzer.aggregate([0])
+    assert analyzer.get_acceptance_probability(rejected) == 0
+
+    # the entry of a flip set with over 1074 random detectors, which needs over 1074 qubits
+    entries = analyzer.cache._flip_sets
+    entries[0] = dataclasses.replace(entries[0], acceptance_probability=2.0**-1075)
     with pytest.raises(FaultAnalysisError, match="rounds to zero"):
-        _get_acceptance_probability(1075)
-
-    calls = []
-
-    def record(num_random_detectors: int) -> float:
-        calls.append(num_random_detectors)
-        return _get_acceptance_probability(num_random_detectors)
-
-    monkeypatch.setattr(_fault_analysis, "_get_acceptance_probability", record)
-    gadget = "H {q}\nS[T] {q}\nX_ERROR(0.1) {q}\nS_DAG[T] {q}\nMPP X{q}\nDETECTOR rec[-1]\n"
-    circuit = stim.Circuit("".join(gadget.format(q=qubit) for qubit in range(3)))
-    table = get_circuit_error_propagation_table(circuit)
-    first, second = FaultAnalyzer(table, 0), FaultAnalyzer(table, 0)
-    assert first.get_acceptance_probability(first.aggregate(range(3))) == 1 / 8
-    assert second.analyze(second.aggregate(range(3))).acceptance_probability == 1 / 8
-    assert calls == [3, 3]
+        analyzer.get_acceptance_probability(accepted)
+    with pytest.raises(FaultAnalysisError, match="rounds to zero"):
+        analyzer.analyze(accepted)
+    assert analyzer.get_acceptance_probability(rejected) == 0
+    assert analyzer.analyze(rejected).sectors == ()

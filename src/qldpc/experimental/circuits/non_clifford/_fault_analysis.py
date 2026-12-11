@@ -74,8 +74,8 @@ _Value = TypeVar("_Value")
 class FaultAggregate:
     """The bits of a fault that ``FaultAnalyzer.analyze`` needs, from ``FaultAnalyzer.aggregate``.
 
-    In each field, bit ``j`` stands for item ``j`` of the sequence below.  ``P_F`` is the product of
-    the skeleton Pauli strings of the fault's circuit errors.
+    In each field, bit ``j`` stands for item ``j`` of the sequence that the field lists.  ``P_F`` is
+    the product of the skeleton Pauli strings of the fault's circuit errors.
 
     Attributes:
         flip_set: The T gates, in the order of the propagation table, about whose end-frame axes
@@ -350,6 +350,10 @@ class FaultAnalyzer:
                     mismatch ^= row & self._detector_mask
             if mismatch:
                 return None
+        if not entry.acceptance_probability:
+            raise FaultAnalysisError(
+                f"The acceptance probability 2^-{len(entry.detector_rows)} of the fault rounds to zero"
+            )
         return entry, point
 
     def _decide_branch(
@@ -396,7 +400,7 @@ class FaultAnalyzer:
             words_to_int(offset),
             detector_rows,
             branch_rows,
-            _get_acceptance_probability(len(detector_rows)),
+            2.0 ** -len(detector_rows),
             axes,
             pivots,
         )
@@ -474,7 +478,7 @@ class FaultAnalysisCache:
 
 
 class FaultAnalysisError(ValueError):
-    """``FaultAnalyzer`` cannot analyze the faults of a circuit, or a fault."""
+    """``FaultAnalyzer`` cannot analyze a circuit or one of its faults."""
 
 
 class NonCssCodeError(FaultAnalysisError):
@@ -611,16 +615,6 @@ def _get_dual_words(words: npt.NDArray[np.uint64], num_qubits: int) -> npt.NDArr
     duals, solved = _solve(np.ascontiguousarray(swapped.T), np.eye(len(words), dtype=np.uint8))
     assert np.all(solved)
     return packed.pack(duals[:, :num_qubits], duals[:, num_qubits:])
-
-
-def _get_acceptance_probability(num_random_detectors: int) -> float:
-    """``2^-num_random_detectors``, if it does not round to zero."""
-    probability = 2.0**-num_random_detectors
-    if not probability:
-        raise FaultAnalysisError(
-            f"The acceptance probability 2^-{num_random_detectors} of a fault rounds to zero"
-        )
-    return probability
 
 
 def _to_bits(value: int, width: int) -> npt.NDArray[np.uint8]:
