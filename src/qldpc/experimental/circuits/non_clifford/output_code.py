@@ -97,7 +97,12 @@ import numpy as np
 import numpy.typing as npt
 import stim
 
-from qldpc._binary import get_kernel, multiply_binary, row_reduce_binary
+from qldpc._binary import (
+    get_independent_rows,
+    get_kernel,
+    multiply_binary,
+    row_reduce_binary,
+)
 from qldpc._compilation import always_compiled
 from qldpc.codes import QuditCode
 from qldpc.experimental.objects import _packed_paulis as packed
@@ -374,10 +379,11 @@ def _get_output_stabilizers(
     # condition is bilinear in the columns of C, so imposing it on pairs of basis columns suffices
     _, _, basis_columns = row_reduce_binary(commutation)
     basis = commutation[:, basis_columns]
-    blocks = [  # conditions (first, second) with first <= second
-        (basis[:, first, None] & basis[:, first:]).T for first in range(len(basis_columns))
-    ]
-    conditions = np.concatenate(blocks) if blocks else np.zeros((0, num_axes), dtype=np.uint8)
+    conditions = np.zeros((0, num_axes), dtype=np.uint8)
+    for first in range(len(basis_columns)):  # conditions (first, second) with first <= second
+        conditions = np.concatenate([conditions, (basis[:, first, None] & basis[:, first:]).T])
+        if len(conditions) > 2 * num_axes:  # keep only a basis, which bounds the memory
+            conditions = get_independent_rows(conditions)
     candidates = get_kernel(conditions)
 
     # step 3 (sets): the sets N of step 2 in the span of the A(S_i), which are the columns of C
