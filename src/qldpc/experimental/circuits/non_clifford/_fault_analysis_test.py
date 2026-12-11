@@ -276,7 +276,6 @@ def check_against_state_vectors(
                 probability, within_bound = sectors[sector.syndrome]
                 assert np.isclose(sector.probability, probability)
                 assert sector.within_bound == within_bound
-            assert result.within_bound == all(within for _, within in sectors.values())
 
 
 def get_analyzers(table: CircuitErrorPropagationTable) -> list[FaultAnalyzer]:
@@ -429,10 +428,10 @@ def test_branches() -> None:
         (3, 0.5),
     ]
     assert [sector.within_bound for sector in result.sectors] == [False, False]
-    assert not result.within_bound
     assert analyzer.aggregate([]) == FaultAggregate(0, 0, 0)
     noiseless = analyzer.analyze(analyzer.aggregate([]))
-    assert noiseless.acceptance_probability == 1 and noiseless.within_bound
+    assert noiseless.acceptance_probability == 1
+    assert noiseless.sectors == (SyndromeSector(0, 1.0, True),)
     capped = FaultAnalyzer(table, 0, max_branches=1)
     assert capped.get_acceptance_probability(analyzer.aggregate([0])) == 1
     with pytest.raises(TooManyBranchesError, match="2 branches"):
@@ -504,7 +503,7 @@ def test_fixed_faults(
 
 
 def test_more_than_64_measured_paulis() -> None:
-    """Repeating the detector of ``_FLIPPED_DETECTOR`` 70 times repeats its bits in ``A_L``."""
+    """The fault of ``_FLIPPED_DETECTOR`` is accepted, also with its detector repeated 70 times."""
     copies = 70
     table = get_circuit_error_propagation_table(stim.Circuit(_FLIPPED_DETECTOR))
     repeated = _FLIPPED_DETECTOR.replace("MPP Y0\n    DETECTOR rec[-1]\n", "")
@@ -525,9 +524,12 @@ def test_more_than_64_measured_paulis() -> None:
     for flip_set in range(4):
         expected = {repeat(point) for point in get_points(analyzer, flip_set)}
         assert get_points(repeated_analyzer, flip_set) == expected
+    aggregate = analyzer.aggregate([0])
+    assert aggregate.flip_set == 0b11 and aggregate.measured_bits & 1
     result = repeated_analyzer.analyze(repeated_analyzer.aggregate([0]))
-    assert result == analyzer.analyze(analyzer.aggregate([0]))
-    assert result.acceptance_probability == 1 and result.within_bound
+    assert result == analyzer.analyze(aggregate)
+    assert result.acceptance_probability == 1
+    assert result.sectors == (SyndromeSector(0, 1.0, True),)
 
 
 def test_rewritten_circuit_with_custom_data_qubits() -> None:
@@ -584,18 +586,8 @@ def test_bits_past_bit_63() -> None:
     aggregate = analyzer.aggregate([0])
     assert aggregate.logical_bits >> 64
     result = analyzer.analyze(aggregate)
-    assert result.acceptance_probability == 1 and not result.within_bound
-
-
-def test_flipped_detector() -> None:
-    """The fault of ``_FLIPPED_DETECTOR`` is accepted, and leaves the noiseless output."""
-    table = get_circuit_error_propagation_table(stim.Circuit(_FLIPPED_DETECTOR))
-    analyzer = FaultAnalyzer(table, 0)
-    aggregate = analyzer.aggregate([0])
-    assert aggregate.flip_set == 0b11 and aggregate.measured_bits & 1
-    result = analyzer.analyze(aggregate)
-    assert result.acceptance_probability == 1 and result.within_bound
-    assert [sector.syndrome for sector in result.sectors] == [0]
+    assert result.acceptance_probability == 1
+    assert not all(sector.within_bound for sector in result.sectors)
 
 
 def test_no_data_qubits() -> None:

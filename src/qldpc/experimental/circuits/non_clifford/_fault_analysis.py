@@ -169,11 +169,6 @@ class FaultAnalysis:
     acceptance_probability: float
     sectors: tuple[SyndromeSector, ...]
 
-    @property
-    def within_bound(self) -> bool:
-        """Whether every sector is within the bound, which holds for a rejected fault."""
-        return all(sector.within_bound for sector in self.sectors)
-
 
 class FaultAnalyzer:
     """Exact analysis of faults of a noisy Clifford+T circuit whose end-frame axes commute.
