@@ -197,9 +197,9 @@ The replacement thus maps the minimal violations onto those of kept primitive fa
 **The search reports each minimal violation of kept primitive faults once.**
 As in [the first violation](#sec-first-violation), each minimal violation of kept primitive faults is either a kept primitive fault with zero flags, or contains a heavy one and has fault weight at most `min(K, rank(P) + 1)`.
 The search checks each fault of the first kind alone, and [lists each fault](#sec-listing-once) of the second kind once.
-It skips the oracle for a listed fault in two cases, both of which satisfy the bound: if the product of the representatives of its primitive faults has Pauli weight at most its fault weight ([Checking one fault](#sec-checking-one-fault), case 1), and if its syndrome is zero.
+It skips the oracle for a listed fault that satisfies the bound for one of two reasons: the product of the representatives of its primitive faults has Pauli weight at most its fault weight ([Checking one fault](#sec-checking-one-fault), case 1), or its syndrome is zero.
 Unlike the certifier, it skips no other fault by its syndrome, since a fault with the syndrome of an earlier violation can violate the bound too.
-So it reports each minimal violation of kept primitive faults once, by increasing fault weight.
+It reports each fault that the oracle finds violating, and lists nothing else, so it reports exactly the minimal violations of kept primitive faults, each once, by increasing fault weight.
 
 <a name="sec-threads"></a>
 ## Threads

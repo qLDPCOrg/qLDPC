@@ -1515,7 +1515,7 @@ def test_all_violations_match_brute_force(
             # Repeat each primitive fault's flags, and half of their syndromes.
             flags += flags
             syndromes += syndromes[:2] + list(map(int, rng.integers(1 << 6, size=2)))
-            for max_weight in (1, 2, 3):
+            for max_weight in (1, 2, 4):
                 violations = _fault_search.find_all_violations(
                     flags, syndromes, stabilizers, max_weight, css_weight
                 )

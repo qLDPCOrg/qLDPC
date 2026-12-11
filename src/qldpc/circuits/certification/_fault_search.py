@@ -147,6 +147,7 @@ def find_all_violations(
     violations, flagged = _check_unflagged(signatures, oracle)
     if max_fault_weight < 2:
         return violations
+    # A lister without a memory limit remembers no syndromes, as listing every violation needs.
     prepared = _get_fault_lister(flagged, oracle, memory_limit=None)
     if prepared is None:
         return violations
@@ -482,7 +483,8 @@ class FaultLister:
         # its words, and two slots, and the table has room for at most 2**31 syndromes, so that its
         # slots have at most 2**32 entries, as ``_find_syndrome_slot`` needs.
         self._remember_syndromes = memory_limit is not None
-        if memory_limit is not None:
+        if self._remember_syndromes:
+            assert memory_limit is not None
             syndrome_bytes = 8 * (self._num_syndrome_words + 3)
             self._max_syndromes = min(memory_limit // syndrome_bytes, 2**31)
             self._syndrome_rows, self._syndrome_slots = _get_empty_syndrome_table(

@@ -296,9 +296,9 @@ class BoundedFaultPropagationCertificate:
 
         Returns:
             A map, in increasing order of index, from each error mechanism equivalent to ``index``,
-            ``index`` included, to the circuit errors that produce it.  Error mechanisms that flip
-            the same detectors, such as copies from the iterations of a REPEAT block, each get the
-            circuit errors of all of them.
+            ``index`` included, to the circuit errors that produce it.  Copies of an error
+            mechanism, which flip the same detectors and observables, as from the iterations of a
+            REPEAT block, each get the circuit errors of all copies.
 
         Raises:
             TypeError: If ``index`` is not an integer, or is a bool.
@@ -349,7 +349,7 @@ class BoundedFaultPropagationCertificate:
 
 @dataclass(frozen=True)
 class BoundedFaultPropagationViolations:
-    """The minimal faults that violate bounded fault propagation in a circuit, up to a fault weight.
+    """The minimal violations of bounded fault propagation in a circuit, up to a fault weight.
 
     Returned by ``find_violating_faults``, whose docstring says which faults are listed.
 
@@ -395,7 +395,7 @@ class BoundedFaultPropagationViolations:
         if not self.violations:
             return f"No fault violates bounded fault propagation {limit}"
         number = _count(len(self.violations), "minimal violation")
-        lines = [f"{number} of bounded fault propagation {limit}"]
+        lines = [f"{number}, up to equivalence, of bounded fault propagation {limit}"]
 
         # Describe each fault, after locating all of their error mechanisms at once.
         descriptions = self._describer.describe(
@@ -600,6 +600,7 @@ class _ErrorMechanismDescriber:
     def __init__(
         self, result: BoundedFaultPropagationCertificate | BoundedFaultPropagationViolations
     ) -> None:
+        # Keep the circuit, and find the detectors that decide equivalence.
         self._circuit = result.diagnostic_circuit
         dem = result.detector_error_model
         first_stabilizer = dem.num_detectors - len(result.state_stabilizers)
@@ -618,10 +619,9 @@ class _ErrorMechanismDescriber:
             members.append(index)
             self._classes.append(members)
 
-        # The circuit errors that Stim finds for each set of targets, with all of them (False) or
-        # with one representative (True).
-        self._explained: dict[bool, dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]]]
-        self._explained = {False: {}, True: {}}
+        # The circuit errors that Stim finds for each set of targets: all of them, or one.
+        self._all_locations: dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]] = {}
+        self._representatives: dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]] = {}
 
     def get_equivalent_error_mechanisms(
         self, index: int
@@ -649,9 +649,9 @@ class _ErrorMechanismDescriber:
                 _describe_location(representative[0]) if representative else self._errors[index]
             )
             circuit_errors = {str(loc) for jj in self._classes[index] for loc in locations[jj]}
-            if len(circuit_errors) > 1:
-                count = _count(len(circuit_errors) - 1, "equivalent circuit error")
-                description += f" (+{count})"
+            num_others = len(circuit_errors) - (1 if representative else 0)
+            if num_others:
+                description += f" (+{_count(num_others, 'equivalent circuit error')})"
             descriptions[index] = description
         return descriptions
 
@@ -659,7 +659,7 @@ class _ErrorMechanismDescriber:
         self, indices: Sequence[int], reduce: bool
     ) -> list[tuple[stim.CircuitErrorLocation, ...]]:
         """Find the circuit errors of some error mechanisms, with one call to Stim for all."""
-        explained = self._explained[reduce]
+        explained = self._representatives if reduce else self._all_locations
         missing = {
             self._targets[jj]: self._errors[jj]
             for jj in indices
