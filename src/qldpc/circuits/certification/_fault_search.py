@@ -406,10 +406,7 @@ class FaultLister:
         memory_limit: The approximate number of bytes for the table of syndromes, as ``find_first``
             needs, or None for a lister that remembers no syndromes, as ``find_all`` needs.  The map
             of classes by hash, the index of their flag bits, and the arrays into which each thread
-            lists class codewords are extra (see ``_MAX_ROOT_CODEWORDS``).  Without remembered
-            syndromes, the table holds just the zero syndrome and is full, so the expansion neither
-            adds syndromes to it nor skips faults by remembered choices (see
-            ``_expand_class_tuples``).
+            lists class codewords are extra (see ``_MAX_ROOT_CODEWORDS``).
         num_threads: The number of threads of a costly listing, counting the calling thread; with
             fewer than two, the calling thread lists alone.
 

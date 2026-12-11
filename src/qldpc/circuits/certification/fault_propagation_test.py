@@ -540,6 +540,10 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     assert describe(circuit, "error(0.1) D0") == (
         "flip of measurement 0 from M on qubits [0] at instruction 0, tick 0"
     )
+    circuit = stim.Circuit("MPP(0.1) Z0*Z1\nDETECTOR rec[-1]")
+    assert describe(circuit, "error(0.1) D0") == (
+        "flip of measurement 0 from MPP on qubits [0, 1] at instruction 0, tick 0"
+    )
 
     # Detector 5 is in iteration 1 of the outer loop and iteration 2 of the inner loop.
     nested = stim.Circuit("""
@@ -885,6 +889,32 @@ def test_copies_of_an_error_mechanism_share_their_circuit_errors() -> None:
     assert lines[2].endswith("(+1 equivalent circuit error)")
 
 
+def test_equivalent_error_mechanisms_flip_the_same_stabilizer_detectors() -> None:
+    """Observables do not decide equivalence, but the detector of each stabilizer does."""
+    # The error X0 X1 matches X0 X1 X4 up to the observable, and each other error differs from
+    # X0 X1 or X1 in the detector of one stabilizer.
+    circuit = stim.Circuit("""
+        R 0 1 2 3 4
+        CORRELATED_ERROR(0.01) X0 X1
+        CORRELATED_ERROR(0.01) X0 X1 X4
+        CORRELATED_ERROR(0.01) X1
+        CORRELATED_ERROR(0.01) X0
+        CORRELATED_ERROR(0.01) X1 X2
+        CORRELATED_ERROR(0.01) X1 X3
+        M 4
+        OBSERVABLE_INCLUDE(0) rec[-1]
+    """)
+    result = circuits.find_violating_faults(circuit, max_weight=1)
+    classes = set()
+    for index in range(result.detector_error_model.num_errors):
+        errors = result.get_equivalent_error_mechanisms(index)
+        offsets = [
+            loc.stack_frames[-1].instruction_offset for locs in errors.values() for loc in locs
+        ]
+        classes.add(tuple(sorted(offsets)))
+    assert classes == {(1, 2), (3,), (4,), (5,), (6,)}
+
+
 def test_violating_faults_take_the_settings_of_a_certification() -> None:
     """Added flags, the Pauli weight, and the output qubits work as in a certification."""
     circuit = stim.Circuit(
@@ -913,7 +943,7 @@ def test_certificates_give_the_equivalent_circuit_errors_of_their_counterexample
     circuit = stim.Circuit(_VIOLATING_CIRCUIT.replace("CORRELATED_ERROR(0.01) X0 X1\n", "", 1))
     certificate = circuits.certify_bounded_fault_propagation(circuit, post_select=[0])
     violations = circuits.find_violating_faults(circuit, max_weight=1, post_select=[0])
-    assert certificate.counterexample is not None
+    assert certificate.counterexample is not None and not violations.violations
     for index in certificate.counterexample.fault_indices:
         # Two circuit errors produce each error mechanism of the fault or one equivalent to it.
         errors = certificate.get_equivalent_error_mechanisms(index)

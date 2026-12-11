@@ -67,7 +67,7 @@ In stim 1.16, `stim.Circuit.append` converts each target slowly ([quantumlib/Sti
 <a name="sec-dem-targets"></a>
 ## Targets of detector error models
 
-Finding the detectors of the errors of a detector error model through Stim's Python objects is slower than parsing the model's text, so `_get_primitive_fault_signatures` parses the text.
+Finding the targets of the errors of a detector error model through Stim's Python objects is slower than parsing the model's text, so `fault_propagation._get_error_targets` parses the text, for `_get_primitive_fault_signatures` and `_ErrorMechanismDescriber`.
 
 **Trigger:** Stim's Python objects are at least as fast, so that this script, which computes the signature of each error both ways, prints at most 1 rather than about 3.
 If Stim adds a way to read the targets of all errors at once, time that instead.
@@ -110,10 +110,12 @@ print(timeit.timeit(from_objects, number=5) / timeit.timeit(from_text, number=5)
 
 **Migration:**
 
-1. In `fault_propagation._get_primitive_fault_signatures`, key `signature_bits` by detector index, replace the parse of `str(dem)` by the loop of `from_objects` above, and delete the comments about the text of targets.
-2. In `test_primitive_fault_signatures_follow_the_targets_of_error_mechanisms` of `fault_propagation_test`, delete the marked case, and make `get_signatures` return the sorted signatures without recomputing them from Stim's objects.
+1. In `fault_propagation._get_error_targets`, replace the parse of `str(dem)` by the loop of `from_objects` above, yielding each error instruction and its targets, and delete the comments about the text of targets.
+2. In `_get_primitive_fault_signatures`, key `signature_bits` by detector index.
+3. In `_ErrorMechanismDescriber`, keep `str(instruction)` for each error instruction, to filter Stim's explanations and to describe a mechanism that Stim does not explain without reading the text back, and key the caches by `str(target)` for its targets, as `_explain` keys Stim's explanations.
+4. In `test_primitive_fault_signatures_follow_the_targets_of_error_mechanisms` of `fault_propagation_test`, delete the marked case, and make `get_signatures` return the sorted signatures without recomputing them from Stim's objects.
 
-**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script.
+**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script, and printing `find_violating_faults(circuit, max_weight=1)` for a noisy state-preparation circuit of similar size.
 
 <a name="sec-instruction-constructor"></a>
 ## The stim.CircuitInstruction constructor

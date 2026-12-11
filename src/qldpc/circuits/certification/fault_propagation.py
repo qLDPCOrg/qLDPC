@@ -213,10 +213,10 @@ def find_violating_faults(
         they refer to.
 
     Raises:
-        TypeError: If ``max_weight`` is not an integer (a bool is not one here).  Other errors are
-            as in ``certify_bounded_fault_propagation``.
-        ValueError: If ``max_weight`` is not positive.  Other errors are as in
-            ``certify_bounded_fault_propagation``.
+        TypeError: If ``max_weight`` is not an integer, which a bool is not here, or as in
+            ``certify_bounded_fault_propagation`` for the other arguments.
+        ValueError: If ``max_weight`` is not positive, or as in
+            ``certify_bounded_fault_propagation`` for the other arguments.
     """
     max_weight = _validate_max_weight(max_weight, "max_weight must be an integer")
     analysis = _analyze_circuit(
@@ -254,8 +254,7 @@ class BoundedFaultPropagationCertificate:
         diagnostic_circuit: The circuit that the certificate analyzes: the certified circuit,
             followed by any flag detectors and noiseless measurements of the state stabilizers with
             one detector each.  Its detectors are the certified circuit's own, then any added flag
-            detectors, then one for each state stabilizer, in order.  Pass it to Stim's
-            ``explain_detector_error_model_errors`` to locate the faults of a counterexample.
+            detectors, then one for each state stabilizer, in order.
         detector_error_model: The detector error model of ``diagnostic_circuit``, flattened and
             undecomposed.  Its error instructions are the error mechanisms.
         post_selection_detectors: The post-selection detectors, as indices in increasing order among
@@ -608,6 +607,8 @@ class _ErrorMechanismDescriber:
         relevant.update(f"D{dd}" for dd in range(first_stabilizer, dem.num_detectors))
 
         # Group the error mechanisms by the relevant detectors that they flip.
+        # TEMPORARY until reading a DEM's targets through stim's Python API is as fast as parsing
+        # its text: see circuits/stim_workarounds.md#sec-dem-targets.
         self._errors: list[str] = []
         self._targets: list[tuple[str, ...]] = []
         self._classes: list[list[int]] = []
@@ -645,8 +646,8 @@ class _ErrorMechanismDescriber:
         representatives = self._explain(indices, reduce=True)
         descriptions = {}
         for index, representative in zip(indices, representatives):
-            # On some platforms, Stim writes the probabilities in a DEM's text with more digits than
-            # in the text of one of its instructions.
+            # Locate one circuit error, or, if Stim explains none, give Stim's text for the
+            # instruction, which on some platforms has fewer digits than the DEM's text.
             description = (
                 _describe_location(representative[0])
                 if representative
@@ -693,7 +694,9 @@ def _describe_location(location: stim.CircuitErrorLocation) -> str:
     if location.flipped_measurement is not None:
         flips.append(f"flip of measurement {location.flipped_measurement.record_index}")
     targets = location.instruction_targets
-    qubits = [tt.gate_target.value for tt in targets.targets_in_range]
+    qubits = [
+        tt.gate_target.value for tt in targets.targets_in_range if not tt.gate_target.is_combiner
+    ]
 
     # Stack frames drill down from the top-level instruction into nested REPEAT blocks.
     frames = location.stack_frames
