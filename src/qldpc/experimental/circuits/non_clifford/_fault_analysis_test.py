@@ -9,6 +9,7 @@ import dataclasses
 import itertools
 import random
 from collections.abc import Iterator, Sequence
+from unittest import mock
 
 import numpy as np
 import numpy.typing as npt
@@ -16,7 +17,14 @@ import pytest
 import stim
 
 from qldpc.circuits import get_encoding_circuit, with_remapped_qubits
-from qldpc.codes import C4Code, FiveQubitCode, QuantumHammingCode, QuditCode, SteaneCode
+from qldpc.codes import (
+    C4Code,
+    CSSCode,
+    FiveQubitCode,
+    QuantumHammingCode,
+    QuditCode,
+    SteaneCode,
+)
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
     NoncommutingAxesError,
@@ -138,6 +146,11 @@ def get_measured_paulis(code: OutputCode) -> list[stim.PauliString]:
     ]
     stabilizers = [embed(h, code.data_qubits, num_qubits) for h in code.stabilizers]
     return [*code.detectors, *others, *stabilizers]
+
+
+def get_anticommuting_bits(pauli: stim.PauliString, others: Sequence[stim.PauliString]) -> int:
+    """The integer whose bit ``j`` is set if a Pauli string anticommutes with ``others[j]``."""
+    return sum((not pauli.commutes(other)) << index for index, other in enumerate(others))
 
 
 def project(
@@ -263,10 +276,23 @@ def check_against_state_vectors(
         get_span_basis(analyzer.code, noiseless, analyzer.max_weight, analyzer.css_weight)
         for analyzer in analyzers
     ]
+    num_qubits = table.circuit.num_qubits
     for fault in faults:
+        skeleton = stim.PauliString(num_qubits)
+        for index in fault:
+            skeleton *= packed.to_stim(table.packed_skeleton_paulis[index], 0, num_qubits)
         for analyzer, basis in zip(analyzers, bases):
-            acceptance, sectors = get_dense_analysis(table, analyzer.code, fault, basis)
+            code = analyzer.code
+            acceptance, sectors = get_dense_analysis(table, code, fault, basis)
             aggregate = analyzer.aggregate(fault)
+            logicals = [
+                embed(op, code.data_qubits, num_qubits)
+                for op in (*code.logical_xs, *code.logical_zs)
+            ]
+            assert aggregate.measured_bits == get_anticommuting_bits(
+                skeleton, get_measured_paulis(code)
+            )
+            assert aggregate.logical_bits == get_anticommuting_bits(skeleton, logicals)
             result = analyzer.analyze(aggregate)
             assert np.isclose(result.acceptance_probability, acceptance)
             assert np.isclose(analyzer.get_acceptance_probability(aggregate), acceptance)
@@ -325,6 +351,8 @@ def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> N
         assert small.analyze(aggregate) == physical.analyze(aggregate)
     assert small.cache.max_entries == small.cache.num_flip_sets == small.cache.num_syndromes == 1
     assert small.cache.num_verdicts <= 1
+    cache = physical.cache
+    assert min(cache.num_flip_sets, cache.num_syndromes, cache.num_verdicts) > 1
     physical.cache.clear()
     assert physical.cache.num_flip_sets == physical.cache.num_syndromes == 0
     assert physical.cache.num_verdicts == 0
@@ -399,8 +427,8 @@ def test_corrections_against_brute_force(
     for pauli in get_light_paulis(num_data, max_weight + 1, css_weight):
         xs, zs = pauli.to_numpy()
         weight = max(sum(xs), sum(zs)) if css_weight else pauli.weight
-        syndrome = sum((not pauli.commutes(h)) << i for i, h in enumerate(stabilizers))
-        logical_class = sum((not pauli.commutes(op)) << i for i, op in enumerate(logicals))
+        syndrome = get_anticommuting_bits(pauli, stabilizers)
+        logical_class = get_anticommuting_bits(pauli, logicals)
         classes[syndrome, weight] |= {logical_class}
 
     def get_light_classes(syndrome: int, weight: int) -> set[int]:
@@ -632,8 +660,23 @@ def test_residual_test_after_a_projection(num_qubits: int, qubit: int) -> None:
         )
 
 
+def test_distance_only_for_a_positive_bound() -> None:
+    """Building an analyzer computes the distance only for a positive bound and logical qubits."""
+    steane = get_circuit_error_propagation_table(get_magic_state_preparation(SteaneCode()))
+    bell = get_circuit_error_propagation_table(stim.Circuit("H 0\nCX 0 1"))
+    with mock.patch.object(
+        CSSCode, "get_distance", autospec=True, side_effect=CSSCode.get_distance
+    ) as get_distance:
+        FaultAnalyzer(steane, 0)
+        FaultAnalyzer(bell, 1)
+        assert not get_distance.called
+        FaultAnalyzer(steane, 1)
+        assert get_distance.called
+
+
 def test_errors() -> None:
     """Invalid arguments and unsupported codes raise the documented errors."""
+    assert issubclass(FaultAnalysisError, ValueError)
     for error in (NonCssCodeError, MaxWeightTooLargeError, TooManyBranchesError):
         assert issubclass(error, FaultAnalysisError)
     table = get_circuit_error_propagation_table(
@@ -663,6 +706,8 @@ def test_errors() -> None:
     # errors of get_output_code propagate
     with pytest.raises(ValueError, match="distinct qubits"):
         FaultAnalyzer(table, 0, data_qubits=[0, 0])
+    with pytest.raises(TypeError):
+        FaultAnalyzer(table, 0, data_qubits=[0.5])  # type: ignore[list-item]
     noncommuting = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0\nH 0\nS[T] 0"))
     with pytest.raises(NoncommutingAxesError):
         FaultAnalyzer(noncommuting, 0)
