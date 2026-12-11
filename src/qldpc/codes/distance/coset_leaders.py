@@ -87,9 +87,9 @@ class CosetLeaderSearch:
       ``ceil(n / 64)`` words per row.  Bit ``k`` of word ``j`` of a row is bit ``64 j + k`` of its
       syndrome.  :meth:`pack_syndromes` makes a batch from binary syndromes.
 
-    The error and the lower bound that a query returns can depend on more than the stabilizer group,
-    such as on ``method``, on the rows of ``stabilizers`` and their order, and on the version of
-    qLDPC (see :class:`~qldpc.codes.distance.MinWeightBound`).
+    The error and the lower bound that a query returns for a syndrome class can depend on more than
+    the stabilizer group, such as on the query, on ``method``, on the rows of ``stabilizers`` and
+    their order, and on the version of qLDPC (see :class:`~qldpc.codes.distance.MinWeightBound`).
 
     The batch queries :meth:`find_first_not_within_max_weight` and :meth:`get_min_weights` can run
     on several threads, and the :class:`~qldpc.codes.distance.MinWeightBound` that
@@ -195,9 +195,9 @@ class CosetLeaderSearch:
         """Decide whether some error with a syndrome has weight at most ``max_weight``.
 
         Args:
-            syndrome: The syndrome, as an integer whose bit ``j`` is set if the errors anticommute
-                with row ``j`` of the search's stabilizers, or as a binary vector with one entry for
-                each stabilizer.
+            syndrome: The syndrome, as an integer whose bit ``j`` says whether its errors
+                anticommute with row ``j`` of the search's stabilizers, or as a binary vector with
+                one entry for each stabilizer.
             max_weight: The weight limit, a nonnegative integer.
 
         Returns:
@@ -232,19 +232,19 @@ class CosetLeaderSearch:
         much faster for a syndrome whose lightest errors weigh more than it.
 
         Args:
-            syndrome: The syndrome, as an integer whose bit ``j`` is set if the errors anticommute
-                with row ``j`` of the search's stabilizers, or as a binary vector with one entry for
-                each stabilizer.
+            syndrome: The syndrome, as an integer whose bit ``j`` says whether its errors
+                anticommute with row ``j`` of the search's stabilizers, or as a binary vector with
+                one entry for each stabilizer.
             max_weight: The largest weight to search, a nonnegative integer, or None (the default)
                 for no limit.
 
         Returns:
             A lightest error with the syndrome, packed into an integer (see ``unpack_pauli``), or
             None if every error with the syndrome weighs more than ``max_weight``.  Which lightest
-            error the query returns can depend on more than the stabilizer group, such as on the
-            search's ``method``, on the rows of its stabilizers and their order, and on the version
-            of qLDPC.  The lightest error with the zero syndrome is ``0``, so test the result with
-            ``is None``.
+            error the query returns for a syndrome class can depend on more than the stabilizer
+            group, such as on the search's ``method``, on the rows of its stabilizers and their
+            order, and on the version of qLDPC.  The lightest error with the zero syndrome is
+            ``0``, so test the result with ``is None``.
 
         Raises:
             TypeError: If ``max_weight`` is neither None nor an integer, or is a bool, or if a
