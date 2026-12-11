@@ -297,7 +297,7 @@ class FaultAnalyzer:
         It does not enumerate branches, so ``max_branches`` does not limit it.
 
         Raises:
-            FaultAnalysisError: If the probability is below ``2^-1074``.
+            FaultAnalysisError: If a nonzero acceptance probability is too small for a float.
         """
         accepted = self._accept(aggregate)
         return 0.0 if accepted is None else accepted[0].acceptance_probability
@@ -307,7 +307,7 @@ class FaultAnalyzer:
 
         Raises:
             TooManyBranchesError: If the accepted fault has more than ``max_branches`` branches.
-            FaultAnalysisError: If the acceptance probability is below ``2^-1074``.
+            FaultAnalysisError: If a nonzero acceptance probability is too small for a float.
         """
         accepted = self._accept(aggregate)
         if accepted is None:

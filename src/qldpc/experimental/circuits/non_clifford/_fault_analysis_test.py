@@ -29,6 +29,7 @@ from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
     NoncommutingAxesError,
     OutputCode,
+    _fault_analysis,
     get_circuit_error_propagation_table,
     get_output_code,
 )
@@ -733,11 +734,28 @@ def test_errors() -> None:
     with pytest.raises(IndexError):
         analyzer.aggregate([num_errors])
 
-    # an acceptance probability that a float cannot hold, which needs over 1074 qubits in a circuit
+    table = get_circuit_error_propagation_table(get_magic_state_preparation(FiveQubitCode()))
+    with pytest.raises(NonCssCodeError, match="CSS"):
+        FaultAnalyzer(table, 1, css_weight=True)
+
+
+def test_acceptance_probability_too_small_for_a_float(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both public methods compute acceptance with the helper that raises below ``2^-1074``."""
     assert _get_acceptance_probability(1074) == 2.0**-1074
     with pytest.raises(FaultAnalysisError, match="rounds to zero"):
         _get_acceptance_probability(1075)
 
-    table = get_circuit_error_propagation_table(get_magic_state_preparation(FiveQubitCode()))
-    with pytest.raises(NonCssCodeError, match="CSS"):
-        FaultAnalyzer(table, 1, css_weight=True)
+    calls = []
+
+    def record(num_random_detectors: int) -> float:
+        calls.append(num_random_detectors)
+        return _get_acceptance_probability(num_random_detectors)
+
+    monkeypatch.setattr(_fault_analysis, "_get_acceptance_probability", record)
+    gadget = "H {q}\nS[T] {q}\nX_ERROR(0.1) {q}\nS_DAG[T] {q}\nMPP X{q}\nDETECTOR rec[-1]\n"
+    circuit = stim.Circuit("".join(gadget.format(q=qubit) for qubit in range(3)))
+    table = get_circuit_error_propagation_table(circuit)
+    first, second = FaultAnalyzer(table, 0), FaultAnalyzer(table, 0)
+    assert first.get_acceptance_probability(first.aggregate(range(3))) == 1 / 8
+    assert second.analyze(second.aggregate(range(3))).acceptance_probability == 1 / 8
+    assert calls == [3, 3]
