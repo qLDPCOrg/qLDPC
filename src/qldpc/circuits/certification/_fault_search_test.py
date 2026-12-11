@@ -1486,31 +1486,36 @@ def _all_violations(
 
 
 @pytest.mark.parametrize("css_weight", [False, True])
-def test_all_violations_match_brute_force(css_weight: bool, pytestconfig: pytest.Config) -> None:
+def test_all_violations_match_brute_force(
+    css_weight: bool, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Every violating irreducible accepted fault is listed once, up to signatures, by fault weight.
 
     The flags and syndromes repeat, so that some primitive faults share a signature, and the faults
-    that use other primitive faults of a signature are listed by its kept one.
+    that use other primitive faults of a signature are listed by its kept one.  Batches start with
+    one fault, so that a listing continues past batches with violations.
     """
-    # On |00++>, syndrome bits 0 and 1 need X on qubits 0 and 1, and bits 2 and 3 need Z on qubits 2
-    # and 3, so the CSS weight of a syndrome is the larger of the weights of its two halves.
-    stabilizers = np.zeros((4, 8), dtype=int)
-    stabilizers[[0, 1], [4, 5]] = 1
-    stabilizers[[2, 3], [2, 3]] = 1
+    monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
+
+    # On |000+++>, syndrome bits 0-2 need X on qubits 0-2, and bits 3-5 need Z on qubits 3-5, so
+    # the CSS weight of a syndrome is the larger of the weights of its two halves.
+    stabilizers = np.zeros((6, 12), dtype=int)
+    stabilizers[[0, 1, 2], [6, 7, 8]] = 1
+    stabilizers[[3, 4, 5], [3, 4, 5]] = 1
 
     def residual_weight(syndrome: int) -> int:
-        halves = ((syndrome & 0b0011).bit_count(), (syndrome & 0b1100).bit_count())
+        halves = ((syndrome & 0b000111).bit_count(), (syndrome & 0b111000).bit_count())
         return max(halves) if css_weight else sum(halves)
 
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     for rank in range(4):
         for _ in range(8):
             flags = list(map(int, rng.integers(1 << rank, size=4)))
-            syndromes = list(map(int, rng.integers(1 << 4, size=4)))
+            syndromes = list(map(int, rng.integers(1 << 6, size=4)))
             # Repeat each primitive fault's flags, and half of their syndromes.
             flags += flags
-            syndromes += syndromes[:2] + list(map(int, rng.integers(1 << 4, size=2)))
-            for max_weight in (1, 2, 4):
+            syndromes += syndromes[:2] + list(map(int, rng.integers(1 << 6, size=2)))
+            for max_weight in (1, 2, 3):
                 violations = _fault_search.find_all_violations(
                     flags, syndromes, stabilizers, max_weight, css_weight
                 )
@@ -1599,14 +1604,12 @@ def test_all_violations_on_threads_match_those_on_one_thread(
 
 
 def test_listers_check_whether_they_remember_syndromes() -> None:
-    """``find_all`` needs a lister that remembers no syndromes, and ``find_first`` one that does."""
+    """``find_all`` needs a lister without a memory limit, and ``find_first`` one with one."""
     lister = _fault_search.FaultLister([1, 1], [3, 0], [3, 0], 2, False, 1, 0)
     with pytest.raises(ValueError, match="remembers syndromes"):
         lister.find_all(2, lambda syndromes, weight: [])
-    lister = _fault_search.FaultLister(
-        [1, 1], [3, 0], [3, 0], 2, False, 1, 0, remember_syndromes=False
-    )
-    with pytest.raises(ValueError, match="does not remember syndromes"):
+    lister = _fault_search.FaultLister([1, 1], [3, 0], [3, 0], 2, False, 1, None)
+    with pytest.raises(ValueError, match="remembers no syndromes"):
         lister.find_first(2, lambda syndromes, weight: len(syndromes))
 
 

@@ -4,7 +4,7 @@
 ## Purpose and scope
 
 This guide proves that qLDPC's certifier decides exactly whether a state-preparation circuit has bounded fault propagation, explains how it searches for a violation, and states what a change to its listing on threads must keep.
-It also proves that the same search, run by `find_violating_faults`, lists the violations up to a fault weight.
+It also proves that the same search, run by `find_violating_faults`, lists the minimal violations up to a fault weight.
 It is for contributors who change the certifier or this listing.
 It does not discuss why bounded fault propagation matters for fault tolerance.
 
@@ -50,7 +50,8 @@ By [subadditivity](#sec-subadditive-weight), a fault of light primitive faults s
 An **irreducible accepted fault** is a nonzero accepted fault that contains no other (a minimal codeword).
 A violating accepted fault `F` of the smallest fault weight is irreducible: if it contained a nonzero accepted fault `G`, then `G` and `F + G` would be lighter accepted faults that satisfy the bound, and [subadditivity](#sec-subadditive-weight) would give `μ(S F) ≤ |G| + |F + G| = |F|`.
 So it is enough to check irreducible accepted faults.
-More generally, every violating accepted fault `F` contains a violating irreducible one: if `F` contains a nonzero accepted fault `G ≠ F`, then `G` or `F + G` violates the bound by the same inequality, and both are lighter accepted faults contained in `F`.
+More generally, every violating accepted fault `F` contains a violating irreducible one: if `F` contains a nonzero accepted fault `G ≠ F`, then `G` or `F + G` violates the bound by the same inequality, and both are lighter accepted faults contained in `F`; repeating this ends at an irreducible one.
+So the **minimal violations**, the violating accepted faults that contain no other violating accepted fault, are exactly the violating irreducible accepted faults.
 
 <a name="sec-fault-weight-bound"></a>
 ### Irreducible accepted faults have fault weight at most `rank(P) + 1`
@@ -183,23 +184,22 @@ So the search checks it, and no violation of a smaller fault weight exists for i
 If the search finds no violation, no violating accepted fault of fault weight at most `K` exists, so fault propagation is bounded up to fault weight `K`.
 
 <a name="sec-all-violations"></a>
-### Listing the violations
+### Listing the minimal violations
 
-Call two faults **equivalent** if they differ only in primitive faults of the same signatures.
-`find_violating_faults` lists one violating irreducible accepted fault of each set of equivalent ones, up to fault weight `K`.
+Call two faults **equivalent** if replacing primitive faults by others of the same signatures turns one into the other.
+`find_violating_faults` lists one [minimal violation](#sec-irreducible-faults) of each set of equivalent ones, up to fault weight `K`, so every violating accepted fault of fault weight at most `K` contains a listed fault or one equivalent to it.
 
-**Every violation is equivalent to one of kept primitive faults.**
-A violating irreducible accepted fault never contains two primitive faults of one signature: those two alone are a nonzero accepted fault, so by irreducibility they would be the whole fault, whose syndrome would then be zero, which satisfies the bound.
-It never contains a primitive fault of zero signature either, which alone is a nonzero accepted fault.
+**Every minimal violation is equivalent to one of kept primitive faults.**
+A minimal violation contains neither a primitive fault of zero signature nor two of one signature: either is a nonzero accepted fault, so by irreducibility it would be the whole fault, whose zero syndrome satisfies the bound.
 So its primitive faults have distinct nonzero signatures, and replacing each by the [kept primitive fault](#sec-dropped-signatures) of its signature changes neither its flags nor its syndrome, nor which of its subsets are accepted.
-The replacement thus maps the violating irreducible accepted faults onto those of kept primitive faults, and two faults have the same image exactly when they are equivalent.
+The replacement thus maps the minimal violations onto those of kept primitive faults, and two faults have the same image exactly when they are equivalent.
 
-**The search reports each violation of kept primitive faults once.**
-As in [the first violation](#sec-first-violation), each violating irreducible accepted fault of kept primitive faults is either a kept primitive fault with zero flags, or contains a heavy one and has fault weight at most `min(K, rank(P) + 1)`.
+**The search reports each minimal violation of kept primitive faults once.**
+As in [the first violation](#sec-first-violation), each minimal violation of kept primitive faults is either a kept primitive fault with zero flags, or contains a heavy one and has fault weight at most `min(K, rank(P) + 1)`.
 The search checks each fault of the first kind alone, and [lists each fault](#sec-listing-once) of the second kind once.
-Of the listed faults, it does not pass to the oracle those for which the product of the representatives of their primitive faults has Pauli weight at most their fault weight ([Checking one fault](#sec-checking-one-fault), case 1), nor those whose syndrome is zero, since both satisfy the bound.
-Unlike the certifier, it passes every other fault to the oracle, even one with the syndrome of an earlier fault, since a fault with the syndrome of an earlier violation can violate the bound too.
-It reports each fault that violates the bound, so it reports each violating irreducible accepted fault of kept primitive faults once, by increasing fault weight.
+It skips the oracle for a listed fault in two cases, both of which satisfy the bound: if the product of the representatives of its primitive faults has Pauli weight at most its fault weight ([Checking one fault](#sec-checking-one-fault), case 1), and if its syndrome is zero.
+Unlike the certifier, it skips no other fault by its syndrome, since a fault with the syndrome of an earlier violation can violate the bound too.
+So it reports each minimal violation of kept primitive faults once, by increasing fault weight.
 
 <a name="sec-threads"></a>
 ## Threads
