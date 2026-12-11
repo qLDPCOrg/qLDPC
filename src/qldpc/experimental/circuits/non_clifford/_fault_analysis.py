@@ -130,8 +130,9 @@ class FaultAnalyzer:
 
     ``aggregate`` maps a fault, a set of circuit errors, to the ``FaultAggregate`` that ``analyze``
     and ``get_acceptance_probability`` take.  The module docstring describes the method and its
-    terms, such as branches.  If ``max_weight`` is positive and the code has logical qubits,
-    building the analyzer computes the code's distance.
+    terms, such as branches.  If ``max_weight`` is positive and the code has ``k > 0`` logical
+    qubits, building the analyzer computes the code's distance, and the analyzer's memory and the
+    cost of each new syndrome grow as ``2^k``.
 
     Args:
         max_weight: The weight bound of ``SyndromeSector.within_bound``.  If the code has logical
