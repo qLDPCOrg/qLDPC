@@ -135,9 +135,7 @@ def get_random_commuting_circuit(rng: np.random.Generator, num_qubits: int) -> s
     """A random Clifford+T circuit whose end-frame axes commute.
 
     Between random Clifford gates, layers of T gates and their inverses alternate with networks of
-    CX gates, which map Z-type Pauli strings to Z-type ones, so that the axes commute.  Such axes
-    on few qubits are often linearly dependent, which exercises the signs ``χ_l`` of step 3 of the
-    module docstring of ``output_code``.
+    CX gates, which map Z-type Pauli strings to Z-type ones, so that the axes commute.
     """
     circuit = stim.Circuit()
 

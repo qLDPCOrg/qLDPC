@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for the exact analysis of faults by ``FaultAnalyzer``, against independent oracles."""
+"""Tests of ``FaultAnalyzer`` against independent oracles."""
 
 from __future__ import annotations
 
@@ -42,11 +42,9 @@ from qldpc.experimental.circuits.non_clifford.conftest import (
 from qldpc.experimental.conftest import apply_pauli, apply_rotation, get_circuit_state
 from qldpc.experimental.objects import _packed_paulis as packed
 
-# The tolerance for probabilities and distances of normalized state vectors.
 _TOLERANCE = 1e-6
 
-# The fault flips the detector of Y_0 and rotates about both axes, which flips it back, so the law
-# needs a nonzero offset to accept it.
+# The fault flips the detector, and its rotations flip it back through a nonzero offset of A_L.
 _FLIPPED_DETECTOR = """
     H 0 1
     X_ERROR(0.1) 0
