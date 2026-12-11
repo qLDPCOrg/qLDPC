@@ -140,8 +140,7 @@ class OutputCode:
         logical_xs: The logical X operators of the logical qubits, on the data qubits.
         logical_zs: The logical Z operators of the logical qubits, on the data qubits.  Each
             ``logical_zs[j]`` anticommutes with ``logical_xs[j]`` and commutes with every other
-            logical operator, and the logical X operators commute with each other, so that the
-            logical operators form a symplectic basis.
+            logical operator, and the logical X operators commute with each other.
         detectors: The detectors, each the product of ``Z`` on the qubits of its measurement
             records, as Pauli strings on all qubits, with sign ``(-1)^v``, where ``v`` is the
             noiseless parity of the detector.  A detector fires when its parity differs from ``v``.
@@ -431,8 +430,7 @@ def _get_flipped_axes(
 ) -> npt.NDArray[np.uint8]:
     """The signs ``χ_l`` of step 3, as bits that are 1 for the axes with ``χ_l = -1``.
 
-    They come from the products of axes that stabilize ``|s>`` up to sign, whose sets are the
-    kernel of ``C^T`` for the commutation matrix ``C`` of the axes with the skeleton stabilizers.
+    ``commutation`` is the matrix ``C`` of step 2.
     """
     products = get_kernel(commutation.T)
     product_words, product_phases = _multiply_selected(axis_words, axis_phases, products)
