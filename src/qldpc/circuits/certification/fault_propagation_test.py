@@ -567,7 +567,8 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
         state_stabilizers=(),
     )
     describer = fault_propagation._ErrorMechanismDescriber(cast(Any, noiseless))
-    assert describer.describe([0]) == {0: "error(0.1) D0 D1"}
+    unexplained = str(noiseless.detector_error_model[0])  # Stim's digits depend on the platform
+    assert describer.describe([0]) == {0: unexplained}
 
     # The count includes the circuit errors of equivalent mechanisms, even when Stim finds none for
     # the mechanism itself.
@@ -575,7 +576,7 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     noiseless.detector_error_model = stim.DetectorErrorModel("error(0.1) D0 D1\nerror(0.1) D0")
     noiseless.post_selection_detectors = (0,)
     describer = fault_propagation._ErrorMechanismDescriber(cast(Any, noiseless))
-    assert describer.describe([0]) == {0: "error(0.1) D0 D1 (+1 equivalent circuit error)"}
+    assert describer.describe([0]) == {0: f"{unexplained} (+1 equivalent circuit error)"}
 
 
 def test_flagged_circuit_with_permuted_signed_outputs() -> None:
