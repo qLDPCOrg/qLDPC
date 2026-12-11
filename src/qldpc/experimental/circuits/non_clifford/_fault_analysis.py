@@ -296,7 +296,7 @@ class FaultAnalyzer:
         It does not enumerate branches, so ``max_branches`` does not limit it.
 
         Raises:
-            FaultAnalysisError: If the probability is below ``2^-1074``, the smallest float.
+            FaultAnalysisError: If the probability is below ``2^-1074``.
         """
         accepted = self._accept(aggregate)
         return 0.0 if accepted is None else accepted[0].acceptance_probability
@@ -306,8 +306,7 @@ class FaultAnalyzer:
 
         Raises:
             TooManyBranchesError: If the accepted fault has more than ``max_branches`` branches.
-            FaultAnalysisError: If the acceptance probability is below ``2^-1074``, the smallest
-                float.
+            FaultAnalysisError: If the acceptance probability is below ``2^-1074``.
         """
         accepted = self._accept(aggregate)
         if accepted is None:
@@ -436,7 +435,7 @@ class FaultAnalyzer:
 
 
 class FaultAnalysisCache:
-    """The cache that a ``FaultAnalyzer`` shares between faults, valid only for it."""
+    """The cache that a ``FaultAnalyzer`` shares between faults."""
 
     def __init__(self, max_entries: int) -> None:
         self._max_entries = max_entries
@@ -555,7 +554,7 @@ class _Corrections:
         # Search the group of the stabilizers and the logical X operators.  For CSS weight, take
         # the X parts of the latter, which still commute and stay independent, since the code is
         # CSS and its logical Z operators have Z type; the group is then CSS, which makes the
-        # search about 40 times faster.
+        # search faster.
         search_logicals = logical_ops[:num_logical].copy()
         if css_weight:
             search_logicals[:, num_data:] = 0
