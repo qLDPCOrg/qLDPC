@@ -776,55 +776,93 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
         == circuits.certify_bounded_fault_propagation(circuit, post_select=[0]).counterexample
     )
 
-    # The equivalent error mechanisms and the circuit errors behind them.
-    errors = result.get_equivalent_errors(flagged)
+    # The equivalent error mechanisms, in increasing order, and the circuit errors behind them.
+    errors = result.get_equivalent_errors(equivalent)
     assert list(errors) == sorted([flagged, equivalent])
     assert [len(locations) for locations in errors.values()] == [1, 1]
-    assert {
-        index: len(locations) for index, locations in result.get_equivalent_errors(repeated).items()
-    } == {repeated: 2}
+    errors = result.get_equivalent_errors(repeated)
+    assert {index: len(locations) for index, locations in errors.items()} == {repeated: 2}
     for index in (-1, len(_primitive_fault_detectors(result))):
         with pytest.raises(IndexError, match="no error mechanism"):
             result.get_equivalent_errors(index)
 
+    # Post-selected on detector 1 too, the errors on qubits 0-2 and 4 are not equivalent.
+    result = circuits.find_violating_faults(circuit, max_weight=3, post_select=[0, 1])
+    assert list(result.get_equivalent_errors(flagged)) == [flagged]
+
 
 def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
-    """The printout counts the other circuit errors and equivalent error mechanisms of each."""
+    """The printout locates each error mechanism, and counts its other equivalent circuit errors."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT)
     lines = str(circuits.find_violating_faults(circuit, max_weight=2, post_select=[0])).splitlines()
-    assert lines[0] == (
-        "2 faults violate bounded fault propagation up to fault weight 2"
-        " (CSS weight, post-selecting on 1 detector)"
+    assert lines[:5] == [
+        (
+            "2 faults violate bounded fault propagation up to fault weight 2, up to equivalent faults"
+            " (CSS weight, post-selecting on 1 detector)"
+        ),
+        "  fault of 1 error mechanism, which passes post-selection:",
+        "    X0 X1 from E on qubits [0, 1] at instruction 1, tick 0",
+        "    output error, up to stabilizers: X on [0, 1], Z on []",
+        "    residual weight >= 2 > fault weight 1",
+    ]
+    assert lines[5] == "  fault of 2 error mechanisms, which passes post-selection:"
+    # Either of the equivalent error mechanisms can stand for both, in either order.  The other
+    # equivalent circuit error of the errors on qubits 3 and 4 is their second instruction.
+    repeated = (
+        "    X3 X4 from E on qubits [3, 4] at instruction 4, tick 0 (+1 equivalent circuit error)"
     )
-    assert (
-        lines[1]
-        == "  fault of 1 error mechanism, which passes post-selection, residual weight >= 2:"
-    )
-    assert lines[2] == "    X0 X1 from E on qubits [0, 1] at instruction 1, tick 0"
-    assert (
-        lines[4]
-        == "  fault of 2 error mechanisms, which passes post-selection, residual weight >= 4:"
-    )
-    # Either of the equivalent error mechanisms can stand for both, in either order.
-    repeated = "    X3 X4 from E on qubits [3, 4] at instruction 4, tick 0 (+1 other circuit error)"
-    assert repeated in lines[5:7]
-    (other,) = [line for line in lines[5:7] if line != repeated]
-    assert other.startswith("    X0 X1 X2 X4") and other.endswith("(+1 equivalent error mechanism)")
-    assert lines[7] == "    output error, up to stabilizers: X on [0, 1, 2, 3], Z on []"
+    assert repeated in lines[6:8]
+    (other,) = [line for line in lines[6:8] if line != repeated]
+    assert other.startswith("    X0 X1 X2 X4") and other.endswith("(+1 equivalent circuit error)")
+    assert lines[8:] == [
+        "    output error, up to stabilizers: X on [0, 1, 2, 3], Z on []",
+        "    residual weight >= 4 > fault weight 2",
+    ]
 
-    # Without post-selection, the error mechanisms that flip detector 1 or not are equivalent too.
-    # The certificate's printout counts the alternatives as well.
-    lines = str(circuits.find_violating_faults(circuit, max_weight=1)).splitlines()
-    assert lines[0].startswith("2 faults violate bounded fault propagation up to fault weight 1")
+    # A circuit without violations.
     clean = stim.Circuit("R 0 1\nX_ERROR(0.01) 0 1\nX_ERROR(0.01) 0")
     assert str(circuits.find_violating_faults(clean, max_weight=2)) == (
-        "No fault violates bounded fault propagation up to fault weight 2"
+        "No fault violates bounded fault propagation up to fault weight 2, up to equivalent faults"
         " (CSS weight, no post-selection)"
     )
-    flagged_only = stim.Circuit(_VIOLATING_CIRCUIT.replace("CORRELATED_ERROR(0.01) X0 X1\n", "", 1))
-    certificate = circuits.certify_bounded_fault_propagation(flagged_only, post_select=[0])
-    assert "(+1 other circuit error)" in str(certificate)
-    assert "(+1 equivalent error mechanism)" in str(certificate)
+
+
+def test_copies_of_an_error_mechanism_share_their_circuit_errors() -> None:
+    """The two iterations of a REPEAT block give two copies of one error mechanism."""
+    circuit = stim.Circuit("R 0 1 2\nREPEAT 2 {\n    CORRELATED_ERROR(0.01) X0 X1 X2\n}")
+    result = circuits.find_violating_faults(circuit, max_weight=1)
+    errors = result.get_equivalent_errors(0)
+    assert {index: len(locations) for index, locations in errors.items()} == {0: 2, 1: 2}
+    lines = str(result).splitlines()
+    assert lines[0].startswith("1 fault violates bounded fault propagation up to fault weight 1,")
+    assert lines[2].endswith("(+1 equivalent circuit error)")
+
+
+def test_violating_faults_take_the_settings_of_a_certification() -> None:
+    """Added flags, the Pauli weight, and the output qubits work as in a certification."""
+    circuit = stim.Circuit(
+        _VIOLATING_CIRCUIT.replace("    DETECTOR rec[-2]\n    DETECTOR rec[-1]\n", "")
+    )
+    settings: dict[str, Any] = {
+        "add_flags": True,
+        "css_weight": False,
+        "output_qubits": [3, 2, 1, 0],
+    }
+    result = circuits.find_violating_faults(circuit, max_weight=2, **settings)
+    certificate = circuits.certify_bounded_fault_propagation(circuit, **settings)
+    assert result.post_selection_detectors == certificate.post_selection_detectors == (0, 1)
+    assert result.css_weight is False and result.output_qubits == (3, 2, 1, 0)
+    assert result.violations[0] == certificate.counterexample
+
+
+def test_certificates_print_the_equivalent_circuit_errors_of_their_counterexamples() -> None:
+    """A certificate's printout counts the equivalent circuit errors of each error mechanism."""
+    circuit = stim.Circuit(_VIOLATING_CIRCUIT.replace("CORRELATED_ERROR(0.01) X0 X1\n", "", 1))
+    lines = str(circuits.certify_bounded_fault_propagation(circuit, post_select=[0])).splitlines()
+    assert lines[3] == (
+        "    X3 X4 from E on qubits [3, 4] at instruction 3, tick 0 (+1 equivalent circuit error)"
+    )
+    assert lines[2].endswith("(+1 equivalent circuit error)")
 
 
 @pytest.mark.parametrize(

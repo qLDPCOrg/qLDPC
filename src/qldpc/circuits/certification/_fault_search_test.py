@@ -1564,11 +1564,50 @@ def test_all_violations_include_faults_with_the_syndrome_of_an_earlier_violation
     assert [sorted(violation.fault_indices) for violation in violations] == [[0, 1], [2, 3]]
 
 
-def test_listers_that_remember_syndromes_cannot_list_every_violation() -> None:
-    """``find_all`` needs a lister whose table of syndromes leaves out only the zero syndrome."""
+def test_all_violations_on_threads_match_those_on_one_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A listing on threads finds the violations of one thread, in the same order.
+
+    Every listing moves to threads at once, with batches of one class codeword.  The flags and
+    syndromes give violations of fault weights two, three, and four.  This checks
+    ``fault_propagation.md#sec-thread-requirements``.
+    """
+    monkeypatch.setattr(_fault_search, "_SPLIT_PROBES_PER_THREAD", 0)
+    monkeypatch.setattr(_fault_search, "_CODEWORD_BATCH_SIZE", 1)
+    iterator_thread_counts: list[int] = []
+    iterate_in_order = _fault_search.iterate_in_order
+
+    def record_iterator_threads(*args: Any, **kwargs: Any) -> Iterator[npt.NDArray[np.int64]]:
+        iterator_thread_counts.append(args[1])
+        return iterate_in_order(*args, **kwargs)
+
+    monkeypatch.setattr(_fault_search, "iterate_in_order", record_iterator_threads)
+    flags = [9, 15, 4, 8, 2, 14, 7, 14, 12, 12]
+    syndromes = [18, 0, 21, 20, 28, 2, 15, 0, 5, 27]
+
+    def list_violations(num_threads: int) -> list[_fault_search.Violation]:
+        with _tuning.use_tuning(num_threads=num_threads):
+            return _fault_search.find_all_violations(flags, syndromes, _z_state(5), 4, False)
+
+    one, three = distance_conftest.run_on_a_thread(
+        lambda: (list_violations(1), list_violations(3)), timeout=_COMPILE_TIMEOUT
+    )
+    assert {len(violation.fault_indices) for violation in one} == {2, 3, 4}
+    assert three == one
+    assert set(iterator_thread_counts) == {3}
+
+
+def test_listers_check_whether_they_remember_syndromes() -> None:
+    """``find_all`` needs a lister that remembers no syndromes, and ``find_first`` one that does."""
     lister = _fault_search.FaultLister([1, 1], [3, 0], [3, 0], 2, False, 1, 0)
     with pytest.raises(ValueError, match="remembers syndromes"):
         lister.find_all(2, lambda syndromes, weight: [])
+    lister = _fault_search.FaultLister(
+        [1, 1], [3, 0], [3, 0], 2, False, 1, 0, remember_syndromes=False
+    )
+    with pytest.raises(ValueError, match="does not remember syndromes"):
+        lister.find_first(2, lambda syndromes, weight: len(syndromes))
 
 
 def test_light_primitive_faults_are_never_searched(monkeypatch: pytest.MonkeyPatch) -> None:
