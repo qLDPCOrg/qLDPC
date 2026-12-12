@@ -692,9 +692,11 @@ def _describe_location(location: stim.CircuitErrorLocation) -> str:
         f"{tt.gate_target.pauli_type}{tt.gate_target.value}"
         for tt in location.flipped_pauli_product
     ]
+    targets = location.instruction_targets
     if location.flipped_measurement is not None:
         flips.append(f"flip of measurement {location.flipped_measurement.record_index}")
-    targets = location.instruction_targets
+    elif targets.gate.startswith("HERALDED_"):  # Stim gives no record index for a herald
+        flips.append("flip of its herald")
     qubits = [
         tt.gate_target.value for tt in targets.targets_in_range if not tt.gate_target.is_combiner
     ]
@@ -740,6 +742,8 @@ def _get_primitive_fault_signatures(
     # with approximate probabilities, which are not used here.
     dem = diagnostic_circuit.detector_error_model(approximate_disjoint_errors=True).flattened()
 
+    # TEMPORARY until reading a DEM's targets through stim's Python API is as fast as parsing its
+    # text: see circuits/stim_workarounds.md#sec-dem-targets.
     # Map the text of each target that matters to its bits in one integer, whose low bits are the
     # syndrome and whose high bits are the flags.  Detector ``circuit.num_detectors + j`` measures
     # stabilizer ``j``.  A target then takes one lookup and one XOR, which about halves the time of

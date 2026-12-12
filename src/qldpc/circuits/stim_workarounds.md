@@ -111,11 +111,11 @@ print(timeit.timeit(from_objects, number=5) / timeit.timeit(from_text, number=5)
 **Migration:**
 
 1. In `fault_propagation._get_error_targets`, replace the parse of `str(dem)` by the loop of `from_objects` above, yielding each error instruction and its targets, and delete the comments about the text of targets.
-2. In `_get_primitive_fault_signatures`, key `signature_bits` by detector index.
-3. In `_ErrorMechanismDescriber`, keep `str(instruction)` for each error instruction, to filter Stim's explanations and to describe a mechanism that Stim does not explain without reading the text back, and key the caches by `str(target)` for its targets, as `_explain` keys Stim's explanations.
+2. In `_get_primitive_fault_signatures`, key `signature_bits` by detector index, look up only detector targets, as `from_objects` does, and reword the comment above it.
+3. In `_ErrorMechanismDescriber`, store `str(instruction)` for each error instruction and `str(target)` for its targets, as `_explain` compares them with Stim's explanations.
 4. In `test_primitive_fault_signatures_follow_the_targets_of_error_mechanisms` of `fault_propagation_test`, delete the marked case, and make `get_signatures` return the sorted signatures without recomputing them from Stim's objects.
 
-**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script, and printing `find_bounded_fault_propagation_violations(circuit, max_weight=1)` for a noisy state-preparation circuit of similar size.
+**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script, and `str(find_bounded_fault_propagation_violations(prep, max_weight=1))` for `prep = DepolarizingNoiseModel(1e-3).noisy_circuit(get_encoding_circuit(SurfaceCode(9)))`, which lists about 1,500 violations.
 
 <a name="sec-instruction-constructor"></a>
 ## The stim.CircuitInstruction constructor

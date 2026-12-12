@@ -544,6 +544,10 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     assert describe(circuit, "error(0.1) D0") == (
         "flip of measurement 0 from MPP on qubits [0, 1] at instruction 0, tick 0"
     )
+    circuit = stim.Circuit("HERALDED_PAULI_CHANNEL_1(0, 0.1, 0, 0) 0\nDETECTOR rec[-1]")
+    assert describe(circuit, "error(0.1) D0") == (
+        "X0 flip of its herald from HERALDED_PAULI_CHANNEL_1 on qubits [0] at instruction 0, tick 0"
+    )
 
     # Detector 5 is in iteration 1 of the outer loop and iteration 2 of the inner loop.
     nested = stim.Circuit("""
