@@ -25,7 +25,7 @@ import pytest
 import stim
 
 from qldpc import _num_threads, circuits, conftest
-from qldpc.codes.distance import _threads, _tuning
+from qldpc.codes.distance import CosetMethod, _threads, _tuning
 from qldpc.codes.distance import conftest as distance_conftest
 from qldpc.codes.distance.conftest import THREAD_TIMEOUT
 
@@ -1452,6 +1452,165 @@ def test_failures_report_the_smallest_faults() -> None:
     # faults 3 and 4 the only accepted fault of fault weight two, which has residual weight three.
     failure = _certify_map([1, 2, 3, 4, 4], [1, 2, 12, 1, 6], None, 6)
     assert failure is not None and set(failure.fault_indices) == {3, 4}
+
+
+def _all_violations(
+    flags: Sequence[int],
+    syndromes: Sequence[int],
+    max_weight: int,
+    residual_weight: Callable[[int], int] = int.bit_count,
+) -> list[tuple[int, ...]]:
+    """By brute force, the violating irreducible accepted faults, each written with kept faults.
+
+    Each primitive fault of a fault is replaced by the first primitive fault of its signature, the
+    one that the search keeps, so faults that differ only in primitive faults of the same signatures
+    appear once for each of them.  ``residual_weight`` is as in ``_smallest_violation``.
+    """
+    kept: dict[tuple[int, int], int] = {}
+    for index, signature in enumerate(zip(flags, syndromes)):
+        kept.setdefault(signature, index)
+    accepted: list[int] = []
+    violations = []
+    for fault_weight in range(1, min(max_weight, len(flags)) + 1):
+        for indices in itertools.combinations(range(len(flags)), fault_weight):
+            if _xor(flags, indices) != 0:
+                continue
+            word = sum(1 << jj for jj in indices)
+            irreducible = not any(previous & word == previous for previous in accepted)
+            accepted.append(word)
+            if irreducible and residual_weight(_xor(syndromes, indices)) > fault_weight:
+                signatures = [(flags[jj], syndromes[jj]) for jj in indices]
+                assert len(set(signatures)) == fault_weight
+                violations.append(tuple(sorted(kept[signature] for signature in signatures)))
+    return violations
+
+
+@pytest.mark.parametrize("css_weight", [False, True])
+def test_all_violations_match_brute_force(
+    css_weight: bool, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every violating irreducible accepted fault is listed once, up to signatures, by fault weight.
+
+    The flags and syndromes repeat, so that some primitive faults share a signature, and the faults
+    that use other primitive faults of a signature are listed by its kept one.  Batches start with
+    one fault, so that a listing continues past batches with violations.
+    """
+    monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
+
+    # On |000+++>, syndrome bits 0-2 need X on qubits 0-2, and bits 3-5 need Z on qubits 3-5, so
+    # the CSS weight of a syndrome is the larger of the weights of its two halves.
+    stabilizers = np.zeros((6, 12), dtype=int)
+    stabilizers[[0, 1, 2], [6, 7, 8]] = 1
+    stabilizers[[3, 4, 5], [3, 4, 5]] = 1
+
+    def residual_weight(syndrome: int) -> int:
+        halves = ((syndrome & 0b000111).bit_count(), (syndrome & 0b111000).bit_count())
+        return max(halves) if css_weight else sum(halves)
+
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    for rank in range(4):
+        for _ in range(8):
+            flags = list(map(int, rng.integers(1 << rank, size=4)))
+            syndromes = list(map(int, rng.integers(1 << 6, size=4)))
+            # Repeat each primitive fault's flags, and half of their syndromes.
+            flags += flags
+            syndromes += syndromes[:2] + list(map(int, rng.integers(1 << 6, size=2)))
+            for max_weight in (1, 2, 4):
+                violations = _fault_search.find_all_violations(
+                    flags, syndromes, stabilizers, max_weight, css_weight
+                )
+                expected = _all_violations(flags, syndromes, max_weight, residual_weight)
+                listed = [tuple(sorted(violation.fault_indices)) for violation in violations]
+                assert len(set(listed)) == len(listed)
+                assert set(listed) == set(expected)
+                assert [len(fault) for fault in listed] == sorted(len(fault) for fault in listed)
+                for violation in violations:
+                    weight = len(violation.fault_indices)
+                    assert violation.syndrome == _xor(syndromes, violation.fault_indices)
+                    assert (
+                        weight < violation.bound.lower_bound <= residual_weight(violation.syndrome)
+                    )
+
+
+@pytest.mark.parametrize("method", ["brouwer_zimmermann", "connected_cluster"])
+def test_all_violations_on_an_entangled_state_match_exhaustive_minima(
+    method: CosetMethod, pytestconfig: pytest.Config
+) -> None:
+    """On a graph state, faults whose representatives are too heavy are checked by the oracle.
+
+    The connected-cluster method gives a heavy primitive fault a representative that need not be
+    lightest, so the oracle checks some faults that satisfy the bound, after the last violation of a
+    batch too.  The fixed flags and syndromes do so whatever the random ones do.
+    """
+    matrix = distance_conftest.get_graph_state(4, [(0, 1), (1, 2), (2, 3), (0, 3)])
+    minima = distance_conftest.get_exhaustive_minima(matrix, False)
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    cases = [([2, 2, 1, 1, 2], [9, 8, 5, 12, 6])]
+    for _ in range(12):
+        cases.append(
+            (list(map(int, rng.integers(4, size=5))), list(map(int, rng.integers(16, size=5))))
+        )
+    for flags, syndromes in cases:
+        violations = _fault_search.find_all_violations(flags, syndromes, matrix, 3, False, method)
+        expected = _all_violations(flags, syndromes, 3, lambda syndrome: int(minima[syndrome]))
+        listed = [tuple(sorted(violation.fault_indices)) for violation in violations]
+        assert len(set(listed)) == len(listed) and set(listed) == set(expected)
+
+
+def test_all_violations_include_faults_with_the_syndrome_of_an_earlier_violation() -> None:
+    """Two violating faults of one fault weight and one syndrome are both listed."""
+    # On |000>, the pairs (0, 1) and (2, 3) of primitive faults with the same flags both leave the
+    # syndrome 0b111, of residual weight three, so both violate the bound at fault weight two.  The
+    # other pairs leave errors of weight at most two.  A table of syndromes would leave out the
+    # second pair, since the first has its syndrome.
+    violations = _fault_search.find_all_violations(
+        [1, 1, 1, 1], [0b111, 0, 0b100, 0b011], _z_state(3), 2, False
+    )
+    assert [sorted(violation.fault_indices) for violation in violations] == [[0, 1], [2, 3]]
+
+
+def test_all_violations_on_threads_match_those_on_one_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A listing on threads finds the violations of one thread, in the same order.
+
+    Every listing moves to threads at once, with batches of one class codeword.  The flags and
+    syndromes give violations of fault weights two, three, and four.  This checks
+    ``fault_propagation.md#sec-thread-requirements``.
+    """
+    monkeypatch.setattr(_fault_search, "_SPLIT_PROBES_PER_THREAD", 0)
+    monkeypatch.setattr(_fault_search, "_CODEWORD_BATCH_SIZE", 1)
+    iterator_thread_counts: list[int] = []
+    iterate_in_order = _fault_search.iterate_in_order
+
+    def record_iterator_threads(*args: Any, **kwargs: Any) -> Iterator[npt.NDArray[np.int64]]:
+        iterator_thread_counts.append(args[1])
+        return iterate_in_order(*args, **kwargs)
+
+    monkeypatch.setattr(_fault_search, "iterate_in_order", record_iterator_threads)
+    flags = [9, 15, 4, 8, 2, 14, 7, 14, 12, 12]
+    syndromes = [18, 0, 21, 20, 28, 2, 15, 0, 5, 27]
+
+    def list_violations(num_threads: int) -> list[_fault_search.Violation]:
+        with _tuning.use_tuning(num_threads=num_threads):
+            return _fault_search.find_all_violations(flags, syndromes, _z_state(5), 4, False)
+
+    one, three = distance_conftest.run_on_a_thread(
+        lambda: (list_violations(1), list_violations(3)), timeout=_COMPILE_TIMEOUT
+    )
+    assert {len(violation.fault_indices) for violation in one} == {2, 3, 4}
+    assert three == one
+    assert set(iterator_thread_counts) == {3}
+
+
+def test_listers_check_whether_they_remember_syndromes() -> None:
+    """``find_all`` needs a lister without a memory limit, and ``find_first`` one with one."""
+    lister = _fault_search.FaultLister([1, 1], [3, 0], [3, 0], 2, False, 1, 0)
+    with pytest.raises(ValueError, match="remembers syndromes"):
+        lister.find_all(2, lambda syndromes, weight: [])
+    lister = _fault_search.FaultLister([1, 1], [3, 0], [3, 0], 2, False, 1, None)
+    with pytest.raises(ValueError, match="remembers no syndromes"):
+        lister.find_first(2, lambda syndromes, weight: len(syndromes))
 
 
 def test_light_primitive_faults_are_never_searched(monkeypatch: pytest.MonkeyPatch) -> None:
