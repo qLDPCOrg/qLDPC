@@ -4,7 +4,7 @@
 ## Purpose and scope
 
 This guide proves that qLDPC's certifier decides exactly whether a state-preparation circuit has bounded fault propagation, explains how it searches for a violation, and states what a change to its listing on threads must keep.
-It also proves that the same search, run by `find_violating_faults`, lists the minimal violations up to a fault weight.
+It also proves that the same search, run by `find_bounded_fault_propagation_violations`, lists the minimal violations up to a fault weight.
 It is for contributors who change the certifier or this listing.
 It does not discuss why bounded fault propagation matters for fault tolerance.
 
@@ -187,7 +187,7 @@ If the search finds no violation, no violating accepted fault of fault weight at
 ### Listing the minimal violations
 
 Call two faults **equivalent** if replacing primitive faults by others of the same signatures turns one into the other.
-`find_violating_faults` lists one [minimal violation](#sec-irreducible-faults) of each set of equivalent ones, up to fault weight `K`, so every violating accepted fault of fault weight at most `K` contains a listed fault or one equivalent to it.
+`find_bounded_fault_propagation_violations` lists one [minimal violation](#sec-irreducible-faults) of each set of equivalent ones, up to fault weight `K`, so every violating accepted fault of fault weight at most `K` contains a listed fault or one equivalent to it.
 
 **Every minimal violation is equivalent to one of kept primitive faults.**
 A minimal violation contains neither a primitive fault of zero signature nor two of one signature: either is a nonzero accepted fault, so by irreducibility it would be the whole fault, whose zero syndrome satisfies the bound.

@@ -8,7 +8,7 @@ from .fault_propagation import (
     BoundedFaultPropagationCounterexample,
     BoundedFaultPropagationViolations,
     certify_bounded_fault_propagation,
-    find_violating_faults,
+    find_bounded_fault_propagation_violations,
 )
 
 __all__ = [
@@ -16,6 +16,6 @@ __all__ = [
     "BoundedFaultPropagationCounterexample",
     "BoundedFaultPropagationViolations",
     "certify_bounded_fault_propagation",
-    "find_violating_faults",
+    "find_bounded_fault_propagation_violations",
     "get_fault_distance",
 ]

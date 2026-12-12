@@ -31,7 +31,7 @@ from .certification import (
     BoundedFaultPropagationCounterexample,
     BoundedFaultPropagationViolations,
     certify_bounded_fault_propagation,
-    find_violating_faults,
+    find_bounded_fault_propagation_violations,
     get_fault_distance,
 )
 from .common import (
@@ -119,7 +119,7 @@ __all__ = [
     "TickScheduler",
     "as_noiseless_circuit",
     "certify_bounded_fault_propagation",
-    "find_violating_faults",
+    "find_bounded_fault_propagation_violations",
     "get_encoder_and_decoder",
     "get_encoding_circuit",
     "get_encoding_tableau",

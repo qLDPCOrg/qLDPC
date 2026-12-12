@@ -785,7 +785,9 @@ def _error_index(result: circuits.BoundedFaultPropagationViolations, detectors: 
 def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() -> None:
     """Each violating fault is listed once, with its equivalent mechanisms and circuit errors."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT)
-    result = circuits.find_violating_faults(circuit, max_weight=3, post_select=[0])
+    result = circuits.find_bounded_fault_propagation_violations(
+        circuit, max_weight=3, post_select=[0]
+    )
 
     # Detectors 2-5 measure the stabilizers Z0-Z3.  The errors on qubits 0-2 and 4 differ only in
     # detector 1, which is not post-selected, so they are equivalent, and the listed fault of fault
@@ -824,7 +826,7 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
             result.get_equivalent_error_mechanisms(cast(Any, invalid))
 
     # The connected-cluster search lists the same faults, with the smallest bounds it can give.
-    clustered = circuits.find_violating_faults(
+    clustered = circuits.find_bounded_fault_propagation_violations(
         circuit, max_weight=3, post_select=[0], method="connected_cluster"
     )
     assert [violation.fault_indices for violation in clustered.violations] == [
@@ -835,14 +837,18 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
         assert violation.residual_weight_lower_bound == violation.fault_weight + 1
 
     # Post-selected on detector 1 too, the errors on qubits 0-2 and 4 are not equivalent.
-    result = circuits.find_violating_faults(circuit, max_weight=3, post_select=[0, 1])
+    result = circuits.find_bounded_fault_propagation_violations(
+        circuit, max_weight=3, post_select=[0, 1]
+    )
     assert list(result.get_equivalent_error_mechanisms(flagged)) == [flagged]
 
 
 def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
     """The printout locates each error mechanism, and counts its other equivalent circuit errors."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT)
-    lines = str(circuits.find_violating_faults(circuit, max_weight=2, post_select=[0])).splitlines()
+    lines = str(
+        circuits.find_bounded_fault_propagation_violations(circuit, max_weight=2, post_select=[0])
+    ).splitlines()
     assert lines[:5] == [
         (
             "2 inequivalent minimal violations of bounded fault propagation up to fault weight 2"
@@ -869,7 +875,7 @@ def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
 
     # A circuit without violations.
     clean = stim.Circuit("R 0 1\nX_ERROR(0.01) 0 1\nX_ERROR(0.01) 0")
-    assert str(circuits.find_violating_faults(clean, max_weight=2)) == (
+    assert str(circuits.find_bounded_fault_propagation_violations(clean, max_weight=2)) == (
         "No fault violates bounded fault propagation up to fault weight 2"
         " (CSS weight, no post-selection)"
     )
@@ -878,7 +884,7 @@ def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
 def test_copies_of_an_error_mechanism_share_their_circuit_errors() -> None:
     """The two iterations of a REPEAT block give two copies of one error mechanism."""
     circuit = stim.Circuit("R 0 1 2\nREPEAT 2 {\n    CORRELATED_ERROR(0.01) X0 X1 X2\n}")
-    result = circuits.find_violating_faults(circuit, max_weight=1)
+    result = circuits.find_bounded_fault_propagation_violations(circuit, max_weight=1)
     errors = result.get_equivalent_error_mechanisms(0)
     assert {index: len(locations) for index, locations in errors.items()} == {0: 2, 1: 2}
     lines = str(result).splitlines()
@@ -904,7 +910,7 @@ def test_equivalent_error_mechanisms_flip_the_same_stabilizer_detectors() -> Non
         M 4
         OBSERVABLE_INCLUDE(0) rec[-1]
     """)
-    result = circuits.find_violating_faults(circuit, max_weight=1)
+    result = circuits.find_bounded_fault_propagation_violations(circuit, max_weight=1)
     classes = set()
     for index in range(result.detector_error_model.num_errors):
         errors = result.get_equivalent_error_mechanisms(index)
@@ -925,7 +931,7 @@ def test_violating_faults_take_the_settings_of_a_certification() -> None:
         "css_weight": False,
         "output_qubits": [3, 2, 1, 0],
     }
-    result = circuits.find_violating_faults(circuit, max_weight=2, **settings)
+    result = circuits.find_bounded_fault_propagation_violations(circuit, max_weight=2, **settings)
     certificate = circuits.certify_bounded_fault_propagation(circuit, **settings)
     assert result.post_selection_detectors == certificate.post_selection_detectors == (0, 1)
     assert result.css_weight is False and result.output_qubits == (3, 2, 1, 0)
@@ -933,8 +939,10 @@ def test_violating_faults_take_the_settings_of_a_certification() -> None:
 
     # The error X0 Z1 on |0+> violates the bound at fault weight 1 by physical weight only.
     circuit = stim.Circuit("R 0 1\nH 1\nCORRELATED_ERROR(0.01) X0 Z1")
-    assert not circuits.find_violating_faults(circuit, max_weight=1).violations
-    physical = circuits.find_violating_faults(circuit, max_weight=1, css_weight=False)
+    assert not circuits.find_bounded_fault_propagation_violations(circuit, max_weight=1).violations
+    physical = circuits.find_bounded_fault_propagation_violations(
+        circuit, max_weight=1, css_weight=False
+    )
     assert [violation.fault_indices for violation in physical.violations] == [(0,)]
 
 
@@ -942,7 +950,9 @@ def test_certificates_give_the_equivalent_circuit_errors_of_their_counterexample
     """A certificate's printout counts the equivalent circuit errors that its method lists."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT.replace("CORRELATED_ERROR(0.01) X0 X1\n", "", 1))
     certificate = circuits.certify_bounded_fault_propagation(circuit, post_select=[0])
-    violations = circuits.find_violating_faults(circuit, max_weight=1, post_select=[0])
+    violations = circuits.find_bounded_fault_propagation_violations(
+        circuit, max_weight=1, post_select=[0]
+    )
     assert certificate.counterexample is not None and not violations.violations
     for index in certificate.counterexample.fault_indices:
         # Two circuit errors produce each error mechanism of the fault or one equivalent to it.
@@ -962,7 +972,9 @@ def test_printed_results_can_be_pickled_and_copied() -> None:
     """Printing caches Stim objects that cannot be pickled, which copies leave out."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT)
     certificate = circuits.certify_bounded_fault_propagation(circuit, post_select=[0])
-    violations = circuits.find_violating_faults(circuit, max_weight=2, post_select=[0])
+    violations = circuits.find_bounded_fault_propagation_violations(
+        circuit, max_weight=2, post_select=[0]
+    )
     for result in (certificate, violations):
         printout = str(result)
         pickled = pickle.loads(pickle.dumps(result))  # noqa: S301 - trusted in-memory round trip
@@ -977,7 +989,9 @@ def test_violating_faults_need_a_positive_integer_max_weight(
     """``max_weight`` cannot be None, and is checked as a certificate's is."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT)
     with pytest.raises(error, match="max_weight"):
-        circuits.find_violating_faults(circuit, max_weight=cast(Any, max_weight))
+        circuits.find_bounded_fault_propagation_violations(
+            circuit, max_weight=cast(Any, max_weight)
+        )
 
 
 def test_invalid_post_selection_is_rejected() -> None:

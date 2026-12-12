@@ -167,7 +167,7 @@ def certify_bounded_fault_propagation(
     )
 
 
-def find_violating_faults(
+def find_bounded_fault_propagation_violations(
     state_prep_circuit: stim.Circuit,
     *,
     max_weight: int,
@@ -350,7 +350,8 @@ class BoundedFaultPropagationCertificate:
 class BoundedFaultPropagationViolations:
     """The minimal violations of bounded fault propagation in a circuit, up to a fault weight.
 
-    Returned by ``find_violating_faults``, whose docstring says which faults are listed.
+    Returned by ``find_bounded_fault_propagation_violations``, whose docstring says which faults
+    are listed.
 
     Attributes:
         output_qubits: As in ``BoundedFaultPropagationCertificate``.

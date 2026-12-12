@@ -115,7 +115,7 @@ print(timeit.timeit(from_objects, number=5) / timeit.timeit(from_text, number=5)
 3. In `_ErrorMechanismDescriber`, keep `str(instruction)` for each error instruction, to filter Stim's explanations and to describe a mechanism that Stim does not explain without reading the text back, and key the caches by `str(target)` for its targets, as `_explain` keys Stim's explanations.
 4. In `test_primitive_fault_signatures_follow_the_targets_of_error_mechanisms` of `fault_propagation_test`, delete the marked case, and make `get_signatures` return the sorted signatures without recomputing them from Stim's objects.
 
-**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script, and printing `find_violating_faults(circuit, max_weight=1)` for a noisy state-preparation circuit of similar size.
+**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script, and printing `find_bounded_fault_propagation_violations(circuit, max_weight=1)` for a noisy state-preparation circuit of similar size.
 
 <a name="sec-instruction-constructor"></a>
 ## The stim.CircuitInstruction constructor
