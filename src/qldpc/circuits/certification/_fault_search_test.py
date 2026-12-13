@@ -1493,7 +1493,8 @@ def test_all_violations_match_brute_force(
 
     The flags and syndromes repeat, so that some primitive faults share a signature, and the faults
     that use other primitive faults of a signature are listed by its kept one.  Batches start with
-    one fault, so that a listing continues past batches with violations.
+    one fault, so that a listing continues past batches with violations.  A limit on the number of
+    violations keeps the first ones, also within a batch.
     """
     monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
 
@@ -1515,11 +1516,17 @@ def test_all_violations_match_brute_force(
             # Repeat each primitive fault's flags, and half of their syndromes.
             flags += flags
             syndromes += syndromes[:2] + list(map(int, rng.integers(1 << 6, size=2)))
-            for max_weight in (1, 2, 4):
+            for max_weight in (1, 2, 4, None):
                 violations = _fault_search.find_all_violations(
                     flags, syndromes, stabilizers, max_weight, css_weight
                 )
-                expected = _all_violations(flags, syndromes, max_weight, residual_weight)
+                for max_count in range(1, len(violations) + 2):
+                    capped = _fault_search.find_all_violations(
+                        flags, syndromes, stabilizers, max_weight, css_weight, max_count=max_count
+                    )
+                    assert capped == violations[:max_count]
+                limit = len(flags) if max_weight is None else max_weight
+                expected = _all_violations(flags, syndromes, limit, residual_weight)
                 listed = [tuple(sorted(violation.fault_indices)) for violation in violations]
                 assert len(set(listed)) == len(listed)
                 assert set(listed) == set(expected)

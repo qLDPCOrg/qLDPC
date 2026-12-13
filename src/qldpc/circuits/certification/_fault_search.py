@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Exact searches for accepted faults that violate the bound: a smallest one, or the minimal ones.
+"""Exact searches for accepted faults that violate the bound of bounded fault propagation.
 
-The searches see only the flags and the syndrome of each primitive fault, never a circuit.
-``fault_propagation.md`` defines the search's terms, describes the search, and proves that it is
-exact, and ``FaultLister`` defines the terms of its implementation.
+The bound holds for a fault if its residual weight is at most its fault weight.  The searches see
+only the flags and the syndrome of each primitive fault, never a circuit.  ``fault_propagation.md``
+defines the search's terms, describes the search, and proves that it is exact, and ``FaultLister``
+defines the terms of its implementation.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import contextlib
 import functools
 import threading
 from collections.abc import Callable, Collection, Generator, Iterator, Sequence
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -81,6 +82,10 @@ _INITIAL_SYNDROME_TABLE_SIZE = 2**10
 # which makes lookups slow.
 _HASH_MULTIPLIER = np.uint64(0x9E3779B9)
 
+# The result of a check of a batch of listed faults that stops the listing (see
+# ``FaultLister._check_listed_faults``).
+_Result = TypeVar("_Result")
+
 ####################################################################################################
 # exact searches for violating faults
 
@@ -128,15 +133,16 @@ def find_all_violations(
     flags: Sequence[int],
     syndromes: Sequence[int],
     stabilizers: npt.ArrayLike,
-    max_weight: int,
+    max_weight: int | None,
     css_weight: bool,
     method: CosetMethod = "auto",
+    max_count: int | None = None,
 ) -> list[Violation]:
     """List each violating irreducible accepted fault of kept primitive faults, by fault weight.
 
-    The arguments are those of ``find_smallest_violation``, except that ``max_weight`` must be a
-    positive integer, the largest fault weight to list.  ``fault_propagation.md#sec-all-violations``
-    proves that the list holds each such fault once.
+    The arguments are those of ``find_smallest_violation``, and ``max_count``, a positive integer
+    or None, limits the number of faults to list.  ``fault_propagation.md#sec-all-violations``
+    proves that the list holds each such fault once, until it reaches ``max_count``.
     """
     signatures, max_fault_weight, oracle = _prepare_search(
         flags, syndromes, stabilizers, max_weight, css_weight, method
@@ -145,6 +151,8 @@ def find_all_violations(
     # Check each primitive fault with zero flags alone, and list the other faults, if any can
     # violate the bound, with a lister that leaves out only faults that satisfy it.
     violations, flagged = _check_unflagged(signatures, oracle)
+    if max_count is not None and len(violations) >= max_count:
+        return violations[:max_count]
     if max_fault_weight < 2:
         return violations
     prepared = _get_fault_lister(flagged, oracle, memory_limit=None)
@@ -152,13 +160,13 @@ def find_all_violations(
         return violations
     primitives, lister = prepared
 
-    # Keep every violating row of each batch, with the oracle's bound for it.
+    # Keep every violating row of each batch, with the oracle's bound for it, up to ``max_count``.
     bounds: list[MinWeightBound] = []
 
     def find_violations(batch: npt.NDArray[np.uint64], fault_weight: int) -> list[int]:
         rows: list[int] = []
         start = 0
-        while start < len(batch):
+        while start < len(batch) and len(violations) + len(bounds) != max_count:
             index, bound = oracle.find_first_not_within_max_weight(batch[start:], fault_weight)
             if bound is None:
                 break
@@ -169,10 +177,13 @@ def find_all_violations(
 
     for fault_weight in range(2, max_fault_weight + 1):
         bounds.clear()
-        listed = lister.find_all(fault_weight, find_violations)
+        remaining = None if max_count is None else max_count - len(violations)
+        listed = lister.find_all(fault_weight, find_violations, remaining)
         for (positions, syndrome), bound in zip(listed, bounds, strict=True):
             indices = tuple(primitives[jj][2] for jj in positions)
             violations.append(Violation(indices, syndrome, bound))
+        if len(violations) == max_count:
+            break
     return violations
 
 
@@ -543,15 +554,16 @@ class FaultLister:
         self,
         fault_weight: int,
         find_violations: Callable[[npt.NDArray[np.uint64], int], list[int]],
+        max_count: int | None = None,
     ) -> list[tuple[tuple[int, ...], int]]:
-        """Find every listed fault of a fault weight that violates the bound.
+        """Find the listed faults of a fault weight that violate the bound, up to ``max_count``.
 
         A listed fault is left out if the product of the representatives of its primitive faults has
         Pauli weight at most its fault weight, or if its syndrome is zero, and such a fault
         satisfies the bound (``fault_propagation.md#sec-all-violations``).  The other listed faults
         are passed to ``find_violations(syndromes, fault_weight)`` as in ``find_first``.
         ``find_violations`` returns the indices of the syndromes that violate the bound at this
-        fault weight, in increasing order.
+        fault weight, in increasing order, but no more than are needed to reach ``max_count``.
 
         Returns:
             For each violating fault, in the order of the listing, the positions of its primitive
@@ -564,10 +576,13 @@ class FaultLister:
             raise ValueError("A lister that remembers syndromes cannot list every violation")
         violations: list[tuple[tuple[int, ...], int]] = []
 
-        def check_batch(members: npt.NDArray[np.int64], syndromes: npt.NDArray[np.uint64]) -> None:
-            """Keep the positions and the syndrome of each violating fault."""
+        def check_batch(
+            members: npt.NDArray[np.int64], syndromes: npt.NDArray[np.uint64]
+        ) -> bool | None:
+            """Keep the positions and syndrome of each violating fault, and stop at the limit."""
             for index in find_violations(syndromes, fault_weight):
                 violations.append(_get_fault(members[index], syndromes[index]))
+            return True if len(violations) == max_count else None
 
         self._check_listed_faults(fault_weight, check_batch)
         return violations
@@ -575,10 +590,8 @@ class FaultLister:
     def _check_listed_faults(
         self,
         fault_weight: int,
-        check_batch: Callable[
-            [npt.NDArray[np.int64], npt.NDArray[np.uint64]], tuple[tuple[int, ...], int] | None
-        ],
-    ) -> tuple[tuple[int, ...], int] | None:
+        check_batch: Callable[[npt.NDArray[np.int64], npt.NDArray[np.uint64]], _Result | None],
+    ) -> _Result | None:
         """Pass the listed faults of a fault weight that are not left out to ``check_batch``.
 
         ``check_batch(members, syndromes)`` gets batches of growing size (see
@@ -592,7 +605,7 @@ class FaultLister:
         batch_syndromes = np.empty((_BATCH_SIZE, self._num_syndrome_words), dtype=np.uint64)
         batch_size = _INITIAL_BATCH_SIZE
 
-        def check_filled(num_faults: int) -> tuple[tuple[int, ...], int] | None:
+        def check_filled(num_faults: int) -> _Result | None:
             """Check the first ``num_faults`` faults of the batch, which are filled, if any."""
             if num_faults == 0:
                 return None
@@ -649,9 +662,9 @@ class FaultLister:
                             self._syndrome_rows, self._num_syndromes
                         )
                     if expansion_state[2] == batch_size:
-                        violation = check_filled(batch_size)
-                        if violation is not None:
-                            return violation
+                        result = check_filled(batch_size)
+                        if result is not None:
+                            return result
                         expansion_state[2] = 0
                         batch_size = min(2 * batch_size, _BATCH_SIZE)
         return check_filled(int(expansion_state[2]))

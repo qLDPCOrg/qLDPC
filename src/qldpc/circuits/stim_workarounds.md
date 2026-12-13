@@ -115,7 +115,7 @@ print(timeit.timeit(from_objects, number=5) / timeit.timeit(from_text, number=5)
 3. In `_ErrorMechanismDescriber`, store `str(instruction)` for each error instruction and `str(target)` for its targets, as `_explain` compares them with Stim's explanations.
 4. In `test_primitive_fault_signatures_follow_the_targets_of_error_mechanisms` of `fault_propagation_test`, delete the marked case, and make `get_signatures` return the sorted signatures without recomputing them from Stim's objects.
 
-**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script, and `str(find_bounded_fault_propagation_violations(prep, max_weight=1))` for `prep = DepolarizingNoiseModel(1e-3).noisy_circuit(get_encoding_circuit(SurfaceCode(9)))`, which lists about 1,500 violations.
+**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script, and `str(certify_bounded_fault_propagation(prep, max_weight=1, max_counterexamples=None))` for `prep = DepolarizingNoiseModel(1e-3).noisy_circuit(get_encoding_circuit(SurfaceCode(9)))`, which lists about 1,500 violations.
 
 <a name="sec-instruction-constructor"></a>
 ## The stim.CircuitInstruction constructor

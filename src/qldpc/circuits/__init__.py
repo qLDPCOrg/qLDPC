@@ -29,9 +29,7 @@ from .bookkeeping import (
 from .certification import (
     BoundedFaultPropagationCertificate,
     BoundedFaultPropagationCounterexample,
-    BoundedFaultPropagationViolations,
     certify_bounded_fault_propagation,
-    find_bounded_fault_propagation_violations,
     get_fault_distance,
 )
 from .common import (
@@ -96,7 +94,6 @@ __all__ = [
     "AlphaSyndrome",
     "BoundedFaultPropagationCertificate",
     "BoundedFaultPropagationCounterexample",
-    "BoundedFaultPropagationViolations",
     "DepolarizingNoiseModel",
     "DetectorRecord",
     "EdgeColoring",
@@ -119,7 +116,6 @@ __all__ = [
     "TickScheduler",
     "as_noiseless_circuit",
     "certify_bounded_fault_propagation",
-    "find_bounded_fault_propagation_violations",
     "get_encoder_and_decoder",
     "get_encoding_circuit",
     "get_encoding_tableau",
