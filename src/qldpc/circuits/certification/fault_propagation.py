@@ -54,7 +54,8 @@ def certify_bounded_fault_propagation(
     stabilizer of the prepared state.  The certificate stores this DEM as ``detector_error_model``,
     and the circuit with those detectors as ``diagnostic_circuit``.  The fault weight of a fault is
     its number of error mechanisms.  Stim merges physical errors that flip the same detectors and
-    observables into one error mechanism, which does not change the result.
+    observables into one error mechanism, except across the iterations of a REPEAT block, which does
+    not change the result.
 
     A fault leaves a Pauli error, its output error, on the output qubits that hold the prepared
     state.  The Pauli weight of a Pauli error is either its physical weight (the number of qubits
@@ -69,8 +70,8 @@ def certify_bounded_fault_propagation(
     detectors and leave equivalent output errors, and two faults are equivalent if replacing some of
     the error mechanisms of one by equivalent ones gives the other.  The certificate holds up to
     ``max_counterexamples`` minimal violations as counterexamples, one of each set of equivalent
-    ones, by increasing fault weight, so its first counterexample is a smallest violation (see the
-    :guide:`guide to the listing <circuits/certification/fault_propagation.md#sec-all-violations>`).
+    ones.  They come by increasing fault weight, so the first is a smallest violation (see the
+    :guide:`guide's proof <circuits/certification/fault_propagation.md#sec-all-violations>`).
 
     The certificate covers only the faults of this model: operations without noise are perfect,
     error instructions with probability zero are not faults, and alternatives that exclude each
@@ -266,10 +267,13 @@ class BoundedFaultPropagationCertificate:
     def __post_init__(self) -> None:
         """Keep ``counterexample`` the first of ``counterexamples``.
 
-        With one counterexample at most, ``counterexample`` decides ``counterexamples``, so that a
-        certificate built or replaced by its fields from before ``counterexamples`` existed works.
+        With ``max_counterexamples`` equal to 1, ``counterexample`` decides ``counterexamples``, so
+        that a certificate built or replaced by its fields from before ``counterexamples`` existed
+        works.
         """
         if self.max_counterexamples == 1:
+            if len(self.counterexamples) > 1:
+                raise ValueError("A certificate holds at most max_counterexamples counterexamples")
             counterexamples = () if self.counterexample is None else (self.counterexample,)
             object.__setattr__(self, "counterexamples", counterexamples)
         elif self.counterexample != (self.counterexamples[0] if self.counterexamples else None):
@@ -511,9 +515,9 @@ class _ErrorMechanismDescriber:
         return dict(zip(members, self._explain(members, reduce=False)))
 
     def describe(self, indices: Iterable[int]) -> dict[int, str]:
-        """Locate one circuit error of each of some error mechanisms, and count the equivalent ones.
+        """Locate one circuit error of each given error mechanism, and count the equivalent ones.
 
-        The count counts a circuit error once, also when copies of an error mechanism share it.
+        The count counts a circuit error once, even when copies of an error mechanism share it.
         """
         indices = sorted(set(indices))
         members = sorted({jj for index in indices for jj in self._classes[index]})

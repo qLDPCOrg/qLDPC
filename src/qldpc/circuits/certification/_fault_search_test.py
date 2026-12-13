@@ -1542,9 +1542,9 @@ def test_all_violations_match_brute_force(
 def test_a_limited_listing_stops_once_it_has_enough_violations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Once a listing has as many violations as its limit, it checks no more batches."""
+    """Once a listing has as many violations as its limit, it checks no more faults."""
     monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
-    batches: list[int] = []
+    batches: list[tuple[int, int]] = []
     find_all = _fault_search.FaultLister.find_all
 
     def record(
@@ -1554,23 +1554,30 @@ def test_a_limited_listing_stops_once_it_has_enough_violations(
         max_count: int | None = None,
     ) -> list[tuple[tuple[int, ...], int]]:
         def count(syndromes: npt.NDArray[np.uint64], weight: int) -> list[int]:
-            batches.append(len(syndromes))
-            return find_violations(syndromes, weight)
+            violations = find_violations(syndromes, weight)
+            batches.append((weight, len(violations)))
+            return violations
 
         return find_all(lister, fault_weight, count, max_count)
 
     monkeypatch.setattr(_fault_search.FaultLister, "find_all", record)
 
-    # All six primitive faults share their flags, so each of their 15 pairs is accepted, and its
-    # syndrome has weight six.
-    flags = [1] * 6
-    syndromes = [0b111 << (3 * jj) for jj in range(6)]
-    every = _fault_search.find_all_violations(flags, syndromes, _z_state(18), 2, False)
-    num_batches = len(batches)
+    # The primitive fault with zero flags violates the bound alone.  The six with flags 1 make 15
+    # violating pairs, and each of them makes a violating triple with those with flags 2 and 3.
+    flags = [0] + [1] * 6 + [2, 3]
+    syndromes = [0b11] + [0b111 << (2 + 3 * jj) for jj in range(8)]
+    stabilizers = _z_state(26)
+    every = _fault_search.find_all_violations(flags, syndromes, stabilizers, None, False)
+    assert [len(violation.fault_indices) for violation in every] == [1] + [2] * 15 + [3] * 6
+
+    # With a limit of three, the listing stops in the batch that holds its second pair.
     batches.clear()
-    first = _fault_search.find_all_violations(flags, syndromes, _z_state(18), 2, False, max_count=2)
-    assert len(every) == 15 and first == every[:2]
-    assert sum(batches) < 15 and len(batches) < num_batches
+    first = _fault_search.find_all_violations(
+        flags, syndromes, stabilizers, None, False, max_count=3
+    )
+    assert first == every[:3]
+    assert {weight for weight, _ in batches} == {2}
+    assert sum(found for _, found in batches) == 2 and batches[-1][1] > 0
 
 
 @pytest.mark.parametrize("method", ["brouwer_zimmermann", "connected_cluster"])

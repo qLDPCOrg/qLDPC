@@ -567,21 +567,24 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
         " in iteration 1 of REPEAT instruction 0, tick 2"
     )
 
-    # Stim finds no circuit error for an error mechanism of a noiseless circuit.
+    # Stim finds no circuit error for an error mechanism of a noiseless circuit, which is then shown
+    # by Stim's text for its instruction, with fewer digits than the DEM's text.
     noiseless = SimpleNamespace(
         diagnostic_circuit=stim.Circuit("M 0 1\nDETECTOR rec[-1]\nDETECTOR rec[-2]"),
-        detector_error_model=stim.DetectorErrorModel("error(0.1) D0 D1"),
+        detector_error_model=stim.DetectorErrorModel("error(0.123456789012345) D0 D1"),
         post_selection_detectors=(),
         state_stabilizers=(),
     )
     describer = fault_propagation._ErrorMechanismDescriber(cast(Any, noiseless))
-    unexplained = str(noiseless.detector_error_model[0])  # Stim's digits depend on the platform
+    unexplained = str(noiseless.detector_error_model[0])
     assert describer.describe([0]) == {0: unexplained}
 
     # The count includes the circuit errors of equivalent mechanisms, even when Stim finds none for
     # the mechanism itself.
     noiseless.diagnostic_circuit.insert(0, stim.CircuitInstruction("X_ERROR", [1], [0.1]))
-    noiseless.detector_error_model = stim.DetectorErrorModel("error(0.1) D0 D1\nerror(0.1) D0")
+    noiseless.detector_error_model = stim.DetectorErrorModel(
+        "error(0.123456789012345) D0 D1\nerror(0.1) D0"
+    )
     noiseless.post_selection_detectors = (0,)
     describer = fault_propagation._ErrorMechanismDescriber(cast(Any, noiseless))
     assert describer.describe([0]) == {0: f"{unexplained} (+1 equivalent circuit error)"}
@@ -764,10 +767,10 @@ def test_added_flags_match_explicit_flag_detectors() -> None:
         assert certificate.post_selection_detectors == expected
 
 
-# Output qubits 0-3 start in |0000>, and post-selection on detector 0 checks qubit 4.  The error on
-# qubits 0 and 1 passes post-selection alone and leaves an error of weight two.  The errors on
-# qubits 0-2 and 4, one of which also flips qubit 5 with detector 1, which is not post-selected,
-# fire detector 0, and so does the error on qubits 3 and 4, which two instructions produce.
+# Output qubits 0-3 start in |0000>, and post-selection on detector 0 checks qubit 4.  The error
+# X0 X1 passes post-selection alone and leaves an error of weight two.  The errors X0 X1 X2 X4 and
+# X0 X1 X2 X4 X5 fire detector 0, and the second also fires detector 1, which is not post-selected.
+# Two instructions produce X3 X4, which also fires detector 0.
 _VIOLATING_CIRCUIT = """
     R 0 1 2 3 4 5
     CORRELATED_ERROR(0.01) X0 X1
@@ -1034,7 +1037,7 @@ def test_certificates_keep_their_first_counterexample() -> None:
     }
 
     # Built, pickled, or replaced by the fields that it had before ``counterexamples`` existed, a
-    # certificate with one counterexample at most takes ``counterexamples`` from ``counterexample``.
+    # certificate with ``max_counterexamples`` 1 takes ``counterexamples`` from ``counterexample``.
     del fields["counterexamples"], fields["max_counterexamples"]
     older = circuits.BoundedFaultPropagationCertificate(**fields)
     assert older.counterexamples == (counterexample,) and older.max_counterexamples == 1
@@ -1043,6 +1046,8 @@ def test_certificates_keep_their_first_counterexample() -> None:
     assert unpickled == certificate
     replaced = dataclasses.replace(certificate, counterexample=None)
     assert replaced.certified and replaced.counterexamples == ()
+    with pytest.raises(ValueError, match="at most max_counterexamples"):
+        dataclasses.replace(certificate, counterexamples=(counterexample, counterexample))
 
     # With more counterexamples, inconsistent ones are rejected.
     listing = _list_violations(stim.Circuit(_SEPARATE_VIOLATIONS_CIRCUIT), None)

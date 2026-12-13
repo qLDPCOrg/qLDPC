@@ -162,7 +162,9 @@ def find_all_violations(
     def find_violations(batch: npt.NDArray[np.uint64], fault_weight: int) -> list[int]:
         rows: list[int] = []
         start = 0
-        while start < len(batch) and len(violations) + len(bounds) != max_count:
+        while start < len(batch) and (
+            max_count is None or len(violations) + len(bounds) < max_count
+        ):
             index, bound = oracle.find_first_not_within_max_weight(batch[start:], fault_weight)
             if bound is None:
                 break
@@ -178,7 +180,7 @@ def find_all_violations(
         for (positions, syndrome), bound in zip(listed, bounds, strict=True):
             indices = tuple(primitives[jj][2] for jj in positions)
             violations.append(Violation(indices, syndrome, bound))
-        if len(violations) == max_count:
+        if max_count is not None and len(violations) >= max_count:
             break
     return violations
 
@@ -557,8 +559,8 @@ class FaultLister:
         """Find the listed faults of a fault weight that violate the bound, up to ``max_count``.
 
         A listed fault is left out if the product of the representatives of its primitive faults has
-        Pauli weight at most its fault weight, or if its syndrome is zero, and such a fault
-        satisfies the bound (``fault_propagation.md#sec-all-violations``).  The other listed faults
+        Pauli weight at most its fault weight, or if its syndrome is zero.  Both kinds of fault
+        satisfy the bound (``fault_propagation.md#sec-all-violations``).  The other listed faults
         are passed to ``find_violations(syndromes, fault_weight)`` as in ``find_first``.
         ``find_violations`` returns the indices of the syndromes that violate the bound at this
         fault weight, in increasing order, but no more than are needed to reach ``max_count``.
@@ -578,7 +580,7 @@ class FaultLister:
             """Keep the positions and syndrome of each violating fault, and stop at the limit."""
             for index in find_violations(syndromes, fault_weight):
                 violations.append(_get_fault(members[index], syndromes[index]))
-            return len(violations) == max_count
+            return max_count is not None and len(violations) >= max_count
 
         self._check_listed_faults(fault_weight, check_batch)
         return violations
