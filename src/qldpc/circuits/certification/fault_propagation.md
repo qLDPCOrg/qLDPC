@@ -4,8 +4,8 @@
 ## Purpose and scope
 
 This guide proves that qLDPC's certifier decides exactly whether a state-preparation circuit has bounded fault propagation, explains how it searches for a violation, and states what a change to its listing on threads must keep.
-It also proves that the certifier, asked for more than one counterexample, lists the minimal violations up to a fault weight.
-It is for contributors who change the certifier or this listing.
+It also proves that the certifier, asked for more than one counterexample, reports the minimal violations up to a fault weight.
+It is for contributors who change the certifier.
 It does not discuss why bounded fault propagation matters for fault tolerance.
 
 <a name="sec-definitions"></a>
@@ -50,7 +50,9 @@ By [subadditivity](#sec-subadditive-weight), a fault of light primitive faults s
 An **irreducible accepted fault** is a nonzero accepted fault that contains no other (a minimal codeword).
 A violating accepted fault `F` of the smallest fault weight is irreducible: if it contained a nonzero accepted fault `G`, then `G` and `F + G` would be lighter accepted faults that satisfy the bound, and [subadditivity](#sec-subadditive-weight) would give `μ(S F) ≤ |G| + |F + G| = |F|`.
 So it is enough to check irreducible accepted faults.
-More generally, every violating accepted fault `F` contains a violating irreducible one: if `F` contains a nonzero accepted fault `G ≠ F`, then `G` or `F + G` violates the bound by the same inequality, and both are lighter accepted faults contained in `F`; repeating this ends at an irreducible one.
+More generally, every violating accepted fault `F` contains a violating irreducible one.
+If `F` contains a nonzero accepted fault `G ≠ F`, then `G` or `F + G` violates the bound by the same inequality, and both are lighter accepted faults contained in `F`.
+Repeating this ends at an irreducible one.
 So the **minimal violations**, the violating accepted faults that contain no other violating accepted fault, are exactly the violating irreducible accepted faults.
 
 <a name="sec-fault-weight-bound"></a>
@@ -79,7 +81,7 @@ With `W_X` and `W_Z` the X and Z parts of `g_1, ..., g_n`, these two kinds of st
 ### Checking one fault
 
 The search decides exactly whether `μ(S F) ≤ |F|`, and whether a primitive fault is heavy, with the minimum-weight oracle `qldpc.codes.distance.CosetLeaderSearch`.
-The method and tuning of the oracle can change the error that it returns and its lower bound, but never whether it finds an error of weight at most the threshold (see the docstring of `qldpc.codes.distance.MinWeightBound`), and only that decides the verdict and the smallest violating fault.
+The method and tuning of the oracle can change the error that it returns and its lower bound, but never whether it finds an error of weight at most the threshold (see the docstring of `qldpc.codes.distance.MinWeightBound`), and only that decides the verdict and the faults that the certifier reports as counterexamples.
 
 The search skips the oracle for a fault `F` in two cases, neither of which can hide a violation.
 
@@ -187,20 +189,20 @@ If the search finds no violation, no violating accepted fault of fault weight at
 ### Listing the minimal violations
 
 Call two faults **equivalent** if replacing primitive faults by others of the same signatures turns one into the other.
-Asked for more than one counterexample, the certifier lists one [minimal violation](#sec-irreducible-faults) of each set of equivalent ones, up to fault weight `K`, so every violating accepted fault of fault weight at most `K` contains a listed fault or one equivalent to it.
-A limit on the number of counterexamples stops the listing early, and the guarantee then holds only below the fault weight of the last listed fault.
+Asked for more than one counterexample, the certifier reports one [minimal violation](#sec-irreducible-faults) of each set of equivalent ones, up to fault weight `K`, so every violating accepted fault of fault weight at most `K` contains a reported fault or one equivalent to it.
+A limit on the number of counterexamples stops the search early, and the guarantee then holds only below the fault weight of the last reported fault.
 
-**Every minimal violation is equivalent to one of kept primitive faults.**
-A minimal violation contains neither a primitive fault of zero signature nor two of one signature: either is a nonzero accepted fault, so by irreducibility it would be the whole fault, whose zero syndrome satisfies the bound.
+**Every minimal violation is equivalent to one made of kept primitive faults.**
+A minimal violation contains neither a primitive fault of zero signature nor two of the same signature: either is a nonzero accepted fault, so by irreducibility it would be the whole fault, whose zero syndrome satisfies the bound.
 So its primitive faults have distinct nonzero signatures, and replacing each by the [kept primitive fault](#sec-dropped-signatures) of its signature changes neither its flags nor its syndrome, nor which of its subsets are accepted.
-The replacement thus maps the minimal violations onto those of kept primitive faults, and two faults have the same image exactly when they are equivalent.
+The replacement thus maps the minimal violations onto those made of kept primitive faults, and two faults have the same image exactly when they are equivalent.
 
-**The search reports each minimal violation of kept primitive faults once.**
-As in [the first violation](#sec-first-violation), each minimal violation of kept primitive faults of fault weight at most `K` is either a kept primitive fault with zero flags, or contains a heavy one and has fault weight at most `min(K, rank(P) + 1)`.
-The search checks each fault of the first kind alone, and [lists each fault](#sec-listing-once) of the second kind once.
-It skips the oracle for a listed fault that satisfies the bound for one of two reasons: the product of the representatives of its primitive faults has Pauli weight at most its fault weight ([Checking one fault](#sec-checking-one-fault), case 1), or its syndrome is zero.
-Unlike the certifier, it skips no other fault by its syndrome, since a fault with the syndrome of an earlier violation can violate the bound too.
-It reports each fault that the oracle finds violating, and nothing else, so it reports exactly the minimal violations of kept primitive faults, each once, by increasing fault weight.
+**The search reports each minimal violation made of kept primitive faults once.**
+As in [the first violation](#sec-first-violation), each such minimal violation of fault weight at most `K` is either a kept primitive fault with zero flags, or contains a heavy one and has fault weight at most `min(K, rank(P) + 1)`.
+The search checks each fault of the first kind by itself, and [lists each fault](#sec-listing-once) of the second kind once.
+Of the listed faults, it passes to the oracle all but those that satisfy the bound for one of two reasons: the product of the representatives of their primitive faults has Pauli weight at most their fault weight ([Checking one fault](#sec-checking-one-fault), case 1), or their syndrome is zero.
+Unlike the search for the first violation, it skips no other fault by its syndrome, since a fault with the syndrome of an earlier violation can violate the bound too.
+It reports each fault that the oracle finds violating, and nothing else, so it reports exactly the minimal violations made of kept primitive faults, each once, by increasing fault weight.
 
 <a name="sec-threads"></a>
 ## Threads
@@ -218,8 +220,8 @@ The thread runner of [`_threads.py`](../../codes/distance/_threads.py) hands the
 A thread's walk pauses after a bounded amount of work, also within a pass over a root, so that the thread checks periodically whether to stop.
 
 Batches of class codewords split only between class codewords, so the expansion pauses at the same faults as on one thread.
-The threads can list class codewords after the first violation, which the calling thread never expands.
-An exception on a thread, such as a `MemoryError`, can be raised before the calling thread reaches a violation that one thread would have found first.
+The threads can list class codewords after the fault that ends the search, which the calling thread never expands: the first violation, or the violation that reaches the limit on counterexamples.
+An exception on a thread, such as a `MemoryError`, can be raised before the calling thread reaches a violation that one thread would have reached first.
 
 <a name="sec-thread-requirements"></a>
 ### Requirements on threads
@@ -237,7 +239,7 @@ The tests that cite this section check them only on small instances.
   The threads read the rows of the classes, the index of their flag bits, and the map of classes by hash, which the lister builds once and never changes.
   The docstring of each function of this package compiled with `nogil=True` says which arrays it writes and cites this section; a test checks the citation.
 - **Stop the threads and wait for them whenever a listing ends, also by an exception, and keep the buffered class codewords bounded.**
-  The search closes the listing of class codewords of a fault weight whenever it stops taking class codewords from it: at a violation, at the end of the listing, or at an exception.
+  The search closes the listing of class codewords of a fault weight whenever it stops taking class codewords from it: at the fault that ends the search, at the end of the listing, or at an exception.
   A thread hands on its class codewords in batches of a bounded number, so that the batches that the thread runner holds take bounded memory, and hands on no empty batch, which would count toward the runner's cap on held batches and stall the threads that list ahead.
 - **Call no numba-parallel code on threads, and read the search tuning only on the calling thread.**
   The search reads its number of threads from the search tuning on the calling thread, before it lists, so that a certification lists on the number of threads of the tuning that it runs within.

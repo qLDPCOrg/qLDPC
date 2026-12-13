@@ -120,7 +120,8 @@ def certify_bounded_fault_propagation(
             bytes for each error mechanism.  Default: ``2**30`` (1 GiB).
         max_counterexamples: The largest number of counterexamples to find, a positive integer, or
             None for no limit.  The number of minimal violations can grow exponentially with the
-            fault weight.  With more than one counterexample, ``memory_limit`` has no effect.
+            fault weight.  A smaller limit gives the first of the counterexamples that a larger one
+            gives.  Unless ``max_counterexamples`` is 1, ``memory_limit`` has no effect.
             Default: 1.
         method: The exact search of residual weights: ``"auto"`` (the default),
             ``"brouwer_zimmermann"``, or ``"connected_cluster"`` (see
@@ -244,9 +245,9 @@ class BoundedFaultPropagationCertificate:
         counterexample: The first of ``counterexamples``, or None if there are none.  No fault that
             passes post-selection and has a smaller fault weight violates the bound.
         counterexamples: Minimal violations, one of each set of equivalent ones, by increasing fault
-            weight.  Unless there are ``max_counterexamples`` of them, every fault that passes
-            post-selection and violates the bound, within the limit ``max_weight``, contains one of
-            them or a fault equivalent to one.
+            weight.  Every fault that passes post-selection and violates the bound, within the limit
+            ``max_weight``, contains one of them or a fault equivalent to one, unless there are
+            ``max_counterexamples`` of them; then this holds for faults lighter than the last.
         max_counterexamples: The largest number of counterexamples that the certificate holds, or
             None for no limit.
     """
@@ -263,13 +264,19 @@ class BoundedFaultPropagationCertificate:
     max_counterexamples: int | None = 1
 
     def __post_init__(self) -> None:
-        """Fill in ``counterexamples`` if only ``counterexample`` is given, and check them."""
-        if not self.counterexamples and self.counterexample is not None:
-            object.__setattr__(self, "counterexamples", (self.counterexample,))
-        if self.counterexample != (self.counterexamples[0] if self.counterexamples else None):
+        """Keep ``counterexample`` the first of ``counterexamples``.
+
+        With one counterexample at most, ``counterexample`` decides ``counterexamples``, so that a
+        certificate built or replaced by its fields from before ``counterexamples`` existed works.
+        """
+        if self.max_counterexamples == 1:
+            counterexamples = () if self.counterexample is None else (self.counterexample,)
+            object.__setattr__(self, "counterexamples", counterexamples)
+        elif self.counterexample != (self.counterexamples[0] if self.counterexamples else None):
             raise ValueError("counterexample must be the first of counterexamples")
-        limit = self.max_counterexamples
-        if limit is not None and len(self.counterexamples) > limit:
+        elif self.max_counterexamples is not None and (
+            len(self.counterexamples) > self.max_counterexamples
+        ):
             raise ValueError("A certificate holds at most max_counterexamples counterexamples")
 
     @property
@@ -327,10 +334,12 @@ class BoundedFaultPropagationCertificate:
             weight = counterexamples[0].fault_weight
             lines = [f"Bounded fault propagation violated at fault weight {weight} {settings}"]
         else:
-            number = _count(len(counterexamples), "inequivalent minimal violation")
+            found = _count(len(counterexamples), "inequivalent minimal violation")
+            if self.max_weight is not None:
+                found += f" of fault weight at most {self.max_weight}"
             if len(counterexamples) == self.max_counterexamples:
-                number = f"the first {number} by fault weight"
-            lines = [f"Bounded fault propagation violated up to {limit} {settings}: {number}"]
+                found = f"the first {found}, by fault weight"
+            lines = [f"Bounded fault propagation violated {settings}: {found}"]
 
         # Describe the faults, after locating all of their error mechanisms at once.
         descriptions = self._describer.describe(
@@ -504,7 +513,7 @@ class _ErrorMechanismDescriber:
     def describe(self, indices: Iterable[int]) -> dict[int, str]:
         """Locate one circuit error of each of some error mechanisms, and count the equivalent ones.
 
-        The count leaves out the circuit errors that copies of an error mechanism share.
+        The count counts a circuit error once, also when copies of an error mechanism share it.
         """
         indices = sorted(set(indices))
         members = sorted({jj for index in indices for jj in self._classes[index]})
@@ -513,7 +522,7 @@ class _ErrorMechanismDescriber:
         descriptions = {}
         for index, representative in zip(indices, representatives):
             # Locate one circuit error, or, if Stim explains none, give Stim's text for the
-            # instruction, which on some platforms has fewer digits than the DEM's text.
+            # instruction alone, which can show its probability with fewer digits than the DEM's.
             description = (
                 _describe_location(representative[0])
                 if representative

@@ -4,8 +4,8 @@
 
 The bound holds for a fault if its residual weight is at most its fault weight.  The searches see
 only the flags and the syndrome of each primitive fault, never a circuit.  ``fault_propagation.md``
-defines the search's terms, describes the search, and proves that it is exact, and ``FaultLister``
-defines the terms of its implementation.
+defines their terms, describes them, and proves that they are exact, and ``FaultLister`` defines the
+terms of their implementation.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import contextlib
 import functools
 import threading
 from collections.abc import Callable, Collection, Generator, Iterator, Sequence
-from typing import NamedTuple, TypeVar
+from typing import NamedTuple
 
 import numpy as np
 import numpy.typing as npt
@@ -82,10 +82,6 @@ _INITIAL_SYNDROME_TABLE_SIZE = 2**10
 # which makes lookups slow.
 _HASH_MULTIPLIER = np.uint64(0x9E3779B9)
 
-# The result of a check of a batch of listed faults that stops the listing (see
-# ``FaultLister._check_listed_faults``).
-_Result = TypeVar("_Result")
-
 ####################################################################################################
 # exact searches for violating faults
 
@@ -138,10 +134,10 @@ def find_all_violations(
     method: CosetMethod = "auto",
     max_count: int | None = None,
 ) -> list[Violation]:
-    """List each violating irreducible accepted fault of kept primitive faults, by fault weight.
+    """List the violating irreducible accepted faults of kept primitive faults, lightest first.
 
-    The arguments are those of ``find_smallest_violation``, and ``max_count``, a positive integer
-    or None, limits the number of faults to list.  ``fault_propagation.md#sec-all-violations``
+    The arguments are as in ``find_smallest_violation``, and ``max_count``, a positive integer or
+    None, limits the number of faults to list.  ``fault_propagation.md#sec-all-violations``
     proves that the list holds each such fault once, until it reaches ``max_count``.
     """
     signatures, max_fault_weight, oracle = _prepare_search(
@@ -535,20 +531,22 @@ class FaultLister:
         if not self._remember_syndromes:
             raise ValueError("A lister that remembers no syndromes cannot find a first violation")
 
-        def check_batch(
-            members: npt.NDArray[np.int64], syndromes: npt.NDArray[np.uint64]
-        ) -> tuple[tuple[int, ...], int] | None:
-            """Return the positions and the syndrome of the first violating fault, if any."""
+        found: list[tuple[tuple[int, ...], int]] = []
+
+        def check_batch(members: npt.NDArray[np.int64], syndromes: npt.NDArray[np.uint64]) -> bool:
+            """Keep the positions and the syndrome of the first violating fault, if any."""
             index = find_violation(syndromes, fault_weight)
             if index == len(syndromes):
-                return None
+                return False
             self._syndrome_rows, self._syndrome_slots = _get_empty_syndrome_table(
                 self._num_syndrome_words
             )
             self._num_syndromes = 0
-            return _get_fault(members[index], syndromes[index])
+            found.append(_get_fault(members[index], syndromes[index]))
+            return True
 
-        return self._check_listed_faults(fault_weight, check_batch)
+        self._check_listed_faults(fault_weight, check_batch)
+        return found[0] if found else None
 
     def find_all(
         self,
@@ -576,13 +574,11 @@ class FaultLister:
             raise ValueError("A lister that remembers syndromes cannot list every violation")
         violations: list[tuple[tuple[int, ...], int]] = []
 
-        def check_batch(
-            members: npt.NDArray[np.int64], syndromes: npt.NDArray[np.uint64]
-        ) -> bool | None:
+        def check_batch(members: npt.NDArray[np.int64], syndromes: npt.NDArray[np.uint64]) -> bool:
             """Keep the positions and syndrome of each violating fault, and stop at the limit."""
             for index in find_violations(syndromes, fault_weight):
                 violations.append(_get_fault(members[index], syndromes[index]))
-            return True if len(violations) == max_count else None
+            return len(violations) == max_count
 
         self._check_listed_faults(fault_weight, check_batch)
         return violations
@@ -590,14 +586,14 @@ class FaultLister:
     def _check_listed_faults(
         self,
         fault_weight: int,
-        check_batch: Callable[[npt.NDArray[np.int64], npt.NDArray[np.uint64]], _Result | None],
-    ) -> _Result | None:
+        check_batch: Callable[[npt.NDArray[np.int64], npt.NDArray[np.uint64]], bool],
+    ) -> None:
         """Pass the listed faults of a fault weight that are not left out to ``check_batch``.
 
         ``check_batch(members, syndromes)`` gets batches of growing size (see
         ``_INITIAL_BATCH_SIZE``) as two arrays with one fault per row: the positions of its
         primitive faults, in the order of its classes, and its syndrome.  The listing stops at the
-        first batch for which ``check_batch`` returns something other than None, and returns that.
+        first batch for which ``check_batch`` returns True.
         """
         # A batch holds, for each fault to check, the positions of its primitive faults and its
         # syndrome.
@@ -605,11 +601,11 @@ class FaultLister:
         batch_syndromes = np.empty((_BATCH_SIZE, self._num_syndrome_words), dtype=np.uint64)
         batch_size = _INITIAL_BATCH_SIZE
 
-        def check_filled(num_faults: int) -> _Result | None:
+        def check_filled(num_faults: int) -> bool:
             """Check the first ``num_faults`` faults of the batch, which are filled, if any."""
-            if num_faults == 0:
-                return None
-            return check_batch(batch_members[:num_faults], batch_syndromes[:num_faults])
+            return num_faults > 0 and check_batch(
+                batch_members[:num_faults], batch_syndromes[:num_faults]
+            )
 
         # The state of the expansion of class tuples into faults (see ``_expand_class_tuples``).
         next_member_entries = np.empty(fault_weight, dtype=np.int64)
@@ -662,12 +658,11 @@ class FaultLister:
                             self._syndrome_rows, self._num_syndromes
                         )
                     if expansion_state[2] == batch_size:
-                        result = check_filled(batch_size)
-                        if result is not None:
-                            return result
+                        if check_filled(batch_size):
+                            return
                         expansion_state[2] = 0
                         batch_size = min(2 * batch_size, _BATCH_SIZE)
-        return check_filled(int(expansion_state[2]))
+        check_filled(int(expansion_state[2]))
 
     def _iter_class_tuples(self, fault_weight: int) -> Generator[npt.NDArray[np.int64], None, None]:
         """Yield the class tuples of a fault weight in batches, one class tuple per row.

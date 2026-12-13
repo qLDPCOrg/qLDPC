@@ -1539,6 +1539,40 @@ def test_all_violations_match_brute_force(
                     )
 
 
+def test_a_limited_listing_stops_once_it_has_enough_violations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Once a listing has as many violations as its limit, it checks no more batches."""
+    monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
+    batches: list[int] = []
+    find_all = _fault_search.FaultLister.find_all
+
+    def record(
+        lister: _fault_search.FaultLister,
+        fault_weight: int,
+        find_violations: Callable[[npt.NDArray[np.uint64], int], list[int]],
+        max_count: int | None = None,
+    ) -> list[tuple[tuple[int, ...], int]]:
+        def count(syndromes: npt.NDArray[np.uint64], weight: int) -> list[int]:
+            batches.append(len(syndromes))
+            return find_violations(syndromes, weight)
+
+        return find_all(lister, fault_weight, count, max_count)
+
+    monkeypatch.setattr(_fault_search.FaultLister, "find_all", record)
+
+    # All six primitive faults share their flags, so each of their 15 pairs is accepted, and its
+    # syndrome has weight six.
+    flags = [1] * 6
+    syndromes = [0b111 << (3 * jj) for jj in range(6)]
+    every = _fault_search.find_all_violations(flags, syndromes, _z_state(18), 2, False)
+    num_batches = len(batches)
+    batches.clear()
+    first = _fault_search.find_all_violations(flags, syndromes, _z_state(18), 2, False, max_count=2)
+    assert len(every) == 15 and first == every[:2]
+    assert sum(batches) < 15 and len(batches) < num_batches
+
+
 @pytest.mark.parametrize("method", ["brouwer_zimmermann", "connected_cluster"])
 def test_all_violations_on_an_entangled_state_match_exhaustive_minima(
     method: CosetMethod, pytestconfig: pytest.Config

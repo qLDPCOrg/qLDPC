@@ -50,10 +50,10 @@ def _true_minimum(
 
 
 def _primitive_fault_detectors(
-    result: circuits.BoundedFaultPropagationCertificate,
+    certificate: circuits.BoundedFaultPropagationCertificate,
 ) -> list[set[int]]:
     """The detectors that each primitive fault flips, in DEM order."""
-    mechanisms = [inst for inst in result.detector_error_model if inst.type == "error"]
+    mechanisms = [inst for inst in certificate.detector_error_model if inst.type == "error"]
     return [
         {tt.val for tt in mechanism.targets_copy() if tt.is_relative_detector_id()}
         for mechanism in mechanisms
@@ -86,32 +86,33 @@ def _assert_valid_counterexample(
 
 
 def _assert_valid_violation(
-    result: circuits.BoundedFaultPropagationCertificate,
+    certificate: circuits.BoundedFaultPropagationCertificate,
     failure: circuits.BoundedFaultPropagationCounterexample,
     circuit: stim.Circuit,
 ) -> None:
-    """Check a violating fault against the result's DEM and a brute-force minimum."""
+    """Check a violating fault against the certificate's DEM and a brute-force minimum."""
     # Recompute the detection events of the fault from the DEM, and check that the fault passes
     # post-selection and has the reported output syndrome.
-    detectors = _primitive_fault_detectors(result)
+    detectors = _primitive_fault_detectors(certificate)
     events: set[int] = set()
     for index in failure.fault_indices:
         events ^= detectors[index]
-    assert not events & set(result.post_selection_detectors)
+    assert not events & set(certificate.post_selection_detectors)
     syndrome = tuple(
-        int(circuit.num_detectors + jj in events) for jj in range(len(result.state_stabilizers))
+        int(circuit.num_detectors + jj in events)
+        for jj in range(len(certificate.state_stabilizers))
     )
     assert syndrome == failure.output_syndrome
 
     # Check that ``output_pauli`` has this syndrome.
     pauli = failure.output_pauli
-    stabilizers = result.state_stabilizers
+    stabilizers = certificate.state_stabilizers
     assert tuple(int(not pauli.commutes(ss)) for ss in stabilizers) == failure.output_syndrome
 
     # Check that the lower bound on the residual weight exceeds the fault weight, and is at most the
     # residual weight that brute force finds.
     assert failure.residual_weight_lower_bound > failure.fault_weight
-    minimum = _true_minimum(result.state_stabilizers, syndrome, result.css_weight)
+    minimum = _true_minimum(certificate.state_stabilizers, syndrome, certificate.css_weight)
     assert failure.residual_weight_lower_bound <= minimum
 
 
@@ -857,8 +858,8 @@ def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
     lines = str(_list_violations(circuit, max_weight=2, post_select=[0])).splitlines()
     assert lines[:5] == [
         (
-            "Bounded fault propagation violated up to fault weight 2"
-            " (CSS weight, post-selecting on 1 detector): 2 inequivalent minimal violations"
+            "Bounded fault propagation violated (CSS weight, post-selecting on 1 detector):"
+            " 2 inequivalent minimal violations of fault weight at most 2"
         ),
         "  fault of 1 error mechanism, which passes post-selection:",
         "    X0 X1 from E on qubits [0, 1] at instruction 1, tick 0",
@@ -887,7 +888,7 @@ def test_copies_of_an_error_mechanism_share_their_circuit_errors() -> None:
     errors = result.get_equivalent_error_mechanisms(0)
     assert {index: len(locations) for index, locations in errors.items()} == {0: 2, 1: 2}
     lines = str(result).splitlines()
-    assert lines[0].endswith(": 1 inequivalent minimal violation")
+    assert lines[0].endswith(": 1 inequivalent minimal violation of fault weight at most 1")
     assert lines[1] == "  fault of 1 error mechanism:"
     assert lines[2].endswith("(+1 equivalent circuit error)")
 
@@ -918,8 +919,8 @@ def test_equivalent_error_mechanisms_flip_the_same_stabilizer_detectors() -> Non
     assert classes == {(1, 2), (3,), (4,), (5,), (6,)}
 
 
-def test_violating_faults_take_the_settings_of_a_certification() -> None:
-    """Added flags, the Pauli weight, and the output qubits work as in a certification."""
+def test_listings_take_the_settings_of_a_certification() -> None:
+    """Added flags, the Pauli weight, and the output qubits work for a listing as by default."""
     circuit = stim.Circuit(
         _VIOLATING_CIRCUIT.replace("    DETECTOR rec[-2]\n    DETECTOR rec[-1]\n", "")
     )
@@ -945,13 +946,13 @@ def test_certificates_give_the_equivalent_circuit_errors_of_their_counterexample
     """A certificate's printout counts the equivalent circuit errors that its method lists."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT.replace("CORRELATED_ERROR(0.01) X0 X1\n", "", 1))
     certificate = circuits.certify_bounded_fault_propagation(circuit, post_select=[0])
-    violations = _list_violations(circuit, max_weight=1, post_select=[0])
-    assert certificate.counterexample is not None and not violations.counterexamples
+    listing = _list_violations(circuit, max_weight=1, post_select=[0])
+    assert certificate.counterexample is not None and not listing.counterexamples
     for index in certificate.counterexample.fault_indices:
         # Two circuit errors produce each error mechanism of the fault or one equivalent to it.
         errors = certificate.get_equivalent_error_mechanisms(index)
         assert sum(len(locations) for locations in errors.values()) == 2
-        assert errors == violations.get_equivalent_error_mechanisms(index)
+        assert errors == listing.get_equivalent_error_mechanisms(index)
     with pytest.raises(IndexError, match="no error mechanism"):
         certificate.get_equivalent_error_mechanisms(-1)
     lines = str(certificate).splitlines()
@@ -965,8 +966,8 @@ def test_printed_results_can_be_pickled_and_copied() -> None:
     """Printing caches Stim objects that cannot be pickled, which copies leave out."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT)
     certificate = circuits.certify_bounded_fault_propagation(circuit, post_select=[0])
-    violations = _list_violations(circuit, max_weight=2, post_select=[0])
-    for result in (certificate, violations):
+    listing = _list_violations(circuit, max_weight=2, post_select=[0])
+    for result in (certificate, listing):
         printout = str(result)
         pickled = pickle.loads(pickle.dumps(result))  # noqa: S301 - trusted in-memory round trip
         for duplicate in (pickled, copy.deepcopy(result)):
@@ -983,15 +984,18 @@ def test_max_counterexamples_is_a_positive_integer_or_none(
         circuits.certify_bounded_fault_propagation(circuit, max_counterexamples=cast(Any, limit))
 
 
+# Each error leaves an error of weight two, with its own syndrome.
+_SEPARATE_VIOLATIONS_CIRCUIT = """
+    R 0 1 2
+    CORRELATED_ERROR(0.01) X0 X1
+    CORRELATED_ERROR(0.01) X1 X2
+    CORRELATED_ERROR(0.01) X0 X2
+"""
+
+
 def test_counterexamples_are_the_first_minimal_violations() -> None:
     """A limit keeps the first minimal violations by fault weight, and the printout says so."""
-    # Each error leaves an error of weight two, with its own syndrome.
-    circuit = stim.Circuit("""
-        R 0 1 2
-        CORRELATED_ERROR(0.01) X0 X1
-        CORRELATED_ERROR(0.01) X1 X2
-        CORRELATED_ERROR(0.01) X0 X2
-    """)
+    circuit = stim.Circuit(_SEPARATE_VIOLATIONS_CIRCUIT)
     every = _list_violations(circuit, None)
     assert [counterexample.fault_indices for counterexample in every.counterexamples] == [
         (0,),
@@ -999,8 +1003,8 @@ def test_counterexamples_are_the_first_minimal_violations() -> None:
         (2,),
     ]
     assert str(every).splitlines()[0] == (
-        "Bounded fault propagation violated up to any fault weight"
-        " (CSS weight, no post-selection): 3 inequivalent minimal violations"
+        "Bounded fault propagation violated (CSS weight, no post-selection):"
+        " 3 inequivalent minimal violations"
     )
     for limit in (2, 3):
         capped = circuits.certify_bounded_fault_propagation(circuit, max_counterexamples=limit)
@@ -1009,7 +1013,7 @@ def test_counterexamples_are_the_first_minimal_violations() -> None:
         assert (
             str(capped)
             .splitlines()[0]
-            .endswith(f": the first {limit} inequivalent minimal violations by fault weight")
+            .endswith(f": the first {limit} inequivalent minimal violations, by fault weight")
         )
 
     # By default, a certificate holds a smallest violation, as its one counterexample.
@@ -1029,19 +1033,54 @@ def test_certificates_keep_their_first_counterexample() -> None:
         field.name: getattr(certificate, field.name) for field in dataclasses.fields(certificate)
     }
 
-    # A certificate built, or pickled, without ``counterexamples`` gets its counterexample there.
+    # Built, pickled, or replaced by the fields that it had before ``counterexamples`` existed, a
+    # certificate with one counterexample at most takes ``counterexamples`` from ``counterexample``.
     del fields["counterexamples"], fields["max_counterexamples"]
     older = circuits.BoundedFaultPropagationCertificate(**fields)
     assert older.counterexamples == (counterexample,) and older.max_counterexamples == 1
     unpickled = object.__new__(circuits.BoundedFaultPropagationCertificate)
     unpickled.__setstate__(fields)
     assert unpickled == certificate
+    replaced = dataclasses.replace(certificate, counterexample=None)
+    assert replaced.certified and replaced.counterexamples == ()
 
-    # Inconsistent counterexamples are rejected.
+    # With more counterexamples, inconsistent ones are rejected.
+    listing = _list_violations(stim.Circuit(_SEPARATE_VIOLATIONS_CIRCUIT), None)
     with pytest.raises(ValueError, match="first of counterexamples"):
-        dataclasses.replace(certificate, counterexample=None)
+        dataclasses.replace(listing, counterexample=None)
     with pytest.raises(ValueError, match="at most max_counterexamples"):
-        dataclasses.replace(certificate, counterexamples=(counterexample, counterexample))
+        dataclasses.replace(listing, max_counterexamples=2)
+
+
+def test_one_counterexample_comes_from_the_search_for_a_smallest_violation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """By default, the certifier searches for a smallest violation, the first that a listing has."""
+    # Error mechanisms 0 and 3 flip the flag on qubit 4, as do 1 and 2, and each pair leaves an
+    # error of weight three or four.
+    circuit = stim.Circuit("""
+        R 0 1 2 3 4
+        CORRELATED_ERROR(0.01) X0 X1 X4
+        CORRELATED_ERROR(0.01) X2 X4
+        CORRELATED_ERROR(0.01) X2 X3 X4
+        CORRELATED_ERROR(0.01) X0 X4
+        M 4
+        DETECTOR rec[-1]
+    """)
+    searches: list[str] = []
+    for name in ("find_smallest_violation", "find_all_violations"):
+        search = getattr(fault_propagation, name)
+
+        def record(*args: Any, _name: str = name, _search: Any = search, **kwargs: Any) -> Any:
+            searches.append(_name)
+            return _search(*args, **kwargs)
+
+        monkeypatch.setattr(fault_propagation, name, record)
+    certificate = circuits.certify_bounded_fault_propagation(circuit, post_select=True)
+    listing = _list_violations(circuit, None, post_select=True)
+    assert searches == ["find_smallest_violation", "find_all_violations"]
+    assert certificate.counterexample is not None and certificate.counterexample.fault_weight == 2
+    assert certificate.counterexamples == listing.counterexamples[:1]
 
 
 def test_invalid_post_selection_is_rejected() -> None:
