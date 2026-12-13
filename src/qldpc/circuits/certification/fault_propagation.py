@@ -4,7 +4,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+import functools
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -20,7 +21,7 @@ from .._post_selection import get_flag_detectors, get_selected_detectors, is_int
 from ..bookkeeping import DetectorRecord
 from ..common import get_pauli_product_measurements
 from ..encoding import get_state_stabilizers
-from ._fault_search import find_smallest_violation
+from ._fault_search import find_all_violations, find_smallest_violation
 
 ####################################################################################################
 # bounded fault propagation certification
@@ -35,6 +36,7 @@ def certify_bounded_fault_propagation(
     css_weight: bool | None = None,
     output_qubits: Sequence[int] | None = None,
     memory_limit: int = 2**30,  # 1 GiB
+    max_counterexamples: int | None = 1,
     method: CosetMethod = "auto",
 ) -> BoundedFaultPropagationCertificate:
     """Certify bounded fault propagation in a noisy Clifford state-preparation circuit.
@@ -51,8 +53,8 @@ def certify_bounded_fault_propagation(
     model (DEM) of the circuit after adding any flag detectors and one noiseless detector for each
     stabilizer of the prepared state.  The certificate stores this DEM as ``detector_error_model``,
     and the circuit with those detectors as ``diagnostic_circuit``.  The fault weight of a fault is
-    its number of error mechanisms.  Stim merges physical errors that flip the same detectors and
-    observables into one error mechanism, which does not change the result.
+    its number of error mechanisms.  Stim can merge physical errors that flip the same detectors and
+    observables into one error mechanism; this does not change the result.
 
     A fault leaves a Pauli error, its output error, on the output qubits that hold the prepared
     state.  The Pauli weight of a Pauli error is either its physical weight (the number of qubits
@@ -61,6 +63,14 @@ def certify_bounded_fault_propagation(
     and the residual weight of a fault is the smallest Pauli weight of a Pauli error equivalent to
     its output error.  Fault propagation is bounded if every fault that passes post-selection
     satisfies the bound that its residual weight is at most its fault weight.
+
+    A minimal violation is a fault that passes post-selection and violates the bound, and contains
+    no other such fault.  Two error mechanisms are equivalent if they flip the same post-selection
+    detectors and leave equivalent output errors, and two faults are equivalent if replacing some of
+    the error mechanisms of one by equivalent ones gives the other.  The certificate holds up to
+    ``max_counterexamples`` minimal violations as counterexamples, one of each set of equivalent
+    ones.  They come by increasing fault weight, so the first is a smallest violation (see the
+    :guide:`guide's proof <circuits/certification/fault_propagation.md#sec-all-violations>`).
 
     The certificate covers only the faults of this model: operations without noise are perfect,
     error instructions with probability zero are not faults, and alternatives that exclude each
@@ -108,30 +118,36 @@ def certify_bounded_fault_propagation(
             the search slower, but never changes the result.  Beyond this limit, each thread that
             lists faults can take up to about ``16 m + 16`` MiB at fault weight ``m``, and a few
             bytes for each error mechanism.  Default: ``2**30`` (1 GiB).
+        max_counterexamples: The largest number of counterexamples to find, a positive integer, or
+            None for no limit.  The number of minimal violations can grow exponentially with the
+            fault weight.  A smaller limit gives the first of the counterexamples that a larger one
+            gives.  Unless ``max_counterexamples`` is 1, ``memory_limit`` has no effect.
+            Default: 1.
         method: The exact search of residual weights: ``"auto"`` (the default),
             ``"brouwer_zimmermann"``, or ``"connected_cluster"`` (see
             :data:`~qldpc.codes.distance.CosetMethod`).  The methods certify the same circuits,
-            and find the same smallest violating fault, but the ``output_pauli`` and
+            and find the same faults as counterexamples, but the ``output_pauli`` and
             ``residual_weight_lower_bound`` of a counterexample can differ (see
             ``BoundedFaultPropagationCounterexample``).  With ``"brouwer_zimmermann"``, the
             ``output_pauli`` and ``residual_weight_lower_bound`` can also change between versions
             of qLDPC when the searches that find them are costly.  With ``"auto"``, they can change
             in that case, and also when its choice of method changes.  Whether the circuit is
-            certified, and its smallest violating fault, never change.
+            certified, and the faults of its counterexamples, never change.
 
     Returns:
-        A certificate of bounded fault propagation, which includes a counterexample if applicable.
+        A certificate of bounded fault propagation, which includes counterexamples if applicable.
 
     Raises:
-        TypeError: If ``max_weight`` or ``memory_limit`` is not an integer, which a bool is not
-            here, if ``css_weight`` is not a bool or None, or if ``output_qubits`` or
-            ``post_select`` has an invalid type, such as a string or a non-integer index.
-        ValueError: If ``max_weight`` or ``memory_limit`` is not positive, if ``output_qubits`` is
-            empty, repeats a qubit, or has an index out of range, if ``post_select`` has an index
-            out of range, if the output qubits do not end in one definite stabilizer state, if
-            Stim cannot convert the circuit to a DEM, if ``method`` is unknown, or if ``method``
-            is ``"connected_cluster"`` and errors on a state that is not CSS are weighed by their
-            CSS weight.
+        TypeError: If ``max_weight``, ``memory_limit``, or ``max_counterexamples`` is not an
+            integer, which a bool is not here, if ``css_weight`` is not a bool or None, or if
+            ``output_qubits`` or ``post_select`` has an invalid type, such as a string or a
+            non-integer index.
+        ValueError: If ``max_weight``, ``memory_limit``, or ``max_counterexamples`` is not
+            positive, if ``output_qubits`` is empty, repeats a qubit, or has an index out of range,
+            if ``post_select`` has an index out of range, if the output qubits do not end in one
+            definite stabilizer state, if Stim cannot convert the circuit to a DEM, if ``method`` is
+            unknown, or if ``method`` is ``"connected_cluster"`` and errors on a state that is not
+            CSS are weighed by their CSS weight.
     """
     # CosetLeaderSearch checks the method too, but only after the costly analysis of the circuit.
     validate_method(method, CosetMethod, "coset")
@@ -147,6 +163,12 @@ def certify_bounded_fault_propagation(
         raise TypeError("memory_limit must be an integer")
     if memory_limit < 1:
         raise ValueError("memory_limit must be positive")
+    if max_counterexamples is not None:
+        if not is_integer(max_counterexamples):
+            raise TypeError("max_counterexamples must be an integer or None")
+        if max_counterexamples < 1:
+            raise ValueError("max_counterexamples must be positive")
+        max_counterexamples = int(max_counterexamples)
     if output_qubits is None:
         output_qubits = _get_unmeasured_qubits(state_prep_circuit)
         if not output_qubits:
@@ -168,8 +190,20 @@ def certify_bounded_fault_propagation(
     diagnostic_circuit, dem, flags, syndromes = _get_primitive_fault_signatures(
         circuit, stabilizers, qubits, selected
     )
-    violation = find_smallest_violation(
-        flags, syndromes, matrix, max_weight, css_weight, int(memory_limit), method
+
+    # A single counterexample is a smallest violation, which the search that remembers syndromes
+    # finds faster than the listing.
+    if max_counterexamples == 1:
+        violation = find_smallest_violation(
+            flags, syndromes, matrix, max_weight, css_weight, int(memory_limit), method
+        )
+        violations = [] if violation is None else [violation]
+    else:
+        violations = find_all_violations(
+            flags, syndromes, matrix, max_weight, css_weight, method, max_counterexamples
+        )
+    counterexamples = tuple(
+        _get_counterexample(*violation, len(qubits)) for violation in violations
     )
     return BoundedFaultPropagationCertificate(
         output_qubits=qubits,
@@ -179,7 +213,9 @@ def certify_bounded_fault_propagation(
         post_selection_detectors=selected,
         max_weight=max_weight,
         css_weight=css_weight,
-        counterexample=None if violation is None else _get_counterexample(*violation, len(qubits)),
+        counterexample=counterexamples[0] if counterexamples else None,
+        counterexamples=counterexamples,
+        max_counterexamples=max_counterexamples,
     )
 
 
@@ -187,8 +223,8 @@ def certify_bounded_fault_propagation(
 class BoundedFaultPropagationCertificate:
     """The result of certifying bounded fault propagation in a state-preparation circuit.
 
-    Equivalence, fault weight, Pauli weight, residual weight, and bounded fault propagation are as
-    defined in ``certify_bounded_fault_propagation``.
+    Minimal violations, equivalence, fault weight, Pauli weight, residual weight, the bound, and
+    bounded fault propagation are as defined in ``certify_bounded_fault_propagation``.
 
     Attributes:
         output_qubits: The output qubit indices.  The ``i``-th Pauli of every Pauli string in this
@@ -198,8 +234,7 @@ class BoundedFaultPropagationCertificate:
         diagnostic_circuit: The circuit that the certificate analyzes: the certified circuit,
             followed by any flag detectors and noiseless measurements of the state stabilizers with
             one detector each.  Its detectors are the certified circuit's own, then any added flag
-            detectors, then one for each state stabilizer, in order.  Pass it to Stim's
-            ``explain_detector_error_model_errors`` to locate the faults of a counterexample.
+            detectors, then one for each state stabilizer, in order.
         detector_error_model: The detector error model of ``diagnostic_circuit``, flattened and
             undecomposed.  Its error instructions are the error mechanisms.
         post_selection_detectors: The post-selection detectors, as indices in increasing order among
@@ -207,7 +242,14 @@ class BoundedFaultPropagationCertificate:
         max_weight: The largest fault weight that the certificate covers, or None for no limit.
         css_weight: Whether the certificate chose CSS weight (True) or physical weight (False) as
             the Pauli weight.
-        counterexample: The counterexample if ``certified`` is False, and None otherwise.
+        counterexample: The first of ``counterexamples``, or None if there are none.  No fault that
+            passes post-selection and has a smaller fault weight violates the bound.
+        counterexamples: Minimal violations, one of each set of equivalent ones, by increasing fault
+            weight.  Every fault that passes post-selection and violates the bound, within the limit
+            ``max_weight``, contains one of them or a fault equivalent to one, unless there are
+            ``max_counterexamples`` of them; then this holds for faults lighter than the last.
+        max_counterexamples: The largest number of counterexamples that the certificate holds, or
+            None for no limit.
     """
 
     output_qubits: tuple[int, ...]
@@ -218,62 +260,120 @@ class BoundedFaultPropagationCertificate:
     max_weight: int | None
     css_weight: bool
     counterexample: BoundedFaultPropagationCounterexample | None
+    counterexamples: tuple[BoundedFaultPropagationCounterexample, ...] = ()
+    max_counterexamples: int | None = 1
+
+    def __post_init__(self) -> None:
+        """Keep ``counterexample`` the first of ``counterexamples``.
+
+        With ``max_counterexamples`` equal to 1, ``counterexamples`` is set from ``counterexample``,
+        so that code that builds or replaces a certificate by its other fields keeps working.
+        """
+        limit = self.max_counterexamples
+        if limit is not None and len(self.counterexamples) > limit:
+            raise ValueError("A certificate holds at most max_counterexamples counterexamples")
+        if limit == 1:
+            counterexamples = () if self.counterexample is None else (self.counterexample,)
+            object.__setattr__(self, "counterexamples", counterexamples)
+        elif self.counterexample != (self.counterexamples[0] if self.counterexamples else None):
+            raise ValueError("counterexample must be the first of counterexamples")
 
     @property
     def certified(self) -> bool:
         """Whether fault propagation is bounded, within the limit ``max_weight``."""
         return self.counterexample is None
 
+    def get_equivalent_error_mechanisms(
+        self, index: int
+    ) -> dict[int, tuple[stim.CircuitErrorLocation, ...]]:
+        """Find the error mechanisms equivalent to a given one, and the circuit errors of each.
+
+        Two error mechanisms are equivalent if they flip the same post-selection detectors and leave
+        equivalent output errors.
+
+        Args:
+            index: The index of an error mechanism among the error instructions of
+                ``detector_error_model``, such as one of the ``fault_indices`` of a
+                counterexample.
+
+        Returns:
+            A map, in increasing order of index, from each error mechanism equivalent to ``index``,
+            ``index`` included, to the circuit errors that produce it.  Error mechanisms that flip
+            the same detectors and observables, such as copies from the iterations of a REPEAT
+            block, each get the circuit errors of all of them.
+
+        Raises:
+            TypeError: If ``index`` is not an integer, or is a bool.
+            IndexError: If no error mechanism has this index.
+        """
+        return self._describer.get_equivalent_error_mechanisms(index)
+
     def __str__(self) -> str:
-        """Summarize the certificate, and locate the faults of a counterexample in the circuit.
+        """Summarize the certificate, and locate the faults of its counterexamples in the circuit.
 
         Each error mechanism of a counterexample is traced to one circuit error that produces it,
-        given by its Pauli error, noise instruction, qubits, instruction index, and tick.
+        given by its Pauli error, noise instruction, qubits, instruction index, and tick.  If other
+        circuit errors produce it or an equivalent error mechanism, their number follows (see
+        ``get_equivalent_error_mechanisms``).
         Instruction indices start at 0 and index the instructions of the certified circuit, which
         are also the first instructions of ``diagnostic_circuit``.  Inside a REPEAT block, an index
         counts within the block, and the printout names the iteration, from 0, and the block's own
         index.
         """
-        # Describe the settings, and summarize a certificate without a counterexample.
+        # Describe the settings, and summarize a certificate without counterexamples.
         limit = "any fault weight" if self.max_weight is None else f"fault weight {self.max_weight}"
-        metric = "CSS weight" if self.css_weight else "physical weight"
         num_selected = len(self.post_selection_detectors)
-        selection = (
-            f"post-selecting on {_count(num_selected, 'detector')}"
-            if num_selected
-            else "no post-selection"
-        )
-        settings = f"({metric}, {selection})"
-        counterexample = self.counterexample
-        if counterexample is None:
+        settings = _describe_settings(self.css_weight, num_selected)
+        counterexamples = self.counterexamples
+        if not counterexamples:
             return f"Bounded fault propagation certified up to {limit} {settings}"
 
-        # Otherwise state the violation, and locate each error mechanism of the fault.
-        weight = counterexample.fault_weight
-        lines = [f"Bounded fault propagation violated at fault weight {weight} {settings}"]
-        passes = ", which passes post-selection" if num_selected else ""
-        lines.append(f"  fault of {_count(weight, 'error mechanism')}{passes}:")
-        errors = [inst for inst in self.detector_error_model if inst.type == "error"]
-        for index in counterexample.fault_indices:
-            lines.append(f"    {_describe_error_mechanism(self.diagnostic_circuit, errors[index])}")
+        # Otherwise state the violation, and say whether more counterexamples may exist.
+        if self.max_counterexamples == 1:
+            weight = counterexamples[0].fault_weight
+            lines = [f"Bounded fault propagation violated at fault weight {weight} {settings}"]
+        else:
+            found = _count(len(counterexamples), "inequivalent minimal violation")
+            if self.max_weight is not None:
+                found += f" of fault weight at most {self.max_weight}"
+            if len(counterexamples) == self.max_counterexamples:
+                found = f"the first {found}, by fault weight"
+            lines = [f"Bounded fault propagation violated {settings}: {found}"]
 
-        # Describe the output error and the residual weight that violates the bound.
-        pauli = counterexample.output_pauli
-        x_support = [self.output_qubits[qq] for qq in pauli.pauli_indices("XY")]
-        z_support = [self.output_qubits[qq] for qq in pauli.pauli_indices("YZ")]
-        lines.append(f"  output error, up to stabilizers: X on {x_support}, Z on {z_support}")
-        bound = counterexample.residual_weight_lower_bound
-        lines.append(f"  residual weight >= {bound} > fault weight {weight}")
+        # Describe the faults, after locating all of their error mechanisms at once.
+        descriptions = self._describer.describe(
+            index for counterexample in counterexamples for index in counterexample.fault_indices
+        )
+        for counterexample in counterexamples:
+            lines += _describe_fault(
+                counterexample, descriptions, self.output_qubits, bool(num_selected)
+            )
         return "\n".join(lines)
+
+    @functools.cached_property
+    def _describer(self) -> _ErrorMechanismDescriber:
+        """The describer of the error mechanisms of ``detector_error_model``."""
+        return _ErrorMechanismDescriber(self)
+
+    def __getstate__(self) -> dict[str, object]:
+        """Leave out the cached describer, which holds Stim objects that cannot be pickled."""
+        state = self.__dict__.copy()
+        state.pop("_describer", None)
+        return state
+
+    def __setstate__(self, state: dict[str, object]) -> None:
+        """Restore a pickled certificate, including one from before ``counterexamples`` existed."""
+        self.__dict__.update(state)
+        self.__post_init__()
 
 
 @dataclass(frozen=True)
 class BoundedFaultPropagationCounterexample:
     """A fault that passes post-selection and violates the bound.
 
-    No fault that passes post-selection and has a smaller fault weight violates the bound.
-    Equivalence, fault weight, Pauli weight, output error, residual weight, and the bound are as
-    defined in ``certify_bounded_fault_propagation``.  With the method ``"auto"`` or
+    A ``BoundedFaultPropagationCertificate`` holds it, and the attributes below refer to that
+    certificate.  Equivalence, fault weight, Pauli weight, output error, residual weight, and the
+    bound are as defined in ``certify_bounded_fault_propagation``.  With the method ``"auto"`` or
     ``"brouwer_zimmermann"``, the ``output_pauli`` and ``residual_weight_lower_bound`` of a
     counterexample can change between versions of qLDPC, as the searches that find them change (see
     ``method`` in ``certify_bounded_fault_propagation``).
@@ -321,23 +421,158 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
-def _describe_error_mechanism(circuit: stim.Circuit, error: stim.DemInstruction) -> str:
-    """Describe one circuit location of an error mechanism, or the mechanism if Stim finds none."""
-    explained = circuit.explain_detector_error_model_errors(
-        dem_filter=stim.DetectorErrorModel(str(error)), reduce_to_one_representative_error=True
+def _describe_settings(css_weight: bool, num_selected: int) -> str:
+    """Describe the Pauli weight and the post-selection of a certificate, as "(CSS weight, ...)"."""
+    metric = "CSS weight" if css_weight else "physical weight"
+    selection = (
+        f"post-selecting on {_count(num_selected, 'detector')}"
+        if num_selected
+        else "no post-selection"
     )
-    locations = [loc for explanation in explained for loc in explanation.circuit_error_locations]
-    if not locations:
-        return str(error)
-    location = locations[0]
+    return f"({metric}, {selection})"
+
+
+def _describe_fault(
+    fault: BoundedFaultPropagationCounterexample,
+    descriptions: dict[int, str],
+    output_qubits: Sequence[int],
+    post_selected: bool,
+) -> list[str]:
+    """Describe a fault by its error mechanisms, output error, and residual weight, line by line.
+
+    The error mechanisms take their descriptions from ``_ErrorMechanismDescriber.describe``.
+    """
+    weight = fault.fault_weight
+    passes = ", which passes post-selection" if post_selected else ""
+    bound = fault.residual_weight_lower_bound
+    return [
+        f"  fault of {_count(weight, 'error mechanism')}{passes}:",
+        *(f"    {descriptions[index]}" for index in fault.fault_indices),
+        f"  {_describe_output_error(fault, output_qubits)}",
+        f"  residual weight >= {bound} > fault weight {weight}",
+    ]
+
+
+def _describe_output_error(
+    counterexample: BoundedFaultPropagationCounterexample, output_qubits: Sequence[int]
+) -> str:
+    """Describe the output error of a fault by the output qubits of its X and Z parts."""
+    pauli = counterexample.output_pauli
+    x_support = [output_qubits[qq] for qq in pauli.pauli_indices("XY")]
+    z_support = [output_qubits[qq] for qq in pauli.pauli_indices("YZ")]
+    return f"output error, up to stabilizers: X on {x_support}, Z on {z_support}"
+
+
+class _ErrorMechanismDescriber:
+    """Describes the error mechanisms of a certificate, with the circuit errors behind them.
+
+    Two error mechanisms are equivalent if they flip the same post-selection detectors and the same
+    detectors of the state stabilizers, which come last in ``detector_error_model``.  Stim explains
+    error mechanisms by the detectors and observables that they flip, so copies of an error
+    mechanism, as from the iterations of a REPEAT block, share their circuit errors.
+    """
+
+    def __init__(self, certificate: BoundedFaultPropagationCertificate) -> None:
+        # Keep the circuit, and find the detectors that decide equivalence.
+        self._circuit = certificate.diagnostic_circuit
+        dem = certificate.detector_error_model
+        first_stabilizer = dem.num_detectors - len(certificate.state_stabilizers)
+        relevant = {f"D{detector}" for detector in certificate.post_selection_detectors}
+        relevant.update(f"D{dd}" for dd in range(first_stabilizer, dem.num_detectors))
+
+        # Group the error mechanisms by the relevant detectors that they flip.
+        # TEMPORARY until reading a DEM's targets through stim's Python API is as fast as parsing
+        # its text: see circuits/stim_workarounds.md#sec-dem-targets.
+        self._errors: list[str] = []
+        self._targets: list[tuple[str, ...]] = []
+        self._classes: list[list[int]] = []
+        classes: dict[frozenset[str], list[int]] = {}
+        for index, (error, targets) in enumerate(_get_error_targets(dem)):
+            self._errors.append(error)
+            self._targets.append(tuple(sorted(targets)))
+            members = classes.setdefault(frozenset(relevant.intersection(targets)), [])
+            members.append(index)
+            self._classes.append(members)
+
+        # The circuit errors that Stim finds for each set of targets: all of them, or one.
+        self._all_locations: dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]] = {}
+        self._representatives: dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]] = {}
+
+    def get_equivalent_error_mechanisms(
+        self, index: int
+    ) -> dict[int, tuple[stim.CircuitErrorLocation, ...]]:
+        """Check ``index``, and map each error mechanism equivalent to it to its circuit errors."""
+        if not is_integer(index):
+            raise TypeError("The index of an error mechanism must be an integer")
+        if not 0 <= index < len(self._errors):
+            raise IndexError(f"There is no error mechanism with index {index}")
+        members = self._classes[index]
+        return dict(zip(members, self._explain(members, reduce=False)))
+
+    def describe(self, indices: Iterable[int]) -> dict[int, str]:
+        """Locate one circuit error of each given error mechanism, and count the equivalent ones.
+
+        The count counts a circuit error once, even when copies of an error mechanism share it.
+        """
+        indices = sorted(set(indices))
+        members = sorted({jj for index in indices for jj in self._classes[index]})
+        locations = dict(zip(members, self._explain(members, reduce=False)))
+        representatives = self._explain(indices, reduce=True)
+        descriptions = {}
+        for index, representative in zip(indices, representatives):
+            # Locate one circuit error, or, if Stim explains none, give Stim's text for the
+            # instruction alone, which can show its probability with fewer digits than the DEM's.
+            description = (
+                _describe_location(representative[0])
+                if representative
+                else str(stim.DetectorErrorModel(self._errors[index])[0])
+            )
+            circuit_errors = {str(loc) for jj in self._classes[index] for loc in locations[jj]}
+            num_others = len(circuit_errors) - (1 if representative else 0)
+            if num_others:
+                description += f" (+{_count(num_others, 'equivalent circuit error')})"
+            descriptions[index] = description
+        return descriptions
+
+    def _explain(
+        self, indices: Sequence[int], reduce: bool
+    ) -> list[tuple[stim.CircuitErrorLocation, ...]]:
+        """Find the circuit errors of some error mechanisms, with one call to Stim for all."""
+        explained = self._representatives if reduce else self._all_locations
+        missing = {
+            self._targets[jj]: self._errors[jj]
+            for jj in indices
+            if self._targets[jj] not in explained
+        }
+        if missing:
+            explanations = self._circuit.explain_detector_error_model_errors(
+                dem_filter=stim.DetectorErrorModel("\n".join(missing.values())),
+                reduce_to_one_representative_error=reduce,
+            )
+            for explanation in explanations:
+                targets = tuple(
+                    sorted(str(term.dem_target) for term in explanation.dem_error_terms)
+                )
+                explained[targets] = tuple(explanation.circuit_error_locations)
+            for targets in missing:
+                explained.setdefault(targets, ())
+        return [explained[self._targets[jj]] for jj in indices]
+
+
+def _describe_location(location: stim.CircuitErrorLocation) -> str:
+    """Describe a circuit error by its Pauli error, noise instruction, qubits, and position."""
     flips = [
         f"{tt.gate_target.pauli_type}{tt.gate_target.value}"
         for tt in location.flipped_pauli_product
     ]
+    targets = location.instruction_targets
     if location.flipped_measurement is not None:
         flips.append(f"flip of measurement {location.flipped_measurement.record_index}")
-    targets = location.instruction_targets
-    qubits = [tt.gate_target.value for tt in targets.targets_in_range]
+    elif targets.gate.startswith("HERALDED_"):  # Stim gives no record index for a herald
+        flips.append("flip of its herald")
+    qubits = [
+        tt.gate_target.value for tt in targets.targets_in_range if not tt.gate_target.is_combiner
+    ]
 
     # Stack frames drill down from the top-level instruction into nested REPEAT blocks.
     frames = location.stack_frames
@@ -359,7 +594,7 @@ def _get_primitive_fault_signatures(
     qubits: Sequence[int],
     selected: Sequence[int],
 ) -> tuple[stim.Circuit, stim.DetectorErrorModel, list[int], list[int]]:
-    """Get the certificate's circuit and DEM, and the flags and syndrome of each primitive fault.
+    """Get the search's circuit and DEM, and the flags and syndrome of each primitive fault.
 
     Each primitive fault is one error mechanism of the DEM.  Its flags have bit ``j`` for the
     ``j``-th selected detector, and its syndrome has bit ``j`` for stabilizer ``j``.  Both lists
@@ -380,6 +615,8 @@ def _get_primitive_fault_signatures(
     # with approximate probabilities, which are not used here.
     dem = diagnostic_circuit.detector_error_model(approximate_disjoint_errors=True).flattened()
 
+    # TEMPORARY until reading a DEM's targets through stim's Python API is as fast as parsing its
+    # text: see circuits/stim_workarounds.md#sec-dem-targets.
     # Map the text of each target that matters to its bits in one integer, whose low bits are the
     # syndrome and whose high bits are the flags.  Detector ``circuit.num_detectors + j`` measures
     # stabilizer ``j``.  A target then takes one lookup and one XOR, which about halves the time of
@@ -391,24 +628,30 @@ def _get_primitive_fault_signatures(
     get_bits = signature_bits.get
     syndrome_mask = (1 << num_stabilizers) - 1
 
+    flags: list[int] = []
+    syndromes: list[int] = []
+    for _, targets in _get_error_targets(dem):
+        bits = 0
+        for target in targets:
+            bits ^= get_bits(target, 0)
+        flags.append(bits >> num_stabilizers)
+        syndromes.append(bits & syndrome_mask)
+    return diagnostic_circuit, dem, flags, syndromes
+
+
+def _get_error_targets(dem: stim.DetectorErrorModel) -> Iterator[tuple[str, list[str]]]:
+    """Yield the text of each error instruction of a flat DEM, in order, and of its targets."""
     # TEMPORARY until reading a DEM's targets through stim's Python API is as fast as parsing its
     # text: see circuits/stim_workarounds.md#sec-dem-targets.
     # Parsing the DEM's text is much faster than reading the targets of its error instructions
     # through stim's Python objects.  Stim escapes "]" in tags, so the targets of an instruction
     # such as "error[tag](0.1) D0 L1" follow the first ")" after any tag.  Stim also escapes line
     # feeds in tags, but not some other line breaks, so split lines only at line feeds.
-    flags: list[int] = []
-    syndromes: list[int] = []
     for line in str(dem).split("\n"):
         if not line.startswith("error"):
             continue
         arguments_start = line.index("]") + 1 if line.startswith("error[") else len("error")
-        bits = 0
-        for target in line[line.index(")", arguments_start) + 1 :].split():
-            bits ^= get_bits(target, 0)
-        flags.append(bits >> num_stabilizers)
-        syndromes.append(bits & syndrome_mask)
-    return diagnostic_circuit, dem, flags, syndromes
+        yield line, line[line.index(")", arguments_start) + 1 :].split()
 
 
 def _get_unmeasured_qubits(circuit: stim.Circuit) -> tuple[int, ...]:
