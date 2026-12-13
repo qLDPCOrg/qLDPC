@@ -3,7 +3,8 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-This guide proves that qLDPC's certifier decides exactly whether a state-preparation circuit has bounded fault propagation, and that, asked for more than one counterexample, it reports one minimal violation of each set of equivalent ones, by fault weight.
+This guide proves that qLDPC's certifier decides exactly whether a state-preparation circuit has bounded fault propagation.
+It also proves that the certifier, when asked for more than one counterexample, reports one minimal violation of each set of equivalent ones, by increasing fault weight.
 It explains how the certifier searches, and states what a change to its listing on threads must keep.
 It is for contributors who change the certifier.
 It does not discuss why bounded fault propagation matters for fault tolerance.
@@ -51,7 +52,8 @@ An **irreducible accepted fault** is a nonzero accepted fault that contains no o
 A violating accepted fault `F` of the smallest fault weight is irreducible: if it contained a nonzero accepted fault `G`, then `G` and `F + G` would be lighter accepted faults that satisfy the bound, and [subadditivity](#sec-subadditive-weight) would give `μ(S F) ≤ |G| + |F + G| = |F|`.
 So it is enough to check irreducible accepted faults.
 More generally, every violating accepted fault `F` contains a violating irreducible one.
-If `F` contains a nonzero accepted fault `G ≠ F`, then `G` or `F + G` violates the bound, since otherwise subadditivity would again give `μ(S F) ≤ |F|`, and both are lighter accepted faults contained in `F`.
+If `F` contains a nonzero accepted fault `G ≠ F`, then `G` and `F + G` are lighter accepted faults contained in `F`.
+One of them violates the bound, since otherwise subadditivity would again give `μ(S F) ≤ |F|`.
 Repeating this ends at an irreducible one.
 So the **minimal violations**, the violating accepted faults that contain no other violating accepted fault, are exactly the violating irreducible accepted faults.
 
@@ -86,7 +88,7 @@ The method and tuning of the oracle can change the error that it returns and its
 The search skips the oracle for a fault `F` in two cases, neither of which can hide a violation.
 
 1. It keeps a Pauli error with syndrome `s_j`, a **representative**, for each primitive fault `j`, and `F` satisfies the bound if the product of the representatives of its primitive faults has Pauli weight at most `|F|`.
-2. When it looks for the first violation, the search also remembers the syndrome of each fault that it lists, in a table that grows within the memory limit.
+2. When the search looks for the first violation, it also remembers the syndrome of each fault that it lists, in a table that grows within the memory limit.
    If a fault `G` listed earlier has the syndrome `S F`, then `|G| ≤ |F|`, since faults come by increasing fault weight, so either `G` violated the bound and the search stopped there, or `μ(S F) = μ(S G) ≤ |G| ≤ |F|`.
    A full table takes no more syndromes, so the search may check some syndromes more than once.
 
@@ -199,8 +201,8 @@ The replacement thus maps the minimal violations onto those made of kept primiti
 
 **The search reports each minimal violation made of kept primitive faults once.**
 As in [the first violation](#sec-first-violation), each such minimal violation of fault weight at most `K` is either a kept primitive fault with zero flags, or contains a heavy one and has fault weight at most `min(K, rank(P) + 1)`.
-The search checks each fault of the first kind alone, and [lists each fault](#sec-listing-once) of the second kind once.
-It passes each listed fault to the oracle, except one that satisfies the bound because the product of the representatives of its primitive faults has Pauli weight at most its fault weight ([Checking one fault](#sec-checking-one-fault), case 1), or because its syndrome is zero.
+The search checks each fault of the first kind by itself, and [lists each fault](#sec-listing-once) of the second kind once.
+It passes each listed fault to the oracle unless the fault satisfies the bound because the product of the representatives of its primitive faults has Pauli weight at most its fault weight ([Checking one fault](#sec-checking-one-fault), case 1), or because its syndrome is zero.
 Unlike the search for the first violation, it skips no other fault by its syndrome, since a fault with the syndrome of an earlier violation can violate the bound too.
 It reports each fault that the oracle finds violating, and nothing else, so it reports exactly the minimal violations made of kept primitive faults, each once, by increasing fault weight.
 
@@ -220,8 +222,7 @@ The thread runner of [`_threads.py`](../../codes/distance/_threads.py) hands the
 A thread's walk pauses after a bounded amount of work, also within a pass over a root, so that the thread checks periodically whether to stop.
 
 Batches of class codewords split only between class codewords, so the expansion pauses at the same faults as on one thread.
-The search ends at the first violation, or at the violation that reaches the limit on counterexamples.
-The threads can list class codewords after that fault, which the calling thread never expands.
+If the search ends at a violation (the first, or the one that reaches the limit on counterexamples), the threads can list class codewords after it, which the calling thread never expands.
 An exception on a thread, such as a `MemoryError`, can be raised before the calling thread reaches a violation that one thread would have reached first.
 
 <a name="sec-thread-requirements"></a>

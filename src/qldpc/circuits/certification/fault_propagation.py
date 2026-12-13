@@ -53,9 +53,8 @@ def certify_bounded_fault_propagation(
     model (DEM) of the circuit after adding any flag detectors and one noiseless detector for each
     stabilizer of the prepared state.  The certificate stores this DEM as ``detector_error_model``,
     and the circuit with those detectors as ``diagnostic_circuit``.  The fault weight of a fault is
-    its number of error mechanisms.  Stim merges physical errors that flip the same detectors and
-    observables into one error mechanism, except across the iterations of a REPEAT block, which does
-    not change the result.
+    its number of error mechanisms.  Stim can merge physical errors that flip the same detectors and
+    observables into one error mechanism; this does not change the result.
 
     A fault leaves a Pauli error, its output error, on the output qubits that hold the prepared
     state.  The Pauli weight of a Pauli error is either its physical weight (the number of qubits
@@ -267,21 +266,17 @@ class BoundedFaultPropagationCertificate:
     def __post_init__(self) -> None:
         """Keep ``counterexample`` the first of ``counterexamples``.
 
-        With ``max_counterexamples`` equal to 1, ``counterexample`` decides ``counterexamples``, so
-        that a certificate built or replaced by its fields from before ``counterexamples`` existed
-        works.
+        With ``max_counterexamples`` equal to 1, ``counterexamples`` is set from ``counterexample``,
+        so that code that builds or replaces a certificate by its other fields keeps working.
         """
-        if self.max_counterexamples == 1:
-            if len(self.counterexamples) > 1:
-                raise ValueError("A certificate holds at most max_counterexamples counterexamples")
+        limit = self.max_counterexamples
+        if limit is not None and len(self.counterexamples) > limit:
+            raise ValueError("A certificate holds at most max_counterexamples counterexamples")
+        if limit == 1:
             counterexamples = () if self.counterexample is None else (self.counterexample,)
             object.__setattr__(self, "counterexamples", counterexamples)
         elif self.counterexample != (self.counterexamples[0] if self.counterexamples else None):
             raise ValueError("counterexample must be the first of counterexamples")
-        elif self.max_counterexamples is not None and (
-            len(self.counterexamples) > self.max_counterexamples
-        ):
-            raise ValueError("A certificate holds at most max_counterexamples counterexamples")
 
     @property
     def certified(self) -> bool:

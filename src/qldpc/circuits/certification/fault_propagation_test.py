@@ -567,8 +567,8 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
         " in iteration 1 of REPEAT instruction 0, tick 2"
     )
 
-    # Stim finds no circuit error for an error mechanism of a noiseless circuit, which is then shown
-    # by Stim's text for its instruction, with fewer digits than the DEM's text.
+    # Stim finds no circuit error for an error mechanism of a noiseless circuit.  The describer then
+    # shows the mechanism by Stim's text for its instruction, which has fewer digits than the DEM's.
     noiseless = SimpleNamespace(
         diagnostic_circuit=stim.Circuit("M 0 1\nDETECTOR rec[-1]\nDETECTOR rec[-2]"),
         detector_error_model=stim.DetectorErrorModel("error(0.123456789012345) D0 D1"),

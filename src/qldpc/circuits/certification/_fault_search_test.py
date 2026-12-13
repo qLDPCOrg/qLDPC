@@ -1563,7 +1563,7 @@ def test_a_limited_listing_stops_once_it_has_enough_violations(
     monkeypatch.setattr(_fault_search.FaultLister, "find_all", record)
 
     # The primitive fault with zero flags violates the bound alone.  The six with flags 1 make 15
-    # violating pairs, and each of them makes a violating triple with those with flags 2 and 3.
+    # violating pairs, and each of the six makes a violating triple with those with flags 2 and 3.
     flags = [0] + [1] * 6 + [2, 3]
     syndromes = [0b11] + [0b111 << (2 + 3 * jj) for jj in range(8)]
     stabilizers = _z_state(26)
