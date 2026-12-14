@@ -96,7 +96,7 @@ Experimental
 
 Examples built on ``qldpc.experimental``, whose public API is unstable and may change without notice.
 The `lattice-surgery notebook <lattice_surgery.ipynb>`__ is an advanced, bounded tutorial with separate scripts for publication-scale data collection.
-The `notebook on benchmarking logical state preparation <experimental/logical_state_preparation.ipynb>`__ scores noisy preparation circuits by the change that they cause in the failure probability of a short run of Steane error-correction steps, from one calibration of that run.
+The `notebook on comparing logical state-preparation circuits <experimental/logical_state_preparation.ipynb>`__ scores noisy preparation circuits by the change that they cause in the failure probability of a short run of Steane error-correction steps, from one calibration of that run.
 
 .. github display off
 
