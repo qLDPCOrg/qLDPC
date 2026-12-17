@@ -880,13 +880,12 @@ def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
         "  residual weight >= 2 > fault weight 1",
         "  fault of weight 2:",
     ]
-    # Either of the equivalent error mechanisms can stand for both, in either order.  The other
-    # equivalent circuit error of the errors on qubits 3 and 4 is their second instruction.
+    # Either of the equivalent error mechanisms can stand for both, in either order, and either of
+    # the identical errors on qubits 3 and 4 can stand for both of them.
     first, second = sorted(line.split(": ", 1)[1] for line in lines[6:8])
     assert first.startswith("X0 X1 X2 X4") and first.endswith("(+1 equivalent circuit error)")
-    assert second == (
-        "X3 X4 from E on qubits [3, 4] at instruction 4, tick 0 (+1 equivalent circuit error)"
-    )
+    assert second.startswith("X3 X4 from E on qubits [3, 4] at instruction ")
+    assert second.endswith(", tick 0 (+1 equivalent circuit error)")
     assert lines[8:] == [
         "  output error, up to stabilizers: X on [0, 1, 2, 3], Z on []",
         "  residual weight >= 4 > fault weight 2",
@@ -971,10 +970,8 @@ def test_certificates_give_the_equivalent_circuit_errors_of_their_counterexample
         certificate.get_equivalent_error_mechanisms(-1)
     first, second = sorted(line.split(": ", 1)[1] for line in str(certificate).splitlines()[2:4])
     assert first.endswith("(+1 equivalent circuit error)")
-    assert (
-        second
-        == "X3 X4 from E on qubits [3, 4] at instruction 3, tick 0 (+1 equivalent circuit error)"
-    )
+    assert second.startswith("X3 X4 from E on qubits [3, 4] at instruction ")
+    assert second.endswith(", tick 0 (+1 equivalent circuit error)")
 
 
 def test_printed_results_can_be_pickled_and_copied() -> None:
