@@ -66,10 +66,11 @@ def certify_bounded_fault_propagation(
 
     A minimal violation is a fault that passes post-selection and violates the bound, and contains
     no other such fault.  Two error mechanisms are equivalent if they flip the same post-selection
-    detectors and leave equivalent output errors, and two faults are equivalent if replacing some of
-    the error mechanisms of one by equivalent ones gives the other.  The certificate holds up to
-    ``max_counterexamples`` minimal violations as counterexamples, one of each set of equivalent
-    ones.  They come by increasing fault weight, so the first is a smallest violation (see the
+    detectors and leave equivalent output errors, and two faults are equivalent if the error
+    mechanisms of one can be paired one-to-one with those of the other, each with an equivalent one.
+    The certificate holds up to ``max_counterexamples`` minimal violations as counterexamples, one
+    of each set of equivalent ones.  They come by increasing fault weight, so the first is a
+    smallest violation (see the
     :guide:`guide's proof <circuits/certification/fault_propagation.md#sec-all-violations>`).
 
     The certificate covers only the faults of this model: operations without noise are perfect,

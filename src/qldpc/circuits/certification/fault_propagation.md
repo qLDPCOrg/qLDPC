@@ -190,7 +190,7 @@ If the search finds no violation, no violating accepted fault of fault weight at
 <a name="sec-all-violations"></a>
 ### Listing the minimal violations
 
-Call two faults **equivalent** if replacing primitive faults by others of the same signatures turns one into the other.
+Call two faults **equivalent** if the primitive faults of one can be paired one-to-one with those of the other, each with one of the same signature.
 Asked for more than one counterexample, the certifier reports one [minimal violation](#sec-irreducible-faults) of each set of equivalent ones, up to fault weight `K`, so every violating accepted fault of fault weight at most `K` contains a reported fault or one equivalent to it.
 A limit on the number of counterexamples stops the search early, and the guarantee then holds only below the fault weight of the last reported fault.
 
