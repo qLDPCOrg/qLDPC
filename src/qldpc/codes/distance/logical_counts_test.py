@@ -373,19 +373,11 @@ def test_dense_eighty_qubits_against_physical_enumeration() -> None:
         z[:, control] ^= z[:, target]
     assert np.mean(np.vstack([x, z])) > 0.4
 
-    # Count the nontrivial logicals of each type up to weight four.  The stabilizers of that type,
-    # in echelon form keyed by their leading bits, tell whether a support is trivial.
+    # Count the nontrivial logicals of each type up to weight four.  A support is trivial if adding
+    # it to the stabilizers of that type leaves their rank unchanged.
     counts = []
     for stabilizers, checks in ((x, z), (z, x)):
-        pivots: dict[int, int] = {}
-        for row in stabilizers:
-            word = sum(int(bit) << jj for jj, bit in enumerate(row))
-            while word:
-                pivot = word.bit_length() - 1
-                if pivot not in pivots:
-                    pivots[pivot] = word
-                    break
-                word ^= pivots[pivot]
+        stabilizer_rank = np.linalg.matrix_rank(galois.GF2(stabilizers))
 
         # A support has zero syndrome exactly if the column of its largest qubit equals the syndrome
         # of the other qubits.  Choosing the other qubits first, and then only qubits larger than
@@ -401,11 +393,10 @@ def test_dense_eighty_qubits_against_physical_enumeration() -> None:
                 for last in qubits_by_column.get(syndrome, []):
                     if head and last <= head[-1]:
                         continue
-                    reduced = sum(1 << jj for jj in (*head, last))
-                    for pivot in sorted(pivots, reverse=True):
-                        if reduced >> pivot & 1:
-                            reduced ^= pivots[pivot]
-                    if reduced:
+                    support = np.zeros((1, n), dtype=np.uint8)
+                    support[0, [*head, last]] = 1
+                    rows = galois.GF2(np.vstack([stabilizers, support]))
+                    if np.linalg.matrix_rank(rows) > stabilizer_rank:
                         assert weight == 4
                         found += 1
         counts.append(found)

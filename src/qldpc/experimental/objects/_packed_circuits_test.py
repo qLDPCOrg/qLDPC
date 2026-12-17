@@ -55,8 +55,10 @@ def _get_matrices(
 @pytest.mark.parametrize("inverse", [False, True])
 def test_packed_circuits_reproduce_circuits(rng: np.random.Generator, inverse: bool) -> None:
     num_qubits = 3
-    for _ in range(10):
-        circuit = get_random_clifford_t_circuit(rng, num_qubits, 8)
+    # a fixed circuit with a local gate and both types of rotations, and random circuits
+    circuits = [stim.Circuit("H 0\nCX 1 2\nS[T] 0\nSPP X0*Z2")]
+    circuits += [get_random_clifford_t_circuit(rng, num_qubits, 8) for _ in range(10)]
+    for circuit in circuits:
         circuit.append("TICK")
         unitary = np.eye(2**num_qubits, dtype=complex)
         packed_circuit = packed_circuits.get_packed_circuit(circuit, num_qubits, inverse=inverse)
