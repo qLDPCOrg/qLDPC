@@ -17,7 +17,7 @@ from .core import CompiledSinterDecoder, SinterDecoder
 
 
 class SubgraphDecoder(SinterDecoder):
-    """Decoder usable by Sinter, which infers error mechanisms from detection events.
+    """Sinter-compatible decoder that decodes subgraphs of a detector error model independently.
 
     A SubgraphDecoder splits the Tanner graph of a detector error model into subgraphs, and decodes
     these subgraphs independently.  Each subgraph is defined by a subset of detectors, S.  When
@@ -164,7 +164,7 @@ class SubgraphDecoder(SinterDecoder):
 
 
 class CompiledSubgraphDecoder(CompiledSinterDecoder):
-    """Decoder usable by Sinter, which infers error mechanisms, compiled to a specific circuit.
+    """Sinter-compatible decoder that decodes subgraphs independently, compiled to a DEM.
 
     This decoder splits a decoding problem into subgraphs that are decoded independently.
 

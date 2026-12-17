@@ -895,8 +895,8 @@ def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
     (other,) = [line for line in lines[6:8] if line != repeated_line]
     assert other.startswith(
         (
-            f"    error mechanism {flagged}: X0 X1 X2 X4",
-            f"    error mechanism {equivalent}: X0 X1 X2 X4",
+            f"    error mechanism {flagged}: X0 X1 X2 X4 from",
+            f"    error mechanism {equivalent}: X0 X1 X2 X4 X5 from",
         )
     )
     assert other.endswith("(+1 equivalent circuit error)")
