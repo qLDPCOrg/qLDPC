@@ -526,10 +526,9 @@ class WedderburnArtinComponentTransformer:
 
     def _random_nonzero_vec(self, length: int, seed: np.random.Generator) -> galois.FieldArray:
         """Return a random nonzero vector over GF(q)."""
-        # a short random vector over a small field can be zero, so retry; whether a test run takes
-        # the retry depends on its random seed
+        # a short random vector over a small field can be zero, so retry
         while not np.any(vector := self.field.Random(length, seed=seed)):
-            pass  # pragma: no cover
+            pass
         return vector
 
     def _get_center_embeddings(self) -> tuple[galois.FieldArray, galois.FieldArray]:
@@ -788,16 +787,12 @@ class WedderburnArtinComponentTransformer:
         # e_start.
         assert not np.any(functools.reduce(operator.add, new_idempotents) - idempotent_vec)
 
-        # A size-n component splits in one step into n orthogonal idempotents exactly when the
-        # random element's minimal polynomial has n factors.  A size-2 component always does (its
-        # minimal polynomial has at most 2 factors, and the loop above requires >= 2), so the tested
-        # size-2 fixtures always take the return below.  A larger component may instead need to
-        # recurse, which happens only for size > 2 and only on some random draws, so the recursive
-        # branch is not deterministically covered.
+        # An idempotent splits in one step into n orthogonal idempotents exactly when the random
+        # element's minimal polynomial has n factors, which may be fewer than the size of S.
         if len(new_idempotents) == self.size:
             # the number of mutually orthogonal idempotents guarantees that they are primitive
             return self.field(new_idempotents)
-        else:  # pragma: no cover
+        else:
             # recursively decompose the new idempotents to find primitive idempotents
             primitives = [self._get_primitive_idempotents(seed, id) for id in new_idempotents]
             return np.vstack(primitives).view(self.field)

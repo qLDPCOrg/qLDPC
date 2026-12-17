@@ -54,12 +54,14 @@ def test_coefficient_matmul(ring: abstract.GroupRing) -> None:
         assert_coefficient_matmul(random_matrix(*shape_a), random_matrix(*shape_b))
 
     # the coefficient product loops over group members in whichever operand has fewer of them
-    dense = random_matrix(3, 3)
-    monomial = abstract.RingArray.build(np.full((3, 3), ring.generators[0], dtype=object), ring)
-    assert_coefficient_matmul(dense, monomial)
-    assert_coefficient_matmul(monomial, dense)
+    generator = ring.generators[0]
+    monomial = abstract.RingArray.build(np.full((3, 3), generator, dtype=object), ring)
+    binomial = abstract.RingArray.build(np.full((3, 3), 1 + generator, dtype=object), ring)
+    assert_coefficient_matmul(binomial, monomial)
+    assert_coefficient_matmul(monomial, binomial)
 
     # integers and elements of the base field are scalars in the ring
+    dense = random_matrix(3, 3)
     integers = np.array([[0, 1, 2], [2, -1, 0], [1, 0, 1]])
     assert_coefficient_matmul(dense, integers)
     assert_coefficient_matmul(integers, dense)

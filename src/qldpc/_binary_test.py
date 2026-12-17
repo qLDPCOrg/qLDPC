@@ -137,6 +137,8 @@ def test_multiply_packed() -> None:
     product = binary.multiply_packed(binary.pack_bits(left[:, :64]), binary.pack_bits(right[:64]))
     expected = left[:, :64].astype(int) @ right[:64] % 2
     np.testing.assert_array_equal(binary.unpack_bits(product, 9), expected)
+    ones = binary.pack_bits(np.ones((1, 1), dtype=np.uint8))
+    assert binary.unpack_bits(binary.multiply_packed(ones, ones), 1).tolist() == [[1]]
     with pytest.raises(ValueError, match="word for every 64 rows"):
         binary.multiply_packed(binary.pack_bits(left[:, :64]), binary.pack_bits(right))
 
@@ -152,6 +154,11 @@ def test_get_inverse() -> None:
     assert inverse.dtype == np.uint8
     np.testing.assert_array_equal(inverse.astype(int) @ matrix % 2, np.eye(size))
     np.testing.assert_array_equal(matrix.astype(int) @ inverse % 2, np.eye(size))
+    # a fixed case that swaps rows and clears a column
+    assert binary.get_inverse(np.array([[0, 1], [1, 1]], dtype=np.uint8)).tolist() == [
+        [1, 1],
+        [1, 0],
+    ]
 
     matrix[-1] = matrix[0] ^ matrix[1]
     with pytest.raises(ValueError, match="not invertible"):

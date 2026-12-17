@@ -204,6 +204,38 @@ def test_components_follow_primitive_central_idempotents(
     )
 
 
+def test_idempotents_that_split_into_too_few_are_split_again(
+    ring_alternating4_gf5: abstract.GroupRing,
+) -> None:
+    """An idempotent that splits into fewer idempotents than the component's size is split again.
+
+    In a component of size 3, the sum of two of the matrix units |i><i| splits into two primitive
+    idempotents, whatever is drawn, which are then split again.
+    """
+    transformer = ring_alternating4_gf5.get_transformer()
+    component = next(component for component in transformer.transformers if component.size == 3)
+    unit = abstract.RingMember.from_vector(component.matrix_basis[0], ring_alternating4_gf5)
+    idempotent = component.pci - unit
+    vectors = component._get_primitive_idempotents(np.random.default_rng(), idempotent.to_vector())
+    first, second = (
+        abstract.RingMember.from_vector(vector, ring_alternating4_gf5) for vector in vectors
+    )
+    assert first + second == idempotent
+    assert first * first == first and second * second == second
+    assert first * second == ring_alternating4_gf5.zero
+
+
+def test_random_nonzero_vectors_redraw_zero_vectors(
+    ring_cyclic3_gf2: abstract.GroupRing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A random nonzero vector is drawn again while the draw is zero."""
+    component = ring_cyclic3_gf2.get_transformer().transformers[0]
+    draws = iter([component.field.Zeros(2), component.field.Ones(2)])
+    monkeypatch.setattr(component.field, "Random", lambda *args, **kwargs: next(draws))
+    vector = component._random_nonzero_vec(2, np.random.default_rng())
+    assert np.array_equal(vector, component.field.Ones(2))
+
+
 def test_transformer_passes_skip_validation_to_components() -> None:
     """skip_validation skips each component's checks of its primitive central idempotent.
 
