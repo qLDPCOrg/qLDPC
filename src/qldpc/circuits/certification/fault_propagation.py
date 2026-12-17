@@ -311,8 +311,9 @@ class BoundedFaultPropagationCertificate:
     def __str__(self) -> str:
         """Summarize the certificate, and locate the faults of its counterexamples in the circuit.
 
-        Each error mechanism of a counterexample is traced to one circuit error that produces it,
-        given by its Pauli error, noise instruction, qubits, instruction index, and tick.  If other
+        Each error mechanism of a counterexample is given by its index in ``detector_error_model``
+        and traced to one circuit error that produces it, given by its Pauli error, noise
+        instruction, qubits, instruction index, and tick.  If other
         circuit errors produce it or an equivalent error mechanism, their number follows (see
         ``get_equivalent_error_mechanisms``).
         Instruction indices start at 0 and index the instructions of the certified circuit, which
@@ -345,9 +346,7 @@ class BoundedFaultPropagationCertificate:
             index for counterexample in counterexamples for index in counterexample.fault_indices
         )
         for counterexample in counterexamples:
-            lines += _describe_fault(
-                counterexample, descriptions, self.output_qubits, bool(num_selected)
-            )
+            lines += _describe_fault(counterexample, descriptions, self.output_qubits)
         return "\n".join(lines)
 
     @functools.cached_property
@@ -436,18 +435,16 @@ def _describe_fault(
     fault: BoundedFaultPropagationCounterexample,
     descriptions: dict[int, str],
     output_qubits: Sequence[int],
-    post_selected: bool,
 ) -> list[str]:
     """Describe a fault by its error mechanisms, output error, and residual weight, line by line.
 
     The error mechanisms take their descriptions from ``_ErrorMechanismDescriber.describe``.
     """
     weight = fault.fault_weight
-    passes = ", which passes post-selection" if post_selected else ""
     bound = fault.residual_weight_lower_bound
     return [
-        f"  fault of {_count(weight, 'error mechanism')}{passes}:",
-        *(f"    {descriptions[index]}" for index in fault.fault_indices),
+        f"  fault of weight {weight}:",
+        *(f"    error mechanism {index}: {descriptions[index]}" for index in fault.fault_indices),
         f"  {_describe_output_error(fault, output_qubits)}",
         f"  residual weight >= {bound} > fault weight {weight}",
     ]
