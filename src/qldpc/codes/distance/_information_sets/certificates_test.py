@@ -206,7 +206,10 @@ def test_plans_follow_their_definition(pytestconfig: pytest.Config) -> None:
         binomials_choices: list[npt.NDArray[np.int64]] = [
             np.empty(0, dtype=np.int64),
             certificates.get_capped_binomials(num_rows - 1),
-            rng.choice([1, 5, work_cap // max(num_sets, 1) + 1, 2**60], num_rows),
+            np.asarray(
+                rng.choice([1, 5, work_cap // max(num_sets, 1) + 1, 2**60], num_rows),
+                dtype=np.int64,
+            ),
         ]
         if num_sets == len(many_sets):
             # Thousands of sets tell the cap of a layer from that of the sum: the layers before the
