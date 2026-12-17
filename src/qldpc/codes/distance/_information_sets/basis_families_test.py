@@ -36,12 +36,15 @@ PARTIAL_BASIS = np.hstack(
 EVEN_BASIS = np.array([[1, 1, 0, 0], [0, 1, 1, 0], [1, 0, 0, 1]], dtype=np.uint8)
 
 
-def test_information_set_packing() -> None:
+def test_information_set_packing(monkeypatch: pytest.MonkeyPatch) -> None:
     """Information sets pack full blocks first and retain the residual rank."""
     get_family = functools.partial(basis_families.get_disjoint_family, random_column_orders=ORDERS)
     assert get_family(PARTIAL_BASIS, np.eye(3, dtype=np.uint8)).ranks.tolist() == [3, 3, 2]
     assert not len(get_family(np.zeros((1, 3), dtype=np.uint8), None).ranks)
 
+    # The natural column order packs the ranks (3, 2).  A random order that swaps the third and
+    # fourth columns packs two full sets, the most that six columns hold, so the search keeps it and
+    # stops.
     basis = np.array(
         [
             [1, 0, 1, 1, 0, 1],
@@ -50,7 +53,10 @@ def test_information_set_packing() -> None:
         ],
         dtype=np.uint8,
     )
-    assert get_family(basis, None).ranks.tolist() == [3, 3]
+    swap = mock.Mock(permutation=lambda columns: columns[[0, 1, 3, 2, 4, 5]])
+    with monkeypatch.context() as patch:
+        patch.setattr(np.random, "default_rng", lambda seed: swap)
+        assert get_family(basis, None).ranks.tolist() == [3, 3]
 
     # Only one column carries the second row, so no column order packs a second full set.
     basis = np.array([[1, 1, 1, 0], [0, 0, 0, 1]], dtype=np.uint8)

@@ -30,8 +30,9 @@ def test_sums_of_selected_rows_follow_their_definition(pytestconfig: pytest.Conf
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     rows = rng.integers(0, 2, (70, 9), dtype=np.uint8)
     row_values, packed_rows = row_ints(rows), pack_bits(rows)
-    for _ in range(10):
-        selected = rng.integers(0, 2, len(rows), dtype=np.uint8)
+    first_and_last = np.zeros(len(rows), dtype=np.uint8)
+    first_and_last[[0, -1]] = 1  # a row from each machine word
+    for selected in [first_and_last, *rng.integers(0, 2, (10, len(rows)), dtype=np.uint8)]:
         expected = rows[selected.astype(bool)].sum(axis=0) % 2
         (support,) = row_ints(selected[None])
         assert _cosets.xor_selected(row_values, support) == row_ints(expected[None])[0]

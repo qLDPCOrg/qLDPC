@@ -848,7 +848,12 @@ def test_coset_weights_of_vectors(
     generators = hamming.generator.view(np.ndarray).astype(np.uint8)
     vector = np.array([0, 0, 1, 0, 0, 1, 1], dtype=np.uint8)
     assert np.any(checks @ vector % 2)
-    assert distances._get_coset_weight(checks, generators, vector, cutoff=1, method=method) == 1
+    search = functools.partial(
+        distances._get_coset_weight, checks, generators, vector, method=method
+    )
+    assert search(cutoff=1) == 1
+    # With the cutoff at the weight of the vector, the search may stop at the vector itself.
+    assert 1 <= search(cutoff=3) <= 3
 
 
 def test_max_weight() -> None:

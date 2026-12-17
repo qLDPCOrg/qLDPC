@@ -250,7 +250,7 @@ def test_sampled_supports_are_counted_exactly(pytestconfig: pytest.Config) -> No
 
 def test_selection_follows_its_policy() -> None:
     """Tables are used if their predicted cost is within the limit, and reused for the same rows."""
-    rows = pack_bits(get_random_tails(np.random.default_rng(0), 60, 24))
+    rows = pack_bits(np.eye(60, 24, dtype=np.uint8))
     assert cb.select_completion_tables(rows, 1, 12, None, FORCED) is None
 
     # With the best weight six, every bound in layer six reaches its limit of zero, so tables skip
@@ -374,6 +374,12 @@ def test_estimates_need_enough_affordable_samples(monkeypatch: pytest.MonkeyPatc
     assert cb._estimate_skipped_share(rows, 2, 4, 8, 6, too_few) == (0.0, 0)
     no_budget = dataclasses.replace(DEFAULT_TUNING, completion_bound_sampling_work=0)
     assert cb._estimate_skipped_share(rows, 2, 4, 8, 6, no_budget) == (0.0, 0)
+    # A budget that affords drawing 100 supports affords bounding at most 85 of them, since each
+    # costs at least 7: one pair of rows on one block, and one unit for each row.
+    tight = dataclasses.replace(
+        fewer, completion_bound_min_samples=100, completion_bound_sampling_work=600
+    )
+    assert cb._estimate_skipped_share(rows, 2, 4, 8, 6, tight) == (0.0, 0)
 
     # The budget bounds the samples drawn, not only those bounded, so without a budget, even the
     # most samples that a tuning allows draw no random supports.

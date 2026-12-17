@@ -80,6 +80,7 @@ def test_apply_local_maps_the_target_columns_by_the_matrix(pytestconfig: pytest.
     matrix = np.array([[1, 1, 0], [0, 1, 1], [1, 1, 1]])
     rows = rng.integers(0, 2, (20, 9), dtype=np.uint8)
     rows[:3, positions] = 0  # rows that the gate does not touch
+    rows[3, positions] = 1  # a row that it does
     original = rows.copy()
 
     expected = rows.copy()

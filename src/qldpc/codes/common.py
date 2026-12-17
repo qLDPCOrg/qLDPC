@@ -4946,7 +4946,7 @@ def _get_random_array(
     """
     seed = _get_scrambled_seed(seed) if seed is not None else None
     while not satisfy(array := field.Random(shape, seed=seed)):
-        seed = seed + 1 if seed is not None else None  # pragma: no cover
+        seed = seed + 1 if seed is not None else None
     return array
 
 
