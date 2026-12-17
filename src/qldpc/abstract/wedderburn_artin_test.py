@@ -204,13 +204,13 @@ def test_components_follow_primitive_central_idempotents(
     )
 
 
-def test_idempotents_that_split_into_too_few_are_split_again(
+def test_idempotents_that_split_into_too_few_are_decomposed_again(
     ring_alternating4_gf5: abstract.GroupRing,
 ) -> None:
-    """An idempotent that splits into fewer idempotents than the component's size is split again.
+    """An idempotent that splits into fewer idempotents than the component's size is decomposed.
 
     In a component of size 3, the sum of two of the matrix units |i><i| splits into two primitive
-    idempotents, whatever is drawn, which are then split again.
+    idempotents, whatever is drawn, and the decomposition of each finds it primitive.
     """
     transformer = ring_alternating4_gf5.get_transformer()
     component = next(component for component in transformer.transformers if component.size == 3)
