@@ -608,21 +608,11 @@ def test_wreath_product_group_errors() -> None:
             abstract.WreathProductGroup(factor_a, factor_b)
 
 
-def test_random_symmetric_subset() -> None:
+def test_random_symmetric_subset(monkeypatch: pytest.MonkeyPatch) -> None:
     """Group.random_symmetric_subset generates properly symmetric subsets of the requested size."""
     group = abstract.CyclicGroup(2) * abstract.CyclicGroup(3)
-    # with this seed, the sampled members overshoot the requested size by an odd count, so a
-    # self-inverse member must be discarded
-    subset = group.random_symmetric_subset(size=2, seed=1)
-    assert len(subset) == 2
-    assert subset == {~member for member in subset}
-
     subset = group.random_symmetric_subset(size=1, exclude_identity=False, seed=0)
     assert subset == {group.identity}
-
-    # with this seed, the first sampled member is the identity, which is excluded
-    subset = group.random_symmetric_subset(size=3, exclude_identity=True, seed=2)
-    assert len(subset) == 3 and group.identity not in subset
 
     for size in [0, group.order + 1]:
         with pytest.raises(ValueError, match="must have a size between"):
@@ -642,6 +632,15 @@ def test_random_symmetric_subset() -> None:
     for group in [abstract.CyclicGroup(1), abstract.Group.from_generating_mats([[1]])]:
         assert group.random() == group.identity
         assert group.random_symmetric_subset(1) == {group.identity}
+
+    # Draw fixed members, with a of order 2 and b of order 3.  The draws a and b overshoot the size
+    # 2 by one, so a is discarded.  The draws b, ba, and a, after the identity, which is excluded,
+    # overshoot the size 1 by four, so both inverse pairs are discarded.
+    group = abstract.CyclicGroup(2) * abstract.CyclicGroup(3)
+    a, b = group.generators
+    for draws, size, expected in [((a, b), 2, {b, ~b}), ((group.identity, b, b * a, a), 1, {a})]:
+        monkeypatch.setattr(group, "_random_member", unittest.mock.Mock(side_effect=draws))
+        assert group.random_symmetric_subset(size=size, exclude_identity=True) == expected
 
 
 def test_seeded_random_leaves_global_rng_intact() -> None:

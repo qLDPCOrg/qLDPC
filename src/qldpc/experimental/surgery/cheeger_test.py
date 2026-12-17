@@ -434,16 +434,19 @@ def test_boost_distance_returns_the_first_passing_augmentation(
     """When the bare gadget fails the screen and a sampled augmentation passes, it is returned.
 
     The bound is scripted so that the bare gadget fails and the first candidate passes, which
-    reaches the accept path without paying for BP+OSD.
+    reaches the accept path without paying for BP+OSD.  The gadget's F has two columns and no rows,
+    so the only pair that the augmentation can draw is new.
     """
+    from qldpc.experimental.surgery import build_gadget
     from qldpc.experimental.surgery.cheeger import _boost_gadget_distance
 
-    g = _webster0_gadget()
+    code = codes.CSSCode([[1, 1, 0, 0]], [[1, 1, 0, 0]])
+    g = build_gadget(code, np.array([0, 0, 1, 1], dtype=np.uint8), basis=Pauli.X)
     _stub_distance_bound(monkeypatch, [0, 999])
     boosted = _boost_gadget_distance(
         g, target_distance=5, max_extra_qubits=1, num_trials_per_step=1, seed=0
     )
-    assert boosted.incidence.shape[0] == g.incidence.shape[0] + 1
+    assert boosted.incidence.tolist() == [[1, 1]]
 
 
 def test_boost_combinatorial_single_column_incidence_is_a_no_op() -> None:

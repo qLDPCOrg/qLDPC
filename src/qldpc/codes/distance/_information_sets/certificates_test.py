@@ -179,11 +179,12 @@ def test_weight_bounds_divide_the_step_bounds(pytestconfig: pytest.Config) -> No
 def test_plans_follow_their_definition(pytestconfig: pytest.Config) -> None:
     """Stopping steps and work of plans, and the sets that they use, follow their definitions."""
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
-    # Collect tables of step bounds: a trivial one, those of random certificates, and one with
-    # thousands of sets.
+    # Collect tables of step bounds: a trivial one, one of a certificate with even weights and a
+    # deficient set, those of random certificates, and one with thousands of sets.
     work_cap = certificates.WORK_CAP
     cases: list[tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]] = [
-        (np.zeros((3, 1), dtype=np.int64), np.empty(0, dtype=np.int64))
+        (np.zeros((3, 1), dtype=np.int64), np.empty(0, dtype=np.int64)),
+        (certificates.Certificate(3, (3, 2), 2, 1)._step_lower_bounds, np.array([3, 2])),
     ]
     for _ in range(20):
         dimension = int(rng.integers(0, 7))

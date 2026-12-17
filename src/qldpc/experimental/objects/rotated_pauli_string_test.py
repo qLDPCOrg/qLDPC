@@ -189,12 +189,13 @@ def test_clifford_operators_have_canonical_forms(rng: np.random.Generator) -> No
 
 
 def test_products_and_adjoints(rng: np.random.Generator) -> None:
-    """Products and adjoints of a fixed pair of operators, and of random operators."""
+    """Products and adjoints of fixed operators, Clifford or not, and of random operators."""
     pairs = [
         (
             RotatedPauliString.from_rotations("Z", s_axes=["X"], t_axes=["Y"]),
             RotatedPauliString.from_rotations("Y", s_axes=["Z"], t_axes=["X"]),
-        )
+        ),
+        (RotatedPauliString.from_rotations("X", s_axes=["Z"]), RotatedPauliString("Y")),
     ]
     for num_qubits in (1, 2, 3):
         for _ in range(8):

@@ -994,10 +994,11 @@ def test_connected_cluster_batches_on_threads_answer_as_on_one_thread(
     monkeypatch.setattr(_threads, "run_work_items", run_counted)
 
     for matrix, css_weight in cases:
-        # Build searches of the state on 1, 3, and 8 threads, and a batch of random syndromes.
+        # Build searches of the state on 1, 3, and 8 threads, and a batch of every syndrome in a
+        # random order.
         num_qubits = len(matrix)
         minima = get_exhaustive_minima(matrix, css_weight)
-        syndromes = rng.integers(1 << num_qubits, size=40)
+        syndromes = rng.permutation(1 << num_qubits)
         batch = split_syndromes_into_words(syndromes.tolist(), num_qubits)
         searches = []
         for num_threads in (1, 3, 8):
@@ -1026,6 +1027,13 @@ def test_connected_cluster_batches_on_threads_answer_as_on_one_thread(
         # Check that the marking reached arrays of each search.
         for index in range(len(searches)):
             assert any(each.path.startswith(f"roots[{index}].") for each in arrays)
+
+    # Check that batches moved to threads.  A query whose lightest errors weigh two or more visits
+    # at least two states, those on the path to a lightest error.  By physical weight, at most 19 of
+    # the 64 syndromes have an error of weight at most one.  By CSS weight, each part has 8
+    # syndromes of 3 checks on 6 qubits, at most 7 of them with an error of weight at most one, so
+    # at least 8 of the 64 syndromes have a part that weighs two or more.  So the queries of each
+    # batch visit enough states for the searches on 3 and 8 threads to move it to threads.
     assert thread_runs
 
 

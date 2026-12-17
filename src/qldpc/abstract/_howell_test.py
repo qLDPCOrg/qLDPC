@@ -146,14 +146,23 @@ def test_howell_form_poly_preserves_module() -> None:
     assert_same_module(reduced, coupled)
     assert np.array_equal(reduced, reduced.howell_normal_form_poly())
 
+    # an empty column, and an entry above a pivot that the pivot divides
+    ring = abstract.GroupRing(abstract.CyclicGroup(3), field=2)
+    array = abstract.RingArray.build([[0, 1, 1], [0, 0, 1]], ring)
+    expected = abstract.RingArray.build([[0, 1, 0], [0, 0, 1]], ring)
+    assert np.array_equal(array.howell_normal_form_poly(), expected)
+
     # the same invariants across several cyclic rings and fields, on random RingArrays
     rng = np.random.default_rng(0)
     for order, characteristic in [(3, 2), (4, 2), (6, 2), (4, 3), (5, 5)]:
         ring = abstract.GroupRing(abstract.CyclicGroup(order), field=characteristic)
+        # a fixed array with two pivots, and random arrays
+        arrays = [abstract.RingArray.build([[1, ring.generators[0]], [0, 1]], ring)]
         for _ in range(8):
             shape = (rng.integers(1, 5), rng.integers(1, 5), order)
             coeffs = rng.integers(0, characteristic, size=shape)
-            array = abstract.RingArray.from_field_array(ring.field(coeffs), ring)
+            arrays.append(abstract.RingArray.from_field_array(ring.field(coeffs), ring))
+        for array in arrays:
             howell = array.howell_normal_form_poly()
             assert_same_module(array, howell)
             assert np.array_equal(howell, howell.howell_normal_form_poly())

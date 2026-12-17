@@ -245,6 +245,8 @@ def test_min_weight_basis(pytestconfig: pytest.Config) -> None:
         assert_min_weight_basis(np.vstack([vectors, vectors[:1] + vectors[1:2]]).view(field))
     vectors = galois.GF(2).Random((15, 3), seed=int(rng.integers(2**31)))
     assert_min_weight_basis(np.hstack([galois.GF(2).Identity(15), vectors]).view(galois.GF(2)))
+    # the two chunks of vectors that the search enumerates in this space share every weight but 15
+    assert_min_weight_basis(galois.GF(2).Identity(15))
 
     # spaces of dimension zero, and vectors of length zero
     for shape in [(0, 4), (2, 3), (3, 0)]:

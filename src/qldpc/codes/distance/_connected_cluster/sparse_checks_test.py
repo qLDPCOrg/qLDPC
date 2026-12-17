@@ -85,19 +85,26 @@ def test_a_round_on_packed_rows_matches_a_round_on_unpacked_rows(
 
     The round row-reduces the matrix in an order of its columns, sorts the current rows and the rows
     of the reduction that are lighter than the heaviest current row stably by weight, the current
-    rows first, and keeps each that is independent of those before it.  Binary rows and the parts
-    of symplectic rows have 5, 19, or 70 columns, so that each takes one packed word or two, and the
-    Z part of a packed row starts at a word of its own.
+    rows first, and keeps each that is independent of those before it.  Besides two fixed cases,
+    binary rows and the parts of symplectic rows have 5, 19, or 70 columns, so that each takes one
+    packed word or two, and the Z part of a packed row starts at a word of its own.
     """
+    # No reduction lightens unit rows.  This reduction lightens the heavier row, and the round keeps
+    # two rows before it reaches the last of its four candidates.
+    cases = [
+        (np.eye(3, dtype=np.uint8), False, np.arange(3)),
+        (np.array([[1, 0, 0], [1, 1, 1]], dtype=np.uint8), False, np.array([1, 0, 2])),
+    ]
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     for symplectic, num_variables, _ in itertools.product((False, True), (5, 19, 70), range(6)):
         width = 2 * num_variables if symplectic else num_variables
         matrix = (rng.random((8, width)) < rng.uniform(0.2, 0.8)).astype(np.uint8)
         matrix[0, rng.integers(width)] = 1  # so that the round has a current row
         rows = matrix[row_reduce_binary(np.ascontiguousarray(matrix.T))[2]]
-        weights = sparse_checks.get_row_weights(rows, symplectic=symplectic)
-        columns = rng.permutation(width)
+        cases.append((rows, symplectic, rng.permutation(width)))
 
+    for rows, symplectic, columns in cases:
+        weights = sparse_checks.get_row_weights(rows, symplectic=symplectic)
         expected, expected_weights = rows, weights
         reduced, _, _ = row_reduce_binary(rows, columns=columns)
         reduced_weights = sparse_checks.get_row_weights(reduced, symplectic=symplectic)
@@ -113,7 +120,7 @@ def test_a_round_on_packed_rows_matches_a_round_on_unpacked_rows(
         kept, kept_weights = sparse_checks._take_lighter_rows(
             packed, positions[columns], packed, weights, symplectic
         )
-        unpacked = sparse_checks._unpack_parts(kept, width, symplectic=symplectic)
+        unpacked = sparse_checks._unpack_parts(kept, rows.shape[1], symplectic=symplectic)
         assert np.array_equal(unpacked, expected)
         assert np.array_equal(kept_weights, expected_weights)
 

@@ -2539,6 +2539,13 @@ def test_random_directions() -> None:
     directions = common._get_random_directions(field, 2, 100).view(np.ndarray)
     assert sorted(map(tuple, directions.tolist())) == [(0, 1), (1, 0), (1, 1), (1, 2)]
 
+    # The random arrays behind them draw again when a draw fails its condition, with or without a
+    # seed.
+    for seed in [0, None]:
+        satisfy = unittest.mock.Mock(side_effect=[False, True])
+        common._get_random_array(field, 2, satisfy=satisfy, seed=seed)
+        assert satisfy.call_count == 2
+
 
 def test_css_auto_distance_bound_backend_selection() -> None:
     """Select automatic backends in sqetch, GAP, then decoder order."""
