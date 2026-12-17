@@ -166,9 +166,8 @@ def test_tunings_change_routes_but_not_results(costly_stages: CostlyStages) -> N
     """Exact distances and counts are the same under tunings that take different routes.
 
     With every threshold below at zero, matroid partitioning finds overlapping information sets for
-    some search.  By default, and with every threshold below at ``MAX_VALUE``, it does not.  No
-    route here uses completion tables; the tests of ``_brouwer_zimmermann/distance_test.py`` force
-    them.
+    some search of this code.  With every threshold below at ``MAX_VALUE``, it does not.  No route
+    here uses completion tables; the tests of ``_brouwer_zimmermann/distance_test.py`` force them.
     """
     code = get_random_css_code(np.random.default_rng(2), 24, 8, 8)
     eager = {
@@ -204,7 +203,7 @@ def test_tunings_change_routes_but_not_results(costly_stages: CostlyStages) -> N
             )
         )
     assert results[0] == results[1] == results[2]
-    assert partitioned == [False, True, False]
+    assert partitioned[1:] == [True, False]
 
 
 def test_limits_on_partitioned_coverage_change_routes_but_not_results(

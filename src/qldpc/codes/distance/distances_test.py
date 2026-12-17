@@ -861,13 +861,28 @@ def test_max_weight() -> None:
 
     It checks "Preserve the return contract" of ``brouwer_zimmermann_code.md#sec-requirements``.
     """
-    rng = np.random.default_rng(7)
-    basis = get_random_full_rank_matrix(rng, 4, 7)
+    # bases whose distances are all two
+    basis = np.array(
+        [
+            [1, 0, 1, 1, 1, 0, 0],
+            [1, 1, 0, 0, 1, 1, 1],
+            [1, 1, 0, 1, 0, 1, 0],
+            [0, 1, 1, 0, 0, 0, 1],
+        ]
+    )
     classical = functools.partial(distances.get_distance_from_generators, basis)
     classical_distance = min(word.bit_count() for word in get_span(basis) if word)
     css = functools.partial(distances.get_distance_from_generators, basis[2:], basis[:2])
     css_distance = min(word.bit_count() for word in get_span(basis) - get_span(basis[:2]))
-    basis = get_random_full_rank_matrix(rng, 5, 8)
+    basis = np.array(
+        [
+            [1, 0, 1, 0, 0, 0, 0, 0],
+            [1, 1, 1, 0, 0, 0, 1, 0],
+            [1, 0, 1, 1, 0, 1, 1, 1],
+            [0, 0, 0, 0, 1, 0, 1, 0],
+            [1, 0, 0, 1, 0, 0, 1, 0],
+        ]
+    )
     pauli = functools.partial(
         distances.get_distance_from_generators, basis[2:], basis[:2], symplectic=True
     )
