@@ -520,6 +520,9 @@ def test_certificate_prints_a_summary_and_locates_counterexample_faults() -> Non
         "X0 X1 X4 from E on qubits [0, 1, 4] at instruction 2, tick 0",
         "X2 X3 X4 from E on qubits [2, 3, 4] at instruction 3, tick 0",
     }
+    for index, description in zip(certificate.counterexample.fault_indices, descriptions):
+        ((location,),) = certificate.get_equivalent_error_mechanisms(index).values()
+        assert f"at instruction {location.stack_frames[-1].instruction_offset}," in description
     assert error == "  output error, up to stabilizers: X on [3, 2, 1, 0], Z on []"
     lower_bound = certificate.counterexample.residual_weight_lower_bound
     assert bound == f"  residual weight >= {lower_bound} > fault weight 2"
@@ -966,11 +969,12 @@ def test_certificates_give_the_equivalent_circuit_errors_of_their_counterexample
         assert errors == listing.get_equivalent_error_mechanisms(index)
     with pytest.raises(IndexError, match="no error mechanism"):
         certificate.get_equivalent_error_mechanisms(-1)
-    lines = str(certificate).splitlines()
-    assert lines[3].endswith(
-        ": X3 X4 from E on qubits [3, 4] at instruction 3, tick 0 (+1 equivalent circuit error)"
+    first, second = sorted(line.split(": ", 1)[1] for line in str(certificate).splitlines()[2:4])
+    assert first.endswith("(+1 equivalent circuit error)")
+    assert (
+        second
+        == "X3 X4 from E on qubits [3, 4] at instruction 3, tick 0 (+1 equivalent circuit error)"
     )
-    assert lines[2].endswith("(+1 equivalent circuit error)")
 
 
 def test_printed_results_can_be_pickled_and_copied() -> None:
