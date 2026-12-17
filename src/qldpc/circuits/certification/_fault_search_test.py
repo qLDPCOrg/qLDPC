@@ -378,10 +378,15 @@ def test_light_pairs_match_brute_force(
         monkeypatch.setattr(
             _fault_search, "_hash_words", lambda words: np.zeros(len(words), np.uint64)
         )
+
+    # In the fixed case, the heavy syndrome 3 is the sum of the light syndromes 1 and 2, and the
+    # heavy syndrome 8 is no such sum, so a lookup compares syndromes that differ.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    cases = [([1 << 62, 2 << 62], [3 << 62, 8 << 62])]
     for _ in range(20):
         light = list(dict.fromkeys(int(ss) << 62 for ss in rng.integers(16, size=6)))
-        heavy = [int(ss) << 62 for ss in rng.integers(16, size=8)]
+        cases.append((light, [int(ss) << 62 for ss in rng.integers(16, size=8)]))
+    for light, heavy in cases:
         num_words = _fault_search._get_num_words_for_values(light + heavy)
         pairs = _fault_search._get_light_pairs(
             _fault_search._hashed_rows(heavy, num_words),
@@ -1508,7 +1513,10 @@ def test_all_violations_match_brute_force(
         halves = ((syndrome & 0b000111).bit_count(), (syndrome & 0b111000).bit_count())
         return max(halves) if css_weight else sum(halves)
 
+    # In the fixed case, the primitive fault with zero flags violates the bound alone, and those
+    # with flags leave errors of weight one, so that none is heavy.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    cases = [([0, 1, 1, 1], [0b011, 0b001, 0b010, 0b100])]
     for rank in range(4):
         for _ in range(8):
             flags = list(map(int, rng.integers(1 << rank, size=4)))
@@ -1516,27 +1524,27 @@ def test_all_violations_match_brute_force(
             # Repeat each primitive fault's flags, and half of their syndromes.
             flags += flags
             syndromes += syndromes[:2] + list(map(int, rng.integers(1 << 6, size=2)))
-            for max_weight in (1, 2, 4, None):
-                violations = _fault_search.find_all_violations(
-                    flags, syndromes, stabilizers, max_weight, css_weight
+            cases.append((flags, syndromes))
+    for flags, syndromes in cases:
+        for max_weight in (1, 2, 4, None):
+            violations = _fault_search.find_all_violations(
+                flags, syndromes, stabilizers, max_weight, css_weight
+            )
+            for max_count in range(1, len(violations) + 2):
+                capped = _fault_search.find_all_violations(
+                    flags, syndromes, stabilizers, max_weight, css_weight, max_count=max_count
                 )
-                for max_count in range(1, len(violations) + 2):
-                    capped = _fault_search.find_all_violations(
-                        flags, syndromes, stabilizers, max_weight, css_weight, max_count=max_count
-                    )
-                    assert capped == violations[:max_count]
-                limit = len(flags) if max_weight is None else max_weight
-                expected = _all_violations(flags, syndromes, limit, residual_weight)
-                listed = [tuple(sorted(violation.fault_indices)) for violation in violations]
-                assert len(set(listed)) == len(listed)
-                assert set(listed) == set(expected)
-                assert [len(fault) for fault in listed] == sorted(len(fault) for fault in listed)
-                for violation in violations:
-                    weight = len(violation.fault_indices)
-                    assert violation.syndrome == _xor(syndromes, violation.fault_indices)
-                    assert (
-                        weight < violation.bound.lower_bound <= residual_weight(violation.syndrome)
-                    )
+                assert capped == violations[:max_count]
+            limit = len(flags) if max_weight is None else max_weight
+            expected = _all_violations(flags, syndromes, limit, residual_weight)
+            listed = [tuple(sorted(violation.fault_indices)) for violation in violations]
+            assert len(set(listed)) == len(listed)
+            assert set(listed) == set(expected)
+            assert [len(fault) for fault in listed] == sorted(len(fault) for fault in listed)
+            for violation in violations:
+                weight = len(violation.fault_indices)
+                assert violation.syndrome == _xor(syndromes, violation.fault_indices)
+                assert weight < violation.bound.lower_bound <= residual_weight(violation.syndrome)
 
 
 def test_a_limited_listing_stops_once_it_has_enough_violations(
