@@ -379,8 +379,9 @@ def test_light_pairs_match_brute_force(
             _fault_search, "_hash_words", lambda words: np.zeros(len(words), np.uint64)
         )
 
-    # In the fixed case, the heavy syndrome 3 is the sum of the light syndromes 1 and 2, and the
-    # heavy syndrome 8 is no such sum, so a lookup compares syndromes that differ.
+    # In the fixed case, the heavy syndrome 3 is the sum of the light syndromes 1 and 2, and 8 is no
+    # such sum.  With zero hashes, the lookup of 3 + 1 first meets the light syndrome 1, which
+    # differs.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     cases = [([1 << 62, 2 << 62], [3 << 62, 8 << 62])]
     for _ in range(20):
