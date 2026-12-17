@@ -821,6 +821,7 @@ def test_coset_weights_of_vectors(
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     num_bits = 10
     checks = rng.integers(2, size=(4, num_bits), dtype=np.uint8)
+    checks[0, 0] = 1  # so that a vector of weight one is not a code word
     words = (np.arange(1 << num_bits)[:, None] >> np.arange(num_bits)) & 1
     powers = 1 << np.arange(len(checks))
     syndromes = (words @ checks.T % 2) @ powers
