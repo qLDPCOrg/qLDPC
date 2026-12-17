@@ -523,7 +523,7 @@ def _get_fixed_parities_by_simulation(
         flipped[gauge] = True
     detectors = np.flatnonzero(flipped[:num_detectors])
     num_kept = len(detectors)
-    indices = np.zeros(num_detectors + num_candidates, dtype=int)
+    indices: npt.NDArray[np.int64] = np.zeros(num_detectors + num_candidates, dtype=np.int64)
     indices[detectors] = np.arange(num_kept)
     indices[num_detectors:] = num_kept + np.arange(num_candidates)
 
