@@ -372,7 +372,10 @@ def test_repeated_syndromes_are_checked_once() -> None:
 def test_light_pairs_match_brute_force(
     collide: bool, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each heavy syndrome gets the first two light syndromes that sum to it, if any do."""
+    """Each heavy syndrome gets the first light syndrome whose sum with it is light, then that sum.
+
+    A heavy syndrome without such a light syndrome gets -1 twice.
+    """
     # With zero hashes, lookups must compare syndromes.  Syndromes of bits 62 to 65 span two words.
     if collide:
         monkeypatch.setattr(
@@ -380,7 +383,8 @@ def test_light_pairs_match_brute_force(
         )
 
     # In the fixed case, the light syndromes 1 and 2 sum to the heavy syndrome 3, and none sum to 8.
-    # With zero hashes, lookups compare syndromes in full, also syndromes that differ.
+    # With zero hashes, each lookup first compares its sum with the light syndrome 1, so the lookup
+    # of 3 + 1 = 2 compares syndromes that differ.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     cases = [([1 << 62, 2 << 62], [3 << 62, 8 << 62])]
     for _ in range(20):
