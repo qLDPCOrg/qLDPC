@@ -510,21 +510,15 @@ def test_certificate_prints_a_summary_and_locates_counterexample_faults() -> Non
         " (CSS weight, post-selecting on 1 detector)"
     )
     assert faults == "  fault of weight 2:"
-    assert certificate.counterexample is not None
-    # Each error mechanism is named by its index, in increasing order, and located at its circuit
-    # error.
-    descriptions = {}
-    for line, index in zip((first, second), certificate.counterexample.fault_indices, strict=True):
-        prefix = f"    error mechanism {index}: "
-        assert line.startswith(prefix)
-        descriptions[index] = line.removeprefix(prefix)
-        ((location,),) = certificate.get_equivalent_error_mechanisms(index).values()
-        assert f"at instruction {location.stack_frames[-1].instruction_offset}," in line
-    assert set(descriptions.values()) == {
-        "X0 X1 X4 from E on qubits [0, 1, 4] at instruction 2, tick 0",
-        "X2 X3 X4 from E on qubits [2, 3, 4] at instruction 3, tick 0",
+    # Detector 0 is the flag, and detectors 1-4 measure Z on qubits 3, 2, 1, and 0.
+    x0_x1_x4 = _error_index(certificate, {0, 3, 4})
+    x2_x3_x4 = _error_index(certificate, {0, 1, 2})
+    assert {first, second} == {
+        f"    error mechanism {x0_x1_x4}: X0 X1 X4 from E on qubits [0, 1, 4] at instruction 2, tick 0",
+        f"    error mechanism {x2_x3_x4}: X2 X3 X4 from E on qubits [2, 3, 4] at instruction 3, tick 0",
     }
     assert error == "  output error, up to stabilizers: X on [3, 2, 1, 0], Z on []"
+    assert certificate.counterexample is not None
     lower_bound = certificate.counterexample.residual_weight_lower_bound
     assert bound == f"  residual weight >= {lower_bound} > fault weight 2"
 
