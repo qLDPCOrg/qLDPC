@@ -120,19 +120,18 @@ def certify_bounded_fault_propagation(
             bytes for each error mechanism.  Default: ``2**30`` (1 GiB).
         max_counterexamples: The largest number of counterexamples to find, a positive integer, or
             None for no limit.  The number of minimal violations can grow exponentially with the
-            fault weight.  A smaller limit gives the first of the counterexamples that a larger one
-            gives.  Unless ``max_counterexamples`` is 1, ``memory_limit`` has no effect.
+            fault weight.  Unless ``max_counterexamples`` is 1, ``memory_limit`` has no effect.
             Default: 1.
         method: The exact search of residual weights: ``"auto"`` (the default),
             ``"brouwer_zimmermann"``, or ``"connected_cluster"`` (see
-            :data:`~qldpc.codes.distance.CosetMethod`).  The methods certify the same circuits,
-            and find the same faults as counterexamples, but the ``output_pauli`` and
-            ``residual_weight_lower_bound`` of a counterexample can differ (see
-            ``BoundedFaultPropagationCounterexample``).  With ``"brouwer_zimmermann"``, the
-            ``output_pauli`` and ``residual_weight_lower_bound`` can also change between versions
-            of qLDPC when the searches that find them are costly.  With ``"auto"``, they can change
-            in that case, and also when its choice of method changes.  Whether the circuit is
-            certified, and the faults of its counterexamples, never change.
+            :data:`~qldpc.codes.distance.CosetMethod`).  Whether the circuit is certified, and the
+            fault weights of its counterexamples, never depend on the method or the version of
+            qLDPC.  Which fault of each set of equivalent ones a counterexample is, the order of
+            counterexamples of the same fault weight, and, if the limit ``max_counterexamples``
+            leaves out minimal violations of a fault weight, which of them the certificate holds,
+            can differ between methods and change between versions.  So can the ``output_pauli``
+            and ``residual_weight_lower_bound`` of a counterexample (see
+            ``BoundedFaultPropagationCounterexample``).
 
     Returns:
         A certificate of bounded fault propagation, which includes counterexamples if applicable.
@@ -371,10 +370,9 @@ class BoundedFaultPropagationCounterexample:
 
     A ``BoundedFaultPropagationCertificate`` holds it, and the attributes below refer to that
     certificate.  Equivalence, fault weight, Pauli weight, output error, residual weight, and the
-    bound are as defined in ``certify_bounded_fault_propagation``.  With the method ``"auto"`` or
-    ``"brouwer_zimmermann"``, the ``output_pauli`` and ``residual_weight_lower_bound`` of a
-    counterexample can change between versions of qLDPC, as the searches that find them change (see
-    ``method`` in ``certify_bounded_fault_propagation``).
+    bound are as defined in ``certify_bounded_fault_propagation``.  Its fault, ``output_pauli``, and
+    ``residual_weight_lower_bound`` can differ between methods and change between versions of qLDPC
+    (see ``method`` in ``certify_bounded_fault_propagation``).
 
     Attributes:
         fault_indices: The indices of the fault's error mechanisms among the error instructions of

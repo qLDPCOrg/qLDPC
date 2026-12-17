@@ -156,7 +156,7 @@ Then `u` is in `A`, and so in `C`, but forbidden at `A'`, so it is neither in `A
 The walk lists a root in one or more **passes**, each a walk of the states from the root.
 A pass **keeps** the class codewords that it finds in an array of `D ≥ 2` rows, and when it ends, sorts them in lexicographic order and **releases** them to be expanded into faults.
 The roots come in order, and each is the first class of its class codewords, so the search releases all its class codewords in lexicographic order.
-The result depends on the listing only through this sequence (see [threads](#sec-listing-on-threads)), and a fixed order keeps the reported fault the same between versions of qLDPC.
+The result depends on the listing only through this sequence (see [threads](#sec-listing-on-threads)), so a fixed order makes it the same on every run.
 
 **Roots with many class codewords.**
 Before it examines a class that could complete a class codeword, the walk makes room: if the array is full, it **halves** it, keeping the first `⌊D/2⌋` sorted rows, and from then on keeps only the class codewords before the first one dropped, its **ceiling**.

@@ -819,16 +819,18 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
     equivalent = _error_index(result, {0, 1, 2, 3, 4})
     repeated = _error_index(result, {0, 5})
     pairs = [{flagged, repeated}, {equivalent, repeated}]
-    assert [violation.fault_indices for violation in result.counterexamples[:1]] == [(single,)]
-    assert (
-        len(result.counterexamples) == 2 and set(result.counterexamples[1].fault_indices) in pairs
-    )
-    for violation in result.counterexamples:
-        _assert_valid_violation(result, violation, circuit)
-    assert (
-        result.counterexamples[0]
-        == circuits.certify_bounded_fault_propagation(circuit, post_select=[0]).counterexample
-    )
+
+    def assert_listed(listing: circuits.BoundedFaultPropagationCertificate) -> None:
+        """Check that a listing has the one violation of fault weight one, then one of the pairs."""
+        assert len(listing.counterexamples) == 2
+        assert listing.counterexamples[0].fault_indices == (single,)
+        assert set(listing.counterexamples[1].fault_indices) in pairs
+        for violation in listing.counterexamples:
+            _assert_valid_violation(listing, violation, circuit)
+
+    assert_listed(result)
+    default = circuits.certify_bounded_fault_propagation(circuit, post_select=[0]).counterexample
+    assert default is not None and default.fault_indices == (single,)
 
     # The equivalent error mechanisms, in increasing order, and the instructions of the circuit
     # errors behind them.
@@ -849,13 +851,10 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
         with pytest.raises(TypeError, match="integer"):
             result.get_equivalent_error_mechanisms(cast(Any, invalid))
 
-    # The connected-cluster search lists the same faults, with the smallest bounds it can give.
+    # The connected-cluster search lists equivalent faults, with the smallest bounds it can give.
     clustered = _list_violations(circuit, max_weight=3, post_select=[0], method="connected_cluster")
-    assert [violation.fault_indices for violation in clustered.counterexamples] == [
-        violation.fault_indices for violation in result.counterexamples
-    ]
+    assert_listed(clustered)
     for violation in clustered.counterexamples:
-        _assert_valid_violation(clustered, violation, circuit)
         assert violation.residual_weight_lower_bound == violation.fault_weight + 1
 
     # Post-selected on detector 1 too, the errors on qubits 0-2 and 4 are not equivalent.
@@ -1005,22 +1004,21 @@ _SEPARATE_VIOLATIONS_CIRCUIT = """
 """
 
 
-def test_counterexamples_are_the_first_minimal_violations() -> None:
-    """A limit keeps the first minimal violations by fault weight, and the printout says so."""
+def test_a_limit_keeps_that_many_minimal_violations() -> None:
+    """A limit keeps that many inequivalent minimal violations, and the printout says so."""
     circuit = stim.Circuit(_SEPARATE_VIOLATIONS_CIRCUIT)
     every = _list_violations(circuit, None)
-    assert [counterexample.fault_indices for counterexample in every.counterexamples] == [
-        (0,),
-        (1,),
-        (2,),
-    ]
+    violations = {(0,), (1,), (2,)}
+    listed = [counterexample.fault_indices for counterexample in every.counterexamples]
+    assert sorted(listed) == sorted(violations)
     assert str(every).splitlines()[0] == (
         "Bounded fault propagation violated (CSS weight, no post-selection):"
         " 3 inequivalent minimal violations"
     )
     for limit in (2, 3):
         capped = circuits.certify_bounded_fault_propagation(circuit, max_counterexamples=limit)
-        assert capped.counterexamples == every.counterexamples[:limit]
+        kept = {counterexample.fault_indices for counterexample in capped.counterexamples}
+        assert len(capped.counterexamples) == len(kept) == limit and kept <= violations
         assert capped.max_counterexamples == limit
         assert (
             str(capped)
@@ -1030,7 +1028,9 @@ def test_counterexamples_are_the_first_minimal_violations() -> None:
 
     # By default, a certificate holds a smallest violation, as its one counterexample.
     certificate = circuits.certify_bounded_fault_propagation(circuit)
-    assert certificate.counterexamples == (certificate.counterexample,) == every.counterexamples[:1]
+    assert certificate.counterexample is not None
+    assert certificate.counterexamples == (certificate.counterexample,)
+    assert certificate.counterexample.fault_indices in violations
     assert str(certificate).splitlines()[0] == (
         "Bounded fault propagation violated at fault weight 1 (CSS weight, no post-selection)"
     )
@@ -1069,7 +1069,7 @@ def test_certificates_keep_their_first_counterexample() -> None:
 def test_one_counterexample_comes_from_the_search_for_a_smallest_violation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """By default, the certifier searches for a smallest violation, the first that a listing has."""
+    """By default, the certifier searches for a smallest violation, rather than listing them."""
     # Error mechanisms 0 and 3 flip the flag on qubit 4, as do 1 and 2, and each pair leaves an
     # error of weight three or four.
     circuit = stim.Circuit("""
@@ -1094,7 +1094,7 @@ def test_one_counterexample_comes_from_the_search_for_a_smallest_violation(
     listing = _list_violations(circuit, None, post_select=True)
     assert searches == ["find_smallest_violation", "find_all_violations"]
     assert certificate.counterexample is not None and certificate.counterexample.fault_weight == 2
-    assert certificate.counterexamples == listing.counterexamples[:1]
+    assert listing.counterexamples[0].fault_weight == 2
 
 
 def test_invalid_post_selection_is_rejected() -> None:
