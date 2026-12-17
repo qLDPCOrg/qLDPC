@@ -1023,7 +1023,7 @@ def test_a_limit_keeps_that_many_minimal_violations() -> None:
         assert (
             str(capped)
             .splitlines()[0]
-            .endswith(f": the first {limit} inequivalent minimal violations, by fault weight")
+            .endswith(f": {limit} of the lightest inequivalent minimal violations")
         )
 
     # By default, a certificate holds a smallest violation, as its one counterexample.

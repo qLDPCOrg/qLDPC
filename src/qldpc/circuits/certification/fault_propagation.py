@@ -333,11 +333,12 @@ class BoundedFaultPropagationCertificate:
             weight = counterexamples[0].fault_weight
             lines = [f"Bounded fault propagation violated at fault weight {weight} {settings}"]
         else:
-            found = _count(len(counterexamples), "inequivalent minimal violation")
+            noun = "inequivalent minimal violation"
+            found = _count(len(counterexamples), noun)
+            if len(counterexamples) == self.max_counterexamples:
+                found = f"{len(counterexamples)} of the lightest {noun}s"
             if self.max_weight is not None:
                 found += f" of fault weight at most {self.max_weight}"
-            if len(counterexamples) == self.max_counterexamples:
-                found = f"the first {found}, by fault weight"
             lines = [f"Bounded fault propagation violated {settings}: {found}"]
 
         # Describe the faults, after locating all of their error mechanisms at once.
