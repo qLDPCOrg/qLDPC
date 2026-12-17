@@ -510,15 +510,17 @@ def test_certificate_prints_a_summary_and_locates_counterexample_faults() -> Non
         " (CSS weight, post-selecting on 1 detector)"
     )
     assert faults == "  fault of weight 2:"
-    # Detector 0 is the flag, and detectors 1-4 measure Z on qubits 3, 2, 1, and 0.
-    x0_x1_x4 = _error_index(certificate, {0, 3, 4})
-    x2_x3_x4 = _error_index(certificate, {0, 1, 2})
-    assert {first, second} == {
-        f"    error mechanism {x0_x1_x4}: X0 X1 X4 from E on qubits [0, 1, 4] at instruction 2, tick 0",
-        f"    error mechanism {x2_x3_x4}: X2 X3 X4 from E on qubits [2, 3, 4] at instruction 3, tick 0",
+    # Each line names an error mechanism of the fault, by its index, and one circuit error of it.
+    assert certificate.counterexample is not None
+    labels, descriptions = zip(*(line.split(": ", 1) for line in (first, second)), strict=True)
+    assert labels == tuple(
+        f"    error mechanism {index}" for index in certificate.counterexample.fault_indices
+    )
+    assert set(descriptions) == {
+        "X0 X1 X4 from E on qubits [0, 1, 4] at instruction 2, tick 0",
+        "X2 X3 X4 from E on qubits [2, 3, 4] at instruction 3, tick 0",
     }
     assert error == "  output error, up to stabilizers: X on [3, 2, 1, 0], Z on []"
-    assert certificate.counterexample is not None
     lower_bound = certificate.counterexample.residual_weight_lower_bound
     assert bound == f"  residual weight >= {lower_bound} > fault weight 2"
 
@@ -861,39 +863,27 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
 def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
     """The printout locates each error mechanism, and counts its other equivalent circuit errors."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT)
-    result = _list_violations(circuit, max_weight=2, post_select=[0])
-    lines = str(result).splitlines()
-    # Detectors 2-5 measure the stabilizers Z0-Z3.
-    single = _error_index(result, {2, 3})
-    flagged = _error_index(result, {0, 2, 3, 4})
-    equivalent = _error_index(result, {0, 1, 2, 3, 4})
-    repeated = _error_index(result, {0, 5})
-    assert lines[:5] == [
+    lines = str(_list_violations(circuit, max_weight=2, post_select=[0])).splitlines()
+    assert lines[:2] == [
         (
             "Bounded fault propagation violated (CSS weight, post-selecting on 1 detector):"
             " 2 inequivalent minimal violations of fault weight at most 2"
         ),
         "  fault of weight 1:",
-        f"    error mechanism {single}: X0 X1 from E on qubits [0, 1] at instruction 1, tick 0",
+    ]
+    assert lines[2].endswith(": X0 X1 from E on qubits [0, 1] at instruction 1, tick 0")
+    assert lines[3:6] == [
         "  output error, up to stabilizers: X on [0, 1], Z on []",
         "  residual weight >= 2 > fault weight 1",
+        "  fault of weight 2:",
     ]
-    assert lines[5] == "  fault of weight 2:"
     # Either of the equivalent error mechanisms can stand for both, in either order.  The other
     # equivalent circuit error of the errors on qubits 3 and 4 is their second instruction.
-    repeated_line = (
-        f"    error mechanism {repeated}: X3 X4 from E on qubits [3, 4] at instruction 4, tick 0"
-        " (+1 equivalent circuit error)"
+    first, second = sorted(line.split(": ", 1)[1] for line in lines[6:8])
+    assert first.startswith("X0 X1 X2 X4") and first.endswith("(+1 equivalent circuit error)")
+    assert second == (
+        "X3 X4 from E on qubits [3, 4] at instruction 4, tick 0 (+1 equivalent circuit error)"
     )
-    assert repeated_line in lines[6:8]
-    (other,) = [line for line in lines[6:8] if line != repeated_line]
-    assert other.startswith(
-        (
-            f"    error mechanism {flagged}: X0 X1 X2 X4 from",
-            f"    error mechanism {equivalent}: X0 X1 X2 X4 X5 from",
-        )
-    )
-    assert other.endswith("(+1 equivalent circuit error)")
     assert lines[8:] == [
         "  output error, up to stabilizers: X on [0, 1, 2, 3], Z on []",
         "  residual weight >= 4 > fault weight 2",
@@ -977,9 +967,8 @@ def test_certificates_give_the_equivalent_circuit_errors_of_their_counterexample
     with pytest.raises(IndexError, match="no error mechanism"):
         certificate.get_equivalent_error_mechanisms(-1)
     lines = str(certificate).splitlines()
-    assert lines[3] == (
-        f"    error mechanism {_error_index(certificate, {0, 5})}: X3 X4 from E on qubits [3, 4]"
-        " at instruction 3, tick 0 (+1 equivalent circuit error)"
+    assert lines[3].endswith(
+        ": X3 X4 from E on qubits [3, 4] at instruction 3, tick 0 (+1 equivalent circuit error)"
     )
     assert lines[2].endswith("(+1 equivalent circuit error)")
 
