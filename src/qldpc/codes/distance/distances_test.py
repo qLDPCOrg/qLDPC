@@ -821,15 +821,14 @@ def test_coset_weights_of_vectors(
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     num_bits = 10
     checks = rng.integers(2, size=(4, num_bits), dtype=np.uint8)
-    checks[0, 0] = 1  # so that a vector of weight one is not a code word
+    checks[0, 0] = 1  # so that the vector of weight one on bit 0 is not a code word
     words = (np.arange(1 << num_bits)[:, None] >> np.arange(num_bits)) & 1
     powers = 1 << np.arange(len(checks))
     syndromes = (words @ checks.T % 2) @ powers
     # The vectors are not code words, whose cosets ``ClassicalCode`` handles itself.  A vector of
     # weight one, whose coset weighs one, tests the limit of the search at the weight of the vector.
     outside = np.flatnonzero(syndromes)
-    unit = int(np.flatnonzero(syndromes[1 << np.arange(num_bits)])[0])
-    for index in [1 << unit, *rng.choice(outside, size=6)]:
+    for index in [1, *rng.choice(outside, size=6)]:
         vector, syndrome = words[index].astype(np.uint8), syndromes[index]
         expected = int(words[syndromes == syndrome].sum(axis=1).min())
         weight = int(vector.sum())
