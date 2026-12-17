@@ -313,13 +313,12 @@ class BoundedFaultPropagationCertificate:
 
         Each error mechanism of a counterexample is labelled by its index in
         ``detector_error_model`` and located at one circuit error that produces it: its Pauli error,
-        noise instruction, qubits, instruction index, and tick.  If other
-        circuit errors produce it or an equivalent error mechanism, their number follows (see
-        ``get_equivalent_error_mechanisms``).
-        Instruction indices start at 0 and index the instructions of the certified circuit, which
-        are also the first instructions of ``diagnostic_circuit``.  Inside a REPEAT block, an index
-        counts within the block, and the printout names the iteration, from 0, and the block's own
-        index.
+        noise instruction, qubits, instruction index, and tick.  If other circuit errors produce it
+        or an equivalent error mechanism, their number follows (see
+        ``get_equivalent_error_mechanisms``).  Instruction indices start at 0 and index the
+        instructions of the certified circuit, which are also the first instructions of
+        ``diagnostic_circuit``.  Inside a REPEAT block, an index counts within the block, and the
+        printout names the iteration, from 0, and the block's own index.
         """
         # Describe the settings, and summarize a certificate without counterexamples.
         limit = "any fault weight" if self.max_weight is None else f"fault weight {self.max_weight}"
