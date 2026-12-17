@@ -53,7 +53,7 @@ def certify_bounded_fault_propagation(
     model (DEM) of the circuit after adding any flag detectors and one noiseless detector for each
     stabilizer of the prepared state.  The certificate stores this DEM as ``detector_error_model``,
     and the circuit with those detectors as ``diagnostic_circuit``.  The fault weight of a fault is
-    its number of error mechanisms.  Stim can merge physical errors that flip the same detectors and
+    its number of error mechanisms.  Stim can merge circuit errors that flip the same detectors and
     observables into one error mechanism; this does not change the result.
 
     A fault leaves a Pauli error, its output error, on the output qubits that hold the prepared
@@ -311,14 +311,14 @@ class BoundedFaultPropagationCertificate:
     def __str__(self) -> str:
         """Summarize the certificate, and locate the faults of its counterexamples in the circuit.
 
-        Each error mechanism of a counterexample is traced to one circuit error that produces it,
-        given by its Pauli error, noise instruction, qubits, instruction index, and tick.  If other
-        circuit errors produce it or an equivalent error mechanism, their number follows (see
-        ``get_equivalent_error_mechanisms``).
-        Instruction indices start at 0 and index the instructions of the certified circuit, which
-        are also the first instructions of ``diagnostic_circuit``.  Inside a REPEAT block, an index
-        counts within the block, and the printout names the iteration, from 0, and the block's own
-        index.
+        Each error mechanism of a counterexample is labelled by its index in
+        ``detector_error_model`` and located at one circuit error that produces it: its Pauli error,
+        noise instruction, qubits, instruction index, and tick.  If other circuit errors produce it
+        or an equivalent error mechanism, their number follows (see
+        ``get_equivalent_error_mechanisms``).  Instruction indices start at 0 and index the
+        instructions of the certified circuit, which are also the first instructions of
+        ``diagnostic_circuit``.  Inside a REPEAT block, an index counts within the block, and the
+        printout names the iteration, from 0, and the block's own index.
         """
         # Describe the settings, and summarize a certificate without counterexamples.
         limit = "any fault weight" if self.max_weight is None else f"fault weight {self.max_weight}"
@@ -345,9 +345,7 @@ class BoundedFaultPropagationCertificate:
             index for counterexample in counterexamples for index in counterexample.fault_indices
         )
         for counterexample in counterexamples:
-            lines += _describe_fault(
-                counterexample, descriptions, self.output_qubits, bool(num_selected)
-            )
+            lines += _describe_fault(counterexample, descriptions, self.output_qubits)
         return "\n".join(lines)
 
     @functools.cached_property
@@ -436,18 +434,16 @@ def _describe_fault(
     fault: BoundedFaultPropagationCounterexample,
     descriptions: dict[int, str],
     output_qubits: Sequence[int],
-    post_selected: bool,
 ) -> list[str]:
     """Describe a fault by its error mechanisms, output error, and residual weight, line by line.
 
     The error mechanisms take their descriptions from ``_ErrorMechanismDescriber.describe``.
     """
     weight = fault.fault_weight
-    passes = ", which passes post-selection" if post_selected else ""
     bound = fault.residual_weight_lower_bound
     return [
-        f"  fault of {_count(weight, 'error mechanism')}{passes}:",
-        *(f"    {descriptions[index]}" for index in fault.fault_indices),
+        f"  fault of weight {weight}:",
+        *(f"    error mechanism {index}: {descriptions[index]}" for index in fault.fault_indices),
         f"  {_describe_output_error(fault, output_qubits)}",
         f"  residual weight >= {bound} > fault weight {weight}",
     ]
