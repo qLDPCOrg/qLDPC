@@ -21,7 +21,7 @@ from .core import CompiledSinterDecoder, SinterDecoder
 
 
 class SequentialWindowDecoder(SinterDecoder):
-    """Decoder usable by Sinter for decoding circuit errors.
+    """Decoder usable by Sinter, which infers error mechanisms from detection events.
 
     A SequentialWindowDecoder splits a detector error model into (possibly overlapping) "windows".
     Each window is defined by two sets of detectors, which in turn define a "detection region" and a
@@ -29,14 +29,14 @@ class SequentialWindowDecoder(SinterDecoder):
     (induced) set of error mechanisms that trigger those detectors.
 
     Windows are decoded sequentially, one by one.  To decode a window, we first decode the syndrome
-    in its detection region.  We then "commit" to the decoded circuit error in the commit region,
+    in its detection region.  We then "commit" to the decoded error mechanisms in the commit region,
     which entails
 
     (a) removing the error mechanisms in the commit region from all subsequent windows, and
     (b) emulating the active correction of committed errors by appropriately updating the syndromes
         in subsequent windows.
 
-    The net circuit error inferred by decoding all windows is used to predict observable flips.
+    The error mechanisms inferred by decoding all windows predict the observable flips.
 
     A window decoder that signals erasure erases the whole shot, and all the windows share the one
     erasure bit that the compiled decoder reports.
@@ -174,7 +174,7 @@ class SequentialWindowDecoder(SinterDecoder):
 
 
 class CompiledSequentialWindowDecoder(CompiledSinterDecoder):
-    """Decoder usable by Sinter for decoding circuit errors, compiled to a specific circuit.
+    """Decoder usable by Sinter, which infers error mechanisms, compiled to a specific circuit.
 
     This decoder splits a decoding problem into (possibly overlapping) windows that are decoded
     sequentially.
@@ -224,7 +224,7 @@ class CompiledSequentialWindowDecoder(CompiledSinterDecoder):
     def decode_shots_to_error(
         self, detection_event_data: npt.NDArray[np.uint8]
     ) -> npt.NDArray[np.uint8]:
-        """Predicts a net circuit error from the given detection events.
+        """Predicts the error mechanisms that occurred, from the given detection events.
 
         The error predicted for an erased shot is a guess, and this method reports no erasures, so
         use .decode_shots_to_error_and_erasure to tell the two apart.
@@ -236,7 +236,7 @@ class CompiledSequentialWindowDecoder(CompiledSinterDecoder):
     def decode_shots_to_error_and_erasure(
         self, detection_event_data: npt.NDArray[np.uint8]
     ) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.bool_]]:
-        """Predicts a net circuit error, and whether any window erased, per shot.
+        """Predicts the error mechanisms that occurred, and whether any window erased, per shot.
 
         A shot is erased if any of its windows is, and an erased shot still commits whatever error
         its windows inferred, which no window could explain and which the windows after it are then
@@ -252,7 +252,7 @@ class CompiledSequentialWindowDecoder(CompiledSinterDecoder):
                 f" compiled for {self.dem_arrays.num_detectors} detectors"
             )
 
-        # identify the net circuit error predicted by decoding one window at a time
+        # identify the error mechanisms predicted by decoding one window at a time
         net_error = np.zeros((num_samples, self.dem_arrays.num_errors), dtype=np.uint8)
         erased = np.zeros(num_samples, dtype=bool)
         detector_flip_matrix_T = self.dem_arrays.detector_flip_matrix.T
@@ -276,7 +276,7 @@ class CompiledSequentialWindowDecoder(CompiledSinterDecoder):
 
 
 class SlidingWindowDecoder(SequentialWindowDecoder):
-    """Decoder usable by Sinter for decoding circuit errors.
+    """Decoder usable by Sinter, which infers error mechanisms from detection events.
 
     A SlidingWindowDecoder is a SequentialWindowDecoder whose windows are constructed by grouping
     detectors based on a time coordinate.  The amount of overlapping rounds between adjacent windows

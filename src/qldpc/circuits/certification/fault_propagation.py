@@ -53,7 +53,7 @@ def certify_bounded_fault_propagation(
     model (DEM) of the circuit after adding any flag detectors and one noiseless detector for each
     stabilizer of the prepared state.  The certificate stores this DEM as ``detector_error_model``,
     and the circuit with those detectors as ``diagnostic_circuit``.  The fault weight of a fault is
-    its number of error mechanisms.  Stim can merge physical errors that flip the same detectors and
+    its number of error mechanisms.  Stim can merge circuit errors that flip the same detectors and
     observables into one error mechanism; this does not change the result.
 
     A fault leaves a Pauli error, its output error, on the output qubits that hold the prepared

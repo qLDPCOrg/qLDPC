@@ -363,7 +363,7 @@ class PauliChannel(AbstractPauliChannel):
 
 
 class PauliChannelSequence(AbstractPauliChannel):
-    """A sequence of independent Pauli-string error mechanisms.
+    """A sequence of independent Pauli-string errors.
 
     Like :class:`PauliChannel`, this maps non-identity Pauli strings to probabilities.  Its entries
     are independent events, rather than mutually exclusive outcomes, so several may fire together.

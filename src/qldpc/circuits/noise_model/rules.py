@@ -44,7 +44,7 @@ class NoiseRule:
 
             - ``PauliChannel``: a Pauli channel on ``k`` qubits, applied to each block of ``k``
               targets.
-            - ``PauliChannelSequence``: a sequence of independent Pauli-string error mechanisms.
+            - ``PauliChannelSequence``: a sequence of independent Pauli-string errors.
             - ``Mapping[str, float]``: a ``PauliChannel``, given by its probabilities.  A Mapping
               whose probabilities are all zero adds no noise.
             - ``stim.Circuit``: a fragment of noise channels on qubits ``0`` to ``k - 1``, where
