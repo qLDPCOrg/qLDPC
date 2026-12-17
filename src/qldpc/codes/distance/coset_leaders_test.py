@@ -1162,7 +1162,8 @@ def test_connected_cluster_batches_by_css_weight_count_the_work_of_z_parts(
 
     monkeypatch.setattr(_threads, "run_work_items", record)
 
-    # Pack the syndromes of random errors with only Z parts.
+    # Pack the syndromes of random errors with only Z parts.  The fixed seeds draw some Z part whose
+    # minimum weight is three, which about half of random states on 8 qubits lack.
     matrix = get_random_css_state(8, 4, np.random.default_rng(0))
     num_qubits = len(matrix)
     rng = np.random.default_rng(1)

@@ -861,18 +861,21 @@ def test_max_weight() -> None:
 
     It checks "Preserve the return contract" of ``brouwer_zimmermann_code.md#sec-requirements``.
     """
-    rng = np.random.default_rng(7)
-    basis = get_random_full_rank_matrix(rng, 4, 7)
+    # Bases of distance three, so that the limit below the distance is one: the generator of the
+    # [7, 4] Hamming code, and the stabilizers and logical operators of the five-qubit code.
+    basis = qldpc.codes.HammingCode(3).generator.view(np.ndarray)
     classical = functools.partial(distances.get_distance_from_generators, basis)
     classical_distance = min(word.bit_count() for word in get_span(basis) if word)
     css = functools.partial(distances.get_distance_from_generators, basis[2:], basis[:2])
     css_distance = min(word.bit_count() for word in get_span(basis) - get_span(basis[:2]))
-    basis = get_random_full_rank_matrix(rng, 5, 8)
+    code = qldpc.codes.FiveQubitCode()
+    basis = np.vstack([code.get_stabilizer_ops(), code.get_logical_ops()]).view(np.ndarray)
     pauli = functools.partial(
-        distances.get_distance_from_generators, basis[2:], basis[:2], symplectic=True
+        distances.get_distance_from_generators, basis[4:], basis[:4], symplectic=True
     )
     pauli_distance = min(
-        ((word | word >> 4) & 0b1111).bit_count() for word in get_span(basis) - get_span(basis[:2])
+        get_pauli_weight(word, 5, css_weight=False)
+        for word in get_span(basis) - get_span(basis[:4])
     )
 
     def check(distance_with_limit: Callable[..., float], distance: int, method: str) -> None:

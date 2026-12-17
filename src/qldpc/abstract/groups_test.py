@@ -611,8 +611,9 @@ def test_wreath_product_group_errors() -> None:
 def test_random_symmetric_subset(monkeypatch: pytest.MonkeyPatch) -> None:
     """Group.random_symmetric_subset generates properly symmetric subsets of the requested size."""
     group = abstract.CyclicGroup(2) * abstract.CyclicGroup(3)
-    subset = group.random_symmetric_subset(size=1, exclude_identity=False, seed=0)
-    assert subset == {group.identity}
+    # a symmetric subset of one member holds a member that is its own inverse
+    (member,) = group.random_symmetric_subset(size=1, exclude_identity=False, seed=0)
+    assert member == ~member
 
     for size in [0, group.order + 1]:
         with pytest.raises(ValueError, match="must have a size between"):
