@@ -250,7 +250,7 @@ def test_sampled_supports_are_counted_exactly(pytestconfig: pytest.Config) -> No
 
 def test_selection_follows_its_policy() -> None:
     """Tables are used if their predicted cost is within the limit, and reused for the same rows."""
-    # tails of 24 columns, each with a one, so that tables of 16-column blocks take many bytes
+    # tails up to a one in their 24th column, so that tables of 16-column blocks take many bytes
     rows = pack_bits(np.eye(60, 24, dtype=np.uint8))
     assert cb.select_completion_tables(rows, 1, 12, None, FORCED) is None
 
