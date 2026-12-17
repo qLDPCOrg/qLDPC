@@ -24,11 +24,10 @@ def test_encoding_circuit(pytestconfig: pytest.Config) -> None:
         simulator = stim.TableauSimulator()
 
         if not only_zero:
-            # choose random logical and gauge Paulis that should be +1 after encoding
-            bases = np.random.choice(
-                [Pauli.Z, Pauli.X, Pauli.Y],  # type:ignore[arg-type]  # NumPy expects array-likes
-                size=code.dimension + code.gauge_dimension,
-            )
+            # choose random logical and gauge Paulis that should be +1 after encoding, with each
+            # Pauli at least once, since the code encodes at least 2 * 2 logical qubits
+            paulis = np.array([Pauli.Z, Pauli.X, Pauli.Y], dtype=object)
+            bases = np.random.permutation(np.resize(paulis, code.dimension + code.gauge_dimension))
             basis_prep = stim.Circuit()
             basis_prep.append("H", np.flatnonzero(bases != Pauli.Z))
             basis_prep.append("S", np.flatnonzero(bases == Pauli.Y))
@@ -66,7 +65,7 @@ def test_encoding_circuit(pytestconfig: pytest.Config) -> None:
                 assert simulator.peek_observable_expectation(string) == 1
 
 
-def _get_logical_pauli_string(  # pragma: no cover
+def _get_logical_pauli_string(
     basis: Pauli, op_x: npt.NDArray[np.int_], op_z: npt.NDArray[np.int_]
 ) -> stim.PauliString:
     """Build a logical operator Pauli string from symplectic logical Pauli X and Z vectors."""

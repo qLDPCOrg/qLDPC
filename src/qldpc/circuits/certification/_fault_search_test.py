@@ -787,14 +787,17 @@ def test_listing_on_threads_checks_the_faults_of_one_thread(
         assert results[0] == results[1]
         return results[0][0]
 
-    # Syndromes of three bits repeat often, and errors on six qubits leave out some faults.
+    # Syndromes of three bits repeat often, and errors on six qubits leave out some faults.  In the
+    # fixed case, the flags 1, 2, and 3 cancel, so faults of weight three are checked.
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    cases = [([1, 2, 3], [1, 2, 4], [0b11, 0b1100, 0b110000], 3)]
     for _ in range(6):
         num_primitives = int(rng.integers(6, 12))
         flags = [int(flag) for flag in rng.integers(1, 16, size=num_primitives)]
         syndromes = [int(syndrome) for syndrome in rng.integers(8, size=num_primitives)]
         representatives = [int(error) for error in rng.integers(2**12, size=num_primitives)]
-        num_starts = int(rng.integers(1, num_primitives + 1))
+        cases.append((flags, syndromes, representatives, int(rng.integers(1, num_primitives + 1))))
+    for flags, syndromes, representatives, num_starts in cases:
         for memory_limit in (0, 2**20):
             args = (flags, syndromes, representatives, 6, False, num_starts, memory_limit)
             listers = [
