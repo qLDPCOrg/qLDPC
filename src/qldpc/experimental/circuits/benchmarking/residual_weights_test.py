@@ -172,7 +172,7 @@ def test_added_flags() -> None:
     assert np.allclose(histogram.get_residual_weight_distribution(), [1 - unflagged, unflagged, 0])
 
 
-def test_noiseless_and_truncated_histograms() -> None:
+def test_noiseless_and_truncated_histograms(monkeypatch: pytest.MonkeyPatch) -> None:
     """Noiseless circuits leave no error, and neglected or unsampled shots count as overflow."""
     circuit = _build_circuit(_CSS_LAYERS, [])
     noiseless = estimate_residual_weight_histogram(circuit, 1, output_qubits=range(3))
@@ -184,10 +184,19 @@ def test_noiseless_and_truncated_histograms() -> None:
     circuit = stim.Circuit(f"X_ERROR({first}) 0\nX_ERROR({second}) 1")
     no_error = (1 - first) * (1 - second)
 
-    truncated = estimate_residual_weight_histogram(
-        circuit, 0, 100, max_fault_weight=1, max_exact_faults=0, seed=0
+    # every shot samples the first error mechanism alone, as the Bernoulli sample could
+    monkeypatch.setattr(
+        residual_weights,
+        "_sample_bernoulli_faults",
+        lambda probabilities, num_shots, rng: (
+            np.ones(num_shots, dtype=np.intp),
+            np.zeros(num_shots, dtype=np.intp),
+        ),
     )
-    assert truncated.max_fault_weight == 1 and truncated.num_samples[1] > 0
+    truncated = estimate_residual_weight_histogram(
+        circuit, 0, 100, max_fault_weight=1, max_exact_faults=0
+    )
+    assert truncated.max_fault_weight == 1 and truncated.num_samples[1] == 100
     assert truncated.truncated_probability == pytest.approx(first * second)
     # every shot is accepted, so the bound is the truncated probability itself
     assert truncated.truncation_error_bound == pytest.approx(first * second)

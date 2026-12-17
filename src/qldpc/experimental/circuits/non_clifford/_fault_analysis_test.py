@@ -342,10 +342,12 @@ def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> N
     ]
     physical, css = analyzers = get_analyzers(table)
     assert physical.max_weight == css.max_weight == 1 and css.css_weight
-    check_against_state_vectors(table, [physical], [(j,) for j in range(num_errors)])
+    singles = [(j,) for j in range(num_errors)]
+    check_against_state_vectors(table, [physical], singles)
     check_against_state_vectors(table, analyzers, pairs)
+    # the single faults alone evict entries from a one-entry cache, whatever pairs are drawn
     small = FaultAnalyzer(table, 1, max_cache_entries=1)
-    for fault in pairs:
+    for fault in singles + pairs:
         aggregate = physical.aggregate(fault)
         assert small.analyze(aggregate) == physical.analyze(aggregate)
     assert small.cache.max_entries == small.cache.num_flip_sets == small.cache.num_syndromes == 1
