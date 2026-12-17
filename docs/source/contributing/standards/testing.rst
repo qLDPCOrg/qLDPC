@@ -35,6 +35,6 @@ This standard covers what tests should guard and the conditions under which they
 * Keep tests that reproduce results from the literature, and cite the source in the test.
 * Tests run in random order with a per-run random seed (pytest-randomly), so they must not depend on order.
   Seed random inputs from ``pytestconfig.getoption("randomly_seed")`` for reproducibility, and make sure that the assertions hold for every seed; otherwise use a fixed seed.
-  Coverage must not depend on random draws either, the test's or the code's, even with a fixed seed.
-  If a line runs only for some draws, reach it with a test that runs it whatever is drawn, or else by replacing the draws with fixed values that they could take, and check this by reasoning rather than by trying seeds.
+  Coverage must not depend on random draws, the test's or the code's, even with a fixed seed; check this by reasoning, not by trying seeds.
+  Reach a line that runs only for some draws with a test that runs it whatever is drawn, or else replace the draws with fixed values that they could take.
 * Check that a new or rewritten test fails when the behavior it guards is broken.
