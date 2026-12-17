@@ -874,7 +874,8 @@ def test_max_weight() -> None:
         distances.get_distance_from_generators, basis[4:], basis[:4], symplectic=True
     )
     pauli_distance = min(
-        ((word | word >> 5) & 0b11111).bit_count() for word in get_span(basis) - get_span(basis[:4])
+        get_pauli_weight(word, 5, css_weight=False)
+        for word in get_span(basis) - get_span(basis[:4])
     )
 
     def check(distance_with_limit: Callable[..., float], distance: int, method: str) -> None:
