@@ -42,7 +42,7 @@ Each notebook answers a different scientific question, and none relies on files 
 * `Fixed-basis memory <logical_error_rates/2_quantum_memory_x_or_z.ipynb>`__ includes circuit-level faults and tracks one logical basis at a time.
 * `Combined-basis memory <logical_error_rates/3_quantum_memory_combined.ipynb>`__ uses ideal reference qubits to track both logical bases in one diagnostic experiment.
 * `State preparation <logical_error_rates/4_state_preparation.ipynb>`__ samples logical error and discard rates of a flagged preparation circuit.
-* `Fault-tolerance certificates <logical_error_rates/5_fault_tolerance_certificates.ipynb>`__ computes the fault distance of memory circuits and checks bounded fault propagation in state preparation.
+* `Fault-tolerance certificates <logical_error_rates/5_fault_tolerance_certificates.ipynb>`__ computes the fault distance of memory circuits, checks bounded fault propagation in state preparation, and lists the faults that a flag must catch.
 * `Steane-swap QEC <logical_error_rates/6_steane_qec.ipynb>`__ uses fresh encoded blocks in a complete correction workflow.
 
 For a memory study, follow the first three notebooks and then the fault-distance section of the certificates notebook.
