@@ -13,7 +13,7 @@ This standard covers what tests should guard and the conditions under which they
   CI also runs some test files with these functions compiled, in the compiled runs of the `validation commands <../index.rst#validation-commands>`__.
   A test of behavior that only compiled code has must also pass as plain Python, and must be in a test file that a compiled run selects, unless it compiles its own functions even in the coverage gate, as ``src/qldpc/_compilation_test.py`` does.
 * Tests run with network sockets disabled.
-  Mock only external boundaries such as web, subprocess, clipboard, prompt, and optional-package paths, or a module's own thin wrappers around them, never the logic under test, and do not add a live-service test.
+  Mock only external boundaries such as web, subprocess, clipboard, prompt, random draws, and optional-package paths, or a module's own thin wrappers around them, never the logic under test, and do not add a live-service test.
 * A test may wrap a function so that the wrapper records its arguments or results and passes them through unchanged, to observe behavior that no result of the code under test shows.
   Such a wrapper is not a mock, since the function still runs.
 * Disk caches are bypassed while pytest is imported, so tests must not depend on cache persistence.
@@ -35,6 +35,6 @@ This standard covers what tests should guard and the conditions under which they
 * Keep tests that reproduce results from the literature, and cite the source in the test.
 * Tests run in random order with a per-run random seed (pytest-randomly), so they must not depend on order.
   Seed random inputs from ``pytestconfig.getoption("randomly_seed")`` for reproducibility, and make sure that the assertions hold for every seed; otherwise use a fixed seed.
-  Coverage must not depend on random draws either, whether by the test or by the code under test, even with a fixed seed.
-  Reach a line that draws may miss with a focused test that reaches it whatever they draw, and check this by reasoning rather than by trying seeds.
+  Coverage must not depend on random draws either, the test's or the code's, even with a fixed seed.
+  If a line runs only for some draws, reach it with a test that runs it whatever is drawn, or else by replacing the draws with fixed values that they could take, and check this by reasoning rather than by trying seeds.
 * Check that a new or rewritten test fails when the behavior it guards is broken.
