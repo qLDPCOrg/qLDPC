@@ -1602,10 +1602,10 @@ def test_all_violations_on_an_entangled_state_match_exhaustive_minima(
     """On a graph state, faults whose representatives are too heavy are checked by the oracle.
 
     In the fixed case, the syndrome 3 needs an error of weight two, and the syndromes 1 and 4 each
-    have one error of weight one.  The faults that pair the syndrome 3 with 1 or with 4 leave
-    syndromes of errors of weight one, so they satisfy the bound and nothing violates it.  No
-    representative that the oracle may give the syndrome 3 shows that both do, so the oracle checks
-    a batch without a violation.
+    have only one error of weight one.  Each accepted fault, a pair of primitive faults, leaves the
+    syndrome of an error of weight one, so nothing violates the bound.  No representative that the
+    oracle may give the syndrome 3 shows that both pairs with it satisfy the bound, so the oracle
+    checks a batch without a violation.
     """
     matrix = distance_conftest.get_graph_state(4, [(0, 1), (1, 2), (2, 3), (0, 3)])
     minima = distance_conftest.get_exhaustive_minima(matrix, False)
