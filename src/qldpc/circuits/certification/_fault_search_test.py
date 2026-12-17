@@ -1601,14 +1601,16 @@ def test_all_violations_on_an_entangled_state_match_exhaustive_minima(
 ) -> None:
     """On a graph state, faults whose representatives are too heavy are checked by the oracle.
 
-    The connected-cluster method gives a heavy primitive fault a representative that need not be
-    lightest, so the oracle checks some faults that satisfy the bound, after the last violation of a
-    batch too.  The fixed flags and syndromes do so whatever the random ones do.
+    In the fixed case, the syndrome 3 needs an error of weight two, and the syndromes 1 and 4 each
+    have only one error of weight one.  Each accepted fault, a pair of primitive faults, leaves the
+    syndrome of an error of weight one, so nothing violates the bound.  No representative that the
+    oracle may give the syndrome 3 shows that both pairs with it satisfy the bound, so the oracle
+    checks a batch without a violation.
     """
     matrix = distance_conftest.get_graph_state(4, [(0, 1), (1, 2), (2, 3), (0, 3)])
     minima = distance_conftest.get_exhaustive_minima(matrix, False)
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
-    cases = [([2, 2, 1, 1, 2], [9, 8, 5, 12, 6])]
+    cases = [([1, 1, 1], [1, 3, 4])]
     for _ in range(12):
         cases.append(
             (list(map(int, rng.integers(4, size=5))), list(map(int, rng.integers(16, size=5))))
