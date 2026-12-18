@@ -2,6 +2,11 @@
 # version in pyproject.toml with uv, and uploads it by trusted publishing, so no PyPI token is stored
 # anywhere.  It stops before building if PyPI already has that version, since PyPI never replaces a
 # release's files.
+#
+# PyPI accepts uploads from any run of this file that uses the environment pypi, whatever its branch,
+# and a branch can carry an edited copy of this file.  The deployment-branch rule of the environment
+# pypi in the repository's settings, which allows only main, is what keeps other branches from
+# publishing; the condition on the job below only skips runs from other branches.
 
 name: Publish to PyPI
 
