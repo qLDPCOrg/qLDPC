@@ -1,8 +1,9 @@
 # This workflow publishes a tagged release of qLDPC to PyPI when the release manager runs it by hand
 # from main.  It builds the tag given when the run starts, which must be "v" followed by the version
-# in pyproject.toml and must be on main, so commits merged after the tag are not published.  It
-# uploads by trusted publishing, so no PyPI token is stored anywhere.  It stops before building if
-# PyPI already has that version, since PyPI never replaces a release's files.
+# in pyproject.toml, and must be on the commit of main that set that version, so commits merged
+# after that one are not published.  It uploads by trusted publishing, so no PyPI token is stored
+# anywhere.  It stops before building if PyPI already has that version, since PyPI never replaces a
+# release's files.
 #
 # PyPI accepts uploads from any run of this file that uses the environment pypi, and a branch can
 # carry an edited copy of this file.  So the repository's settings are what restrict publishing by
@@ -63,6 +64,12 @@ jobs:
             echo "::error::Tag ${TAG} is not on main"
             exit 1
           fi
+          previous=$(git show HEAD~1:pyproject.toml | sed -n 's/^version = "\(.*\)"$/\1/p')
+          if [ "${previous}" = "${version}" ]; then
+            echo "::error::Tag ${TAG} is not on the commit that set version ${version}"
+            exit 1
+          fi
+          echo "Tag ${TAG} is on commit $(git rev-parse HEAD), which set version ${version}"
           status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
             "https://pypi.org/pypi/qldpc/${version}/json")
           if [ "${status}" = 200 ]; then
