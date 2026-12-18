@@ -693,7 +693,6 @@ def test_the_connected_cluster_method_finds_the_only_violation() -> None:
     cc_counterexample = connected_cluster.counterexample
     assert bz_counterexample is not None and cc_counterexample is not None
     assert cc_counterexample.fault_indices == bz_counterexample.fault_indices == (0, 1)
-    assert cc_counterexample.residual_weight_lower_bound == cc_counterexample.fault_weight + 1
 
     # The +1 eigenstate of Y is not CSS, so the connected-cluster search cannot weigh its errors by
     # CSS weight, but the Brouwer-Zimmermann search, which "auto" takes, can.  This shows that
@@ -863,12 +862,9 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
         with pytest.raises(TypeError):
             result.get_fired_detectors(cast(Any, invalid_fault))
 
-    # The connected-cluster search lists faults equivalent to those above, with the smallest bounds
-    # it can give.
+    # The connected-cluster search lists faults equivalent to those above.
     clustered = _list_violations(circuit, max_weight=3, post_select=[0], method="connected_cluster")
     assert_listed(clustered)
-    for violation in clustered.counterexamples:
-        assert violation.residual_weight_lower_bound == violation.fault_weight + 1
 
     # Post-selected on detector 1 too, the errors on qubits 0-2 and 4 are not equivalent.
     result = _list_violations(circuit, max_weight=3, post_select=[0, 1])

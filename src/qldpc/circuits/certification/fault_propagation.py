@@ -411,7 +411,7 @@ class BoundedFaultPropagationCounterexample:
             is 1 if the error anticommutes with the certificate's ``state_stabilizers[j]``.
         residual_weight_lower_bound: A lower bound on the fault's residual weight, which is the
             smallest Pauli weight of an error equivalent to ``output_pauli``; it exceeds
-            ``fault_weight``.  The method ``"connected_cluster"`` gives ``fault_weight + 1``.
+            ``fault_weight``.
     """
 
     fault_indices: tuple[int, ...]
