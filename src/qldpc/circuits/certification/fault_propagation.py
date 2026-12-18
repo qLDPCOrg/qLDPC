@@ -247,9 +247,11 @@ class BoundedFaultPropagationCertificate:
         counterexamples: Minimal violations, one of each set of equivalent ones, by increasing fault
             weight.  Every fault that passes post-selection and violates the bound, within the limit
             ``max_weight``, contains one of them or a fault equivalent to one, unless there are
-            ``max_counterexamples`` of them; then this holds for faults lighter than the last.
-        max_counterexamples: The largest number of counterexamples that the certificate holds, or
-            None for no limit.
+            ``max_counterexamples`` of them; then this holds for faults lighter than the last.  If
+            ``max_counterexamples`` is 1, a certificate takes ``counterexamples`` from
+            ``counterexample``; otherwise ``counterexample`` must be the first of them.
+        max_counterexamples: The largest number of counterexamples that the certificate holds, a
+            positive integer, or None for no limit.
     """
 
     output_qubits: tuple[int, ...]
