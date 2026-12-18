@@ -490,7 +490,7 @@ def test_diagnostic_circuit_locates_counterexample_faults() -> None:
 
 
 def test_certificate_prints_a_summary_and_locates_counterexample_faults() -> None:
-    """A violation lists each fault's circuit location and the output error on the qubit indices."""
+    """A violation names a circuit error of each error mechanism of its first counterexample."""
     circuit = stim.Circuit("""
         R 9
         I 0 1 2 3 4
@@ -502,42 +502,34 @@ def test_certificate_prints_a_summary_and_locates_counterexample_faults() -> Non
     certificate = circuits.certify_bounded_fault_propagation(
         circuit, output_qubits=[3, 2, 1, 0, 9], add_flags=True
     )
-    # The faults are listed in DEM order, and Stim names CORRELATED_ERROR by its alias E.  The
+    # Stim names CORRELATED_ERROR by its alias E, and the printout by its full name.  The
     # instruction indices point into the certified circuit.
     assert [circuit[index].name for index in (2, 3)] == ["E", "E"]
-    header, faults, first, second, error, bound = str(certificate).splitlines()
+    header, example, first, second = str(certificate).splitlines()
     assert header == (
         "Bounded fault propagation violated at fault weight 2"
         " (CSS weight, post-selecting on 1 detector)"
     )
-    assert faults == "  fault of weight 2:"
-    # Each line names an error mechanism of the fault, by its index, and one circuit error of it.
-    assert certificate.counterexample is not None
-    labels, descriptions = zip(*(line.split(": ", 1) for line in (first, second)), strict=True)
-    assert labels == tuple(
-        f"    error mechanism {index}" for index in certificate.counterexample.fault_indices
-    )
-    assert set(descriptions) == {
-        "X0 X1 X4 from E on qubits [0, 1, 4] at instruction 2, tick 0",
-        "X2 X3 X4 from E on qubits [2, 3, 4] at instruction 3, tick 0",
+    assert example == "  for example, by the fault of"
+    assert {first, second} == {
+        "    X0 X1 X4 from CORRELATED_ERROR at instruction 2",
+        "    X2 X3 X4 from CORRELATED_ERROR at instruction 3",
     }
-    for index, description in zip(certificate.counterexample.fault_indices, descriptions):
-        ((location,),) = certificate.get_equivalent_error_mechanisms(index).values()
-        assert f"at instruction {location.stack_frames[-1].instruction_offset}," in description
-    assert error == "  output error, up to stabilizers: X on [3, 2, 1, 0], Z on []"
-    lower_bound = certificate.counterexample.residual_weight_lower_bound
-    assert bound == f"  residual weight >= {lower_bound} > fault weight 2"
+    assert certificate.counterexample is not None
+    for index, line in zip(certificate.counterexample.fault_indices, (first, second)):
+        (location,) = certificate.get_circuit_errors(index)
+        assert line.endswith(f"at instruction {location.stack_frames[-1].instruction_offset}")
 
     certified = circuits.certify_bounded_fault_propagation(stim.Circuit("X_ERROR(0.1) 0"))
     assert str(certified) == (
-        "Bounded fault propagation certified up to any fault weight (CSS weight, no post-selection)"
+        "Bounded fault propagation certified for all fault weights (CSS weight, no post-selection)"
     )
     limited = circuits.certify_bounded_fault_propagation(circuit, max_weight=1, add_flags=True)
-    assert str(limited).startswith("Bounded fault propagation certified up to fault weight 1")
+    assert str(limited).startswith("Bounded fault propagation certified up to fault weight 1 (")
 
 
 def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
-    """Measurement flips and REPEAT iterations are named, and unplaced mechanisms shown as is."""
+    """Measurement flips, qubits, and REPEAT iterations are named, and unplaced mechanisms as is."""
 
     def describe(circuit: stim.Circuit, error: str) -> str:
         explained = circuit.explain_detector_error_model_errors(
@@ -545,18 +537,27 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
         )
         return fault_propagation._describe_location(explained[0].circuit_error_locations[0])
 
+    # A flip that names no qubit, or not all of the instruction's qubits, is followed by them.
     circuit = stim.Circuit("M(0.1) 0\nDETECTOR rec[-1]")
     assert describe(circuit, "error(0.1) D0") == (
-        "flip of measurement 0 from M on qubits [0] at instruction 0, tick 0"
+        "flip of measurement 0 from M on qubits [0] at instruction 0"
     )
     circuit = stim.Circuit("MPP(0.1) Z0*Z1\nDETECTOR rec[-1]")
     assert describe(circuit, "error(0.1) D0") == (
-        "flip of measurement 0 from MPP on qubits [0, 1] at instruction 0, tick 0"
+        "flip of measurement 0 from MPP on qubits [0, 1] at instruction 0"
     )
     circuit = stim.Circuit("HERALDED_PAULI_CHANNEL_1(0, 0.1, 0, 0) 0\nDETECTOR rec[-1]")
     assert describe(circuit, "error(0.1) D0") == (
-        "X0 flip of its herald from HERALDED_PAULI_CHANNEL_1 on qubits [0] at instruction 0, tick 0"
+        "X0 flip of its herald from HERALDED_PAULI_CHANNEL_1 on qubits [0] at instruction 0"
     )
+    # The only error of this channel is X on the first of its two qubits.
+    channel = ", ".join(["0"] * 3 + ["0.1"] + ["0"] * 11)
+    circuit = stim.Circuit(f"PAULI_CHANNEL_2({channel}) 0 1\nM 0\nDETECTOR rec[-1]")
+    assert describe(circuit, "error(0.1) D0") == (
+        "X0 from PAULI_CHANNEL_2 on qubits [0, 1] at instruction 0"
+    )
+    circuit = stim.Circuit("CORRELATED_ERROR(0.1) X0 X1\nM 0\nDETECTOR rec[-1]")
+    assert describe(circuit, "error(0.1) D0") == "X0 X1 from CORRELATED_ERROR at instruction 0"
 
     # Detector 5 is in iteration 1 of the outer loop and iteration 2 of the inner loop.
     nested = stim.Circuit("""
@@ -571,9 +572,9 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
         }
     """)
     assert describe(nested, "error(0.1) D5") == (
-        "X0 from X_ERROR on qubits [0]"
+        "X0 from X_ERROR"
         " at instruction 1 in iteration 2 of REPEAT instruction 1"
-        " in iteration 1 of REPEAT instruction 0, tick 2"
+        " in iteration 1 of REPEAT instruction 0"
     )
 
     # Stim finds no circuit error for an error mechanism of a noiseless circuit.  The describer then
@@ -586,18 +587,8 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     )
     describer = fault_propagation._ErrorMechanismDescriber(cast(Any, noiseless))
     unexplained = str(noiseless.detector_error_model[0])
-    assert describer.describe([0]) == {0: unexplained}
-    assert describer.get_equivalent_error_mechanisms(0) == {0: ()}
-
-    # The count includes the circuit errors of equivalent mechanisms, even when Stim finds none for
-    # the mechanism itself.
-    noiseless.diagnostic_circuit.insert(0, stim.CircuitInstruction("X_ERROR", [1], [0.1]))
-    noiseless.detector_error_model = stim.DetectorErrorModel(
-        "error(0.123456789012345) D0 D1\nerror(0.1) D0"
-    )
-    noiseless.post_selection_detectors = (0,)
-    describer = fault_propagation._ErrorMechanismDescriber(cast(Any, noiseless))
-    assert describer.describe([0]) == {0: f"{unexplained} (+1 equivalent circuit error)"}
+    assert describer.describe([0]) == [unexplained]
+    assert describer.get_circuit_errors(0) == ()
 
 
 def test_flagged_circuit_with_permuted_signed_outputs() -> None:
@@ -756,7 +747,9 @@ def test_added_flags_match_explicit_flag_detectors() -> None:
     assert reference.counterexample.fault_weight == 2
     # The added flag is detector 0, so these all select it.
     for post_select in (None, True, [0], [-1]):
-        assert certify(stim.Circuit(body), post_select, add_flags=True) == reference
+        flagged = certify(stim.Circuit(body), post_select, add_flags=True)
+        assert flagged.flag_detectors == (0,) and reference.flag_detectors == ()
+        assert dataclasses.replace(flagged, flag_detectors=()) == reference
     # The measurement is already addressed, so there is no flag to select and a primitive fault
     # alone fails.
     unflagged = certify(explicit, None, add_flags=True)
@@ -775,6 +768,7 @@ def test_added_flags_match_explicit_flag_detectors() -> None:
     for selection, expected in selections:
         certificate = certify(with_detector, selection, add_flags=True)
         assert certificate.post_selection_detectors == expected
+        assert certificate.flag_detectors == (1,)
 
 
 # Output qubits 0-3 start in |0000>, and post-selection on detector 0 checks qubit 4.  The error
@@ -837,21 +831,37 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
     # The equivalent error mechanisms, in increasing order, and the instructions of the circuit
     # errors behind them.
     def instructions(index: int) -> dict[int, list[int]]:
-        errors = result.get_equivalent_error_mechanisms(index)
         return {
-            jj: sorted(location.stack_frames[-1].instruction_offset for location in locations)
-            for jj, locations in errors.items()
+            jj: sorted(
+                location.stack_frames[-1].instruction_offset
+                for location in result.get_circuit_errors(jj)
+            )
+            for jj in result.get_equivalent_error_mechanisms(index)
         }
 
-    assert list(result.get_equivalent_error_mechanisms(equivalent)) == sorted([flagged, equivalent])
+    pair = tuple(sorted([flagged, equivalent]))
+    assert result.get_equivalent_error_mechanisms(equivalent) == pair
     assert instructions(equivalent) == {flagged: [2], equivalent: [3]}
     assert instructions(repeated) == {repeated: [4, 5]}
-    for index in (-1, len(_primitive_fault_detectors(result))):
-        with pytest.raises(IndexError, match="no error mechanism"):
-            result.get_equivalent_error_mechanisms(index)
-    for invalid in (True, 1.0):
-        with pytest.raises(TypeError, match="integer"):
-            result.get_equivalent_error_mechanisms(cast(Any, invalid))
+    for lookup in (result.get_equivalent_error_mechanisms, result.get_circuit_errors):
+        for index in (-1, len(_primitive_fault_detectors(result))):
+            with pytest.raises(IndexError, match="no error mechanism"):
+                lookup(index)
+        for invalid in (True, 1.0):
+            with pytest.raises(TypeError, match="integer"):
+                lookup(cast(Any, invalid))
+
+    # Equivalent faults can fire different detectors that are not post-selected: here detector 1.
+    assert result.get_fired_detectors([flagged, repeated]) == (2, 3, 4, 5)
+    assert result.get_fired_detectors((equivalent, repeated)) == (1, 2, 3, 4, 5)
+    assert result.get_fired_detectors({repeated}) == (0, 5)
+    with pytest.raises(ValueError, match="distinct"):
+        result.get_fired_detectors([repeated, repeated])
+    with pytest.raises(IndexError, match="no error mechanism"):
+        result.get_fired_detectors([-1])
+    for invalid_fault in ([True], "0", 0):
+        with pytest.raises(TypeError):
+            result.get_fired_detectors(cast(Any, invalid_fault))
 
     # The connected-cluster search lists faults equivalent to those above, with the smallest bounds
     # it can give.
@@ -862,35 +872,16 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
 
     # Post-selected on detector 1 too, the errors on qubits 0-2 and 4 are not equivalent.
     result = _list_violations(circuit, max_weight=3, post_select=[0, 1])
-    assert list(result.get_equivalent_error_mechanisms(flagged)) == [flagged]
+    assert result.get_equivalent_error_mechanisms(flagged) == (flagged,)
 
 
-def test_violating_faults_print_their_circuit_errors_and_equivalents() -> None:
-    """The printout locates each error mechanism, and counts its other equivalent circuit errors."""
+def test_listings_print_their_number_and_an_example() -> None:
+    """A listing prints its number of minimal violations, within the limit, and one example."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT)
-    lines = str(_list_violations(circuit, max_weight=2, post_select=[0])).splitlines()
-    assert lines[:2] == [
-        (
-            "Bounded fault propagation violated (CSS weight, post-selecting on 1 detector):"
-            " 2 inequivalent minimal violations of fault weight at most 2"
-        ),
-        "  fault of weight 1:",
-    ]
-    assert lines[2].endswith(": X0 X1 from E on qubits [0, 1] at instruction 1, tick 0")
-    assert lines[3:6] == [
-        "  output error, up to stabilizers: X on [0, 1], Z on []",
-        "  residual weight >= 2 > fault weight 1",
-        "  fault of weight 2:",
-    ]
-    # Either of the equivalent error mechanisms can stand for both, in either order, and either of
-    # the identical errors on qubits 3 and 4 can stand for both of them.
-    first, second = sorted(line.split(": ", 1)[1] for line in lines[6:8])
-    assert first.startswith("X0 X1 X2 X4") and first.endswith("(+1 equivalent circuit error)")
-    assert second.startswith("X3 X4 from E on qubits [3, 4] at instruction ")
-    assert second.endswith(", tick 0 (+1 equivalent circuit error)")
-    assert lines[8:] == [
-        "  output error, up to stabilizers: X on [0, 1, 2, 3], Z on []",
-        "  residual weight >= 4 > fault weight 2",
+    assert str(_list_violations(circuit, max_weight=2, post_select=[0])).splitlines() == [
+        "Bounded fault propagation violated at fault weight 1 (CSS weight, post-selecting on 1 detector)",
+        "  2 inequivalent minimal violations of fault weight at most 2",
+        "  for example, by X0 X1 from CORRELATED_ERROR at instruction 1",
     ]
 
 
@@ -898,14 +889,11 @@ def test_copies_of_an_error_mechanism_share_their_circuit_errors() -> None:
     """The two iterations of a REPEAT block give two copies of one error mechanism."""
     circuit = stim.Circuit("R 0 1 2\nREPEAT 2 {\n    CORRELATED_ERROR(0.01) X0 X1 X2\n}")
     result = _list_violations(circuit, max_weight=1)
-    errors = result.get_equivalent_error_mechanisms(0)
-    assert {index: len(locations) for index, locations in errors.items()} == {0: 2, 1: 2}
+    assert result.get_equivalent_error_mechanisms(0) == (0, 1)
+    assert [len(result.get_circuit_errors(index)) for index in (0, 1)] == [2, 2]
     lines = str(result).splitlines()
-    assert lines[0].endswith(": 1 inequivalent minimal violation of fault weight at most 1")
-    assert lines[1] == "  fault of weight 1:"
-    index = result.counterexamples[0].fault_indices[0]
-    assert lines[2].startswith(f"    error mechanism {index}: X0 X1 X2 from E")
-    assert lines[2].endswith("(+1 equivalent circuit error)")
+    assert lines[1] == "  1 inequivalent minimal violation of fault weight at most 1"
+    assert lines[2].startswith("  for example, by X0 X1 X2 from CORRELATED_ERROR at instruction 0")
 
 
 def test_equivalent_error_mechanisms_flip_the_same_stabilizer_detectors() -> None:
@@ -926,9 +914,10 @@ def test_equivalent_error_mechanisms_flip_the_same_stabilizer_detectors() -> Non
     result = _list_violations(circuit, max_weight=1)
     classes = set()
     for index in range(result.detector_error_model.num_errors):
-        errors = result.get_equivalent_error_mechanisms(index)
         offsets = [
-            loc.stack_frames[-1].instruction_offset for locs in errors.values() for loc in locs
+            location.stack_frames[-1].instruction_offset
+            for jj in result.get_equivalent_error_mechanisms(index)
+            for location in result.get_circuit_errors(jj)
         ]
         classes.add(tuple(sorted(offsets)))
     assert classes == {(1, 2), (3,), (4,), (5,), (6,)}
@@ -960,22 +949,21 @@ def test_listings_take_the_settings_of_a_certification() -> None:
 
 
 def test_certificates_give_the_equivalent_circuit_errors_of_their_counterexamples() -> None:
-    """A certificate's printout counts the equivalent circuit errors that its method lists."""
+    """A certificate finds the equivalent circuit errors of a fault, whichever search found it."""
     circuit = stim.Circuit(_VIOLATING_CIRCUIT.replace("CORRELATED_ERROR(0.01) X0 X1\n", "", 1))
     certificate = circuits.certify_bounded_fault_propagation(circuit, post_select=[0])
     listing = _list_violations(circuit, max_weight=1, post_select=[0])
     assert certificate.counterexample is not None and not listing.counterexamples
     for index in certificate.counterexample.fault_indices:
         # Two circuit errors produce each error mechanism of the fault or one equivalent to it.
-        errors = certificate.get_equivalent_error_mechanisms(index)
-        assert sum(len(locations) for locations in errors.values()) == 2
-        assert errors == listing.get_equivalent_error_mechanisms(index)
-    with pytest.raises(IndexError, match="no error mechanism"):
-        certificate.get_equivalent_error_mechanisms(-1)
-    first, second = sorted(line.split(": ", 1)[1] for line in str(certificate).splitlines()[2:4])
-    assert first.endswith("(+1 equivalent circuit error)")
-    assert second.startswith("X3 X4 from E on qubits [3, 4] at instruction ")
-    assert second.endswith(", tick 0 (+1 equivalent circuit error)")
+        mechanisms = certificate.get_equivalent_error_mechanisms(index)
+        assert mechanisms == listing.get_equivalent_error_mechanisms(index)
+        assert sum(len(certificate.get_circuit_errors(jj)) for jj in mechanisms) == 2
+        for jj in mechanisms:
+            assert certificate.get_circuit_errors(jj) == listing.get_circuit_errors(jj)
+    lines = str(certificate).splitlines()
+    assert lines[1] == "  for example, by the fault of"
+    assert any(line.startswith("    X3 X4 from CORRELATED_ERROR at instruction ") for line in lines)
 
 
 def test_printed_results_can_be_pickled_and_copied() -> None:
@@ -1015,61 +1003,37 @@ def test_a_limit_caps_the_number_of_minimal_violations() -> None:
     every = _list_violations(circuit, None)
     violations = {(0,), (1,), (2,)}
     listed = [counterexample.fault_indices for counterexample in every.counterexamples]
-    assert sorted(listed) == sorted(violations)
-    assert str(every).splitlines()[0] == (
-        "Bounded fault propagation violated (CSS weight, no post-selection):"
-        " 3 inequivalent minimal violations"
-    )
-    # Without post-selection, the limit on the fault weight changes only the printout.
+    assert sorted(listed) == sorted(violations) and every.exhaustive
+    assert str(every).splitlines()[1] == "  3 inequivalent minimal violations"
+
+    # The search stops at the limit, even when no more violations exist.
     for limit in (2, 3):
-        capped = circuits.certify_bounded_fault_propagation(
-            circuit, max_weight=1, max_counterexamples=limit
-        )
+        capped = circuits.certify_bounded_fault_propagation(circuit, max_counterexamples=limit)
         kept = {counterexample.fault_indices for counterexample in capped.counterexamples}
         assert len(capped.counterexamples) == len(kept) == limit and kept <= violations
-        assert capped.max_counterexamples == limit
-        header = str(capped).splitlines()[0]
-        lightest = f"{limit} of the lightest inequivalent minimal violations"
-        assert header.endswith(f": {lightest} of fault weight at most 1")
+        assert not capped.exhaustive
+        assert str(capped).splitlines()[1] == (
+            f"  {limit} inequivalent minimal violations found before the search stopped;"
+            " more may exist"
+        )
+    assert circuits.certify_bounded_fault_propagation(circuit, max_counterexamples=4).exhaustive
 
-    # By default, a certificate holds a smallest violation, as its one counterexample.
+    # By default, a certificate holds a smallest violation, as its one counterexample, and does not
+    # count it.
     certificate = circuits.certify_bounded_fault_propagation(circuit)
-    assert certificate.counterexample is not None
+    assert certificate.counterexample is not None and not certificate.exhaustive
     assert certificate.counterexamples == (certificate.counterexample,)
     assert certificate.counterexample.fault_indices in violations
-    assert str(certificate).splitlines()[0] == (
+    header, example = str(certificate).splitlines()
+    assert header == (
         "Bounded fault propagation violated at fault weight 1 (CSS weight, no post-selection)"
     )
+    assert example.startswith("  for example, by ") and "from CORRELATED_ERROR" in example
 
-
-def test_certificates_keep_their_first_counterexample() -> None:
-    """``counterexample`` is the first of ``counterexamples``, also in older certificates."""
-    certificate = circuits.certify_bounded_fault_propagation(stim.Circuit(_VIOLATING_CIRCUIT))
-    counterexample = certificate.counterexample
-    assert counterexample is not None
-    fields = {
-        field.name: getattr(certificate, field.name) for field in dataclasses.fields(certificate)
-    }
-
-    # Built, pickled, or replaced by the fields that it had before ``counterexamples`` existed, a
-    # certificate with ``max_counterexamples`` 1 takes ``counterexamples`` from ``counterexample``.
-    del fields["counterexamples"], fields["max_counterexamples"]
-    older = circuits.BoundedFaultPropagationCertificate(**fields)
-    assert older.counterexamples == (counterexample,) and older.max_counterexamples == 1
-    unpickled = object.__new__(circuits.BoundedFaultPropagationCertificate)
-    unpickled.__setstate__(fields)
-    assert unpickled == certificate
-    replaced = dataclasses.replace(certificate, counterexample=None)
-    assert replaced.certified and replaced.counterexamples == ()
-    with pytest.raises(ValueError, match="at most max_counterexamples"):
-        dataclasses.replace(certificate, counterexamples=(counterexample, counterexample))
-
-    # With more counterexamples, inconsistent ones are rejected.
-    listing = _list_violations(stim.Circuit(_SEPARATE_VIOLATIONS_CIRCUIT), None)
-    with pytest.raises(ValueError, match="first of counterexamples"):
-        dataclasses.replace(listing, counterexample=None)
-    with pytest.raises(ValueError, match="at most max_counterexamples"):
-        dataclasses.replace(listing, max_counterexamples=2)
+    # A certified circuit has no counterexample, and its search ran to its end.
+    certified = circuits.certify_bounded_fault_propagation(stim.Circuit("X_ERROR(0.1) 0"))
+    assert certified.counterexample is None and certified.counterexamples == ()
+    assert certified.exhaustive
 
 
 def test_one_counterexample_comes_from_the_search_for_a_smallest_violation(

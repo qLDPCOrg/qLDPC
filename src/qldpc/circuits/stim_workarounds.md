@@ -112,10 +112,10 @@ print(timeit.timeit(from_objects, number=5) / timeit.timeit(from_text, number=5)
 
 1. In `fault_propagation._get_error_targets`, replace the parse of `str(dem)` by the loop of `from_objects` above, yielding each error instruction and its targets, and delete the comments about the text of targets.
 2. In `_get_primitive_fault_signatures`, key `signature_bits` by detector index, look up only detector targets, as `from_objects` does, and reword the comment above it.
-3. In `_ErrorMechanismDescriber`, store `str(instruction)` for each error instruction and `str(target)` for its targets, as `_explain` compares them with Stim's explanations.
+3. In `_ErrorMechanismDescriber`, store `str(instruction)` for each error instruction and `str(target)` for its targets, as `_explain` compares them with Stim's explanations and `get_fired_detectors` reads detector indices from them.
 4. In `test_primitive_fault_signatures_follow_the_targets_of_error_mechanisms` of `fault_propagation_test`, delete the marked case, and make `get_signatures` return the sorted signatures without recomputing them from Stim's objects.
 
-**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script, and `str(certify_bounded_fault_propagation(prep, max_weight=1, max_counterexamples=None))` for `prep = DepolarizingNoiseModel(1e-3).noisy_circuit(get_encoding_circuit(SurfaceCode(9)))`, which lists about 1,500 violations.
+**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script, and, for `certificate = certify_bounded_fault_propagation(prep, max_weight=1, max_counterexamples=None)` with `prep = DepolarizingNoiseModel(1e-3).noisy_circuit(get_encoding_circuit(SurfaceCode(9)))`, which lists about 1,500 violations, `str(certificate)` and `get_circuit_errors` and `get_fired_detectors` on the error mechanisms of every counterexample.
 
 <a name="sec-instruction-constructor"></a>
 ## The stim.CircuitInstruction constructor

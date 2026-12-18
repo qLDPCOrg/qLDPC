@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import functools
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -72,7 +72,9 @@ def certify_bounded_fault_propagation(
     of each set of equivalent ones.  They come by increasing fault weight, and every minimal
     violation lighter than the last is equivalent to one of them, so the first is a smallest
     violation (see the
-    :guide:`guide's proof <circuits/certification/fault_propagation.md#sec-all-violations>`).
+    :guide:`guide's proof <circuits/certification/fault_propagation.md#sec-all-violations>`).  The
+    certificate's ``exhaustive`` says whether the search ran to its end, so that they stand for
+    every minimal violation within ``max_weight``.
 
     The certificate covers only the faults of this model: operations without noise are perfect,
     error instructions with probability zero are not faults, and alternatives that exclude each
@@ -209,11 +211,11 @@ def certify_bounded_fault_propagation(
         diagnostic_circuit=diagnostic_circuit,
         detector_error_model=dem,
         post_selection_detectors=selected,
+        flag_detectors=tuple(detector_record.get_events("flags")),
         max_weight=max_weight,
         css_weight=css_weight,
-        counterexample=counterexamples[0] if counterexamples else None,
         counterexamples=counterexamples,
-        max_counterexamples=max_counterexamples,
+        exhaustive=max_counterexamples is None or len(counterexamples) < max_counterexamples,
     )
 
 
@@ -237,19 +239,17 @@ class BoundedFaultPropagationCertificate:
             undecomposed.  Its error instructions are the error mechanisms.
         post_selection_detectors: The post-selection detectors, as indices in increasing order among
             the detectors of ``detector_error_model``.
+        flag_detectors: The flag detectors that ``add_flags`` added, as indices in increasing order
+            among the detectors of ``detector_error_model``, or none without ``add_flags``.
         max_weight: The largest fault weight that the certificate covers, or None for no limit.
         css_weight: Whether the certificate chose CSS weight (True) or physical weight (False) as
             the Pauli weight.
-        counterexample: The first of ``counterexamples``, or None if there are none.  No fault that
-            passes post-selection and has a smaller fault weight violates the bound.
         counterexamples: Minimal violations, one of each set of equivalent ones, by increasing fault
-            weight.  Every fault that passes post-selection and violates the bound, within the limit
-            ``max_weight``, contains one of them or a fault equivalent to one, unless there are
-            ``max_counterexamples`` of them; then this holds for faults lighter than the last.  If
-            ``max_counterexamples`` is 1, a certificate takes ``counterexamples`` from
-            ``counterexample``; otherwise ``counterexample`` must be the first of them.
-        max_counterexamples: The largest number of counterexamples that the certificate holds, a
-            positive integer, or None for no limit.
+            weight.  Every minimal violation lighter than the last is equivalent to one of them.
+        exhaustive: Whether the search ran to its end rather than stopping at
+            ``max_counterexamples``.  If it did, every minimal violation within ``max_weight`` is
+            equivalent to one of ``counterexamples``; if not, more may exist, of fault weight at
+            least that of the last counterexample.
     """
 
     output_qubits: tuple[int, ...]
@@ -257,36 +257,24 @@ class BoundedFaultPropagationCertificate:
     diagnostic_circuit: stim.Circuit
     detector_error_model: stim.DetectorErrorModel
     post_selection_detectors: tuple[int, ...]
+    flag_detectors: tuple[int, ...]
     max_weight: int | None
     css_weight: bool
-    counterexample: BoundedFaultPropagationCounterexample | None
-    counterexamples: tuple[BoundedFaultPropagationCounterexample, ...] = ()
-    max_counterexamples: int | None = 1
+    counterexamples: tuple[BoundedFaultPropagationCounterexample, ...]
+    exhaustive: bool
 
-    def __post_init__(self) -> None:
-        """Keep ``counterexample`` the first of ``counterexamples``.
-
-        With ``max_counterexamples`` equal to 1, ``counterexamples`` is set from ``counterexample``,
-        so that code that builds or replaces a certificate by its other fields keeps working.
-        """
-        limit = self.max_counterexamples
-        if limit is not None and len(self.counterexamples) > limit:
-            raise ValueError("A certificate holds at most max_counterexamples counterexamples")
-        if limit == 1:
-            counterexamples = () if self.counterexample is None else (self.counterexample,)
-            object.__setattr__(self, "counterexamples", counterexamples)
-        elif self.counterexample != (self.counterexamples[0] if self.counterexamples else None):
-            raise ValueError("counterexample must be the first of counterexamples")
+    @property
+    def counterexample(self) -> BoundedFaultPropagationCounterexample | None:
+        """A smallest violation, the first of ``counterexamples``, or None if there are none."""
+        return self.counterexamples[0] if self.counterexamples else None
 
     @property
     def certified(self) -> bool:
         """Whether fault propagation is bounded, within the limit ``max_weight``."""
-        return self.counterexample is None
+        return not self.counterexamples
 
-    def get_equivalent_error_mechanisms(
-        self, index: int
-    ) -> dict[int, tuple[stim.CircuitErrorLocation, ...]]:
-        """Find the error mechanisms equivalent to a given one, and the circuit errors of each.
+    def get_equivalent_error_mechanisms(self, index: int) -> tuple[int, ...]:
+        """Find the error mechanisms equivalent to a given one.
 
         Two error mechanisms are equivalent if they flip the same post-selection detectors and leave
         equivalent output errors.
@@ -297,11 +285,8 @@ class BoundedFaultPropagationCertificate:
                 counterexample.
 
         Returns:
-            A map, in increasing order of index, from each error mechanism equivalent to ``index``,
-            ``index`` included, to the circuit errors that produce it, which can be none if Stim
-            finds none.  Stim cannot tell apart error mechanisms that flip the same detectors and
-            observables, such as copies from the iterations of a REPEAT block, so each gets the
-            circuit errors of all of them.
+            The indices of the error mechanisms equivalent to ``index``, ``index`` included, in
+            increasing order.
 
         Raises:
             TypeError: If ``index`` is not an integer, or is a bool.
@@ -309,47 +294,88 @@ class BoundedFaultPropagationCertificate:
         """
         return self._describer.get_equivalent_error_mechanisms(index)
 
-    def __str__(self) -> str:
-        """Summarize the certificate, and locate the faults of its counterexamples in the circuit.
+    def get_circuit_errors(self, index: int) -> tuple[stim.CircuitErrorLocation, ...]:
+        """Find the circuit errors that produce an error mechanism.
 
-        Each error mechanism of a counterexample is labelled by its index in
-        ``detector_error_model`` and located at one circuit error that produces it: its Pauli error,
-        noise instruction, qubits, instruction index, and tick.  If other circuit errors produce it
-        or an equivalent error mechanism, their number follows (see
-        ``get_equivalent_error_mechanisms``).  Instruction indices start at 0 and index the
-        instructions of the certified circuit, which are also the first instructions of
-        ``diagnostic_circuit``.  Inside a REPEAT block, an index counts within the block, and the
-        printout names the iteration, from 0, and the block's own index.
+        Stim cannot tell apart error mechanisms that flip the same detectors and observables, such
+        as copies from the iterations of a REPEAT block, so each gets the circuit errors of all of
+        them.
+
+        Args:
+            index: The index of an error mechanism among the error instructions of
+                ``detector_error_model``.
+
+        Returns:
+            The circuit errors that produce the error mechanism, which can be none if Stim finds
+            none.
+
+        Raises:
+            TypeError: If ``index`` is not an integer, or is a bool.
+            IndexError: If no error mechanism has this index.
         """
-        # Describe the settings, and summarize a certificate without counterexamples.
-        limit = "any fault weight" if self.max_weight is None else f"fault weight {self.max_weight}"
-        num_selected = len(self.post_selection_detectors)
-        settings = _describe_settings(self.css_weight, num_selected)
-        counterexamples = self.counterexamples
-        if not counterexamples:
-            return f"Bounded fault propagation certified up to {limit} {settings}"
+        return self._describer.get_circuit_errors(index)
 
-        # Otherwise state the violation, and say whether more counterexamples may exist.
-        if self.max_counterexamples == 1:
-            weight = counterexamples[0].fault_weight
-            lines = [f"Bounded fault propagation violated at fault weight {weight} {settings}"]
+    def get_fired_detectors(self, indices: Collection[int]) -> tuple[int, ...]:
+        """Find the detectors that a fault fires.
+
+        A fault fires a detector if an odd number of its error mechanisms flip it.  The result is
+        for this fault only: an equivalent fault can fire different detectors among those that are
+        not post-selected, such as flag detectors with ``post_select=False``.  To learn whether
+        post-selecting on some detectors removes every violation, certify with those detectors
+        post-selected.
+
+        Args:
+            indices: The distinct indices of the fault's error mechanisms among the error
+                instructions of ``detector_error_model``, such as the ``fault_indices`` of a
+                counterexample.
+
+        Returns:
+            The indices of the detectors that the fault fires, among the detectors of
+            ``detector_error_model``, in increasing order.
+
+        Raises:
+            TypeError: If ``indices`` is not a collection of integers, or contains a bool.
+            ValueError: If ``indices`` repeats an index.
+            IndexError: If no error mechanism has one of the indices.
+        """
+        return self._describer.get_fired_detectors(indices)
+
+    def __str__(self) -> str:
+        """Summarize the certificate: its verdict, and where in the circuit a violation occurs.
+
+        A violated certificate names one circuit error for each error mechanism of its first
+        counterexample, by its Pauli error, noise instruction, and instruction index, and by its
+        qubits where its Pauli error does not show them.  Instruction indices start at 0 and index
+        the instructions of the certified circuit; inside a REPEAT block, an index counts within the
+        block, and the printout names the iteration, from 0, and the block's own index.  Other
+        circuit errors can produce the same or an equivalent error mechanism (see
+        ``get_equivalent_error_mechanisms`` and ``get_circuit_errors``), and the counterexamples
+        hold the rest, such as their ``output_pauli`` and ``residual_weight_lower_bound``.
+        """
+        settings = _describe_settings(self.css_weight, len(self.post_selection_detectors))
+        if self.certified:
+            limit = self.max_weight
+            scope = "for all fault weights" if limit is None else f"up to fault weight {limit}"
+            return f"Bounded fault propagation certified {scope} {settings}"
+
+        # State the verdict, and the number of minimal violations if the certificate lists them.
+        first = self.counterexamples[0]
+        weight = first.fault_weight
+        lines = [f"Bounded fault propagation violated at fault weight {weight} {settings}"]
+        count = _count(len(self.counterexamples), "inequivalent minimal violation")
+        if self.exhaustive:
+            scope = "" if self.max_weight is None else f" of fault weight at most {self.max_weight}"
+            lines.append(f"  {count}{scope}")
+        elif len(self.counterexamples) > 1:
+            lines.append(f"  {count} found before the search stopped; more may exist")
+
+        # Locate the first counterexample's error mechanisms in the circuit.
+        descriptions = self._describer.describe(first.fault_indices)
+        if len(descriptions) == 1:
+            lines.append(f"  for example, by {descriptions[0]}")
         else:
-            noun = "inequivalent minimal violation"
-            count = len(counterexamples)
-            if count == self.max_counterexamples:
-                found = f"{count} of the lightest {noun}s"
-            else:
-                found = _count(count, noun)
-            if self.max_weight is not None:
-                found += f" of fault weight at most {self.max_weight}"
-            lines = [f"Bounded fault propagation violated {settings}: {found}"]
-
-        # Describe the faults, after locating all of their error mechanisms at once.
-        descriptions = self._describer.describe(
-            index for counterexample in counterexamples for index in counterexample.fault_indices
-        )
-        for counterexample in counterexamples:
-            lines += _describe_fault(counterexample, descriptions, self.output_qubits)
+            lines.append("  for example, by the fault of")
+            lines += [f"    {description}" for description in descriptions]
         return "\n".join(lines)
 
     @functools.cached_property
@@ -362,11 +388,6 @@ class BoundedFaultPropagationCertificate:
         state = self.__dict__.copy()
         state.pop("_describer", None)
         return state
-
-    def __setstate__(self, state: dict[str, object]) -> None:
-        """Restore a pickled certificate, including one from before ``counterexamples`` existed."""
-        self.__dict__.update(state)
-        self.__post_init__()
 
 
 @dataclass(frozen=True)
@@ -434,35 +455,6 @@ def _describe_settings(css_weight: bool, num_selected: int) -> str:
     return f"({metric}, {selection})"
 
 
-def _describe_fault(
-    fault: BoundedFaultPropagationCounterexample,
-    descriptions: dict[int, str],
-    output_qubits: Sequence[int],
-) -> list[str]:
-    """Describe a fault by its error mechanisms, output error, and residual weight, line by line.
-
-    The error mechanisms take their descriptions from ``_ErrorMechanismDescriber.describe``.
-    """
-    weight = fault.fault_weight
-    bound = fault.residual_weight_lower_bound
-    return [
-        f"  fault of weight {weight}:",
-        *(f"    error mechanism {index}: {descriptions[index]}" for index in fault.fault_indices),
-        f"  {_describe_output_error(fault, output_qubits)}",
-        f"  residual weight >= {bound} > fault weight {weight}",
-    ]
-
-
-def _describe_output_error(
-    counterexample: BoundedFaultPropagationCounterexample, output_qubits: Sequence[int]
-) -> str:
-    """Describe the output error of a fault by the output qubits of its X and Z parts."""
-    pauli = counterexample.output_pauli
-    x_support = [output_qubits[qq] for qq in pauli.pauli_indices("XY")]
-    z_support = [output_qubits[qq] for qq in pauli.pauli_indices("YZ")]
-    return f"output error, up to stabilizers: X on {x_support}, Z on {z_support}"
-
-
 class _ErrorMechanismDescriber:
     """Describes the error mechanisms of a certificate, with the circuit errors behind them.
 
@@ -485,54 +477,62 @@ class _ErrorMechanismDescriber:
         # its text: see circuits/stim_workarounds.md#sec-dem-targets.
         self._errors: list[str] = []
         self._targets: list[tuple[str, ...]] = []
-        self._classes: list[list[int]] = []
         classes: dict[frozenset[str], list[int]] = {}
         for index, (error, targets) in enumerate(_get_error_targets(dem)):
             self._errors.append(error)
             self._targets.append(tuple(sorted(targets)))
-            members = classes.setdefault(frozenset(relevant.intersection(targets)), [])
-            members.append(index)
-            self._classes.append(members)
+            classes.setdefault(frozenset(relevant.intersection(targets)), []).append(index)
+        class_of = {index: tuple(members) for members in classes.values() for index in members}
+        self._classes = [class_of[index] for index in range(len(self._errors))]
 
         # The circuit errors that Stim finds for each set of targets: all of them, or one.
         self._all_locations: dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]] = {}
         self._representatives: dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]] = {}
 
-    def get_equivalent_error_mechanisms(
-        self, index: int
-    ) -> dict[int, tuple[stim.CircuitErrorLocation, ...]]:
-        """Check ``index``, and map each error mechanism equivalent to it to its circuit errors."""
+    def get_equivalent_error_mechanisms(self, index: int) -> tuple[int, ...]:
+        """Check ``index``, and find the error mechanisms equivalent to it."""
+        return self._classes[self._check_index(index)]
+
+    def get_circuit_errors(self, index: int) -> tuple[stim.CircuitErrorLocation, ...]:
+        """Check ``index``, and find the circuit errors of its error mechanism.
+
+        One call to Stim finds the circuit errors of the error mechanism's whole class.
+        """
+        members = self._classes[self._check_index(index)]
+        return self._explain(members, reduce=False)[members.index(int(index))]
+
+    def get_fired_detectors(self, indices: Collection[int]) -> tuple[int, ...]:
+        """Check the distinct error mechanisms of a fault, and find the detectors that it fires."""
+        if isinstance(indices, str) or not isinstance(indices, Collection):
+            raise TypeError("A fault must be a collection of error-mechanism indices")
+        checked = [self._check_index(index) for index in indices]
+        if len(set(checked)) != len(checked):
+            raise ValueError("The indices of a fault's error mechanisms must be distinct")
+        fired: set[int] = set()
+        for index in checked:
+            fired ^= {int(target[1:]) for target in self._targets[index] if target[0] == "D"}
+        return tuple(sorted(fired))
+
+    def describe(self, indices: Sequence[int]) -> list[str]:
+        """Locate one circuit error of each given error mechanism.
+
+        If Stim explains none, give Stim's text for the error instruction alone, which can show its
+        probability with fewer digits than the DEM's.
+        """
+        return [
+            _describe_location(locations[0])
+            if locations
+            else str(stim.DetectorErrorModel(self._errors[index])[0])
+            for index, locations in zip(indices, self._explain(indices, reduce=True))
+        ]
+
+    def _check_index(self, index: int) -> int:
+        """Check that an error mechanism has the given index, and return it as an int."""
         if not is_integer(index):
             raise TypeError("The index of an error mechanism must be an integer")
         if not 0 <= index < len(self._errors):
             raise IndexError(f"There is no error mechanism with index {index}")
-        members = self._classes[index]
-        return dict(zip(members, self._explain(members, reduce=False)))
-
-    def describe(self, indices: Iterable[int]) -> dict[int, str]:
-        """Locate one circuit error of each given error mechanism, and count the equivalent ones.
-
-        The count counts a circuit error once, even when copies of an error mechanism share it.
-        """
-        indices = sorted(set(indices))
-        members = sorted({jj for index in indices for jj in self._classes[index]})
-        locations = dict(zip(members, self._explain(members, reduce=False)))
-        representatives = self._explain(indices, reduce=True)
-        descriptions = {}
-        for index, representative in zip(indices, representatives):
-            # Locate one circuit error, or, if Stim explains none, give Stim's text for the
-            # instruction alone, which can show its probability with fewer digits than the DEM's.
-            description = (
-                _describe_location(representative[0])
-                if representative
-                else str(stim.DetectorErrorModel(self._errors[index])[0])
-            )
-            circuit_errors = {str(loc) for jj in self._classes[index] for loc in locations[jj]}
-            num_others = len(circuit_errors) - (1 if representative else 0)
-            if num_others:
-                description += f" (+{_count(num_others, 'equivalent circuit error')})"
-            descriptions[index] = description
-        return descriptions
+        return int(index)
 
     def _explain(
         self, indices: Sequence[int], reduce: bool
@@ -560,11 +560,15 @@ class _ErrorMechanismDescriber:
 
 
 def _describe_location(location: stim.CircuitErrorLocation) -> str:
-    """Describe a circuit error by its Pauli error, noise instruction, qubits, and position."""
-    flips = [
-        f"{tt.gate_target.pauli_type}{tt.gate_target.value}"
-        for tt in location.flipped_pauli_product
+    """Describe a circuit error by its Pauli error, noise instruction, and position.
+
+    The qubits of the instruction's targets follow the instruction, unless the Pauli error acts on
+    all of them.
+    """
+    paulis = [
+        (tt.gate_target.pauli_type, tt.gate_target.value) for tt in location.flipped_pauli_product
     ]
+    flips = [f"{pauli}{qubit}" for pauli, qubit in paulis]
     targets = location.instruction_targets
     if location.flipped_measurement is not None:
         flips.append(f"flip of measurement {location.flipped_measurement.record_index}")
@@ -573,6 +577,11 @@ def _describe_location(location: stim.CircuitErrorLocation) -> str:
     qubits = [
         tt.gate_target.value for tt in targets.targets_in_range if not tt.gate_target.is_combiner
     ]
+    shown = len(flips) == len(paulis) and {qubit for _, qubit in paulis} == set(qubits)
+    on_qubits = "" if shown else f" on qubits {qubits}"
+
+    # Stim names CORRELATED_ERROR by its alias E.
+    gate = "CORRELATED_ERROR" if targets.gate == "E" else targets.gate
 
     # Stack frames drill down from the top-level instruction into nested REPEAT blocks.
     frames = location.stack_frames
@@ -582,10 +591,7 @@ def _describe_location(location: stim.CircuitErrorLocation) -> str:
             f" in iteration {child.iteration_index}"
             f" of REPEAT instruction {parent.instruction_offset}"
         )
-    return (
-        f"{' '.join(flips)} from {targets.gate} on qubits {qubits}"
-        f" at {position}, tick {location.tick_offset}"
-    )
+    return f"{' '.join(flips)} from {gate}{on_qubits} at {position}"
 
 
 def _get_primitive_fault_signatures(
