@@ -566,7 +566,12 @@ class _ErrorMechanismDescriber:
 
 def _get_size_and_iterations(location: stim.CircuitErrorLocation) -> tuple[int, tuple[int, ...]]:
     """The number of flips of a circuit error, then its iterations of REPEAT blocks, outer first."""
-    num_flips = len(location.flipped_pauli_product) + (location.flipped_measurement is not None)
+    # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
+    # circuits/stim_workarounds.md#sec-mpad-noise.
+    flips_a_record = location.flipped_measurement is not None or (
+        location.instruction_targets.gate.startswith("HERALDED_")
+    )
+    num_flips = len(location.flipped_pauli_product) + flips_a_record
     return num_flips, tuple(frame.iteration_index for frame in location.stack_frames)
 
 

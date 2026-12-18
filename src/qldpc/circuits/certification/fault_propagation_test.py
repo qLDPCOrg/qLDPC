@@ -608,6 +608,23 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     assert gates == ["E", "X_ERROR"]  # Stim lists the heavier circuit error first
     assert describer.describe([0]) == ["X0 from X_ERROR at instruction 0"]
 
+    # The flip of a herald counts as a flip.
+    # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
+    # circuits/stim_workarounds.md#sec-mpad-noise.
+    heralded = stim.Circuit(
+        "R 0\nDEPOLARIZE1(0.01) 0\nHERALDED_ERASE(0.01) 0\nM 0\nDETECTOR rec[-1]"
+    )
+    heralded_first = SimpleNamespace(
+        diagnostic_circuit=heralded,
+        detector_error_model=heralded.detector_error_model(approximate_disjoint_errors=True),
+        post_selection_detectors=(),
+        state_stabilizers=(),
+    )
+    describer = fault_propagation._ErrorMechanismDescriber(cast(Any, heralded_first))
+    gates = [location.instruction_targets.gate for location in describer.get_circuit_errors(0)]
+    assert gates[0] == "HERALDED_ERASE"  # Stim lists the heralded circuit errors first
+    assert describer.describe([0]) == ["X0 from DEPOLARIZE1 at instruction 1"]
+
 
 def test_circuits_with_noisy_mpad_locate_no_circuit_errors() -> None:
     """Certificates of circuits with a noisy MPAD locate no circuit errors, as Stim misplaces them.

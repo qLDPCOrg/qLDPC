@@ -210,5 +210,6 @@ for text in texts:
 
 1. In `fault_propagation._ErrorMechanismDescriber`, delete `_locatable`, the check that raises in `get_circuit_errors`, and the branch of `describe` that skips Stim.
    Delete "or the circuit has a noisy MPAD" from `describe`'s docstring.
-2. In `fault_propagation._describe_location`, delete the branch for heralds, and in `test_error_mechanism_descriptions_name_measurements_and_loops` of `fault_propagation_test`, expect the herald's flip as a flip of measurement 0.
+2. In `fault_propagation._describe_location`, delete the branch for heralds, and in `_get_size_and_iterations`, count a flip of a record only if `flipped_measurement` is not None.
+   In `test_error_mechanism_descriptions_name_measurements_and_loops` of `fault_propagation_test`, expect the herald's flip as a flip of measurement 0.
 3. Delete the `ValueError` from the **Raises** of `BoundedFaultPropagationCertificate.get_circuit_errors`, and the test `test_circuits_with_noisy_mpad_locate_no_circuit_errors`.
