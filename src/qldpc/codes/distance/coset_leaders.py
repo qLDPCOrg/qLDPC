@@ -85,10 +85,6 @@ class CosetLeaderSearch:
       ``ceil(n / 64)`` words per row.  Bit ``k`` of word ``j`` of a row is bit ``64 j + k`` of its
       syndrome.  :meth:`pack_syndromes` makes a batch from binary syndromes.
 
-    The error and the lower bound that a query returns can differ between kinds of query, between
-    differently built searches of the same state, and between versions of qLDPC (see
-    :class:`~qldpc.codes.distance.MinWeightBound`).
-
     The batch queries :meth:`find_first_not_within_max_weight` and :meth:`get_min_weights` can run
     on several threads, and the :class:`~qldpc.codes.distance.MinWeightBound` that
     :meth:`find_first_not_within_max_weight` returns does not depend on the number of threads.
@@ -266,9 +262,7 @@ class CosetLeaderSearch:
 
         Returns:
             ``(index, bound)``: the index of the first such syndrome and a ``MinWeightBound`` for
-            it, or ``(len(syndromes), None)`` if there is none.  The lower bound of ``bound``
-            exceeds ``max_weight``, and its representative is an error with the syndrome, not
-            necessarily a lightest one.
+            it, or ``(len(syndromes), None)`` if there is none.
 
         Raises:
             TypeError: If ``max_weight`` is not an integer, or is a bool, or if ``syndromes`` is not

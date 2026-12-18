@@ -515,6 +515,11 @@ def test_group_tensor_product() -> None:
     assert isinstance(lift, field) and lift.dtype == np.uint16
     assert np.array_equal(lift, np.kron(np.kron(swap, diagonal.lift(diagonal_member)), swap))
 
+    # lifts over different fields cannot be combined
+    other_field = abstract.Group.from_generating_mats(galois.GF(5)([[2, 0], [0, 3]]))
+    with pytest.raises(ValueError, match="different fields"):
+        abstract.Group.tensor_product(diagonal, other_field)
+
     # repeat repeats the entire sequence of factors
     repeated_group = abstract.Group.tensor_product(top, bottom, repeat=2)
     top_member, bottom_member = top.generators[0], bottom.generators[0]
