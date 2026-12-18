@@ -614,12 +614,15 @@ def test_circuits_with_noisy_mpad_locate_no_circuit_errors() -> None:
     assert example == "  for example, by the fault of"
     assert sorted(lines) == ["    error(0.1) D0", "    error(0.1) D0 D1 D2 D3"]
 
-    # Without noise, an MPAD does not stop Stim from locating circuit errors.
-    noiseless = circuits.certify_bounded_fault_propagation(
-        stim.Circuit(body.format(mpad="MPAD 0")), **settings
-    )
-    (location,) = noiseless.get_circuit_errors(0)
-    assert location.instruction_targets.gate == "E"
+    # Without noise, an MPAD does not stop Stim from locating circuit errors, even if Stim keeps a
+    # probability of zero.
+    for mpad in ("MPAD 0", "MPAD(0) 0"):
+        assert stim.Circuit(mpad)[0].gate_args_copy() == ([] if mpad == "MPAD 0" else [0.0])
+        noiseless = circuits.certify_bounded_fault_propagation(
+            stim.Circuit(body.format(mpad=mpad)), **settings
+        )
+        (location,) = noiseless.get_circuit_errors(0)
+        assert location.instruction_targets.gate == "E"
 
 
 def test_flagged_circuit_with_permuted_signed_outputs() -> None:

@@ -483,9 +483,8 @@ class _ErrorMechanismDescriber:
         class_of = {index: tuple(members) for members in classes.values() for index in members}
         self._classes = [class_of[index] for index in range(len(self._errors))]
 
-        # The circuit errors that Stim finds for each set of targets: all of them, or one.
-        self._all_locations: dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]] = {}
-        self._representatives: dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]] = {}
+        # The circuit errors that Stim finds for each set of targets.
+        self._locations: dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]] = {}
 
     def get_equivalent_error_mechanisms(self, index: int) -> tuple[int, ...]:
         """Check ``index``, and find the error mechanisms equivalent to it."""
@@ -503,7 +502,7 @@ class _ErrorMechanismDescriber:
         # circuits/stim_workarounds.md#sec-mpad-noise.
         if not self._locatable:
             raise ValueError("Stim misplaces circuit errors in a circuit with a noisy MPAD")
-        return self._explain(members, reduce=False)[members.index(index)]
+        return self._explain(members)[members.index(index)]
 
     def get_fired_detectors(self, indices: Collection[int]) -> tuple[int, ...]:
         """Check the distinct error mechanisms of a fault, and find the detectors that it fires."""
@@ -525,7 +524,7 @@ class _ErrorMechanismDescriber:
         """
         # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
         # circuits/stim_workarounds.md#sec-mpad-noise.
-        explained = self._explain(indices, reduce=True) if self._locatable else [()] * len(indices)
+        explained = self._explain(indices) if self._locatable else [()] * len(indices)
         return [
             _describe_location(locations[0])
             if locations
@@ -541,29 +540,25 @@ class _ErrorMechanismDescriber:
             raise IndexError(f"There is no error mechanism with index {index}")
         return int(index)
 
-    def _explain(
-        self, indices: Sequence[int], reduce: bool
-    ) -> list[tuple[stim.CircuitErrorLocation, ...]]:
+    def _explain(self, indices: Sequence[int]) -> list[tuple[stim.CircuitErrorLocation, ...]]:
         """Find the circuit errors of some error mechanisms, with one call to Stim for all."""
-        explained = self._representatives if reduce else self._all_locations
         missing = {
             self._targets[jj]: self._errors[jj]
             for jj in indices
-            if self._targets[jj] not in explained
+            if self._targets[jj] not in self._locations
         }
         if missing:
             explanations = self._circuit.explain_detector_error_model_errors(
-                dem_filter=stim.DetectorErrorModel("\n".join(missing.values())),
-                reduce_to_one_representative_error=reduce,
+                dem_filter=stim.DetectorErrorModel("\n".join(missing.values()))
             )
             for explanation in explanations:
                 targets = tuple(
                     sorted(str(term.dem_target) for term in explanation.dem_error_terms)
                 )
-                explained[targets] = tuple(explanation.circuit_error_locations)
+                self._locations[targets] = tuple(explanation.circuit_error_locations)
             for targets in missing:
-                explained.setdefault(targets, ())
-        return [explained[self._targets[jj]] for jj in indices]
+                self._locations.setdefault(targets, ())
+        return [self._locations[self._targets[jj]] for jj in indices]
 
 
 def _describe_location(location: stim.CircuitErrorLocation) -> str:
