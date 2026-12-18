@@ -587,6 +587,30 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     assert describer.get_circuit_errors(0) == ()
 
 
+def test_circuits_with_noisy_mpad_locate_no_circuit_errors() -> None:
+    """Stim misplaces the noise of MPAD, so a circuit with it locates no circuit errors."""
+    body = "R 0 1 2 3\nCORRELATED_ERROR(0.1) X0 X1 X2 X3\n{mpad}\nM 2\nDETECTOR rec[-1] rec[-2]"
+    settings: dict[str, Any] = {"post_select": True, "output_qubits": [0, 1, 3]}
+    noisy = circuits.certify_bounded_fault_propagation(
+        stim.Circuit(body.format(mpad="MPAD(0.1) 0")), **settings
+    )
+    with pytest.raises(ValueError, match="noisy MPAD"):
+        noisy.get_circuit_errors(0)
+    assert noisy.counterexample is not None and noisy.counterexample.fault_indices == (0, 1)
+    assert str(noisy).splitlines()[1:] == [
+        "  for example, by the fault of",
+        "    error(0.1) D0",
+        "    error(0.1) D0 D1 D2 D3",
+    ]
+
+    # Without noise, an MPAD does not stop Stim from locating circuit errors.
+    noiseless = circuits.certify_bounded_fault_propagation(
+        stim.Circuit(body.format(mpad="MPAD 0")), **settings
+    )
+    (location,) = noiseless.get_circuit_errors(0)
+    assert location.instruction_targets.gate == "E"
+
+
 def test_flagged_circuit_with_permuted_signed_outputs() -> None:
     """With many flags, a signed Y stabilizer, and permuted outputs, only a damaging fault fails."""
     for damaging in (False, True):

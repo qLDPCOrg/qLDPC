@@ -308,6 +308,8 @@ class BoundedFaultPropagationCertificate:
         Raises:
             TypeError: If ``index`` is not an integer, or is a bool.
             IndexError: If no error mechanism has this index.
+            ValueError: If the circuit has an ``MPAD`` instruction with noise, which Stim cannot
+                locate (`quantumlib/Stim#1147 <https://github.com/quantumlib/Stim/issues/1147>`_).
         """
         return self._describer.get_circuit_errors(index)
 
@@ -338,10 +340,10 @@ class BoundedFaultPropagationCertificate:
         """Summarize the certificate: its verdict and, if violated, where the violation occurs.
 
         For a violation, the printout names one circuit error of each error mechanism of the first
-        counterexample, or the error mechanism itself if Stim finds no circuit error.  Instruction
-        indices start at 0 and index the instructions of the certified circuit; inside
-        a REPEAT block, an index counts within the block, and the printout names the iteration,
-        from 0, and the block's own index.  For more, see ``counterexamples``,
+        counterexample, or the error mechanism itself where Stim cannot locate one.  Instruction
+        indices start at 0 and index the instructions of the certified circuit; inside a REPEAT
+        block, an index counts within the block, and the printout names the iteration, from 0, and
+        the block's own index.  For more, see ``counterexamples``,
         ``get_equivalent_error_mechanisms``, and ``get_circuit_errors``.
         """
         settings = _describe_settings(self.css_weight, len(self.post_selection_detectors))
@@ -455,6 +457,12 @@ class _ErrorMechanismDescriber:
     def __init__(self, certificate: BoundedFaultPropagationCertificate) -> None:
         # Keep the circuit, and find the detectors that decide equivalence.
         self._circuit = certificate.diagnostic_circuit
+        # TEMPORARY until Stim locates the noise of MPAD: see
+        # circuits/stim_workarounds.md#sec-mpad-noise.
+        self._locatable = not any(
+            instruction.name == "MPAD" and any(instruction.gate_args_copy())
+            for instruction in self._circuit.flattened()
+        )
         dem = certificate.detector_error_model
         first_stabilizer = dem.num_detectors - len(certificate.state_stabilizers)
         relevant = {f"D{detector}" for detector in certificate.post_selection_detectors}
@@ -488,6 +496,10 @@ class _ErrorMechanismDescriber:
         call reads the whole circuit, and callers usually look up the rest of the class too.
         """
         members = self._classes[self._check_index(index)]
+        # TEMPORARY until Stim locates the noise of MPAD: see
+        # circuits/stim_workarounds.md#sec-mpad-noise.
+        if not self._locatable:
+            raise ValueError("Stim cannot locate circuit errors in a circuit with a noisy MPAD")
         return self._explain(members, reduce=False)[members.index(int(index))]
 
     def get_fired_detectors(self, indices: Collection[int]) -> tuple[int, ...]:
@@ -505,14 +517,17 @@ class _ErrorMechanismDescriber:
     def describe(self, indices: Sequence[int]) -> list[str]:
         """Locate one circuit error of each given error mechanism.
 
-        If Stim explains none, give Stim's text for the error instruction alone, which can show its
-        probability with fewer digits than the DEM's.
+        If Stim explains none, or cannot locate them, give Stim's text for the error instruction
+        alone, which can show its probability with fewer digits than the DEM's.
         """
+        # TEMPORARY until Stim locates the noise of MPAD: see
+        # circuits/stim_workarounds.md#sec-mpad-noise.
+        explained = self._explain(indices, reduce=True) if self._locatable else [()] * len(indices)
         return [
             _describe_location(locations[0])
             if locations
             else str(stim.DetectorErrorModel(self._errors[index])[0])
-            for index, locations in zip(indices, self._explain(indices, reduce=True))
+            for index, locations in zip(indices, explained)
         ]
 
     def _check_index(self, index: int) -> int:
