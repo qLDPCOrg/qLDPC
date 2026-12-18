@@ -588,11 +588,16 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
 
 
 def test_circuits_with_noisy_mpad_locate_no_circuit_errors() -> None:
-    """Stim misplaces the noise of MPAD, so a circuit with it locates no circuit errors."""
+    """Certificates of circuits with a noisy MPAD locate no circuit errors, as Stim misplaces them.
+
+    TEMPORARY until Stim fixes quantumlib/Stim#1147: see
+    circuits/stim_workarounds.md#sec-mpad-noise.
+    """
     body = "R 0 1 2 3\nCORRELATED_ERROR(0.1) X0 X1 X2 X3\n{mpad}\nM 2\nDETECTOR rec[-1] rec[-2]"
     settings: dict[str, Any] = {"post_select": True, "output_qubits": [0, 1, 3]}
+    # The noisy MPAD is inside a REPEAT block, which the diagnostic circuit keeps.
     noisy = circuits.certify_bounded_fault_propagation(
-        stim.Circuit(body.format(mpad="MPAD(0.1) 0")), **settings
+        stim.Circuit(body.format(mpad="REPEAT 1 {\n    MPAD(0.1) 0\n}")), **settings
     )
     with pytest.raises(ValueError, match="noisy MPAD"):
         noisy.get_circuit_errors(0)
@@ -905,7 +910,8 @@ def test_copies_of_an_error_mechanism_share_their_circuit_errors() -> None:
     """The two iterations of a REPEAT block give two copies of one error mechanism."""
     circuit = stim.Circuit("R 0 1 2\nREPEAT 2 {\n    CORRELATED_ERROR(0.01) X0 X1 X2\n}")
     result = _list_violations(circuit, max_weight=1)
-    # Printing locates one circuit error of each mechanism; the lookups still find both.
+    # Printing locates one circuit error of each mechanism; the lookups still find both circuit
+    # errors of each mechanism.
     lines = str(result).splitlines()
     assert lines[1] == "  1 inequivalent minimal violation of fault weight at most 1"
     assert lines[2].startswith("  for example, by X0 X1 X2 from CORRELATED_ERROR at instruction 0")

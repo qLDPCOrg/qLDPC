@@ -69,8 +69,7 @@ def certify_bounded_fault_propagation(
     detectors and leave equivalent output errors, and two faults are equivalent if the error
     mechanisms of one can be paired one-to-one with those of the other, each with an equivalent one.
     The certificate holds up to ``max_counterexamples`` minimal violations as counterexamples, one
-    of each set of equivalent ones, in order of increasing fault weight (see the
-    :guide:`guide's proof <circuits/certification/fault_propagation.md#sec-all-violations>`).
+    of each set of equivalent ones, in order of increasing fault weight.
 
     The certificate covers only the faults of this model: operations without noise are perfect,
     error instructions with probability zero are not faults, and alternatives that exclude each
@@ -242,7 +241,8 @@ class BoundedFaultPropagationCertificate:
             the Pauli weight.
         counterexamples: Minimal violations, one of each set of equivalent ones, in order of
             increasing fault weight.  The first is a smallest violation, and every minimal violation
-            lighter than the last is equivalent to one of them.
+            lighter than the last is equivalent to one of them (see the guide's
+            :guide:`proof <circuits/certification/fault_propagation.md#sec-all-violations>`).
         exhaustive: Whether the search ran to its end rather than stopping at
             ``max_counterexamples``.  If it did, every minimal violation within ``max_weight`` is
             equivalent to one of ``counterexamples``; if not, more may exist, of fault weight at
@@ -308,8 +308,9 @@ class BoundedFaultPropagationCertificate:
         Raises:
             TypeError: If ``index`` is not an integer, or is a bool.
             IndexError: If no error mechanism has this index.
-            ValueError: If the circuit has an ``MPAD`` instruction with noise, which Stim cannot
-                locate (`quantumlib/Stim#1147 <https://github.com/quantumlib/Stim/issues/1147>`_).
+            ValueError: If the circuit has an ``MPAD`` instruction with noise, whose circuit errors
+                Stim misplaces
+                (`quantumlib/Stim#1147 <https://github.com/quantumlib/Stim/issues/1147>`_).
         """
         return self._describer.get_circuit_errors(index)
 
@@ -457,7 +458,7 @@ class _ErrorMechanismDescriber:
     def __init__(self, certificate: BoundedFaultPropagationCertificate) -> None:
         # Keep the circuit, and find the detectors that decide equivalence.
         self._circuit = certificate.diagnostic_circuit
-        # TEMPORARY until Stim locates the noise of MPAD: see
+        # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
         # circuits/stim_workarounds.md#sec-mpad-noise.
         self._locatable = not any(
             instruction.name == "MPAD" and any(instruction.gate_args_copy())
@@ -496,10 +497,10 @@ class _ErrorMechanismDescriber:
         call reads the whole circuit, and callers usually look up the rest of the class too.
         """
         members = self._classes[self._check_index(index)]
-        # TEMPORARY until Stim locates the noise of MPAD: see
+        # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
         # circuits/stim_workarounds.md#sec-mpad-noise.
         if not self._locatable:
-            raise ValueError("Stim cannot locate circuit errors in a circuit with a noisy MPAD")
+            raise ValueError("Stim misplaces circuit errors in a circuit with a noisy MPAD")
         return self._explain(members, reduce=False)[members.index(int(index))]
 
     def get_fired_detectors(self, indices: Collection[int]) -> tuple[int, ...]:
@@ -517,10 +518,10 @@ class _ErrorMechanismDescriber:
     def describe(self, indices: Sequence[int]) -> list[str]:
         """Locate one circuit error of each given error mechanism.
 
-        If Stim explains none, or cannot locate them, give Stim's text for the error instruction
-        alone, which can show its probability with fewer digits than the DEM's.
+        If Stim finds no circuit error, or the circuit has a noisy MPAD, give Stim's text for the
+        error instruction alone, which can show its probability with fewer digits than the DEM's.
         """
-        # TEMPORARY until Stim locates the noise of MPAD: see
+        # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
         # circuits/stim_workarounds.md#sec-mpad-noise.
         explained = self._explain(indices, reduce=True) if self._locatable else [()] * len(indices)
         return [
@@ -566,25 +567,25 @@ class _ErrorMechanismDescriber:
 def _describe_location(location: stim.CircuitErrorLocation) -> str:
     """Describe a circuit error by its Pauli error, noise instruction, and position.
 
-    The qubits of the instruction's targets follow the instruction, unless the circuit error is a
-    Pauli error on exactly those qubits.
+    The qubits of the instruction's targets are printed after the instruction's name, unless the
+    circuit error is a Pauli error on exactly those qubits.
     """
     paulis = [
         (tt.gate_target.pauli_type, tt.gate_target.value) for tt in location.flipped_pauli_product
     ]
-    flips = [f"{pauli}{qubit}" for pauli, qubit in paulis]
     targets = location.instruction_targets
-    flips_a_record = True
+    record_flips = []
     if location.flipped_measurement is not None:
-        flips.append(f"flip of measurement {location.flipped_measurement.record_index}")
+        record_flips.append(f"flip of measurement {location.flipped_measurement.record_index}")
+    # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
+    # circuits/stim_workarounds.md#sec-mpad-noise.
     elif targets.gate.startswith("HERALDED_"):  # Stim gives no record index for a herald
-        flips.append("flip of its herald")
-    else:
-        flips_a_record = False
+        record_flips.append("flip of its herald")
+    flips = [f"{pauli}{qubit}" for pauli, qubit in paulis] + record_flips
     qubits = [
         tt.gate_target.value for tt in targets.targets_in_range if not tt.gate_target.is_combiner
     ]
-    qubits_shown = not flips_a_record and {qubit for _, qubit in paulis} == set(qubits)
+    qubits_shown = not record_flips and {qubit for _, qubit in paulis} == set(qubits)
     on_qubits = "" if qubits_shown else f" on qubits {qubits}"
 
     # Stim names CORRELATED_ERROR by its alias E.

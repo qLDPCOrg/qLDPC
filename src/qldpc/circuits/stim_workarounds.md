@@ -10,10 +10,10 @@ Anything else that the migration deletes or changes has the marker as a comment 
 # TEMPORARY until <trigger>: see circuits/stim_workarounds.md#<label>.
 ```
 
-A trigger `stim>=X` holds once the `dependencies` of qLDPC's `pyproject.toml` require Stim `X` or later; any other trigger is a behavior of Stim that its section's script checks.
+A trigger `stim>=X` holds once the `dependencies` of qLDPC's `pyproject.toml` require Stim `X` or later, and a trigger that Stim fixes a bug holds once they require a release with the fix; any other trigger is a behavior of Stim that its section's script checks.
 The cost of some of Stim's Python bindings varies widely between platforms ([quantumlib/Stim#1087](https://github.com/quantumlib/Stim/issues/1087)), so run a trigger's script on Linux, macOS, and Windows.
 To migrate, time the call that the section's **Check** names, follow the section's steps, delete the imports that become unused, check that the call is no slower, and delete the section.
-A section for a bug has no **Check**: migrate it by its steps alone.
+A section for a bug has no **Check**: follow its steps, delete the imports that become unused, and delete the section.
 
 <a name="sec-tableau-resets"></a>
 ## Resets with random outcomes in stim.TableauSimulator
@@ -181,23 +181,31 @@ print(iterate / index)
 **Check:** 200 calls of `SI1000NoiseModel(1e-3).noisy_circuit(stim.Circuit("H 0\nCX 0 1"))`.
 
 <a name="sec-mpad-noise"></a>
-## Locating the noise of MPAD
+## Explanations of MPAD noise and heralds
 
-`stim.Circuit.explain_detector_error_model_errors` attributes the noise of `MPAD` to the wrong instruction, and can then give other error mechanisms wrong circuit errors ([quantumlib/Stim#1147](https://github.com/quantumlib/Stim/issues/1147)).
+`stim.Circuit.explain_detector_error_model_errors` misplaces the noise of `MPAD`, and can then give other error mechanisms wrong circuit errors, and it gives the flip of a herald no measurement record ([quantumlib/Stim#1147](https://github.com/quantumlib/Stim/issues/1147)).
 So in a circuit with a noisy `MPAD`, the describer of `BoundedFaultPropagationCertificate` locates no circuit errors: `get_circuit_errors` raises a `ValueError`, and the printout shows error mechanisms by their instructions in the detector error model.
+`_describe_location` names the flip of a herald without its record.
 
-**Trigger:** Stim fixes quantumlib/Stim#1147, so that this script prints `MPAD 1` rather than `M 0`.
+**Trigger:** Stim fixes quantumlib/Stim#1147, so that this script prints `MPAD 1` rather than `M 0`, and a record index rather than `None` for each `HERALDED_ERASE`.
 
 ```python
 import stim
 
-circuit = stim.Circuit("R 0\nM 0\nMPAD(0.2) 0\nDETECTOR rec[-1]\nDETECTOR rec[-2]")
-for explanation in circuit.explain_detector_error_model_errors():
-    for location in explanation.circuit_error_locations:
-        print(location.instruction_targets.gate, location.flipped_measurement.record_index)
+texts = [
+    "R 0\nM 0\nMPAD(0.2) 0\nDETECTOR rec[-1]\nDETECTOR rec[-2]",
+    "HERALDED_ERASE(0.2) 0\nDETECTOR rec[-1]",
+]
+for text in texts:
+    for explanation in stim.Circuit(text).explain_detector_error_model_errors():
+        for location in explanation.circuit_error_locations:
+            measurement = location.flipped_measurement
+            print(location.instruction_targets.gate, measurement and measurement.record_index)
 ```
 
 **Migration:**
 
-1. In `fault_propagation._ErrorMechanismDescriber`, delete `_locatable`, the check that raises in `get_circuit_errors`, and the branch of `describe` that skips Stim, and the words "or cannot locate them" from `describe`'s docstring.
-2. Delete the `ValueError` from the **Raises** of `BoundedFaultPropagationCertificate.get_circuit_errors`, and the test `test_circuits_with_noisy_mpad_locate_no_circuit_errors`.
+1. In `fault_propagation._ErrorMechanismDescriber`, delete `_locatable`, the check that raises in `get_circuit_errors`, and the branch of `describe` that skips Stim.
+   Delete "or the circuit has a noisy MPAD" from `describe`'s docstring.
+2. In `fault_propagation._describe_location`, delete the branch for heralds, and in `test_error_mechanism_descriptions_name_measurements_and_loops` of `fault_propagation_test`, expect the herald's flip as a flip of measurement 0.
+3. Delete the `ValueError` from the **Raises** of `BoundedFaultPropagationCertificate.get_circuit_errors`, and the test `test_circuits_with_noisy_mpad_locate_no_circuit_errors`.
