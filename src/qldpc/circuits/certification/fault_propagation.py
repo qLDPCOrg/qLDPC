@@ -455,10 +455,11 @@ class _ErrorMechanismDescriber:
     """
 
     def __init__(self, certificate: BoundedFaultPropagationCertificate) -> None:
+        self._circuit = certificate.diagnostic_circuit
+
         # Stim misplaces the circuit errors of a circuit with a noisy MPAD.
         # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
         # circuits/stim_workarounds.md#sec-mpad-noise.
-        self._circuit = certificate.diagnostic_circuit
         self._locatable = not any(
             instruction.name == "MPAD" and any(instruction.gate_args_copy())
             for instruction in self._circuit.flattened()
@@ -517,16 +518,18 @@ class _ErrorMechanismDescriber:
         return tuple(sorted(fired))
 
     def describe(self, indices: Sequence[int]) -> list[str]:
-        """Locate one circuit error of each given error mechanism.
+        """Locate one circuit error of each given error mechanism, one with the fewest flips.
 
-        If Stim finds no circuit error, or the circuit has a noisy MPAD, give Stim's text for the
-        error instruction alone, which can show its probability with fewer digits than the DEM's.
+        Among circuit errors with as many flips, take the one in the earliest iterations of any
+        REPEAT blocks.  If Stim finds no circuit error, or the circuit has a noisy MPAD, give Stim's
+        text for the error instruction alone, which can show its probability with fewer digits than
+        the DEM's.
         """
         # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
         # circuits/stim_workarounds.md#sec-mpad-noise.
         explained = self._explain(indices) if self._locatable else [()] * len(indices)
         return [
-            _describe_location(locations[0])
+            _describe_location(min(locations, key=_get_size_and_iterations))
             if locations
             else str(stim.DetectorErrorModel(self._errors[index])[0])
             for index, locations in zip(indices, explained)
@@ -559,6 +562,12 @@ class _ErrorMechanismDescriber:
             for targets in missing:
                 self._locations.setdefault(targets, ())
         return [self._locations[self._targets[jj]] for jj in indices]
+
+
+def _get_size_and_iterations(location: stim.CircuitErrorLocation) -> tuple[int, tuple[int, ...]]:
+    """The number of flips of a circuit error, then its iterations of REPEAT blocks, outer first."""
+    num_flips = len(location.flipped_pauli_product) + (location.flipped_measurement is not None)
+    return num_flips, tuple(frame.iteration_index for frame in location.stack_frames)
 
 
 def _describe_location(location: stim.CircuitErrorLocation) -> str:

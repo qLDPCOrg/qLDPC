@@ -594,6 +594,20 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     assert describer.describe([0]) == [unexplained]
     assert describer.get_circuit_errors(0) == ()
 
+    # Of two circuit errors of one error mechanism, the description takes the one with fewer flips.
+    heavy_first = SimpleNamespace(
+        diagnostic_circuit=stim.Circuit(
+            "X_ERROR(0.1) 0\nCORRELATED_ERROR(0.1) X0 X1\nM 0\nDETECTOR rec[-1]"
+        ),
+        detector_error_model=stim.DetectorErrorModel("error(0.18) D0"),
+        post_selection_detectors=(),
+        state_stabilizers=(),
+    )
+    describer = fault_propagation._ErrorMechanismDescriber(cast(Any, heavy_first))
+    gates = [location.instruction_targets.gate for location in describer.get_circuit_errors(0)]
+    assert gates == ["E", "X_ERROR"]  # Stim lists the heavier circuit error first
+    assert describer.describe([0]) == ["X0 from X_ERROR at instruction 0"]
+
 
 def test_circuits_with_noisy_mpad_locate_no_circuit_errors() -> None:
     """Certificates of circuits with a noisy MPAD locate no circuit errors, as Stim misplaces them.
@@ -923,7 +937,10 @@ def test_copies_of_an_error_mechanism_share_their_circuit_errors() -> None:
     # errors of each mechanism.
     lines = str(result).splitlines()
     assert lines[1] == "  1 inequivalent minimal violation of fault weight at most 1"
-    assert lines[2].startswith("  for example, by X0 X1 X2 from CORRELATED_ERROR at instruction 0")
+    assert lines[2] == (
+        "  for example, by X0 X1 X2 from CORRELATED_ERROR"
+        " at instruction 0 in iteration 0 of REPEAT instruction 1"
+    )
     assert result.get_equivalent_error_mechanisms(0) == (0, 1)
     assert [len(result.get_circuit_errors(index)) for index in (0, 1)] == [2, 2]
 
