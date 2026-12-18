@@ -1,16 +1,18 @@
 # Workarounds for slow paths and bugs of Stim
 
-This guide lists the code in qLDPC that exists only because a path of [Stim](https://github.com/quantumlib/Stim) is slow or wrong, with one section for each path, and says how to remove the code once Stim is fast or fixed.
+This guide lists the code in qLDPC that exists only because part of [Stim](https://github.com/quantumlib/Stim) is slow or has a bug, with one section for each, and says how to remove the code once Stim is fast or fixed.
 
 Each site carries a marker that cites its section's label, the `sec-…` name of the anchor above the section's heading, so `git grep stim_workarounds.md#<label>` lists the section's sites.
 A function that the migration deletes has the marker right after its docstring's summary line.
-Anything else that the migration deletes or changes has the marker as a comment above it, apart from imports and from calls of a name that the migration deletes, which the steps name:
+Anything else that the migration deletes or changes has the marker as a comment above it, apart from imports, calls of a name that the migration deletes, and passages of docstrings, which the steps name:
 
 ```python
 # TEMPORARY until <trigger>: see circuits/stim_workarounds.md#<label>.
 ```
 
-A trigger `stim>=X` holds once the `dependencies` of qLDPC's `pyproject.toml` require Stim `X` or later, and a trigger that Stim fixes a bug holds once they require a release with the fix; any other trigger is a behavior of Stim that its section's script checks.
+A trigger `stim>=X` holds once the `dependencies` of qLDPC's `pyproject.toml` require Stim `X` or later.
+A trigger that Stim fixes an issue holds once they require a Stim release with the fix.
+Any other trigger is a behavior of Stim that its section's script checks.
 The cost of some of Stim's Python bindings varies widely between platforms ([quantumlib/Stim#1087](https://github.com/quantumlib/Stim/issues/1087)), so run a trigger's script on Linux, macOS, and Windows.
 To migrate, time the call that the section's **Check** names, follow the section's steps, delete the imports that become unused, check that the call is no slower, and delete the section.
 A section for a bug has no **Check**: follow its steps, delete the imports that become unused, and delete the section.
@@ -183,7 +185,8 @@ print(iterate / index)
 <a name="sec-mpad-noise"></a>
 ## Explanations of MPAD noise and heralds
 
-`stim.Circuit.explain_detector_error_model_errors` misplaces the noise of `MPAD`, and can then give other error mechanisms wrong circuit errors, and it gives the flip of a herald no measurement record ([quantumlib/Stim#1147](https://github.com/quantumlib/Stim/issues/1147)).
+`stim.Circuit.explain_detector_error_model_errors` misplaces the noise of `MPAD`, and can then give other error mechanisms wrong circuit errors.
+It also gives the flip of a herald no measurement record ([quantumlib/Stim#1147](https://github.com/quantumlib/Stim/issues/1147)).
 So in a circuit with a noisy `MPAD`, the describer of `BoundedFaultPropagationCertificate` locates no circuit errors: `get_circuit_errors` raises a `ValueError`, and the printout shows error mechanisms by their instructions in the detector error model.
 `_describe_location` names the flip of a herald without its record.
 

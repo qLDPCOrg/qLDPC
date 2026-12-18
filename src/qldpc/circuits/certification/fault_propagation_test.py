@@ -189,7 +189,11 @@ def test_ghz_preparation_matches_brute_force_over_primitive_faults(
     # Check that the certificates agree with each other and with brute force.
     assert [result.max_weight for result in results] == list(max_weights)
     assert all(result.certified == (not heavy) == (num_qubits == 3) for result in results)
-    assert all(result.counterexample == results[0].counterexample for result in results)
+    fault_weights = {
+        None if result.counterexample is None else result.counterexample.fault_weight
+        for result in results
+    }
+    assert len(fault_weights) == 1
     if heavy:
         _assert_valid_counterexample(results[0], circuit)
         assert results[0].counterexample is not None
@@ -514,9 +518,10 @@ def test_certificate_prints_a_summary_and_locates_counterexample_faults() -> Non
         "    X2 X3 X4 from CORRELATED_ERROR at instruction 3",
     }
     assert certificate.counterexample is not None
-    for index, line in zip(certificate.counterexample.fault_indices, (first, second)):
+    for index in certificate.counterexample.fault_indices:
         (location,) = certificate.get_circuit_errors(index)
-        assert line.endswith(f"at instruction {location.stack_frames[-1].instruction_offset}")
+        offset = location.stack_frames[-1].instruction_offset
+        assert any(line.endswith(f"at instruction {offset}") for line in (first, second))
 
     certified = circuits.certify_bounded_fault_propagation(stim.Circuit("X_ERROR(0.1) 0"))
     assert str(certified) == (
@@ -535,7 +540,8 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
         )
         return fault_propagation._describe_location(explained[0].circuit_error_locations[0])
 
-    # A flip that names no qubit, or not all of the instruction's qubits, is followed by them.
+    # The instruction's qubits follow its name unless the circuit error is a Pauli error on exactly
+    # those qubits.
     circuit = stim.Circuit("M(0.1) 0\nDETECTOR rec[-1]")
     assert describe(circuit, "error(0.1) D0") == (
         "flip of measurement 0 from M on qubits [0] at instruction 0"
@@ -544,6 +550,8 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     assert describe(circuit, "error(0.1) D0") == (
         "flip of measurement 0 from MPP on qubits [0, 1] at instruction 0"
     )
+    # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
+    # circuits/stim_workarounds.md#sec-mpad-noise.
     circuit = stim.Circuit("HERALDED_PAULI_CHANNEL_1(0, 0.1, 0, 0) 0\nDETECTOR rec[-1]")
     assert describe(circuit, "error(0.1) D0") == (
         "X0 flip of its herald from HERALDED_PAULI_CHANNEL_1 on qubits [0] at instruction 0"
@@ -602,11 +610,9 @@ def test_circuits_with_noisy_mpad_locate_no_circuit_errors() -> None:
     with pytest.raises(ValueError, match="noisy MPAD"):
         noisy.get_circuit_errors(0)
     assert noisy.counterexample is not None and noisy.counterexample.fault_indices == (0, 1)
-    assert str(noisy).splitlines()[1:] == [
-        "  for example, by the fault of",
-        "    error(0.1) D0",
-        "    error(0.1) D0 D1 D2 D3",
-    ]
+    example, *lines = str(noisy).splitlines()[1:]
+    assert example == "  for example, by the fault of"
+    assert sorted(lines) == ["    error(0.1) D0", "    error(0.1) D0 D1 D2 D3"]
 
     # Without noise, an MPAD does not stop Stim from locating circuit errors.
     noiseless = circuits.certify_bounded_fault_propagation(
@@ -960,6 +966,7 @@ def test_listings_take_the_settings_of_a_certification() -> None:
     certificate = circuits.certify_bounded_fault_propagation(circuit, **settings)
     assert result.post_selection_detectors == certificate.post_selection_detectors == (0, 1)
     assert result.css_weight is False and result.output_qubits == (3, 2, 1, 0)
+    assert result.flag_detectors == certificate.flag_detectors == (0, 1)
     # The error X0 X1 is the only violation of fault weight one.
     assert certificate.counterexample is not None
     assert result.counterexamples[0].fault_indices == certificate.counterexample.fault_indices

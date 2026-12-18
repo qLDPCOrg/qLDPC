@@ -234,8 +234,8 @@ class BoundedFaultPropagationCertificate:
             undecomposed.  Its error instructions are the error mechanisms.
         post_selection_detectors: The post-selection detectors, as indices in increasing order among
             the detectors of ``detector_error_model``.
-        flag_detectors: The flag detectors that ``add_flags`` added, as indices in increasing order
-            among the detectors of ``detector_error_model``, or none without ``add_flags``.
+        flag_detectors: The flag detectors that the certifier added, as indices in increasing order
+            among the detectors of ``detector_error_model``.
         max_weight: The largest fault weight that the certificate covers, or None for no limit.
         css_weight: Whether the certificate chose CSS weight (True) or physical weight (False) as
             the Pauli weight.
@@ -243,10 +243,9 @@ class BoundedFaultPropagationCertificate:
             increasing fault weight.  The first is a smallest violation, and every minimal violation
             lighter than the last is equivalent to one of them (see the guide's
             :guide:`proof <circuits/certification/fault_propagation.md#sec-all-violations>`).
-        exhaustive: Whether the search ran to its end rather than stopping at
-            ``max_counterexamples``.  If it did, every minimal violation within ``max_weight`` is
-            equivalent to one of ``counterexamples``; if not, more may exist, of fault weight at
-            least that of the last counterexample.
+        exhaustive: Whether the search ran to its end rather than stopping at the limit on
+            counterexamples.  If it did, every minimal violation within ``max_weight`` is equivalent
+            to one of ``counterexamples``.
     """
 
     output_qubits: tuple[int, ...]
@@ -341,7 +340,7 @@ class BoundedFaultPropagationCertificate:
         """Summarize the certificate: its verdict and, if violated, where the violation occurs.
 
         For a violation, the printout names one circuit error of each error mechanism of the first
-        counterexample, or the error mechanism itself where Stim cannot locate one.  Instruction
+        counterexample, or the error mechanism itself where it locates none.  Instruction
         indices start at 0 and index the instructions of the certified circuit; inside a REPEAT
         block, an index counts within the block, and the printout names the iteration, from 0, and
         the block's own index.  For more, see ``counterexamples``,
@@ -456,14 +455,16 @@ class _ErrorMechanismDescriber:
     """
 
     def __init__(self, certificate: BoundedFaultPropagationCertificate) -> None:
-        # Keep the circuit, and find the detectors that decide equivalence.
-        self._circuit = certificate.diagnostic_circuit
+        # Stim misplaces the circuit errors of a circuit with a noisy MPAD.
         # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
         # circuits/stim_workarounds.md#sec-mpad-noise.
+        self._circuit = certificate.diagnostic_circuit
         self._locatable = not any(
             instruction.name == "MPAD" and any(instruction.gate_args_copy())
             for instruction in self._circuit.flattened()
         )
+
+        # Find the detectors that decide equivalence.
         dem = certificate.detector_error_model
         first_stabilizer = dem.num_detectors - len(certificate.state_stabilizers)
         relevant = {f"D{detector}" for detector in certificate.post_selection_detectors}
@@ -496,12 +497,13 @@ class _ErrorMechanismDescriber:
         One call to Stim finds the circuit errors of the error mechanism's whole class, since each
         call reads the whole circuit, and callers usually look up the rest of the class too.
         """
-        members = self._classes[self._check_index(index)]
+        index = self._check_index(index)
+        members = self._classes[index]
         # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
         # circuits/stim_workarounds.md#sec-mpad-noise.
         if not self._locatable:
             raise ValueError("Stim misplaces circuit errors in a circuit with a noisy MPAD")
-        return self._explain(members, reduce=False)[members.index(int(index))]
+        return self._explain(members, reduce=False)[members.index(index)]
 
     def get_fired_detectors(self, indices: Collection[int]) -> tuple[int, ...]:
         """Check the distinct error mechanisms of a fault, and find the detectors that it fires."""
@@ -567,7 +569,7 @@ class _ErrorMechanismDescriber:
 def _describe_location(location: stim.CircuitErrorLocation) -> str:
     """Describe a circuit error by its Pauli error, noise instruction, and position.
 
-    The qubits of the instruction's targets are printed after the instruction's name, unless the
+    The qubits of the instruction's targets are listed after the instruction's name, unless the
     circuit error is a Pauli error on exactly those qubits.
     """
     paulis = [
