@@ -7,8 +7,8 @@
 # Only the account named in the condition on the job below can publish.  Anyone else's run is
 # skipped, as is any run from another branch.  Since a branch can carry an edited copy of this file,
 # this relies on three settings: PyPI accepts uploads only from runs that use the environment pypi,
-# that environment allows only main, and changes to main need the review of the code owner, whom
-# .github/CODEOWNERS names, with no one allowed to bypass that.
+# that environment allows only the branch main, and changes to main need the review of the code
+# owner, whom .github/CODEOWNERS names, on their latest commit, with no one allowed to bypass that.
 
 name: Publish to PyPI
 
