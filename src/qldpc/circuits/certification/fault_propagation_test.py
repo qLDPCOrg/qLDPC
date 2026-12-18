@@ -445,7 +445,8 @@ def test_post_selection_can_accept_a_damaging_fault() -> None:
     _assert_matches_brute_force(result)
     _assert_valid_counterexample(result, circuit)
     assert result.counterexample is not None and result.counterexample.fault_indices == (0, 1)
-    assert certify(None).counterexample == result.counterexample
+    unlimited = certify(None).counterexample
+    assert unlimited is not None and unlimited.fault_indices == (0, 1)
 
     # True selects every detector of the circuit, here detector 0, and False selects none.
     assert certify(2, True) == result
@@ -678,8 +679,8 @@ def test_steane_preparation_meets_css_weight_but_not_physical_weight() -> None:
         assert syndrome != failure.output_syndrome
 
 
-def test_the_connected_cluster_method_finds_the_same_fault() -> None:
-    """The connected-cluster search finds the fault that the Brouwer-Zimmermann search finds."""
+def test_the_connected_cluster_method_finds_the_only_violation() -> None:
+    """The connected-cluster search, like the Brouwer-Zimmermann search, finds the one violation."""
     # Two primitive faults that each fire the detector pass only together, so the search must
     # combine them.
     circuit = stim.Circuit("""
@@ -852,7 +853,8 @@ def test_violating_faults_are_listed_once_for_each_set_of_equivalent_faults() ->
         with pytest.raises(TypeError, match="integer"):
             result.get_equivalent_error_mechanisms(cast(Any, invalid))
 
-    # The connected-cluster search lists equivalent faults, with the smallest bounds it can give.
+    # The connected-cluster search lists faults equivalent to those above, with the smallest bounds
+    # it can give.
     clustered = _list_violations(circuit, max_weight=3, post_select=[0], method="connected_cluster")
     assert_listed(clustered)
     for violation in clustered.counterexamples:
@@ -946,7 +948,9 @@ def test_listings_take_the_settings_of_a_certification() -> None:
     certificate = circuits.certify_bounded_fault_propagation(circuit, **settings)
     assert result.post_selection_detectors == certificate.post_selection_detectors == (0, 1)
     assert result.css_weight is False and result.output_qubits == (3, 2, 1, 0)
-    assert result.counterexamples[0] == certificate.counterexample
+    # The error X0 X1 is the only violation of fault weight one.
+    assert certificate.counterexample is not None
+    assert result.counterexamples[0].fault_indices == certificate.counterexample.fault_indices
 
     # The error X0 Z1 on |0+> violates the bound at fault weight 1 by physical weight only.
     circuit = stim.Circuit("R 0 1\nH 1\nCORRELATED_ERROR(0.01) X0 Z1")
@@ -1005,8 +1009,8 @@ _SEPARATE_VIOLATIONS_CIRCUIT = """
 """
 
 
-def test_a_limit_keeps_that_many_minimal_violations() -> None:
-    """A limit keeps that many inequivalent minimal violations, and the printout says so."""
+def test_a_limit_caps_the_number_of_minimal_violations() -> None:
+    """With a limit of N, a certificate holds N inequivalent minimal violations, and says so."""
     circuit = stim.Circuit(_SEPARATE_VIOLATIONS_CIRCUIT)
     every = _list_violations(circuit, None)
     violations = {(0,), (1,), (2,)}
@@ -1016,16 +1020,17 @@ def test_a_limit_keeps_that_many_minimal_violations() -> None:
         "Bounded fault propagation violated (CSS weight, no post-selection):"
         " 3 inequivalent minimal violations"
     )
+    # Without post-selection, the limit on the fault weight changes only the printout.
     for limit in (2, 3):
-        capped = circuits.certify_bounded_fault_propagation(circuit, max_counterexamples=limit)
+        capped = circuits.certify_bounded_fault_propagation(
+            circuit, max_weight=1, max_counterexamples=limit
+        )
         kept = {counterexample.fault_indices for counterexample in capped.counterexamples}
         assert len(capped.counterexamples) == len(kept) == limit and kept <= violations
         assert capped.max_counterexamples == limit
-        assert (
-            str(capped)
-            .splitlines()[0]
-            .endswith(f": {limit} of the lightest inequivalent minimal violations")
-        )
+        header = str(capped).splitlines()[0]
+        lightest = f"{limit} of the lightest inequivalent minimal violations"
+        assert header.endswith(f": {lightest} of fault weight at most 1")
 
     # By default, a certificate holds a smallest violation, as its one counterexample.
     certificate = circuits.certify_bounded_fault_propagation(circuit)
@@ -1070,7 +1075,7 @@ def test_certificates_keep_their_first_counterexample() -> None:
 def test_one_counterexample_comes_from_the_search_for_a_smallest_violation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """By default, the certifier searches for a smallest violation, rather than listing them."""
+    """By default, the certifier searches for a smallest violation, rather than listing all."""
     # Error mechanisms 0 and 3 flip the flag on qubit 4, as do 1 and 2, and each pair leaves an
     # error of weight three or four.
     circuit = stim.Circuit("""

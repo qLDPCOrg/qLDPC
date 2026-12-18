@@ -69,8 +69,9 @@ def certify_bounded_fault_propagation(
     detectors and leave equivalent output errors, and two faults are equivalent if the error
     mechanisms of one can be paired one-to-one with those of the other, each with an equivalent one.
     The certificate holds up to ``max_counterexamples`` minimal violations as counterexamples, one
-    of each set of equivalent ones.  They come by increasing fault weight, so the first is a
-    smallest violation (see the
+    of each set of equivalent ones.  They come by increasing fault weight, and every minimal
+    violation lighter than the last is equivalent to one of them, so the first is a smallest
+    violation (see the
     :guide:`guide's proof <circuits/certification/fault_propagation.md#sec-all-violations>`).
 
     The certificate covers only the faults of this model: operations without noise are perfect,
@@ -127,12 +128,9 @@ def certify_bounded_fault_propagation(
             ``"brouwer_zimmermann"``, or ``"connected_cluster"`` (see
             :data:`~qldpc.codes.distance.CosetMethod`).  Whether the circuit is certified, and the
             fault weights of its counterexamples, never depend on the method or the version of
-            qLDPC.  Which fault of each set of equivalent ones a counterexample is, the order of
-            counterexamples of the same fault weight, and, if the limit ``max_counterexamples``
-            leaves out minimal violations of a fault weight, which of them the certificate holds,
-            can differ between methods and change between versions.  So can the ``output_pauli``
-            and ``residual_weight_lower_bound`` of a counterexample (see
-            ``BoundedFaultPropagationCounterexample``).
+            qLDPC.  Which minimal violations the counterexamples are, their order within a fault
+            weight, and their ``output_pauli`` and ``residual_weight_lower_bound`` can depend on
+            both (see ``BoundedFaultPropagationCounterexample``).
 
     Returns:
         A certificate of bounded fault propagation, which includes counterexamples if applicable.
@@ -337,9 +335,11 @@ class BoundedFaultPropagationCertificate:
             lines = [f"Bounded fault propagation violated at fault weight {weight} {settings}"]
         else:
             noun = "inequivalent minimal violation"
-            found = _count(len(counterexamples), noun)
-            if len(counterexamples) == self.max_counterexamples:
-                found = f"{len(counterexamples)} of the lightest {noun}s"
+            count = len(counterexamples)
+            if count == self.max_counterexamples:
+                found = f"{count} of the lightest {noun}s"
+            else:
+                found = _count(count, noun)
             if self.max_weight is not None:
                 found += f" of fault weight at most {self.max_weight}"
             lines = [f"Bounded fault propagation violated {settings}: {found}"]
@@ -375,9 +375,10 @@ class BoundedFaultPropagationCounterexample:
 
     A ``BoundedFaultPropagationCertificate`` holds it, and the attributes below refer to that
     certificate.  Equivalence, fault weight, Pauli weight, output error, residual weight, and the
-    bound are as defined in ``certify_bounded_fault_propagation``.  Its fault, ``output_pauli``, and
-    ``residual_weight_lower_bound`` can differ between methods and change between versions of qLDPC
-    (see ``method`` in ``certify_bounded_fault_propagation``).
+    bound are as defined in ``certify_bounded_fault_propagation``.  Which fault it is, though not
+    its fault weight, its ``output_pauli``, and its ``residual_weight_lower_bound`` can differ
+    between methods and change between versions of qLDPC (see ``method`` in
+    ``certify_bounded_fault_propagation``).
 
     Attributes:
         fault_indices: The indices of the fault's error mechanisms among the error instructions of
