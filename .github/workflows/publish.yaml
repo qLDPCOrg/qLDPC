@@ -22,6 +22,7 @@ on:
         description: Tag to publish, such as v1.2.3
         required: true
         type: string
+
 permissions:
   contents: read
 
@@ -55,16 +56,22 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          version=$(uv version --short)
+          set -o pipefail
+          get_version() {
+            git show "$1:pyproject.toml" | uv run --no-project python -c \
+              'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])'
+          }
+          version=$(get_version HEAD)
           if [ "${TAG}" != "v${version}" ]; then
             echo "::error::Tag ${TAG} does not match version ${version} in its pyproject.toml"
             exit 1
           fi
-          if ! git merge-base --is-ancestor HEAD origin/main; then
-            echo "::error::Tag ${TAG} is not on main"
+          if ! git rev-list --first-parent origin/main | grep --line-regexp \
+            "$(git rev-parse HEAD)" > /dev/null; then
+            echo "::error::Tag ${TAG} is not on a commit of main's own history"
             exit 1
           fi
-          previous=$(git show HEAD~1:pyproject.toml | sed -n 's/^version = "\(.*\)"$/\1/p')
+          previous=$(get_version HEAD~1)
           if [ "${previous}" = "${version}" ]; then
             echo "::error::Tag ${TAG} is not on the commit that set version ${version}"
             exit 1
