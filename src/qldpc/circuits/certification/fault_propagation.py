@@ -300,9 +300,10 @@ class BoundedFaultPropagationCertificate:
 
         Returns:
             A map, in increasing order of index, from each error mechanism equivalent to ``index``,
-            ``index`` included, to the circuit errors that produce it.  Error mechanisms that flip
-            the same detectors and observables, such as copies from the iterations of a REPEAT
-            block, each get the circuit errors of all of them.
+            ``index`` included, to the circuit errors that produce it, which can be none if Stim
+            finds none.  Stim cannot tell apart error mechanisms that flip the same detectors and
+            observables, such as copies from the iterations of a REPEAT block, so each gets the
+            circuit errors of all of them.
 
         Raises:
             TypeError: If ``index`` is not an integer, or is a bool.

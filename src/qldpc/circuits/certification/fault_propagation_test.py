@@ -586,6 +586,7 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     describer = fault_propagation._ErrorMechanismDescriber(cast(Any, noiseless))
     unexplained = str(noiseless.detector_error_model[0])
     assert describer.describe([0]) == {0: unexplained}
+    assert describer.get_equivalent_error_mechanisms(0) == {0: ()}
 
     # The count includes the circuit errors of equivalent mechanisms, even when Stim finds none for
     # the mechanism itself.
