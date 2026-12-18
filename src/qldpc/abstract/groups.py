@@ -325,9 +325,18 @@ class Group:
 
         The underlying group is the same as ``Group.product``.  The lift of a product element is the
         Kronecker product of its factor lifts, with integer lifts mapped into the field of the field
-        lifts, each entry ``n`` becoming ``n·1``.  The ``repeat`` argument repeats the entire
-        sequence of factors.
+        lifts, each entry ``n`` becoming ``n·1``.  Field lifts over different fields raise a
+        ValueError.  The ``repeat`` argument repeats the entire sequence of factors.
         """
+        # Only custom lifts can be field arrays: the regular representation has integer entries.
+        fields = {
+            type(matrix)
+            for group in groups
+            if group._lift is not None
+            and isinstance(matrix := group.lift(group.identity), galois.FieldArray)
+        }
+        if len(fields) > 1:
+            raise ValueError("Cannot take a tensor product of lifts over different fields")
         groups = groups * repeat
         product = Group.product(*groups)
         degrees = [group.degree for group in groups]

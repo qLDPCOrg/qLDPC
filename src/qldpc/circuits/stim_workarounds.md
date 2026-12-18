@@ -1,18 +1,21 @@
-# Workarounds for slow paths of Stim
+# Workarounds for slow paths and bugs of Stim
 
-This guide lists the code in qLDPC that exists only because a path of [Stim](https://github.com/quantumlib/Stim) is slow, with one section for each path, and says how to remove the code once Stim is fast.
+This guide lists the code in qLDPC that exists only because part of [Stim](https://github.com/quantumlib/Stim) is slow or has a bug, with one section for each, and says how to remove the code once Stim is fast or fixed.
 
 Each site carries a marker that cites its section's label, the `sec-…` name of the anchor above the section's heading, so `git grep stim_workarounds.md#<label>` lists the section's sites.
 A function that the migration deletes has the marker right after its docstring's summary line.
-Anything else that the migration deletes or changes has the marker as a comment above it, apart from imports and from calls of a name that the migration deletes, which the steps name:
+Anything else that the migration deletes or changes has the marker as a comment above it, apart from imports, calls of a name that the migration deletes, and passages of docstrings, which the steps name:
 
 ```python
 # TEMPORARY until <trigger>: see circuits/stim_workarounds.md#<label>.
 ```
 
-A trigger `stim>=X` holds once the `dependencies` of qLDPC's `pyproject.toml` require Stim `X` or later; any other trigger is a behavior of Stim that its section's script checks.
+A trigger `stim>=X` holds once the `dependencies` of qLDPC's `pyproject.toml` require Stim `X` or later.
+A trigger that Stim fixes an issue holds once they require a Stim release with the fix.
+Any other trigger is a behavior of Stim that its section's script checks.
 The cost of some of Stim's Python bindings varies widely between platforms ([quantumlib/Stim#1087](https://github.com/quantumlib/Stim/issues/1087)), so run a trigger's script on Linux, macOS, and Windows.
 To migrate, time the call that the section's **Check** names, follow the section's steps, delete the imports that become unused, check that the call is no slower, and delete the section.
+A section for a bug has no **Check**: follow its steps, delete the imports that become unused, and delete the section.
 
 <a name="sec-tableau-resets"></a>
 ## Resets with random outcomes in stim.TableauSimulator
@@ -112,10 +115,13 @@ print(timeit.timeit(from_objects, number=5) / timeit.timeit(from_text, number=5)
 
 1. In `fault_propagation._get_error_targets`, replace the parse of `str(dem)` by the loop of `from_objects` above, yielding each error instruction and its targets, and delete the comments about the text of targets.
 2. In `_get_primitive_fault_signatures`, key `signature_bits` by detector index, look up only detector targets, as `from_objects` does, and reword the comment above it.
-3. In `_ErrorMechanismDescriber`, store `str(instruction)` for each error instruction and `str(target)` for its targets, as `_explain` compares them with Stim's explanations.
+3. In `_ErrorMechanismDescriber`, store `str(instruction)` for each error instruction and `str(target)` for its targets, as the describer groups, compares, and reads them.
 4. In `test_primitive_fault_signatures_follow_the_targets_of_error_mechanisms` of `fault_propagation_test`, delete the marked case, and make `get_signatures` return the sorted signatures without recomputing them from Stim's objects.
 
-**Check:** `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script, and `str(certify_bounded_fault_propagation(prep, max_weight=1, max_counterexamples=None))` for `prep = DepolarizingNoiseModel(1e-3).noisy_circuit(get_encoding_circuit(SurfaceCode(9)))`, which lists about 1,500 violations.
+**Check:**
+
+- `_get_primitive_fault_signatures(circuit, [], [], range(circuit.num_detectors))` for the circuit of the script.
+- `certificate = certify_bounded_fault_propagation(prep, max_weight=1, max_counterexamples=None)` for `prep = DepolarizingNoiseModel(1e-3).noisy_circuit(get_encoding_circuit(SurfaceCode(9)))`, which has about 1,500 counterexamples: `str(certificate)`, and `get_equivalent_error_mechanisms`, `get_circuit_errors`, and `get_fired_detectors` on the error mechanisms of every counterexample.
 
 <a name="sec-instruction-constructor"></a>
 ## The stim.CircuitInstruction constructor
@@ -175,3 +181,35 @@ print(iterate / index)
 2. Delete `common._get_instructions`.
 
 **Check:** 200 calls of `SI1000NoiseModel(1e-3).noisy_circuit(stim.Circuit("H 0\nCX 0 1"))`.
+
+<a name="sec-mpad-noise"></a>
+## Explanations of MPAD noise and heralds
+
+`stim.Circuit.explain_detector_error_model_errors` misplaces the noise of `MPAD`, and can then give other error mechanisms wrong circuit errors.
+It also gives the flip of a herald no measurement record ([quantumlib/Stim#1147](https://github.com/quantumlib/Stim/issues/1147)).
+So in a circuit with a noisy `MPAD`, the describer of `BoundedFaultPropagationCertificate` locates no circuit errors: `get_circuit_errors` raises a `ValueError`, and the printout shows error mechanisms by their instructions in the detector error model.
+`_describe_location` names the flip of a herald without its record.
+
+**Trigger:** Stim fixes quantumlib/Stim#1147, so that this script prints `MPAD 1` rather than `M 0`, and a record index rather than `None` for each `HERALDED_ERASE`.
+
+```python
+import stim
+
+texts = [
+    "R 0\nM 0\nMPAD(0.2) 0\nDETECTOR rec[-1]\nDETECTOR rec[-2]",
+    "HERALDED_ERASE(0.2) 0\nDETECTOR rec[-1]",
+]
+for text in texts:
+    for explanation in stim.Circuit(text).explain_detector_error_model_errors():
+        for location in explanation.circuit_error_locations:
+            measurement = location.flipped_measurement
+            print(location.instruction_targets.gate, measurement and measurement.record_index)
+```
+
+**Migration:**
+
+1. In `fault_propagation._ErrorMechanismDescriber`, delete `_locatable`, the check that raises in `get_circuit_errors`, and the branch of `describe` that skips Stim.
+   Delete "or the circuit has a noisy MPAD" from `describe`'s docstring.
+2. In `fault_propagation._describe_location`, delete the branch for heralds, and in `_get_size_and_iterations`, count a flip of a record only if `flipped_measurement` is not None.
+   In `test_error_mechanism_descriptions_name_measurements_and_loops` of `fault_propagation_test`, expect the herald's flip as a flip of measurement 0.
+3. Delete the `ValueError` from the **Raises** of `BoundedFaultPropagationCertificate.get_circuit_errors`, and the test `test_circuits_with_noisy_mpad_locate_no_circuit_errors`.

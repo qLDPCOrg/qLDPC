@@ -156,7 +156,7 @@ Then `u` is in `A`, and so in `C`, but forbidden at `A'`, so it is neither in `A
 The walk lists a root in one or more **passes**, each a walk of the states from the root.
 A pass **keeps** the class codewords that it finds in an array of `D ≥ 2` rows, and when it ends, sorts them in lexicographic order and **releases** them to be expanded into faults.
 The roots come in order, and each is the first class of its class codewords, so the search releases all its class codewords in lexicographic order.
-The result depends on the listing only through this sequence (see [threads](#sec-listing-on-threads)), and a fixed order keeps the reported fault the same between versions of qLDPC.
+The result depends on the listing only through this sequence (see [threads](#sec-listing-on-threads)).
 
 **Roots with many class codewords.**
 Before it examines a class that could complete a class codeword, the walk makes room: if the array is full, it **halves** it, keeping the first `⌊D/2⌋` sorted rows, and from then on keeps only the class codewords before the first one dropped, its **ceiling**.
@@ -190,7 +190,7 @@ If the search finds no violation, no violating accepted fault of fault weight at
 <a name="sec-all-violations"></a>
 ### Listing the minimal violations
 
-Call two faults **equivalent** if replacing primitive faults by others of the same signatures turns one into the other.
+Call two faults **equivalent** if the primitive faults of one can be paired one-to-one with those of the other, each with one of the same signature.
 Asked for more than one counterexample, the certifier reports one [minimal violation](#sec-irreducible-faults) of each set of equivalent ones, up to fault weight `K`, so every violating accepted fault of fault weight at most `K` contains a reported fault or one equivalent to it.
 A limit on the number of counterexamples stops the search early, and the guarantee then holds only below the fault weight of the last reported fault.
 
