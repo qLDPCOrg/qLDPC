@@ -1,7 +1,8 @@
-# This workflow publishes qLDPC to PyPI when the release manager runs it by hand from main.  It
-# builds the version in pyproject.toml with uv, and uploads it by trusted publishing, so no PyPI
-# token is stored anywhere.  It stops before building if PyPI already has that version, since PyPI
-# never replaces a release's files.
+# This workflow publishes a tagged release of qLDPC to PyPI when the release manager runs it by hand
+# from main.  It builds the tag given when the run starts, which must be "v" followed by the version
+# in pyproject.toml and must be on main, so commits merged after the tag are not published.  It
+# uploads by trusted publishing, so no PyPI token is stored anywhere.  It stops before building if
+# PyPI already has that version, since PyPI never replaces a release's files.
 #
 # PyPI accepts uploads from any run of this file that uses the environment pypi, and a branch can
 # carry an edited copy of this file.  So the repository's settings are what restrict publishing by
@@ -15,7 +16,11 @@ name: Publish to PyPI
 
 on:
   workflow_dispatch:
-
+    inputs:
+      tag:
+        description: Tag to publish, such as v1.2.3
+        required: true
+        type: string
 permissions:
   contents: read
 
@@ -37,18 +42,31 @@ jobs:
       id-token: write  # for trusted publishing
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0  # for the check that main contains the tag
       - name: Set up uv
         uses: astral-sh/setup-uv@v7
         with:
           python-version: 3.14
           enable-cache: false
-      - name: Check that PyPI does not have this version
+      - name: Check the tag, and that PyPI does not have its version
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           version=$(uv version --short)
+          if [ "${TAG}" != "v${version}" ]; then
+            echo "::error::Tag ${TAG} does not match version ${version} in its pyproject.toml"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tag ${TAG} is not on main"
+            exit 1
+          fi
           status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
             "https://pypi.org/pypi/qldpc/${version}/json")
           if [ "${status}" = 200 ]; then
-            echo "::error::PyPI already has qldpc ${version}; bump the version in pyproject.toml"
+            echo "::error::PyPI already has qldpc ${version}"
             exit 1
           elif [ "${status}" != 404 ]; then
             echo "::error::PyPI answered ${status} for qldpc ${version}, so its absence is unknown"
