@@ -1,17 +1,15 @@
-# This workflow publishes a tagged release of qLDPC to PyPI when the release manager runs it by hand
-# from main.  It builds the tag given when the run starts, which must be "v" followed by the version
-# in pyproject.toml, and must be on the commit of main that set that version, so commits merged
-# after that one are not published.  It uploads by trusted publishing, so no PyPI token is stored
-# anywhere.  It stops before building if PyPI already has that version, since PyPI never replaces a
-# release's files.
+# This workflow publishes a tagged release of qLDPC to PyPI when run by hand from main.  It builds
+# the tag given when the run starts, which must be "v" followed by the version in pyproject.toml,
+# and must be on the commit of main that set that version, so commits merged after that one are not
+# published.  It uploads by trusted publishing, so no PyPI token is stored anywhere.  It stops before
+# building if PyPI already has that version, since PyPI never replaces a release's files.
 #
-# PyPI accepts uploads from any run of this file that uses the environment pypi, and a branch can
-# carry an edited copy of this file.  So the repository's settings are what restrict publishing by
-# this workflow: the environment pypi allows only main, requires the release manager's approval, and
-# lets no administrator bypass these rules.  The condition on the job below only skips runs that
-# someone else started, or that started from another branch.  The repository variable (not an
-# environment variable) PYPI_PUBLISHER holds the release manager's GitHub username; while it is
-# unset, every run is skipped.
+# Only the account named in the condition on the job below can publish.  Anyone else's run is
+# skipped, as is any run from another branch.  Since a branch can carry an edited copy of this file,
+# this relies on three settings: PyPI accepts uploads only from runs that use the environment pypi,
+# that environment allows only the branch main, and a pull request into main needs the approval of
+# its latest commit by the code owner, whom .github/CODEOWNERS names, with no one allowed to bypass
+# that.
 
 name: Publish to PyPI
 
@@ -33,7 +31,7 @@ concurrency:
 jobs:
   publish:
     name: Build and upload to PyPI
-    if: github.ref == 'refs/heads/main' && github.triggering_actor == vars.PYPI_PUBLISHER
+    if: github.ref == 'refs/heads/main' && github.triggering_actor == 'perlinm'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
