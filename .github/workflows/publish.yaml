@@ -4,11 +4,12 @@
 # never replaces a release's files.
 #
 # PyPI accepts uploads from any run of this file that uses the environment pypi, and a branch can
-# carry an edited copy of this file.  So the repository's settings are what restrict publishing: the
-# environment pypi allows only main, requires the release manager's approval, and lets no
-# administrator bypass these rules.  The condition on the job below only skips runs that someone
-# else started, or that started from another branch.  The repository variable PYPI_PUBLISHER holds
-# the release manager's GitHub username; while it is unset, every run is skipped.
+# carry an edited copy of this file.  So the repository's settings are what restrict publishing by
+# this workflow: the environment pypi allows only main, requires the release manager's approval, and
+# lets no administrator bypass these rules.  The condition on the job below only skips runs that
+# someone else started, or that started from another branch.  The repository variable (not an
+# environment variable) PYPI_PUBLISHER holds the release manager's GitHub username; while it is
+# unset, every run is skipped.
 
 name: Publish to PyPI
 
