@@ -609,8 +609,6 @@ def test_error_mechanism_descriptions_name_measurements_and_loops() -> None:
     assert describer.describe([0]) == ["X0 from X_ERROR at instruction 0"]
 
     # The flip of a herald counts as a flip.
-    # TEMPORARY until Stim fixes quantumlib/Stim#1147: see
-    # circuits/stim_workarounds.md#sec-mpad-noise.
     heralded = stim.Circuit(
         "R 0\nDEPOLARIZE1(0.01) 0\nHERALDED_ERASE(0.01) 0\nM 0\nDETECTOR rec[-1]"
     )
