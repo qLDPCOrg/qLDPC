@@ -1,12 +1,14 @@
-# This workflow publishes qLDPC to PyPI when a maintainer runs it by hand from main.  It builds the
-# version in pyproject.toml with uv, and uploads it by trusted publishing, so no PyPI token is stored
-# anywhere.  It stops before building if PyPI already has that version, since PyPI never replaces a
-# release's files.
+# This workflow publishes qLDPC to PyPI when the release manager runs it by hand from main.  It
+# builds the version in pyproject.toml with uv, and uploads it by trusted publishing, so no PyPI
+# token is stored anywhere.  It stops before building if PyPI already has that version, since PyPI
+# never replaces a release's files.
 #
-# PyPI accepts uploads from any run of this file that uses the environment pypi, whatever its branch,
-# and a branch can carry an edited copy of this file.  The deployment-branch rule of the environment
-# pypi in the repository's settings, which allows only main, is what keeps other branches from
-# publishing; the condition on the job below only skips runs from other branches.
+# PyPI accepts uploads from any run of this file that uses the environment pypi, and a branch can
+# carry an edited copy of this file.  So the repository's settings are what restrict publishing: the
+# environment pypi allows only main, requires the release manager's approval, and lets no
+# administrator bypass these rules.  The condition on the job below only skips runs that someone
+# else started, or that started from another branch.  The repository variable PYPI_PUBLISHER holds
+# the release manager's GitHub username; while it is unset, every run is skipped.
 
 name: Publish to PyPI
 
@@ -23,7 +25,7 @@ concurrency:
 jobs:
   publish:
     name: Build and upload to PyPI
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.triggering_actor == vars.PYPI_PUBLISHER
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
