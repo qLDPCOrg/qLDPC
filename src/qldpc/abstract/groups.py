@@ -331,7 +331,7 @@ class Group:
         # Only custom lifts can be field arrays: the regular representation has integer entries.
         fields = {
             type(matrix)
-            for group in set(groups)
+            for group in groups
             if group._lift is not None
             and isinstance(matrix := group.lift(group.identity), galois.FieldArray)
         }

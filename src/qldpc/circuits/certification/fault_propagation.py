@@ -69,12 +69,8 @@ def certify_bounded_fault_propagation(
     detectors and leave equivalent output errors, and two faults are equivalent if the error
     mechanisms of one can be paired one-to-one with those of the other, each with an equivalent one.
     The certificate holds up to ``max_counterexamples`` minimal violations as counterexamples, one
-    of each set of equivalent ones.  They come by increasing fault weight, and every minimal
-    violation lighter than the last is equivalent to one of them, so the first is a smallest
-    violation (see the
-    :guide:`guide's proof <circuits/certification/fault_propagation.md#sec-all-violations>`).  The
-    certificate's ``exhaustive`` says whether the search ran to its end, so that they stand for
-    every minimal violation within ``max_weight``.
+    of each set of equivalent ones, in order of increasing fault weight (see the
+    :guide:`guide's proof <circuits/certification/fault_propagation.md#sec-all-violations>`).
 
     The certificate covers only the faults of this model: operations without noise are perfect,
     error instructions with probability zero are not faults, and alternatives that exclude each
@@ -132,7 +128,7 @@ def certify_bounded_fault_propagation(
             fault weights of its counterexamples, never depend on the method or the version of
             qLDPC.  Which minimal violations the counterexamples are, their order within a fault
             weight, and their ``output_pauli`` and ``residual_weight_lower_bound`` can depend on
-            both (see ``BoundedFaultPropagationCounterexample``).
+            both.
 
     Returns:
         A certificate of bounded fault propagation, which includes counterexamples if applicable.
@@ -244,8 +240,9 @@ class BoundedFaultPropagationCertificate:
         max_weight: The largest fault weight that the certificate covers, or None for no limit.
         css_weight: Whether the certificate chose CSS weight (True) or physical weight (False) as
             the Pauli weight.
-        counterexamples: Minimal violations, one of each set of equivalent ones, by increasing fault
-            weight.  Every minimal violation lighter than the last is equivalent to one of them.
+        counterexamples: Minimal violations, one of each set of equivalent ones, in order of
+            increasing fault weight.  The first is a smallest violation, and every minimal violation
+            lighter than the last is equivalent to one of them.
         exhaustive: Whether the search ran to its end rather than stopping at
             ``max_counterexamples``.  If it did, every minimal violation within ``max_weight`` is
             equivalent to one of ``counterexamples``; if not, more may exist, of fault weight at
@@ -306,8 +303,7 @@ class BoundedFaultPropagationCertificate:
                 ``detector_error_model``.
 
         Returns:
-            The circuit errors that produce the error mechanism, which can be none if Stim finds
-            none.
+            The circuit errors that produce the error mechanism, possibly none.
 
         Raises:
             TypeError: If ``index`` is not an integer, or is a bool.
@@ -320,9 +316,7 @@ class BoundedFaultPropagationCertificate:
 
         A fault fires a detector if an odd number of its error mechanisms flip it.  The result is
         for this fault only: an equivalent fault can fire different detectors among those that are
-        not post-selected, such as flag detectors with ``post_select=False``.  To learn whether
-        post-selecting on some detectors removes every violation, certify with those detectors
-        post-selected.
+        not post-selected, such as flag detectors with ``post_select=False``.
 
         Args:
             indices: The distinct indices of the fault's error mechanisms among the error
@@ -341,16 +335,14 @@ class BoundedFaultPropagationCertificate:
         return self._describer.get_fired_detectors(indices)
 
     def __str__(self) -> str:
-        """Summarize the certificate: its verdict, and where in the circuit a violation occurs.
+        """Summarize the certificate: its verdict and, if violated, where the violation occurs.
 
-        A violated certificate names one circuit error for each error mechanism of its first
-        counterexample, by its Pauli error, noise instruction, and instruction index, and by its
-        qubits where its Pauli error does not show them.  Instruction indices start at 0 and index
-        the instructions of the certified circuit; inside a REPEAT block, an index counts within the
-        block, and the printout names the iteration, from 0, and the block's own index.  Other
-        circuit errors can produce the same or an equivalent error mechanism (see
-        ``get_equivalent_error_mechanisms`` and ``get_circuit_errors``), and the counterexamples
-        hold the rest, such as their ``output_pauli`` and ``residual_weight_lower_bound``.
+        For a violation, the printout names one circuit error of each error mechanism of the first
+        counterexample, or the error mechanism itself if Stim finds no circuit error.  Instruction
+        indices start at 0 and index the instructions of the certified circuit; inside
+        a REPEAT block, an index counts within the block, and the printout names the iteration,
+        from 0, and the block's own index.  For more, see ``counterexamples``,
+        ``get_equivalent_error_mechanisms``, and ``get_circuit_errors``.
         """
         settings = _describe_settings(self.css_weight, len(self.post_selection_detectors))
         if self.certified:
@@ -396,10 +388,8 @@ class BoundedFaultPropagationCounterexample:
 
     A ``BoundedFaultPropagationCertificate`` holds it, and the attributes below refer to that
     certificate.  Equivalence, fault weight, Pauli weight, output error, residual weight, and the
-    bound are as defined in ``certify_bounded_fault_propagation``.  Which fault it is, though not
-    its fault weight, its ``output_pauli``, and its ``residual_weight_lower_bound`` can differ
-    between methods and change between versions of qLDPC (see ``method`` in
-    ``certify_bounded_fault_propagation``).
+    bound are as defined in ``certify_bounded_fault_propagation``, whose ``method`` argument says
+    what can differ between methods and versions of qLDPC.
 
     Attributes:
         fault_indices: The indices of the fault's error mechanisms among the error instructions of
@@ -459,9 +449,7 @@ class _ErrorMechanismDescriber:
     """Describes the error mechanisms of a certificate, with the circuit errors behind them.
 
     Two error mechanisms are equivalent if they flip the same post-selection detectors and the same
-    detectors of the state stabilizers, which come last in ``detector_error_model``.  Stim explains
-    error mechanisms by the detectors and observables that they flip, so copies of an error
-    mechanism, as from the iterations of a REPEAT block, share their circuit errors.
+    detectors of the state stabilizers, which come last in ``detector_error_model``.
     """
 
     def __init__(self, certificate: BoundedFaultPropagationCertificate) -> None:
@@ -496,7 +484,8 @@ class _ErrorMechanismDescriber:
     def get_circuit_errors(self, index: int) -> tuple[stim.CircuitErrorLocation, ...]:
         """Check ``index``, and find the circuit errors of its error mechanism.
 
-        One call to Stim finds the circuit errors of the error mechanism's whole class.
+        One call to Stim finds the circuit errors of the error mechanism's whole class, since each
+        call reads the whole circuit, and callers usually look up the rest of the class too.
         """
         members = self._classes[self._check_index(index)]
         return self._explain(members, reduce=False)[members.index(int(index))]
@@ -562,23 +551,26 @@ class _ErrorMechanismDescriber:
 def _describe_location(location: stim.CircuitErrorLocation) -> str:
     """Describe a circuit error by its Pauli error, noise instruction, and position.
 
-    The qubits of the instruction's targets follow the instruction, unless the Pauli error acts on
-    all of them.
+    The qubits of the instruction's targets follow the instruction, unless the circuit error is a
+    Pauli error on exactly those qubits.
     """
     paulis = [
         (tt.gate_target.pauli_type, tt.gate_target.value) for tt in location.flipped_pauli_product
     ]
     flips = [f"{pauli}{qubit}" for pauli, qubit in paulis]
     targets = location.instruction_targets
+    flips_a_record = True
     if location.flipped_measurement is not None:
         flips.append(f"flip of measurement {location.flipped_measurement.record_index}")
     elif targets.gate.startswith("HERALDED_"):  # Stim gives no record index for a herald
         flips.append("flip of its herald")
+    else:
+        flips_a_record = False
     qubits = [
         tt.gate_target.value for tt in targets.targets_in_range if not tt.gate_target.is_combiner
     ]
-    shown = len(flips) == len(paulis) and {qubit for _, qubit in paulis} == set(qubits)
-    on_qubits = "" if shown else f" on qubits {qubits}"
+    qubits_shown = not flips_a_record and {qubit for _, qubit in paulis} == set(qubits)
+    on_qubits = "" if qubits_shown else f" on qubits {qubits}"
 
     # Stim names CORRELATED_ERROR by its alias E.
     gate = "CORRELATED_ERROR" if targets.gate == "E" else targets.gate
