@@ -137,6 +137,223 @@ def _check_faults(
     return checked, lister.find_first(fault_weight, find_violation)
 
 
+def _passed_faults(
+    flags: Sequence[int], syndromes: Sequence[int], fault_weight: int, num_starts: int
+) -> list[tuple[tuple[int, ...], int]]:
+    """By brute force, in order, the faults that ``FaultLister.list_faults`` passes at a weight.
+
+    Each fault is given as a batch holds it: the positions of its primitive faults, in the order of
+    its classes, and its syndrome.
+    """
+    class_numbers: dict[int, int] = {}
+    for flag in flags:
+        class_numbers.setdefault(flag, len(class_numbers))
+    return [
+        (
+            tuple(sorted(fault, key=lambda jj: (class_numbers[flags[jj]], jj))),
+            _xor(syndromes, fault),
+        )
+        for fault in _listed_faults(flags, fault_weight, num_starts)
+    ]
+
+
+def _list_every_fault(
+    lister: _fault_search.FaultLister, fault_weight: int, stop: int | None = None
+) -> list[list[tuple[tuple[int, ...], int]]]:
+    """The batches of faults that ``FaultLister.list_faults`` passes, up to batch ``stop``, if any.
+
+    Each fault is given as in ``_passed_faults``.
+    """
+    batches: list[list[tuple[tuple[int, ...], int]]] = []
+
+    def check_batch(members: npt.NDArray[np.int64], syndromes: npt.NDArray[np.uint64]) -> bool:
+        rows = syndromes.astype("<u8")
+        batches.append(
+            [
+                (tuple(fault), int.from_bytes(row.tobytes(), "little"))
+                for fault, row in zip(members.tolist(), rows, strict=True)
+            ]
+        )
+        return len(batches) - 1 == stop
+
+    lister.list_faults(fault_weight, check_batch)
+    return batches
+
+
+def _listing_cases(
+    rng: np.random.Generator,
+) -> list[tuple[list[int], list[int], list[int], int]]:
+    """Flags, syndromes, and representatives of primitive faults on four qubits, and start counts.
+
+    In the first case, the faults {0, 1}, {0, 2}, and {1, 3} of the class with flags 1 have zero
+    syndrome, a light product of representatives, and the syndrome of {0, 3}, in turn.  In the
+    second, the choices {0, 2} and {1, 3} of members of the classes with flags 1 and 2, which form a
+    class codeword with the class with flags 3, have the same syndrome, so that a search skips the
+    faults that complete {1, 3} without looking them up.  In the random cases, syndromes take few
+    values, so that faults of zero syndrome and of repeated syndromes are common.
+    """
+    cases = [
+        ([1, 1, 1, 1], [1, 1, 2, 4], [0b1, 0b110, 0, 0b11110000], 4),
+        ([1, 1, 2, 2, 3], [1, 2, 4, 7, 8], [0b1111] * 5, 5),
+    ]
+    for _ in range(10):
+        num_primitives = int(rng.integers(2, 10))
+        cases.append(
+            (
+                [int(flag) for flag in rng.integers(1, 8, size=num_primitives)],
+                [int(syndrome) for syndrome in rng.integers(4, size=num_primitives)],
+                [int(error) for error in rng.integers(2**8, size=num_primitives)],
+                int(rng.integers(1, num_primitives + 1)),
+            )
+        )
+    return cases
+
+
+@pytest.mark.parametrize("memory_limit", [None, 2**20])
+def test_listing_every_fault_matches_brute_force(
+    memory_limit: int | None, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``list_faults`` passes each irreducible accepted fault with a start member once, in order.
+
+    It leaves out no fault: neither one of zero syndrome, nor one with the syndrome of an earlier
+    fault or of a fault in the table of syndromes, nor one whose representatives have a light
+    product.  It stops after the first batch for which ``check_batch`` returns True.
+    """
+    # Small batches make a listing pause and resume often.
+    monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
+    monkeypatch.setattr(_fault_search, "_BATCH_SIZE", 3)
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    for flags, syndromes, representatives, num_starts in _listing_cases(rng):
+        lister = _fault_search.FaultLister(
+            flags, syndromes, representatives, 4, False, num_starts, memory_limit
+        )
+        for fault_weight in range(2, 6):
+            # A search for a first violation at this fault weight first fills the table.
+            if memory_limit is not None:
+                _check_faults(lister, fault_weight, ())
+            batches = _list_every_fault(lister, fault_weight)
+            expected = _passed_faults(flags, syndromes, fault_weight, num_starts)
+            assert [fault for batch in batches for fault in batch] == expected
+            if len(batches) > 1:
+                assert _list_every_fault(lister, fault_weight, 0) == batches[:1]
+            if batches:
+                stop = int(rng.integers(len(batches)))
+                assert _list_every_fault(lister, fault_weight, stop) == batches[: stop + 1]
+
+
+def test_listing_all_violations_leaves_out_zero_syndromes_and_light_representatives(
+    pytestconfig: pytest.Config,
+) -> None:
+    """``find_all`` checks each listed fault, in order, unless it satisfies the bound evidently.
+
+    It leaves out a fault whose syndrome is zero, or whose representatives have a product of Pauli
+    weight at most its fault weight, and no other fault.
+    """
+    checked: list[int] = []
+
+    def find_violations(syndromes: npt.NDArray[np.uint64], fault_weight: int) -> list[int]:
+        checked.extend(int(row[0]) for row in syndromes)
+        return []
+
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    for flags, syndromes, representatives, num_starts in _listing_cases(rng):
+        lister = _fault_search.FaultLister(
+            flags, syndromes, representatives, 4, False, num_starts, None
+        )
+        for fault_weight in range(2, 6):
+            expected = []
+            for fault in _listed_faults(flags, fault_weight, num_starts):
+                error = _xor(representatives, fault)
+                if (
+                    _xor(syndromes, fault)
+                    and (error & 0b1111 | error >> 4).bit_count() > fault_weight
+                ):
+                    expected.append(_xor(syndromes, fault))
+            checked.clear()
+            lister.find_all(fault_weight, find_violations)
+            assert checked == expected
+
+
+@pytest.mark.parametrize("memory_limit", [None, 2**20])
+@pytest.mark.parametrize("skip_by_syndrome", [False, True])
+@pytest.mark.parametrize("skip_by_representatives", [False, True])
+def test_each_skip_alone(
+    memory_limit: int | None,
+    skip_by_syndrome: bool,
+    skip_by_representatives: bool,
+    pytestconfig: pytest.Config,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each skip of the listing leaves out its own faults, whatever the other does.
+
+    The skip by syndrome leaves out a fault whose syndrome is in the table: only the zero syndrome
+    without remembered syndromes, and otherwise the syndromes of earlier faults, including faults
+    that the skip by representatives leaves out.  A small initial table makes it grow.
+    """
+    monkeypatch.setattr(_fault_search, "_INITIAL_SYNDROME_TABLE_SIZE", 2)
+
+    def check(lister: _fault_search.FaultLister, fault_weight: int) -> list[tuple[Any, int]]:
+        passed: list[tuple[Any, int]] = []
+
+        def check_batch(members: npt.NDArray[np.int64], rows: npt.NDArray[np.uint64]) -> bool:
+            passed.extend(zip(map(tuple, members.tolist()), rows[:, 0].tolist(), strict=True))
+            return False
+
+        lister._check_listed_faults(
+            fault_weight,
+            check_batch,
+            skip_by_syndrome=skip_by_syndrome,
+            skip_by_representatives=skip_by_representatives,
+        )
+        return passed
+
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    for flags, syndromes, representatives, num_starts in _listing_cases(rng):
+        for fault_weight in range(2, 6):
+            lister = _fault_search.FaultLister(
+                flags, syndromes, representatives, 4, False, num_starts, memory_limit
+            )
+            seen = {0} if memory_limit is None else set()
+            expected = []
+            for fault, syndrome in _passed_faults(flags, syndromes, fault_weight, num_starts):
+                if skip_by_syndrome:
+                    if syndrome in seen:
+                        continue
+                    if memory_limit is not None:
+                        seen.add(syndrome)
+                error = _xor(representatives, fault)
+                if skip_by_representatives and (error & 0b1111 | error >> 4).bit_count() <= (
+                    fault_weight
+                ):
+                    continue
+                expected.append((fault, syndrome))
+            assert check(lister, fault_weight) == expected
+
+
+def test_listing_every_fault_past_the_first_word() -> None:
+    """``list_faults`` matches brute force with more than 64 of each packed quantity.
+
+    There are more than 64 primitive faults, and their flags, syndromes, and representatives have
+    bits past bit 63.
+    """
+    # The first 66 of 70 primitive faults, the start members, have small flags 1 to 27 in turn, and
+    # the last four have small flags 28, 29, 30, and 1, so that the last is a member of a start
+    # class but not a start member.  Bit ``b`` of a small flag is bit ``flag_bits[b]`` of the flags.
+    # The syndromes take five values, zero among them, with bits on both sides of the end of the
+    # first word, and every third representative is the identity.
+    flag_bits = (0, 63, 64, 127, 130)
+    small_flags = [1 + jj % 27 for jj in range(66)] + [28, 29, 30, 1]
+    flags = [sum((ff >> bb & 1) << bit for bb, bit in enumerate(flag_bits)) for ff in small_flags]
+    syndrome_values = [0, 1 << 63, 1 << 64, 3 << 63, 1 << 130]
+    syndromes = [syndrome_values[jj % 5] for jj in range(len(flags))]
+    representatives = [0 if jj % 3 == 0 else 1 << (63 + 2 * jj) for jj in range(len(flags))]
+    lister = _fault_search.FaultLister(flags, syndromes, representatives, 140, False, 66, None)
+    for fault_weight in (2, 3):
+        batches = _list_every_fault(lister, fault_weight)
+        expected = _passed_faults(flags, syndromes, fault_weight, 66)
+        assert [fault for batch in batches for fault in batch] == expected
+
+
 @pytest.mark.parametrize("collide", [False, True])
 def test_listing_matches_brute_force(
     collide: bool, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch

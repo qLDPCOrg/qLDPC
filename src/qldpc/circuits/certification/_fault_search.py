@@ -35,7 +35,7 @@ from qldpc.codes.distance._tuning import get_tuning
 # remembers, to skip the faults that complete a later choice with a remembered syndrome.
 _MAX_REMEMBERED_CHOICES = 2**12
 
-# The number of faults in the first batch of a call of ``FaultLister.find_first`` or ``find_all``.
+# The number of faults in the first batch of a listing of ``FaultLister``.
 # Each batch doubles in size, so that an early violation is found quickly, and larger later batches
 # spread the overhead of each call of the oracle over more faults.
 _INITIAL_BATCH_SIZE = 2**6
@@ -547,7 +547,9 @@ class FaultLister:
             found.append(_get_fault(members[index], syndromes[index]))
             return True
 
-        self._check_listed_faults(fault_weight, check_batch)
+        self._check_listed_faults(
+            fault_weight, check_batch, skip_by_syndrome=True, skip_by_representatives=True
+        )
         return found[0] if found else None
 
     def find_all(
@@ -582,20 +584,42 @@ class FaultLister:
                 violations.append(_get_fault(members[index], syndromes[index]))
             return max_count is not None and len(violations) >= max_count
 
-        self._check_listed_faults(fault_weight, check_batch)
+        self._check_listed_faults(
+            fault_weight, check_batch, skip_by_syndrome=True, skip_by_representatives=True
+        )
         return violations
+
+    def list_faults(
+        self,
+        fault_weight: int,
+        check_batch: Callable[[npt.NDArray[np.int64], npt.NDArray[np.uint64]], bool],
+    ) -> None:
+        """Pass each listed fault of a fault weight to ``check_batch``, in order, leaving none out.
+
+        Unlike ``find_first`` and ``find_all``, it leaves out no fault, whatever its syndrome or
+        its representatives.  ``check_batch`` gets the faults as ``_check_listed_faults``
+        describes, and the listing stops at the first batch for which it returns True.
+        """
+        self._check_listed_faults(
+            fault_weight, check_batch, skip_by_syndrome=False, skip_by_representatives=False
+        )
 
     def _check_listed_faults(
         self,
         fault_weight: int,
         check_batch: Callable[[npt.NDArray[np.int64], npt.NDArray[np.uint64]], bool],
+        *,
+        skip_by_syndrome: bool,
+        skip_by_representatives: bool,
     ) -> None:
-        """Pass the listed faults of a fault weight that are not left out to ``check_batch``.
+        """Pass the listed faults of a fault weight to ``check_batch``.
 
-        ``check_batch(members, syndromes)`` gets batches of growing size (see
-        ``_INITIAL_BATCH_SIZE``) as two arrays with one fault per row: the positions of its
-        primitive faults, in the order of its classes, and its syndrome.  The listing stops at the
-        first batch for which ``check_batch`` returns True.
+        ``skip_by_syndrome`` and ``skip_by_representatives`` leave out faults as
+        ``_expand_class_tuples`` describes.  ``check_batch(members, syndromes)`` gets batches of
+        growing size (see ``_INITIAL_BATCH_SIZE``) as two arrays with one fault per row: the
+        positions of its primitive faults, in the order of its classes, and its syndrome, with word
+        ``j`` holding bits ``64 j`` and up.  The listing stops at the first batch for which
+        ``check_batch`` returns True.
         """
         # A batch holds, for each fault to check, the positions of its primitive faults and its
         # syndrome.
@@ -639,6 +663,8 @@ class FaultLister:
                         self._num_starts,
                         self._primitive_rows,
                         self._css_weight,
+                        skip_by_syndrome,
+                        skip_by_representatives,
                         batch_size,
                         batch_members,
                         batch_syndromes,
@@ -1284,6 +1310,8 @@ def _expand_class_tuples(
     num_starts: int,
     primitive_rows: npt.NDArray[np.uint64],
     css_weight: bool,
+    skip_by_syndrome: bool,
+    skip_by_representatives: bool,
     batch_size: int,
     batch_members: npt.NDArray[np.int64],
     batch_syndromes: npt.NDArray[np.uint64],
@@ -1308,10 +1336,13 @@ def _expand_class_tuples(
     ``class_members[class_offsets[c]:class_offsets[c + 1]]``, and ``primitive_rows`` holds the row
     of each primitive fault (see ``FaultLister``).  The first ``expansion_state[3]`` rows of
     ``syndrome_rows``, with ``syndrome_slots``, form the table of syndromes (see
-    ``_find_syndrome``).  Each fault that is not left out (see ``FaultLister.find_first`` and
-    ``find_all``) gets the next row of the batch arrays: its primitive faults, in the order of its
-    classes, and its syndrome.  The expansion skips, without looking them up, the faults that the
-    table would leave out because an earlier choice of members had the same syndrome.
+    ``_find_syndrome``).  With ``skip_by_syndrome``, the expansion leaves out each fault whose
+    syndrome is in the table, and adds the syndromes of the others while the table has room.  It
+    also skips, without looking them up, the faults that the table would leave out because an
+    earlier choice of members had the same syndrome.  With ``skip_by_representatives``, it leaves
+    out each fault whose representatives have a product of Pauli weight at most its fault weight.
+    Each fault that is not left out gets the next row of the batch arrays: its primitive faults, in
+    the order of its classes, and its syndrome.
 
     The level is the index, in a class tuple, of the class whose member is being chosen.  The
     expansion keeps its state between calls in ``expansion_state`` (the index of the class tuple to
@@ -1326,11 +1357,11 @@ def _expand_class_tuples(
     were listed: each row holds a hash, then the level of the choice and whether it has a start
     member, then its syndrome.  ``choice_slots_used`` lists the slots in use, to clear them for the
     next class tuple.  The expansion returns once the batch has ``batch_size`` faults, once the
-    table should grow (see ``_table_should_grow``), or once every class tuple is expanded.  A full
-    table takes no more syndromes.  The expansion runs without the global interpreter lock, writes
-    only to the arrays of the batch, of the table of syndromes, and of its state, and only reads
-    ``class_tuples``, ``class_offsets``, ``class_members``, and ``primitive_rows``, as
-    ``fault_propagation.md#sec-thread-requirements`` requires.
+    table should grow (see ``_table_should_grow``) with ``skip_by_syndrome``, or once every class
+    tuple is expanded.  A full table takes no more syndromes.  The expansion runs without the global
+    interpreter lock, writes only to the arrays of the batch, of the table of syndromes, and of its
+    state, and only reads ``class_tuples``, ``class_offsets``, ``class_members``, and
+    ``primitive_rows``, as ``fault_propagation.md#sec-thread-requirements`` requires.
     """
     # Column 0 of the primitive rows holds the hash of the syndrome, the next columns hold the
     # syndrome, and the rest hold the X and then the Z part of the representative.
@@ -1403,17 +1434,22 @@ def _expand_class_tuples(
                     chosen_row_sums[level, word] ^ primitive_rows[member, word]
                 )
             if not is_last:
-                # Skip every fault that completes this choice if an earlier choice of members of the
-                # same classes of this class tuple had the same syndrome, and a start member if and
-                # only if this one has, since the table then holds the syndromes of all these faults
-                # (see ``fault_propagation.md#sec-skipping-listed-syndromes``).  This needs a table
-                # that has had room for every syndrome so far in this call of
-                # ``FaultLister.find_first``, as that section says.  A table that is not full now
-                # has had that room.  A table grows when half full whenever it can, so a full table
-                # never grows.  A table is cleared only when a violation ends the listing.  This
-                # applies only past the first level whose class has more than one member (see
-                # above).  Otherwise remember the choice, if there is room.
-                if num_syndromes < len(syndrome_rows) and level > first_branching_level:
+                # With ``skip_by_syndrome``, skip every fault that completes this choice if an
+                # earlier choice of members of the same classes of this class tuple had the same
+                # syndrome, and a start member if and only if this one has, since the table then
+                # holds the syndromes of all these faults (see
+                # ``fault_propagation.md#sec-skipping-listed-syndromes``).  This needs a table that
+                # has had room for every syndrome so far in this call of ``FaultLister.find_first``,
+                # as that section says.  A table that is not full now has had that room.  A table
+                # grows when half full whenever it can, so a full table never grows.  A table is
+                # cleared only when a violation ends the listing.  This applies only past the first
+                # level whose class has more than one member (see above).  Otherwise remember the
+                # choice, if there is room.
+                if (
+                    skip_by_syndrome
+                    and num_syndromes < len(syndrome_rows)
+                    and level > first_branching_level
+                ):
                     choice_key[0, 1] = np.uint64(2 * level + (1 if num_chosen_starts > 0 else 0))
                     choice_key[0, 0] = chosen_row_sums[level + 1, 0] ^ (
                         (choice_key[0, 1] + np.uint64(1)) * _HASH_MULTIPLIER
@@ -1439,23 +1475,26 @@ def _expand_class_tuples(
                 )
                 continue
 
-            # Leave out the fault if its syndrome is in the table, and otherwise add the syndrome to
-            # the table if there is room, even if the representative test below leaves the fault out
-            # (see ``fault_propagation.md#sec-checking-one-fault``).
-            slot = _find_row(chosen_row_sums, fault_weight, syndrome_rows, syndrome_slots)
-            if slot < 0:
-                continue
-            fault_row = chosen_row_sums[fault_weight]
-            if num_syndromes < len(syndrome_rows):
-                syndrome_rows[num_syndromes] = fault_row[:x_start]
-                syndrome_slots[slot] = num_syndromes
-                num_syndromes += 1
+            # With ``skip_by_syndrome``, leave out the fault if its syndrome is in the table, and
+            # otherwise add the syndrome to the table if there is room, even if the representative
+            # test below leaves the fault out (see ``fault_propagation.md#sec-checking-one-fault``).
+            if skip_by_syndrome:
+                slot = _find_row(chosen_row_sums, fault_weight, syndrome_rows, syndrome_slots)
+                if slot < 0:
+                    continue
+                if num_syndromes < len(syndrome_rows):
+                    syndrome_rows[num_syndromes] = chosen_row_sums[fault_weight, :x_start]
+                    syndrome_slots[slot] = num_syndromes
+                    num_syndromes += 1
 
-            # Leave out the fault if the product of the representatives has Pauli weight at most the
-            # fault weight (see ``fault_propagation.md#sec-checking-one-fault``), and otherwise add
-            # it to the batch.
-            weight = _pauli_weight(fault_row[x_start:z_start], fault_row[z_start:], css_weight)
-            if weight > fault_weight:
+            # With ``skip_by_representatives``, leave out the fault if the product of the
+            # representatives has Pauli weight at most the fault weight (see
+            # ``fault_propagation.md#sec-checking-one-fault``).  Add every other fault to the batch.
+            fault_row = chosen_row_sums[fault_weight]
+            if not skip_by_representatives or (
+                _pauli_weight(fault_row[x_start:z_start], fault_row[z_start:], css_weight)
+                > fault_weight
+            ):
                 batch_syndromes[num_batched] = fault_row[1:x_start]
                 for index in range(fault_weight):
                     batch_members[num_batched, index] = class_members[
@@ -1464,8 +1503,9 @@ def _expand_class_tuples(
                 num_batched += 1
 
             # Pause when the batch is full or the table should grow.
-            if num_batched == batch_size or _table_should_grow(
-                num_syndromes, len(syndrome_rows), max_syndromes
+            if num_batched == batch_size or (
+                skip_by_syndrome
+                and _table_should_grow(num_syndromes, len(syndrome_rows), max_syndromes)
             ):
                 expansion_state[0], expansion_state[1] = tuple_index, level
                 expansion_state[2], expansion_state[3] = num_batched, num_syndromes
