@@ -8,6 +8,7 @@ import collections
 import dataclasses
 import itertools
 import random
+import typing
 from collections.abc import Iterator, Sequence
 from unittest import mock
 
@@ -25,6 +26,7 @@ from qldpc.codes import (
     QuditCode,
     SteaneCode,
 )
+from qldpc.codes.distance import CosetLeaderSearch, CosetMethod
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
     NoncommutingAxesError,
@@ -493,6 +495,26 @@ def test_corrections_against_brute_force(
         FaultAnalyzer(table, max_weight + 1, css_weight=css_weight)
 
 
+@pytest.mark.parametrize("method", typing.get_args(CosetMethod))
+def test_methods(method: CosetMethod) -> None:
+    """Each method of the searches of light Pauli strings gives the same analyses."""
+    table = get_circuit_error_propagation_table(get_noisy_steane_t_state_preparation())
+    for css_weight in (False, True):
+        default = FaultAnalyzer(table, 1, css_weight=css_weight)
+        with mock.patch.object(
+            CosetLeaderSearch, "__init__", autospec=True, side_effect=CosetLeaderSearch.__init__
+        ) as init:
+            analyzer = FaultAnalyzer(table, 1, css_weight=css_weight, method=method)
+        assert init.call_args.kwargs["method"] == method
+        residual_weights = set()
+        for index in range(table.num_circuit_errors):
+            aggregate = default.aggregate([index])
+            result = analyzer.analyze(aggregate)
+            assert result == default.analyze(aggregate)
+            residual_weights |= {sector.residual_weight for sector in result.sectors}
+        assert residual_weights == {0, 1, None}
+
+
 def test_branches() -> None:
     """Two sectors and ``max_branches`` for an X error before ``T ⊗ T†`` on a Bell pair."""
     circuit = stim.Circuit("RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1")
@@ -819,6 +841,8 @@ def test_errors() -> None:
         FaultAnalyzer(table, 0, max_cache_entries=True)
     with pytest.raises(ValueError, match="positive"):
         FaultAnalyzer(table, 0, max_cache_entries=0)
+    with pytest.raises(ValueError, match="Unknown coset method"):
+        FaultAnalyzer(table, 0, method="exhaustive")  # type: ignore[arg-type]
     with pytest.raises(TypeError, match="integer"):
         FaultAnalyzer(table, 0, post_selection_detectors=[True])
     with pytest.raises(TypeError, match="integer"):

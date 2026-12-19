@@ -51,7 +51,8 @@ from qldpc._binary import (
 from qldpc._compilation import always_compiled
 from qldpc.circuits._post_selection import is_integer
 from qldpc.codes import CSSCode, QuditCode
-from qldpc.codes.distance import CosetLeaderSearch
+from qldpc.codes.distance import CosetLeaderSearch, CosetMethod
+from qldpc.codes.distance._method_names import validate_method
 from qldpc.experimental.objects import _packed_paulis as packed
 
 from .circuit_error_propagation import CircuitErrorPropagationTable
@@ -145,13 +146,14 @@ class FaultAnalyzer:
             ``get_output_code`` still requires every detector to be deterministic without noise.
         css_weight: Whether to weigh Pauli strings by CSS weight ``max(|x|, |z|)``, not physical
             weight.
+        method: The method of the searches of light Pauli strings, as for ``CosetLeaderSearch``.
         max_branches: The largest number of branches that ``analyze`` enumerates for a fault.
         max_cache_entries: The largest number of entries of each table of ``cache``.
 
     Raises:
         ValueError: If ``max_weight`` is negative, ``max_branches`` or ``max_cache_entries`` is not
-            positive, an index in ``post_selection_detectors`` is out of range, or
-            ``get_output_code`` rejects ``data_qubits``.
+            positive, ``method`` is unknown, an index in ``post_selection_detectors`` is out of
+            range, or ``get_output_code`` rejects ``data_qubits``.
         TypeError: If ``max_weight``, ``max_branches``, ``max_cache_entries``, or an index in
             ``post_selection_detectors`` is not an integer or is a bool, or ``get_output_code``
             rejects ``data_qubits``.
@@ -168,6 +170,7 @@ class FaultAnalyzer:
         data_qubits: Sequence[int] | None = None,
         post_selection_detectors: Iterable[int] | None = None,
         css_weight: bool = False,
+        method: CosetMethod = "auto",
         max_branches: int = 2**10,
         max_cache_entries: int = 2**16,
     ) -> None:
@@ -183,6 +186,7 @@ class FaultAnalyzer:
                 "max_weight must be nonnegative, and max_branches and max_cache_entries positive,"
                 f" not {max_weight}, {max_branches}, and {max_cache_entries}"
             )
+        validate_method(method, CosetMethod, "coset")
         self._max_branches = max_branches
         self._cache = FaultAnalysisCache(max_cache_entries)
         self._code = code = get_output_code(table, data_qubits)
@@ -209,7 +213,7 @@ class FaultAnalyzer:
         logical_strings = (*code.logical_xs, *code.logical_zs)
         logical_bits = _unpack(packed.from_stim_strings(logical_strings, num_data)[0], num_data)
         self._corrections = _Corrections(
-            stabilizer_bits, logical_bits, max_weight, bool(css_weight)
+            stabilizer_bits, logical_bits, max_weight, bool(css_weight), method
         )
 
         # the skeleton stabilizers, the axes, the measured Paulis, and the logical operators
@@ -561,6 +565,7 @@ class _Corrections:
         logical_ops: npt.NDArray[np.uint8],
         max_weight: int,
         css_weight: bool,
+        method: CosetMethod,
     ) -> None:
         self.max_weight, self.css_weight = max_weight, css_weight
         num_data = stabilizers.shape[1] // 2
@@ -594,7 +599,7 @@ class _Corrections:
         if css_weight:
             search_logicals[:, num_data:] = 0
         self._search = CosetLeaderSearch(
-            np.concatenate([stabilizers, search_logicals]), css_weight=css_weight
+            np.concatenate([stabilizers, search_logicals]), css_weight=css_weight, method=method
         )
 
         # the logical operators with swapped halves, whose AND with an error has the parity of
