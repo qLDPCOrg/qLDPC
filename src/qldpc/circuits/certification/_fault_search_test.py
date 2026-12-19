@@ -345,8 +345,31 @@ def test_listing_leaves_the_table_of_syndromes_unchanged() -> None:
     assert _check_faults(lister, 2, (7,)) == ([], None)
 
 
+def test_searching_while_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A search in a listing's callback keeps its table of syndromes when the listing resumes."""
+    monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
+    flags = [1, 1, 2, 4, 6, 8, 16, 32, 56]
+    syndromes = [0, 31, 0, 0, 62, 0, 0, 0, 31]
+    args = (flags, syndromes, syndromes, 6, False, len(flags), 2**20)
+    searched_first = _fault_search.FaultLister(*args)
+    _check_faults(searched_first, 2, ())
+    searched_while_listing = _fault_search.FaultLister(*args)
+    searches: list[tuple[list[int], tuple[tuple[int, ...], int] | None]] = []
+
+    def check_batch(members: npt.NDArray[np.int64], rows: npt.NDArray[np.uint64]) -> bool:
+        if not searches:
+            searches.append(_check_faults(searched_while_listing, 2, ()))
+        return False
+
+    searched_while_listing.list_faults(2, check_batch)
+    assert len(searches) == 1
+    for fault_weight in (3, 4):
+        expected = _check_faults(searched_first, fault_weight, ())
+        assert _check_faults(searched_while_listing, fault_weight, ()) == expected
+
+
 def test_listing_no_fault_of_one_primitive_fault() -> None:
-    """``list_faults`` passes nothing at fault weight 1, since every primitive fault has flags."""
+    """``list_faults`` passes no fault at fault weight 1."""
     lister = _fault_search.FaultLister([1, 1], [0, 7], [0, 7], 3, False, 2, None)
     assert _list_every_fault(lister, 1) == []
 

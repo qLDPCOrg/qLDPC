@@ -596,8 +596,8 @@ class FaultLister:
     ) -> None:
         """Pass every listed fault of a fault weight to ``check_batch``, in order.
 
-        Unlike ``find_first`` and ``find_all``, it leaves out no fault.  ``check_batch`` gets the
-        faults as ``_check_listed_faults`` describes.
+        ``check_batch`` gets the faults as ``_check_listed_faults`` describes, and the listing stops
+        at the first batch for which it returns True.
         """
         self._check_listed_faults(
             fault_weight, check_batch, skip_by_syndrome=False, skip_by_representatives=False
@@ -683,12 +683,15 @@ class FaultLister:
                         choice_slots_used,
                         expansion_state,
                     )
-                    self._num_syndromes = int(expansion_state[3])
-                    num_rows = len(self._syndrome_rows)
-                    if _table_should_grow(self._num_syndromes, num_rows, self._max_syndromes):
-                        self._syndrome_rows, self._syndrome_slots = _grow_syndrome_table(
-                            self._syndrome_rows, self._num_syndromes
-                        )
+                    # Without ``skip_by_syndrome``, the table is left to any search that
+                    # ``check_batch`` runs on this lister.
+                    if skip_by_syndrome:
+                        self._num_syndromes = int(expansion_state[3])
+                        num_rows = len(self._syndrome_rows)
+                        if _table_should_grow(self._num_syndromes, num_rows, self._max_syndromes):
+                            self._syndrome_rows, self._syndrome_slots = _grow_syndrome_table(
+                                self._syndrome_rows, self._num_syndromes
+                            )
                     if expansion_state[2] == batch_size:
                         if check_filled(batch_size):
                             return
@@ -1438,15 +1441,15 @@ def _expand_class_tuples(
                     chosen_row_sums[level, word] ^ primitive_rows[member, word]
                 )
             if not is_last:
-                # With ``skip_by_syndrome``, skip the faults that complete this choice if an
-                # earlier choice of members of the same classes of this class tuple had the same
-                # syndrome, and a start member exactly when this one has, since the table then holds
-                # their syndromes (``fault_propagation.md#sec-skipping-listed-syndromes``).  This
-                # needs a table that has had room for every syndrome so far in this listing, which
-                # a table that is not full now has: a full table never grows, and only a violation,
-                # which ends the listing, clears it.  Otherwise remember the choice, if there is
-                # room.  Both apply only past the first level whose class has more than one member
-                # (see above).
+                # With ``skip_by_syndrome``, past the first level whose class has more than one
+                # member (see above), and while the table is not full: skip the faults that
+                # complete this choice if an earlier choice of members of the same classes of this
+                # class tuple had the same syndrome, and a start member exactly when this one has,
+                # since the table then holds their syndromes, and otherwise remember the choice, if
+                # there is room (``fault_propagation.md#sec-skipping-listed-syndromes``).  A table
+                # that is not full has had room for every syndrome so far in this listing, as that
+                # section needs: a full table never grows, and only a violation, which ends the
+                # listing, clears it.
                 if (
                     skip_by_syndrome
                     and num_syndromes < len(syndrome_rows)
