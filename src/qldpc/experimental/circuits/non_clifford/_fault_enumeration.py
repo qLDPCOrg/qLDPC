@@ -1,0 +1,1023 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Listing of the candidate faults of a noisy Clifford+T circuit whose end-frame axes commute.
+
+The notation is that of ``circuit_error_propagation`` and ``_fault_analysis``.  ``FaultEnumerator``
+lists the candidate faults of the circuit of a ``FaultAnalyzer``, one fault weight at a time.  It
+groups classes of circuit errors so that joining groups fixes the flip set of a fault before its
+last class is chosen.  One lookup then returns the last classes that make the fault accepted, so no
+rejected set of classes is formed.  The rest of this docstring shows that the listing is exact.
+
+**Bits.**  Let ``S`` be the detectors that the analyzer post-selects on, its first ``|S|`` measured
+Paulis, and let ``π_S`` keep their coordinates.  A circuit error ``e`` has its flip set ``L_e`` and
+its *flags* ``f_e``, the bits of its ``FaultAggregate``: the flip set, and the low ``|S|`` measured
+bits.  A T gate ``l`` has ``g'_l``, the bits of its end-frame axis in all measured Paulis, and
+``g_l = π_S(g'_l)``, its bits in the detectors of ``S``.  The
+members ``e`` and ``e'`` of a class of ``get_merged_circuit_errors`` have equal aggregates.  Equal
+rows give equal flags, and equal signatures equal flip sets.  ``P_e P_e'`` commutes with every
+skeleton stabilizer and every axis, so it stabilizes ``|Ψ>`` up to phase.  So it commutes with every
+Pauli string that does, such as the ``Z`` of the other qubits and the ``h_i``.  Its part on the data
+qubits stabilizes their state up to phase, so it commutes with the logical operators.  Aggregates
+add, so every choice of one member of each class of a fault has the aggregate of the first members.
+
+**Acceptance.**  Let ``A_L = v_L + rowspace(M_L)`` be the affine space of ``_get_affine_space``.
+The *accepted coset* of a flip set ``L`` is ``C_L = π_S(A_L) = o_L + B_L``, with ``o_L = π_S(v_L)``
+and ``B_L = π_S(rowspace(M_L))``.  A fault with flags ``f_F`` and flip set ``L`` is accepted
+exactly if ``f_F ∈ C_L``.  Indeed, the pivot of each row of ``_get_affine_space``, its lowest set
+bit, is set in no other row, and the detectors come first.  So the rows whose pivots are detectors
+restrict to a reduced basis of ``B_L``, and the others have no detector bits.  Calling
+``_get_affine_space`` with the ``g_l`` in place of the ``g'_l`` gives ``B_L``, since the rows of
+its matrix are those of ``M_L`` restricted to ``S``.  Its offset ``o'`` lies in ``C_L``.  Indeed,
+the equation that fixes ``v_L`` on the kernel of ``M_L``, in the docstring of
+``_get_affine_space``, holds on each vector of the kernel of the restricted matrix, padded with
+zeros.  So ``o' ⊕ o_L`` lies in the orthogonal complement of that kernel, ``B_L``.
+
+**Span.**  Let ``Γ`` be the span of all ``g_l``.  ``C_L`` lies in the span of the ``g_l`` with
+``l ∈ L``, so in ``Γ``.  Indeed, each row of ``M_L`` is a sum of ``g'_l`` with ``l ∈ L``, and a
+vector ``u`` orthogonal to all these ``g'_l`` is in the kernel of ``M_L`` with ``B = ∅`` in that
+equation, so that ``v_L · u = 0``.  So ``A_L`` lies in the span of these ``g'_l``, and ``π_S``
+maps it into the span of their ``g_l``.  Let ``Γ`` have the basis in reduced row echelon form whose
+pivots are the lowest set bits of its rows.  ``ρ(f)`` reduces ``f`` modulo that basis, and ``γ(f)``
+holds the bits of ``f`` at the pivots, the coordinates of ``f ⊕ ρ(f)`` in the basis.  An accepted
+fault has ``ρ(f_F) = 0``.  Then ``f_F ⊕ o_L`` lies in ``Γ``, on which ``γ`` is injective, so the
+fault is accepted exactly if ``γ(f_F) ⊕ γ(o_L)`` lies in ``γ(B_L)``.
+
+**Listing.**  The *bin* of a class ``c`` is ``(ρ(f_c), L_c)``.  A *value* is a bin and the flags
+``f_c`` of one of its classes, and holds the classes of the bin with those flags.  Bins are ranked
+by their numbers of values, then by their smallest classes, and the values of a bin by their
+smallest classes.  At fault weight ``w``, with ``h = floor(w / 2)``, the listing takes four steps:
+
+1. A *half table* holds the nondecreasing sequences of ``w - h`` bins, keyed by their sums of ``ρ``.
+   Each nondecreasing sequence of ``h`` bins joins those with the same key that start at or after
+   its last bin; at ``w = 1``, the empty sequence joins every sequence with key 0.  This yields
+   each nondecreasing sequence of ``w`` bins with ``Σ ρ = 0`` once.
+2. The sum of the flip sets of the bins is ``L``.  ``_get_coset`` gives ``γ(o_L)`` and a reduced
+   basis of ``γ(B_L)``, by which a *closing index* reduces ``γ(f)`` for each value of the last bin.
+3. Each choice of values of the first ``w - 1`` bins, increasing within each bin, probes the closing
+   index for the values that make ``γ(f_F) ⊕ γ(o_L)`` lie in ``γ(B_L)``.  If the last two bins
+   agree, it keeps only values after the previous one, or equal to it at ``w = 2``.
+4. A rank test removes the value tuples with zero subsets (see ``FaultEnumerator``).  Each
+   remaining one expands into one class of each value, or two distinct classes of a value repeated
+   at ``w = 2``, and the realizable choices are listed.
+
+The *canonical sequence* of a fault lists its classes by the ranks of their bins, then of their
+values, then by index.  The listing forms only canonical sequences, and that of each candidate once.
+Step 1 yields the bins of a candidate, since ``Σ ρ = 0``.  Its values satisfy the orders of step 3.
+At ``w >= 3``, two classes of one value would form a zero subset.  At ``w = 2``, two classes of one
+value have nonzero extended flags ``ε_c = (L_c, f_c)``, since classes with ``ε_c = 0`` are left out
+of the bins then; such a class is a zero subset of any larger fault.  At ``w = 1``, a class with
+``ε_c = 0`` is accepted, since ``C_∅ = {0}``.  Bins are ranked so that the largest bin of a sequence
+comes last, where it is probed rather than enumerated.
+
+**Realizability.**  By Hall's theorem, a fault is realizable exactly if every set ``X`` of its
+classes has members on at least ``|X|`` channels.  Keeping only the ``w`` smallest channels of each
+class preserves this.  A set without a truncated class keeps its channels, and one with a truncated
+class still has ``w >= |X|`` of them.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+import operator
+from collections import OrderedDict
+from collections.abc import Callable, Iterable, Iterator
+from typing import TypeVar
+
+import numpy as np
+import numpy.typing as npt
+
+from qldpc._binary import (
+    get_rank_packed,
+    int_to_words,
+    multiply_packed,
+    pack_bits,
+    row_reduce_packed,
+    trailing_zeros_word,
+    unpack_bits,
+)
+from qldpc._compilation import always_compiled
+
+from ._fault_analysis import FaultAnalyzer, _get_affine_space
+
+_Value = TypeVar("_Value")
+
+# The accepted cosets and closing indices of a batch of bin sequences (see ``_get_probe_data``).
+_ProbeData = tuple[
+    npt.NDArray[np.int64],
+    npt.NDArray[np.uint64],
+    npt.NDArray[np.int64],
+    npt.NDArray[np.int64],
+    npt.NDArray[np.int64],
+    npt.NDArray[np.uint64],
+    npt.NDArray[np.int64],
+]
+
+# The largest half table that a listing allocates, in bytes.
+_MAX_HALF_BYTES = 2**28
+
+# The number of bin sequences that a listing joins and probes at once.
+_BATCH = 2**12
+
+# The largest number of rows of a chunk of a listing, and of value tuples that it expands at once.
+_CHUNK_ROWS = 2**12
+
+# The largest numbers of accepted cosets and of closing indices that a listing keeps.
+_MAX_COSETS = 2**16
+_MAX_INDICES = 2**16
+
+# The progress of the joining of half sequences, in the first entry of its state.
+_NOT_STARTED, _STARTED, _DONE = 0, 1, 2
+
+####################################################################################################
+# enumeration of candidate faults
+
+
+class FaultEnumerator:
+    """Lists the candidate faults of a circuit whose end-frame axes commute, one weight at a time.
+
+    The enumerator uses the propagation table, the post-selected detectors, and the acceptance of
+    a ``FaultAnalyzer``; one built with ``max_weight=0`` computes no distance.  Its *classes* are
+    those of ``get_merged_circuit_errors`` whose output signatures are not 0, numbered in the order
+    of their first circuit errors.  A class ``c`` has flags ``f_c`` and flip set ``L_c``, the bits
+    of its circuit errors described in the module docstring, and *extended flags*
+    ``ε_c = (L_c, f_c)``.  A *fault* is here a set of distinct classes, and its fault weight is
+    their number.  A fault of weight ``w >= 1`` is a *candidate* if
+
+    1. the analyzer accepts it with positive probability;
+    2. one member of each class can be chosen so that their channels are distinct; and
+    3. if ``w >= 2``, no nonempty proper subset of it has extended flags that sum to 0, as for the
+       irreducible accepted faults of ``qldpc.circuits.certify_bounded_fault_propagation``.
+
+    Condition 3 holds exactly if ``rank Φ_F = w``, or ``rank Φ_F = w - 1`` and ``Σ ε_c = 0``, for
+    the matrix ``Φ_F`` whose columns are the ``ε_c`` of the fault.  A kernel of ``Φ_F`` of
+    dimension 2 or more would hold a vector other than 0 and ``(1, ..., 1)``, a zero subset.  So a
+    candidate has ``w <= rank Φ + 1`` for the matrix ``Φ`` of the ``ε_c`` of all classes, and
+    ``w`` is at most the number ``C`` of channels that the members of classes use.
+
+    The module docstring describes the listing.  Its cost grows with the number of nondecreasing
+    sequences of ``w - h`` bins, for ``h = floor(w / 2)``, all of which it holds in memory, and
+    with the number of probes, one for each choice of values of the first ``w - 1`` bins of each
+    sequence of ``w`` bins that it joins.
+
+    Args:
+        analyzer: The analyzer whose propagation table, post-selected detectors, and acceptance
+            the enumerator uses.
+    """
+
+    def __init__(self, analyzer: FaultAnalyzer) -> None:
+        table = analyzer.table
+        num_detectors = analyzer._num_detectors
+        num_t_gates = table.num_t_gates
+        self._num_t_gates = num_t_gates
+
+        # number the classes whose output signatures are not 0, in the order of their first errors
+        first_errors, labels = table.get_merged_circuit_errors()
+        kept = table.output_signature_bits[first_errors].any(axis=1)
+        self._first_circuit_errors = _read_only(first_errors[kept])
+        self._class_labels = _read_only(np.where(kept, np.cumsum(kept) - 1, -1)[labels])
+        num_classes = len(self._first_circuit_errors)
+
+        # the flags and flip sets of the classes, from the analyzer's bits of their first errors
+        mask = (1 << num_detectors) - 1
+        error_bits = [analyzer._error_bits[error] for error in self._first_circuit_errors]
+        flag_words = _to_words([bits[1] & mask for bits in error_bits], num_detectors)
+        flip_words = _to_words([bits[0] for bits in error_bits], num_t_gates)
+
+        # Γ, the span of the g_l, in reduced row echelon form, and ρ and γ of the flags
+        axis_bits = unpack_bits(analyzer._axis_measured_words, num_detectors)
+        self._axis_detector_words = _pack(axis_bits)
+        reduced, _, pivots = row_reduce_packed(
+            self._axis_detector_words,
+            np.empty((num_t_gates, 0), dtype=np.uint64),
+            np.arange(num_detectors),
+        )
+        self._gamma_pivots = pivots
+        gamma_words = _pack(unpack_bits(flag_words, num_detectors)[:, pivots])
+        rho_words = flag_words ^ multiply_packed(gamma_words, reduced[: len(pivots)])
+        self._axis_stabilizer_words = analyzer._axis_stabilizer_words
+        self._flipped_axes = analyzer._flipped_axes
+        self._num_detectors = num_detectors
+
+        # the distinct channels of each class, increasing, each with its first member there
+        members = np.flatnonzero(self._class_labels >= 0)
+        member_classes = self._class_labels[members]
+        member_channels = table.error_channels[members]
+        order = np.lexsort((members, member_channels, member_classes))
+        pairs = np.column_stack([member_classes, member_channels])[order]
+        first = np.ones(len(pairs), dtype=bool)
+        first[1:] = np.any(pairs[1:] != pairs[:-1], axis=1)
+        self._channels = pairs[first, 1]
+        self._channel_errors = members[order][first]
+        self._channel_starts = np.searchsorted(pairs[first, 0], np.arange(num_classes + 1))
+
+        # the stopping rule: min(rank Φ + 1, C)
+        extended_flags = np.concatenate([flag_words, flip_words], axis=1)
+        num_channels = len(np.unique(self._channels))
+        self._max_fault_weight = min(get_rank_packed(extended_flags) + 1, num_channels)
+
+        # the bins of all classes, for w = 1, and of the classes with ε_c != 0, for w >= 2
+        nonzero = np.flatnonzero(extended_flags.any(axis=1))
+        words = (rho_words, flip_words, flag_words, gamma_words)
+        self._bins = (_Bins.build(np.arange(num_classes), *words), _Bins.build(nonzero, *words))
+
+    @property
+    def first_circuit_errors(self) -> npt.NDArray[np.int64]:
+        """The first circuit error of each class, in increasing order, read-only."""
+        return self._first_circuit_errors
+
+    @property
+    def class_labels(self) -> npt.NDArray[np.int64]:
+        """The class of each circuit error, or -1 if its output signature is 0, read-only."""
+        return self._class_labels
+
+    @property
+    def max_fault_weight(self) -> int:
+        """``min(rank Φ + 1, C)``, above which no fault weight has candidates.
+
+        A search for faults of every weight, such as one with ``max_weight=None`` in
+        ``qldpc.circuits.certify_bounded_fault_propagation``, can stop there.
+        """
+        return self._max_fault_weight
+
+    def list_faults(self, fault_weight: int) -> Iterator[npt.NDArray[np.int64]]:
+        """List the candidate faults of a fault weight, in chunks.
+
+        Each chunk is an array of shape ``(k, fault_weight)`` with ``k >= 1``, one candidate per
+        row, its classes in increasing order.  Each candidate is in exactly one row of one chunk.
+        The order of the rows is deterministic, and otherwise unspecified.  Chunks are computed as
+        they are requested, and each listing has its own state, so listings are independent.
+
+        Raises:
+            TypeError: If ``fault_weight`` is not an integer or is a bool.
+            ValueError: If ``fault_weight`` is not positive.
+            FaultEnumerationLimitError: If the half table of the listing, which holds
+                ``ceil(fault_weight / 2)`` bins and the sum of their ``ρ`` per entry, would exceed
+                ``_MAX_HALF_BYTES``.  It is raised before anything is allocated.
+        """
+        if isinstance(fault_weight, (bool, np.bool_)):
+            raise TypeError("fault_weight must be an integer, not a bool")
+        fault_weight = operator.index(fault_weight)
+        if fault_weight < 1:
+            raise ValueError(f"fault_weight must be positive, not {fault_weight}")
+        if fault_weight > self._max_fault_weight:
+            return iter(())
+
+        # check the size of the half table
+        bins = self._bins[fault_weight > 1]
+        length = fault_weight - fault_weight // 2
+        num_halves = math.comb(len(bins.rhos) + length - 1, length)
+        num_bytes = 8 * num_halves * (length + bins.rhos.shape[1])
+        if num_bytes > _MAX_HALF_BYTES:
+            raise FaultEnumerationLimitError(
+                f"The half table of fault weight {fault_weight} would take more than the"
+                f" {_MAX_HALF_BYTES} bytes that the enumerator allows"
+            )
+        return self._list_faults(fault_weight, bins, num_halves)
+
+    def get_circuit_errors(self, classes: Iterable[int]) -> tuple[int, ...]:
+        """One circuit error of each of some classes, from pairwise distinct channels.
+
+        The choice is the same on every call.  A matching by augmenting paths visits the classes in
+        increasing order and tries the channels of each class in increasing order, and each class
+        gives its first member on its channel.
+
+        Args:
+            classes: Distinct class indices.
+
+        Returns:
+            The circuit errors, in increasing order.
+
+        Raises:
+            ValueError: If an index is repeated or out of range, or if no such choice exists.
+        """
+        indices = sorted(operator.index(index) for index in classes)
+        num_classes = len(self._first_circuit_errors)
+        if len(set(indices)) < len(indices) or not all(
+            0 <= index < num_classes for index in indices
+        ):
+            raise ValueError(
+                f"The classes must be distinct indices in range({num_classes}), not {indices}"
+            )
+        starts = self._channel_starts
+        counts = [int(starts[index + 1] - starts[index]) for index in indices]
+        table = np.full((len(indices), max(counts, default=0)), -1, dtype=np.int64)
+        for row, (index, count) in enumerate(zip(indices, counts)):
+            table[row, :count] = self._channels[starts[index] : starts[index + 1]]
+        columns = np.empty(len(indices), dtype=np.int64)
+        if not _find_matching(table, columns):
+            raise ValueError(f"The classes {indices} have no members on distinct channels")
+        return tuple(
+            sorted(
+                int(self._channel_errors[starts[index] + column])
+                for index, column in zip(indices, columns)
+            )
+        )
+
+    def _list_faults(
+        self, fault_weight: int, bins: _Bins, num_halves: int
+    ) -> Iterator[npt.NDArray[np.int64]]:
+        """List the candidate faults of a fault weight, as ``list_faults`` describes."""
+        left_length = fault_weight // 2
+
+        # the half table, sorted by the sums of ρ, then by first bins
+        halves, keys = _get_half_table(bins.rhos, fault_weight - left_length, num_halves)
+        order = np.lexsort([halves[:, 0], *keys.T[::-1]])
+        halves, keys = halves[order], keys[order]
+        del order  # which the generator would otherwise keep
+
+        # the w smallest channels of each class, padded with -1
+        starts = self._channel_starts
+        counts = np.diff(starts)
+        channels = np.full((len(counts), fault_weight), -1, dtype=np.int64)
+        for column in range(fault_weight):
+            has_channel = counts > column
+            channels[has_channel, column] = self._channels[starts[:-1][has_channel] + column]
+
+        # join, probe, and expand batches of bin sequences, and yield full chunks of rows
+        cosets: OrderedDict[bytes, npt.NDArray[np.uint64]] = OrderedDict()
+        indices: OrderedDict[bytes, tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]] = (
+            OrderedDict()
+        )
+        batch = np.empty((_BATCH, fault_weight), dtype=np.int64)
+        hits = np.empty((_CHUNK_ROWS, fault_weight), dtype=np.int64)
+        rows = np.empty((_CHUNK_ROWS, fault_weight), dtype=np.int64)
+        num_rows = 0
+        join_state = np.zeros(2 + left_length, dtype=np.int64)
+        while join_state[0] != _DONE:
+            num_tuples = _join_halves(halves, keys, bins.rhos, join_state, batch)
+            tuples = batch[:num_tuples]
+            probe_data = self._get_probe_data(tuples, bins, cosets, indices)
+            hit_state = np.zeros(2 + fault_weight - 1, dtype=np.int64)
+            hit_state[1] = -1
+            while hit_state[0] < num_tuples:
+                num_hits = _find_hits(
+                    tuples,
+                    *probe_data,
+                    bins.value_starts,
+                    bins.gammas,
+                    bins.extended_flags,
+                    hit_state,
+                    hits,
+                )
+                expansion_state = np.zeros(2 + fault_weight, dtype=np.int64)
+                while expansion_state[0] < num_hits:
+                    num_rows = _expand_hits(
+                        hits[:num_hits],
+                        bins.class_starts,
+                        bins.classes,
+                        channels,
+                        expansion_state,
+                        rows,
+                        num_rows,
+                    )
+                    if num_rows == len(rows):
+                        yield rows.copy()
+                        num_rows = 0
+        if num_rows:
+            yield rows[:num_rows].copy()
+
+    def _get_probe_data(
+        self,
+        tuples: npt.NDArray[np.int64],
+        bins: _Bins,
+        cosets: OrderedDict[bytes, npt.NDArray[np.uint64]],
+        indices: OrderedDict[bytes, tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]],
+    ) -> _ProbeData:
+        """The accepted cosets and closing indices of a batch of bin sequences, for ``_find_hits``.
+
+        Returns:
+            The coset of each sequence, the cosets, as in ``_get_coset`` and padded with zero rows,
+            their ranks, the closing index of each sequence, and the closing indices, as the start
+            of each in the keys and values that follow.
+        """
+        # the accepted coset of the flip set of each sequence
+        flip_sets = np.bitwise_xor.reduce(bins.flips[tuples], axis=1)
+        distinct_flip_sets, tuple_cosets = np.unique(flip_sets, axis=0, return_inverse=True)
+        tuple_cosets = tuple_cosets.reshape(-1)
+        coset_list = [
+            _get_cached(cosets, flip_set.tobytes(), _MAX_COSETS, self._get_accepted_coset, flip_set)
+            for flip_set in distinct_flip_sets
+        ]
+
+        # the closing index of the last bin and the coset of each sequence
+        pairs, tuple_indices = np.unique(
+            np.column_stack([tuple_cosets, tuples[:, -1]]), axis=0, return_inverse=True
+        )
+        index_list = [
+            _get_cached(
+                indices,
+                coset_list[coset][1:].tobytes() + last_bin.tobytes(),
+                _MAX_INDICES,
+                _get_closing_index,
+                coset_list[coset],
+                bins,
+                last_bin,
+            )
+            for coset, last_bin in pairs
+        ]
+
+        # the cosets and closing indices, packed into arrays
+        num_gamma_words = bins.gammas.shape[1]
+        padded_cosets = np.zeros(
+            (len(coset_list), 1 + len(self._gamma_pivots), num_gamma_words), dtype=np.uint64
+        )
+        for coset, rows in zip(padded_cosets, coset_list):
+            coset[: len(rows)] = rows
+        coset_ranks = np.array([len(rows) - 1 for rows in coset_list], dtype=np.int64)
+        index_starts = np.cumsum([0] + [len(values) for _, values in index_list])
+        index_keys = np.concatenate(
+            [np.empty((0, num_gamma_words), dtype=np.uint64)] + [keys for keys, _ in index_list]
+        )
+        index_values = np.concatenate(
+            [np.empty(0, dtype=np.int64)] + [values for _, values in index_list]
+        )
+        return (
+            tuple_cosets,
+            padded_cosets,
+            coset_ranks,
+            tuple_indices.reshape(-1),
+            index_starts,
+            index_keys,
+            index_values,
+        )
+
+    def _get_accepted_coset(self, flip_set: npt.NDArray[np.uint64]) -> npt.NDArray[np.uint64]:
+        """The accepted coset of a flip set, given by its words, as ``_get_coset`` describes."""
+        axes = np.flatnonzero(unpack_bits(flip_set[None, :], self._num_t_gates)[0])
+        return _get_coset(
+            axes,
+            self._axis_stabilizer_words,
+            self._axis_detector_words,
+            self._flipped_axes,
+            self._num_detectors,
+            self._gamma_pivots,
+        )
+
+
+class FaultEnumerationLimitError(RuntimeError):
+    """A listing of ``FaultEnumerator`` would allocate more memory than it allows."""
+
+
+@dataclasses.dataclass(frozen=True)
+class _Bins:
+    """The bins and values of some classes, ranked, as the module docstring describes.
+
+    Bins are ranked by their numbers of values, then by their smallest classes, and the values of a
+    bin by their smallest classes.  The values of bin ``b`` are ``value_starts[b]`` to
+    ``value_starts[b + 1] - 1``, and the classes of value ``v``, in increasing order, are
+    ``classes[class_starts[v] : class_starts[v + 1]]``.  ``rhos`` and ``flips`` hold ``ρ`` and the
+    flip set of each bin, and ``gammas`` and ``extended_flags`` hold ``γ(f)`` and the extended flags
+    of each value, all as rows of words.
+    """
+
+    value_starts: npt.NDArray[np.int64]
+    rhos: npt.NDArray[np.uint64]
+    flips: npt.NDArray[np.uint64]
+    gammas: npt.NDArray[np.uint64]
+    extended_flags: npt.NDArray[np.uint64]
+    class_starts: npt.NDArray[np.int64]
+    classes: npt.NDArray[np.int64]
+
+    @staticmethod
+    def build(
+        classes: npt.NDArray[np.int64],
+        rho_words: npt.NDArray[np.uint64],
+        flip_words: npt.NDArray[np.uint64],
+        flag_words: npt.NDArray[np.uint64],
+        gamma_words: npt.NDArray[np.uint64],
+    ) -> _Bins:
+        """Group some classes, in increasing order, given by the words of all classes."""
+        groups: dict[bytes, dict[bytes, list[int]]] = {}
+        for index in classes.tolist():
+            key = rho_words[index].tobytes() + flip_words[index].tobytes()
+            groups.setdefault(key, {}).setdefault(flag_words[index].tobytes(), []).append(index)
+        # rank bins by their numbers of values, then by their first classes, which are the smallest
+        ranked = sorted(groups.values(), key=lambda bin_: (len(bin_), next(iter(bin_.values()))[0]))
+        values = [members for bin_ in ranked for members in bin_.values()]
+        bin_firsts = [next(iter(bin_.values()))[0] for bin_ in ranked]
+        value_firsts = [members[0] for members in values]
+        return _Bins(
+            value_starts=np.cumsum([0] + [len(bin_) for bin_ in ranked]),
+            rhos=rho_words[bin_firsts],
+            flips=flip_words[bin_firsts],
+            gammas=gamma_words[value_firsts],
+            extended_flags=np.concatenate([flag_words, flip_words], axis=1)[value_firsts],
+            class_starts=np.cumsum([0] + [len(members) for members in values]),
+            classes=np.array([index for members in values for index in members], dtype=np.int64),
+        )
+
+
+def _get_cached(
+    cache: OrderedDict[bytes, _Value],
+    key: bytes,
+    max_entries: int,
+    compute: Callable[..., _Value],
+    *args: object,
+) -> _Value:
+    """An entry of a cache, computed if missing, after dropping the least recently used if full."""
+    value = cache.get(key)
+    if value is None:
+        if len(cache) >= max_entries:
+            cache.popitem(last=False)
+        value = cache[key] = compute(*args)
+    else:
+        cache.move_to_end(key)
+    return value
+
+
+def _get_closing_index(
+    coset: npt.NDArray[np.uint64], bins: _Bins, last_bin: np.int64
+) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
+    """The reduced ``γ(f)`` of the values of a bin, sorted with ties in value order, and the values.
+
+    The reduction is modulo the basis of an accepted coset from ``_get_coset``.
+    """
+    start, end = bins.value_starts[last_bin], bins.value_starts[last_bin + 1]
+    keys = _reduce_rows(bins.gammas[start:end], coset[1:])
+    order = np.lexsort(keys.T[::-1])
+    return keys[order], start + order
+
+
+def _pack(bits: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint64]:
+    """Pack binary rows into words, as ``pack_bits`` does, with at least one word per row."""
+    words = pack_bits(bits)
+    return words if words.shape[1] else np.zeros((len(bits), 1), dtype=np.uint64)
+
+
+def _read_only(array: npt.NDArray[np.int64]) -> npt.NDArray[np.int64]:
+    """An array, made read-only."""
+    array.flags.writeable = False
+    return array
+
+
+def _to_words(values: list[int], num_bits: int) -> npt.NDArray[np.uint64]:
+    """Nonnegative integers below ``2**num_bits`` as rows of words, with at least one word."""
+    num_words = max(1, (num_bits + 63) // 64)
+    words = np.zeros((len(values), num_words), dtype=np.uint64)
+    for row, value in enumerate(values):
+        words[row] = int_to_words(value, num_words)
+    return words
+
+
+####################################################################################################
+# compiled kernels
+
+
+@always_compiled
+def _get_coset(
+    axes: npt.NDArray[np.int64],
+    axis_stabilizer_words: npt.NDArray[np.uint64],
+    axis_detector_words: npt.NDArray[np.uint64],
+    flipped_axes: npt.NDArray[np.uint8],
+    num_detectors: int,
+    gamma_pivots: npt.NDArray[np.int64],
+) -> npt.NDArray[np.uint64]:
+    """The accepted coset of the flip set with the given axes, in the coordinates ``γ``.
+
+    The arguments other than ``gamma_pivots``, the pivots of ``Γ`` in increasing order, are those
+    of ``_get_affine_space``, with the ``g_l`` as the bits of the axes.  Its rows span ``B_L``,
+    which lies in ``Γ``.  A vector of ``Γ`` is a sum of rows of the basis of ``Γ``, so its lowest
+    set bit is the least of their pivots.  So ``γ`` keeps the lowest set bit of each row of
+    ``B_L``, its pivot, which stays set in no other row.  The offset is zero at these pivots.
+
+    Returns:
+        ``γ(o_L)`` reduced modulo ``γ(B_L)``, followed by the basis of ``γ(B_L)`` in reduced row
+        echelon form, whose pivots are the lowest set bits of its rows, in increasing order of the
+        pivots, as rows of words.
+    """
+    offset, rows, pivots = _get_affine_space(
+        axes, axis_stabilizer_words, axis_detector_words, flipped_axes, num_detectors
+    )
+    one = np.uint64(1)
+
+    # the bits at the pivots of Γ: the offset in row 0, and the rows after it, ordered by pivots
+    order = np.argsort(pivots)
+    num_words = max(1, (len(gamma_pivots) + 63) // 64)
+    projected = np.zeros((1 + len(rows), num_words), dtype=np.uint64)
+    for index in range(len(gamma_pivots)):
+        word, shift = gamma_pivots[index] // 64, np.uint64(gamma_pivots[index] % 64)
+        bit = one << np.uint64(index % 64)
+        if offset[word] >> shift & one:
+            projected[0, index // 64] |= bit
+        for row in range(len(rows)):
+            if rows[order[row], word] >> shift & one:
+                projected[1 + row, index // 64] |= bit
+    return projected
+
+
+@always_compiled
+def _reduce_rows(
+    vectors: npt.NDArray[np.uint64], basis: npt.NDArray[np.uint64]
+) -> npt.NDArray[np.uint64]:
+    """Reduce rows of words modulo a basis in reduced row echelon form, as ``_reduce`` does."""
+    reduced = vectors.copy()
+    for row in range(len(reduced)):
+        _reduce(reduced[row], basis)
+    return reduced
+
+
+@always_compiled
+def _reduce(vector: npt.NDArray[np.uint64], basis: npt.NDArray[np.uint64]) -> None:
+    """Reduce a vector in place modulo a basis whose pivots are the lowest set bits of its rows.
+
+    The pivot of each row of the basis must be set in no other row.
+    """
+    for row in range(len(basis)):
+        word = 0
+        while not basis[row, word]:
+            word += 1
+        shift = np.uint64(trailing_zeros_word(basis[row, word]))
+        if vector[word] >> shift & np.uint64(1):
+            for index in range(len(vector)):
+                vector[index] ^= basis[row, index]
+
+
+@always_compiled
+def _get_half_table(
+    rhos: npt.NDArray[np.uint64], length: int, count: int
+) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.uint64]]:
+    """The ``count`` nondecreasing sequences of ``length`` bins, and their sums of ``ρ``."""
+    halves = np.empty((count, length), dtype=np.int64)
+    keys = np.zeros((count, rhos.shape[1]), dtype=np.uint64)
+    choices = np.empty(length, dtype=np.int64)
+    starts = np.zeros(length, dtype=np.int64)
+    ends = np.full(length, len(rhos), dtype=np.int64)
+    links = np.zeros(length, dtype=np.int64)
+    _first_choice(choices, starts, ends, links, 0)
+    for half in range(count):
+        halves[half] = choices
+        for position in range(length):
+            for word in range(rhos.shape[1]):
+                keys[half, word] ^= rhos[choices[position], word]
+        _next_choice(choices, starts, ends, links)
+    return halves, keys
+
+
+@always_compiled
+def _join_halves(
+    halves: npt.NDArray[np.int64],
+    keys: npt.NDArray[np.uint64],
+    rhos: npt.NDArray[np.uint64],
+    state: npt.NDArray[np.int64],
+    batch: npt.NDArray[np.int64],
+) -> int:
+    """Join left halves with the right halves of the sorted half table, into a batch.
+
+    The left halves are the nondecreasing sequences of ``len(state) - 2`` bins, in lexicographic
+    order, and each joins the right halves with its key that start at or after its last bin.  The
+    empty left half, the only one at weight 1, joins every right half with key 0.  The
+    state holds the progress, the next right half or -1, and the current left half, and is updated
+    so that the next call continues where this one stopped.
+
+    Returns:
+        The number of joined sequences written to the batch.
+    """
+    left_length = len(state) - 2
+    num_bins = len(rhos)
+    left = state[2:]
+    starts = np.zeros(left_length, dtype=np.int64)
+    ends = np.full(left_length, num_bins, dtype=np.int64)
+    links = np.zeros(left_length, dtype=np.int64)
+    key = np.empty(rhos.shape[1], dtype=np.uint64)
+    if state[0] == _NOT_STARTED:
+        _first_choice(left, starts, ends, links, 0)
+        state[0], state[1] = _STARTED, -1
+    num_joined = 0
+    while True:
+        # the right halves with the key of the left half, from its last bin on
+        key[:] = 0
+        for position in range(left_length):
+            for word in range(len(key)):
+                key[word] ^= rhos[left[position], word]
+        last = left[left_length - 1] if left_length else 0
+        right = state[1] if state[1] >= 0 else _find_half(halves, keys, key, last)
+        end = _find_half(halves, keys, key, num_bins)
+        while right < end:
+            if num_joined == len(batch):
+                state[1] = right
+                return num_joined
+            batch[num_joined, :left_length] = left
+            batch[num_joined, left_length:] = halves[right]
+            num_joined += 1
+            right += 1
+        state[1] = -1
+        if not _next_choice(left, starts, ends, links):
+            state[0] = _DONE
+            return num_joined
+
+
+@always_compiled
+def _find_half(
+    halves: npt.NDArray[np.int64],
+    keys: npt.NDArray[np.uint64],
+    key: npt.NDArray[np.uint64],
+    bin_: int,
+) -> int:
+    """The insertion position of ``(key, bin_)`` in the half table sorted by key, then first bin."""
+    low, high = 0, len(halves)
+    while low < high:
+        middle = (low + high) // 2
+        below = halves[middle, 0] < bin_
+        for word in range(len(key)):
+            if keys[middle, word] != key[word]:
+                below = keys[middle, word] < key[word]
+                break
+        if below:
+            low = middle + 1
+        else:
+            high = middle
+    return low
+
+
+@always_compiled
+def _find_hits(
+    tuples: npt.NDArray[np.int64],
+    tuple_cosets: npt.NDArray[np.int64],
+    cosets: npt.NDArray[np.uint64],
+    coset_ranks: npt.NDArray[np.int64],
+    tuple_indices: npt.NDArray[np.int64],
+    index_starts: npt.NDArray[np.int64],
+    index_keys: npt.NDArray[np.uint64],
+    index_values: npt.NDArray[np.int64],
+    value_starts: npt.NDArray[np.int64],
+    gammas: npt.NDArray[np.uint64],
+    extended_flags: npt.NDArray[np.uint64],
+    state: npt.NDArray[np.int64],
+    hits: npt.NDArray[np.int64],
+) -> int:
+    """Find the value tuples of bin sequences that are accepted and pass the rank test.
+
+    Steps 3 and 4 of the listing in the module docstring, up to the rank test.  The state holds the
+    next sequence, the next match in its closing index or -1, and the current values of the first
+    ``w - 1`` bins, and is updated so that the next call continues where this one stopped.
+
+    Returns:
+        The number of value tuples written to ``hits``.
+    """
+    num_tuples, weight = tuples.shape
+    num_words = gammas.shape[1]
+    reduced = np.empty_like(gammas)
+    target = np.empty(num_words, dtype=np.uint64)
+    vectors = np.empty((weight, extended_flags.shape[1]), dtype=np.uint64)
+    starts = np.empty(weight - 1, dtype=np.int64)
+    ends = np.empty(weight - 1, dtype=np.int64)
+    links = np.empty(weight - 1, dtype=np.int64)
+    choices = state[2:]
+    num_hits = 0
+    while state[0] < num_tuples:
+        bins = tuples[state[0]]
+        coset = cosets[tuple_cosets[state[0]], : 1 + coset_ranks[tuple_cosets[state[0]]]]
+        index = tuple_indices[state[0]]
+        index_end = index_starts[index + 1]
+
+        # bound the values of the first w - 1 bins, increasing within a bin, and reduce them
+        for position in range(weight - 1):
+            starts[position] = value_starts[bins[position]]
+            ends[position] = value_starts[bins[position] + 1]
+            links[position] = 1 if position and bins[position] == bins[position - 1] else -1
+            if links[position] < 0:
+                for value in range(starts[position], ends[position]):
+                    reduced[value] = gammas[value]
+                    _reduce(reduced[value], coset[1:])
+
+        # the last value must follow the previous one in the same bin, or equal it at w = 2
+        follows = weight > 1 and bins[weight - 1] == bins[weight - 2]
+        least_step = 1 if weight > 2 else 0
+        if state[1] < 0 and not _first_choice(choices, starts, ends, links, 0):
+            state[0] += 1
+            continue
+        while True:
+            # probe the closing index for the target γ(o_L) + Σ γ(f), reduced
+            target[:] = coset[0]
+            for position in range(weight - 1):
+                for word in range(num_words):
+                    target[word] ^= reduced[choices[position], word]
+            match = state[1]
+            if match < 0:
+                match = _find_key(index_keys, index_starts[index], index_end, target)
+            while match < index_end and _is_equal(index_keys[match], target):
+                value = index_values[match]
+                if follows and value < choices[weight - 2] + least_step:
+                    match += 1
+                    continue
+                if num_hits == len(hits):
+                    state[1] = match
+                    return num_hits
+                vectors[: weight - 1] = extended_flags[choices]
+                vectors[weight - 1] = extended_flags[value]
+                if _passes_rank_test(vectors):
+                    hits[num_hits, : weight - 1] = choices
+                    hits[num_hits, weight - 1] = value
+                    num_hits += 1
+                match += 1
+            state[1] = -1
+            if not _next_choice(choices, starts, ends, links):
+                break
+        state[0] += 1
+    return num_hits
+
+
+@always_compiled
+def _find_key(
+    keys: npt.NDArray[np.uint64], low: int, high: int, key: npt.NDArray[np.uint64]
+) -> int:
+    """The first of the sorted rows ``low`` to ``high - 1`` of ``keys`` not below a key, or high."""
+    while low < high:
+        middle = (low + high) // 2
+        below = False
+        for word in range(len(key)):
+            if keys[middle, word] != key[word]:
+                below = keys[middle, word] < key[word]
+                break
+        if below:
+            low = middle + 1
+        else:
+            high = middle
+    return low
+
+
+@always_compiled
+def _is_equal(first: npt.NDArray[np.uint64], second: npt.NDArray[np.uint64]) -> bool:
+    """Whether two rows of words are equal."""
+    for word in range(len(first)):
+        if first[word] != second[word]:
+            return False
+    return True
+
+
+@always_compiled
+def _passes_rank_test(vectors: npt.NDArray[np.uint64]) -> bool:
+    """Whether the rows have rank ``w``, or rank ``w - 1`` and sum 0, for ``w`` rows.
+
+    The rows are reduced in place.
+    """
+    num_rows, num_words = vectors.shape
+    total = np.zeros(num_words, dtype=np.uint64)
+    for row in range(num_rows):
+        for word in range(num_words):
+            total[word] ^= vectors[row, word]
+    rank = 0
+    for row in range(num_rows):
+        word = 0
+        while word < num_words and not vectors[row, word]:
+            word += 1
+        if word == num_words:
+            continue
+        rank += 1
+        bit = np.uint64(1) << np.uint64(trailing_zeros_word(vectors[row, word]))
+        for other in range(row + 1, num_rows):
+            if vectors[other, word] & bit:
+                for index in range(num_words):
+                    vectors[other, index] ^= vectors[row, index]
+    return rank == num_rows or (rank == num_rows - 1 and not total.any())
+
+
+@always_compiled
+def _expand_hits(
+    hits: npt.NDArray[np.int64],
+    class_starts: npt.NDArray[np.int64],
+    classes: npt.NDArray[np.int64],
+    channels: npt.NDArray[np.int64],
+    state: npt.NDArray[np.int64],
+    rows: npt.NDArray[np.int64],
+    num_rows: int,
+) -> int:
+    """Expand value tuples into the realizable choices of classes, sorted, as rows.
+
+    One class of each value is chosen, with distinct classes of a value that is repeated.
+    ``channels`` holds the channels of each class to use, padded with -1.  The state holds the next
+    value tuple, whether its expansion has started, and the current classes, as positions in
+    ``classes``, and is updated so that the next call continues where this one stopped.
+
+    Returns:
+        The number of rows filled, counting the ``num_rows`` filled before.
+    """
+    num_hits, weight = hits.shape
+    starts = np.empty(weight, dtype=np.int64)
+    ends = np.empty(weight, dtype=np.int64)
+    links = np.empty(weight, dtype=np.int64)
+    chosen = np.empty(weight, dtype=np.int64)
+    table = np.empty((weight, channels.shape[1]), dtype=np.int64)
+    columns = np.empty(weight, dtype=np.int64)
+    choices = state[2:]
+    while state[0] < num_hits:
+        values = hits[state[0]]
+        for position in range(weight):
+            starts[position] = class_starts[values[position]]
+            ends[position] = class_starts[values[position] + 1]
+            links[position] = 1 if position and values[position] == values[position - 1] else -1
+        if not state[1]:
+            if not _first_choice(choices, starts, ends, links, 0):
+                state[0] += 1
+                continue
+            state[1] = 1
+        while True:
+            if num_rows == len(rows):
+                return num_rows
+            chosen[:] = classes[choices]
+            table[:] = channels[chosen]
+            if _find_matching(table, columns):
+                rows[num_rows] = np.sort(chosen)
+                num_rows += 1
+            if not _next_choice(choices, starts, ends, links):
+                break
+        state[0] += 1
+        state[1] = 0
+    return num_rows
+
+
+@always_compiled
+def _find_matching(channels: npt.NDArray[np.int64], columns: npt.NDArray[np.int64]) -> bool:
+    """Match rows to distinct channels by augmenting paths, if possible.
+
+    Row ``i`` of ``channels`` holds the channels that row ``i`` may take, padded with -1.  Rows are
+    matched in order, each trying its channels in order, so the result is deterministic.
+
+    Args:
+        channels: The channels of each row.
+        columns: Filled with the column of ``channels`` of the channel of each row.
+
+    Returns:
+        Whether a matching exists.
+    """
+    num_rows, width = channels.shape
+    parents = np.empty(num_rows, dtype=np.int64)
+    parent_columns = np.empty(num_rows, dtype=np.int64)
+    queue = np.empty(num_rows, dtype=np.int64)
+    seen = np.empty(num_rows, dtype=np.bool_)
+    for root in range(num_rows):
+        # search the rows reachable by alternating paths, breadth first, for a free channel
+        seen[:] = False
+        seen[root] = True
+        queue[0], head, tail = root, 0, 1
+        found = False
+        while head < tail and not found:
+            row = queue[head]
+            head += 1
+            for column in range(width):
+                channel = channels[row, column]
+                if channel < 0:
+                    break
+                owner = -1
+                for other in range(root):
+                    if channels[other, columns[other]] == channel:
+                        owner = other
+                        break
+                if owner < 0:
+                    # move the channels along the path, and give the free one to its last row
+                    while row != root:
+                        columns[row], column = column, parent_columns[row]
+                        row = parents[row]
+                    columns[root] = column
+                    found = True
+                    break
+                if not seen[owner]:
+                    seen[owner] = True
+                    parents[owner], parent_columns[owner] = row, column
+                    queue[tail] = owner
+                    tail += 1
+        if not found:
+            return False
+    return True
+
+
+@always_compiled
+def _first_choice(
+    choices: npt.NDArray[np.int64],
+    starts: npt.NDArray[np.int64],
+    ends: npt.NDArray[np.int64],
+    links: npt.NDArray[np.int64],
+    first: int,
+) -> bool:
+    """Set the positions from ``first`` on to their least choices, if each has one.
+
+    Position ``i`` chooses from ``starts[i]`` to ``ends[i] - 1``.  If ``i > 0`` and ``links[i]`` is
+    0 or 1, its range must be that of position ``i - 1``, and it chooses at least
+    ``choices[i - 1] + links[i]``.
+    """
+    for position in range(first, len(choices)):
+        least = starts[position]
+        if position and links[position] >= 0:
+            least = choices[position - 1] + links[position]
+        if least >= ends[position]:
+            return False
+        choices[position] = least
+    return True
+
+
+@always_compiled
+def _next_choice(
+    choices: npt.NDArray[np.int64],
+    starts: npt.NDArray[np.int64],
+    ends: npt.NDArray[np.int64],
+    links: npt.NDArray[np.int64],
+) -> bool:
+    """Advance the choices of ``_first_choice`` to the next in lexicographic order, if any."""
+    for position in range(len(choices) - 1, -1, -1):
+        choices[position] += 1
+        if choices[position] < ends[position] and _first_choice(
+            choices, starts, ends, links, position + 1
+        ):
+            return True
+    return False

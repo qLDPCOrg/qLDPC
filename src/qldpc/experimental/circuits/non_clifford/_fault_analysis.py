@@ -188,6 +188,7 @@ class FaultAnalyzer:
                 f" not {max_weight}, {max_branches}, and {max_cache_entries}"
             )
         validate_method(method, CosetMethod, "coset")
+        self._table = table
         self._max_branches = max_branches
         self._cache = FaultAnalysisCache(max_cache_entries)
         self._code = code = get_output_code(table, data_qubits)
@@ -276,6 +277,11 @@ class FaultAnalyzer:
                 row_ints(_get_anticommutation(error_paulis, logical_words)),
             )
         )
+
+    @property
+    def table(self) -> CircuitErrorPropagationTable:
+        """The propagation table of the circuit."""
+        return self._table
 
     @property
     def code(self) -> OutputCode:
