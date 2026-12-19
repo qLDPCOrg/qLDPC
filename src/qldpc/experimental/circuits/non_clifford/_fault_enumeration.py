@@ -142,7 +142,7 @@ class FaultEnumerator:
     of their first circuit errors.  A class ``c`` has flags ``f_c`` and flip set ``L_c``, the bits
     of its circuit errors described in the module docstring, and *extended flags*
     ``ε_c = (L_c, f_c)``.  A *fault* is here a set of distinct classes, and its fault weight is
-    their number.  A fault of weight ``w`` is a *candidate* if
+    their number.  A fault of weight ``w >= 1`` is a *candidate* if
 
     1. the analyzer accepts it with positive probability;
     2. one member of each class can be chosen so that their channels are distinct; and
@@ -255,7 +255,7 @@ class FaultEnumerator:
                 ``ceil(fault_weight / 2)`` bins and the sum of their ``ρ`` per entry, would exceed
                 ``_MAX_HALF_BYTES``.  It is raised before anything is allocated.
         """
-        if isinstance(fault_weight, bool):
+        if isinstance(fault_weight, (bool, np.bool_)):
             raise TypeError("fault_weight must be an integer, not a bool")
         fault_weight = operator.index(fault_weight)
         if fault_weight < 1:

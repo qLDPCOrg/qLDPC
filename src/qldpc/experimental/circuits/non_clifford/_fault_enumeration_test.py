@@ -10,7 +10,7 @@ import math
 import sys
 from collections.abc import Sequence
 from functools import reduce
-from unittest import mock
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -400,15 +400,23 @@ def test_independent_listings() -> None:
 
 
 def test_early_stop(small_constants: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A listing computes no batch after its first chunk until the next chunk is requested."""
-    join_halves = mock.Mock(wraps=enumeration._join_halves)
-    monkeypatch.setattr(enumeration, "_join_halves", join_halves)
+    """A listing computes no chunk after its first one until the next chunk is requested."""
+    # the numbers of rows filled, which reach 1 once for each chunk of one row
+    filled_rows: list[int] = []
+
+    def expand_hits(*args: Any) -> int:
+        num_rows = original(*args)
+        filled_rows.append(num_rows)
+        return num_rows
+
+    original = enumeration._expand_hits
+    monkeypatch.setattr(enumeration, "_expand_hits", expand_hits)
     enumerator, _ = get_enumerator(_FIXED_CIRCUITS["F10"][0])
     listing = enumerator.list_faults(2)
     next(listing)
-    num_calls = join_halves.call_count
+    assert filled_rows.count(1) == 1
     assert len(list(listing)) == 5
-    assert join_halves.call_count > num_calls
+    assert filled_rows.count(1) == 6
 
 
 def test_stopping_rule() -> None:
@@ -432,6 +440,18 @@ def test_stopping_rule() -> None:
         num_channels = len(set(analyzer.table.error_channels[members].tolist()))
         assert enumerator.max_fault_weight == min(rank + 1, num_channels) == expected
         assert not list(enumerator.list_faults(expected + 1))
+
+
+def test_zero_sum_below_rank_w_minus_1() -> None:
+    """Six classes with extended flags of rank 4 and sum 0 have zero subsets, so are not listed."""
+    # flip sets 1, 2, 4, 8, 16, 3, and 12, without detectors
+    enumerator, analyzer = get_enumerator(
+        "X_ERROR(0.1) 0 1 2 3 4\nE(0.1) X0 X1\nE(0.1) X2 X3\nS[T] 0 1 2 3 4"
+    )
+    flip_sets = [flip_set for flip_set, _ in get_class_bits(enumerator, analyzer)]
+    assert flip_sets == [1, 2, 4, 8, 16, 3, 12]
+    assert enumerator.max_fault_weight == 6
+    assert check_listing(enumerator, analyzer, 6) == []
 
 
 def test_determinism(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -511,7 +531,7 @@ def test_golay_circuits() -> None:
 
 
 def test_half_keys_past_bit_63() -> None:
-    """Keys of halves that differ only in a detector bit past 63, outside ``Γ``, which is 0."""
+    """Half keys that differ only above bit 63, with ``Γ = 0``."""
     # an error before the trivial detectors flips them all, so that keys differ in both words
     enumerator, analyzer = get_enumerator(
         "X_ERROR(0.1) 1\n"
@@ -586,7 +606,7 @@ def test_flip_sets_past_bit_63() -> None:
     )
     assert get_class_bits(enumerator, analyzer) == [(1 << 129, 1 << 64), (0, 1 << 64)]
     assert check_listing(enumerator, analyzer, 1) == [(0,)]
-    # the pair, with the same flags as both classes, is accepted with either flip set
+    # the flags cancel, so the pair is accepted even if the high flip-set bit is dropped
     assert check_listing(enumerator, analyzer, 2) == [(0, 1)]
 
 
@@ -612,8 +632,9 @@ def test_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     assert issubclass(FaultEnumerationLimitError, RuntimeError)
     circuit, _, _ = _FIXED_CIRCUITS["F10"]
     enumerator, _ = get_enumerator(circuit)
-    with pytest.raises(TypeError):
-        enumerator.list_faults(True)
+    for boolean in (True, np.True_, np.False_):
+        with pytest.raises(TypeError, match="integer, not a bool"):
+            enumerator.list_faults(boolean)  # type: ignore[arg-type]
     with pytest.raises(TypeError):
         enumerator.list_faults(1.0)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="positive"):
@@ -638,6 +659,11 @@ def test_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     enumerator._bins = (enumerator._bins[0], many_bins)
     enumerator._max_fault_weight = 2000
-    assert math.comb(10**8 + 999, 1000) > 10 ** sys.get_int_max_str_digits()
-    with pytest.raises(FaultEnumerationLimitError):
-        enumerator.list_faults(2000)
+    assert math.comb(10**8 + 999, 1000) > 10**4300
+    previous_limit = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(4300)
+    try:
+        with pytest.raises(FaultEnumerationLimitError):
+            enumerator.list_faults(2000)
+    finally:
+        sys.set_int_max_str_digits(previous_limit)
