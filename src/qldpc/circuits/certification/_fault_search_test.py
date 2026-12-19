@@ -137,6 +137,68 @@ def _check_faults(
     return checked, lister.find_first(fault_weight, find_violation)
 
 
+def _listing_cases(
+    rng: np.random.Generator,
+) -> list[tuple[list[int], list[int], list[int], int]]:
+    """Flags, syndromes, and representatives of primitive faults on four qubits, and start counts.
+
+    In the first case, the faults {0, 1}, {0, 2}, and {1, 3} of the class with flags 1 have zero
+    syndrome, a light product of representatives, and the syndrome of {0, 3}, in turn.  In the
+    second, the choices {0, 2} and {1, 3} of members of the classes with flags 1 and 2, which form a
+    class codeword with the class with flags 3, have the same syndrome, so that a search skips the
+    faults that complete {1, 3} without looking them up.  In the random cases, syndromes take few
+    values, so that faults of zero syndrome and of repeated syndromes are common.
+    """
+    cases = [
+        ([1, 1, 1, 1], [1, 1, 2, 4], [0b1, 0b110, 0, 0b11110000], 4),
+        ([1, 1, 2, 2, 3], [1, 2, 4, 7, 8], [0b1111] * 5, 5),
+    ]
+    for _ in range(10):
+        num_primitives = int(rng.integers(2, 10))
+        cases.append(
+            (
+                [int(flag) for flag in rng.integers(1, 8, size=num_primitives)],
+                [int(syndrome) for syndrome in rng.integers(4, size=num_primitives)],
+                [int(error) for error in rng.integers(2**8, size=num_primitives)],
+                int(rng.integers(1, num_primitives + 1)),
+            )
+        )
+    return cases
+
+
+def test_listing_all_violations_leaves_out_zero_syndromes_and_light_representatives(
+    pytestconfig: pytest.Config,
+) -> None:
+    """``find_all`` checks each listed fault, in order, unless it satisfies the bound evidently.
+
+    It leaves out a fault whose syndrome is zero, or whose representatives have a product of Pauli
+    weight at most its fault weight, and no other fault.
+    """
+    checked: list[int] = []
+
+    def find_violations(syndromes: npt.NDArray[np.uint64], fault_weight: int) -> list[int]:
+        checked.extend(int(row[0]) for row in syndromes)
+        return []
+
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    for flags, syndromes, representatives, num_starts in _listing_cases(rng):
+        lister = _fault_search.FaultLister(
+            flags, syndromes, representatives, 4, False, num_starts, None
+        )
+        for fault_weight in range(2, 6):
+            expected = []
+            for fault in _listed_faults(flags, fault_weight, num_starts):
+                error = _xor(representatives, fault)
+                if (
+                    _xor(syndromes, fault)
+                    and (error & 0b1111 | error >> 4).bit_count() > fault_weight
+                ):
+                    expected.append(_xor(syndromes, fault))
+            checked.clear()
+            lister.find_all(fault_weight, find_violations)
+            assert checked == expected
+
+
 @pytest.mark.parametrize("collide", [False, True])
 def test_listing_matches_brute_force(
     collide: bool, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
