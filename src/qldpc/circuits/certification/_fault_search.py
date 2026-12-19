@@ -514,14 +514,12 @@ class FaultLister:
         the bound at this fault weight, or the number of rows if there is none.
 
         A listed fault is left out if the product of the representatives of its primitive faults has
-        Pauli weight at most its fault weight, or if its syndrome is in the table of syndromes.  The
-        table holds the syndromes of faults listed earlier, by this call or by an earlier call that
-        found no violation, as far as it had room.  A call that finds a violation clears the table,
-        since the table can hold syndromes of faults listed after that violation, which were never
-        checked.  Leaving these faults out does not change the result if the fault weight never
-        decreases from one call to the next, every call uses the same ``find_violation``, and a
-        syndrome that satisfies the bound at one fault weight satisfies it at every larger one.
-        ``fault_propagation.md#sec-checking-one-fault`` shows why.
+        Pauli weight at most its fault weight, or if its syndrome is in a table of syndromes listed
+        by this call and earlier ones.  This loses no violation
+        (``fault_propagation.md#sec-checking-one-fault``) if every call uses the same
+        ``find_violation`` at non-decreasing fault weights, a syndrome within the bound at one fault
+        weight is within it at every larger one, no earlier call raised, and no call starts within
+        ``find_violation``.
 
         Returns:
             The positions of the primitive faults of the first violating fault that was passed, in
