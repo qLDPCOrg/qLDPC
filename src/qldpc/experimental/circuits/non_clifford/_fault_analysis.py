@@ -17,14 +17,17 @@ over an affine space ``A_L``, which ``_get_affine_space`` finds.  The points of 
 detector bits of ``f`` are the equally likely *branches* of an accepted fault, and branches with
 equal syndromes ``z_h`` form a *syndrome sector*.
 
-**Residual verdicts.**  Let ``w = max_weight``.  If the code has logical qubits and ``2w < d`` for
-its distance ``d``, the Pauli strings ``E`` of weight at most ``w`` with a syndrome ``z_h`` differ
-by stabilizers, so they map the noiseless state of the data qubits to one state; let ``E(z_h)`` be
-one of them, if any.  A sector is then within the bound exactly if ``E(z_h)`` exists and, on each
-branch ``y``, ``R = P_F E(z_h) X_{z_o}`` gives ``R R^+_{A(R)} Π_y σ_L ∝ |s>``.  Here ``z_o`` holds
-the bits of the qubits outside the data qubits, ``Π_y`` projects the proxies onto ``y``, and
-``A(R)`` is the set of axes that anticommute with ``R``.  This depends only on ``L``, ``y``, and the
-*logical class* of ``R``, its commutation with the logical operators.
+**Residual weights.**  If the code has logical qubits and ``2 max_weight < d`` for its distance
+``d``, the Pauli strings ``E`` of weight at most ``max_weight`` with a syndrome ``z_h`` differ by
+stabilizers, so they map the noiseless state of the data qubits to one state; without logical
+qubits, this holds for any ``max_weight``.  Let ``E(z_h)`` be one of them, if any, and ``m(z_h)``
+their least weight.  For ``w <= max_weight``, the residual weight of a sector (see
+``SyndromeSector``) is then at most ``w`` exactly if ``m(z_h) <= w`` and, on each branch ``y``,
+``R = P_F E(z_h) X_{z_o}`` gives ``R R^+_{A(R)} Π_y σ_L ∝ |s>``.  Here ``z_o`` holds the bits of the
+qubits outside the data qubits, ``Π_y`` projects the proxies onto ``y``, and ``A(R)`` is the set of
+axes that anticommute with ``R``.  This test depends only on ``L``, ``y``, and the *logical class*
+of ``R``, its commutation with the logical operators, and not on ``w``.  So the residual weight is
+``m(z_h)`` if each branch passes the test, and exceeds ``max_weight`` otherwise.
 """
 
 from __future__ import annotations
@@ -99,13 +102,14 @@ class SyndromeSector:
     Attributes:
         syndrome: Bit ``i`` is set if the outcome of stabilizer ``i`` of the analyzer's code
             differs from its noiseless value.
-        within_bound: Whether, on each branch of the sector (see the module docstring), the state
-            of the data qubits lies in the span of ``E|ψ>``, for their noiseless state ``|ψ>``
-            and Pauli strings ``E`` of weight at most the analyzer's ``max_weight``.
+        residual_weight: The least weight ``w`` such that, on each branch of the sector (see the
+            module docstring), the state of the data qubits lies in the span of ``E|ψ>``, for
+            their noiseless state ``|ψ>`` and Pauli strings ``E`` of weight at most ``w``; None if
+            this ``w`` exceeds the analyzer's ``max_weight``.
     """
 
     syndrome: int
-    within_bound: bool
+    residual_weight: int | None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -133,8 +137,8 @@ class FaultAnalyzer:
     cost of each new syndrome grow as ``2^k``.
 
     Args:
-        max_weight: The weight bound of ``SyndromeSector.within_bound``.  If the code has logical
-            qubits, twice ``max_weight`` must be less than its distance.
+        max_weight: The largest ``SyndromeSector.residual_weight`` that ``analyze`` reports.  If
+            the code has logical qubits, twice ``max_weight`` must be less than its distance.
         data_qubits: The qubits that hold the prepared state, as for ``get_output_code``.
         css_weight: Whether to weigh Pauli strings by CSS weight ``max(|x|, |z|)``, not physical
             weight.
@@ -258,7 +262,7 @@ class FaultAnalyzer:
 
     @property
     def max_weight(self) -> int:
-        """The weight bound of ``SyndromeSector.within_bound``."""
+        """The largest ``SyndromeSector.residual_weight`` that ``analyze`` reports."""
         return self._corrections.max_weight
 
     @property
@@ -313,7 +317,7 @@ class FaultAnalyzer:
         entry, first_branch = accepted
         flip_set, measured_bits = aggregate.flip_set, aggregate.measured_bits
 
-        # enumerate the branches, and decide them sector by sector
+        # enumerate the branches, and find the residual weights sector by sector
         if 1 << len(entry.branch_rows) > self._max_branches:
             raise TooManyBranchesError(
                 f"The fault has {1 << len(entry.branch_rows)} branches, more than the"
@@ -322,15 +326,16 @@ class FaultAnalyzer:
         branches = [first_branch]
         for row in entry.branch_rows:
             branches += [other ^ row for other in branches]
-        within_bound: dict[int, bool] = {}
+        residual_weights: dict[int, int | None] = {}
         for branch in branches:
             syndrome = (measured_bits ^ branch) >> self._syndrome_shift
-            if within_bound.get(syndrome, True):
-                within_bound[syndrome] = self._decide_branch(
+            if residual_weights.get(syndrome, 0) is not None:
+                residual_weights[syndrome] = self._get_residual_weight(
                     entry, flip_set, branch, syndrome, aggregate.logical_bits
                 )
         sectors = tuple(
-            SyndromeSector(syndrome, within_bound[syndrome]) for syndrome in sorted(within_bound)
+            SyndromeSector(syndrome, residual_weights[syndrome])
+            for syndrome in sorted(residual_weights)
         )
         return FaultAnalysis(entry.acceptance_probability, sectors)
 
@@ -356,18 +361,20 @@ class FaultAnalyzer:
             )
         return entry, point
 
-    def _decide_branch(
+    def _get_residual_weight(
         self, entry: _FlipSetEntry, flip_set: int, branch: int, syndrome: int, logical_bits: int
-    ) -> bool:
-        """Whether ``E(z_h)`` exists and ``P_F E(z_h) X_{z_o}`` restores the output on a branch."""
+    ) -> int | None:
+        """``m(z_h)`` if ``P_F E(z_h) X_{z_o}`` exists and restores a branch, else None."""
         cache = self._cache
-        correction_class = cache._syndromes.get(syndrome, -1)
-        if correction_class == -1:
-            correction_class = cache._store(
-                cache._syndromes, syndrome, self._corrections.get_class(syndrome)
+        try:
+            correction = cache._syndromes[syndrome]
+        except KeyError:
+            correction = cache._store(
+                cache._syndromes, syndrome, self._corrections.get_correction(syndrome)
             )
-        if correction_class is None:
-            return False
+        if correction is None:
+            return None
+        correction_class, weight = correction
         logical_class = logical_bits ^ correction_class
         key = (flip_set, branch, logical_class)
         verdict = cache._verdicts.get(key)
@@ -375,7 +382,7 @@ class FaultAnalyzer:
             verdict = cache._store(
                 cache._verdicts, key, self._test_correction(entry, branch, logical_class)
             )
-        return verdict
+        return weight if verdict else None
 
     def _get_flip_set_entry(self, flip_set: int) -> _FlipSetEntry:
         """The affine space ``A_L`` of a flip set."""
@@ -440,7 +447,7 @@ class FaultAnalysisCache:
     def __init__(self, max_entries: int) -> None:
         self._max_entries = max_entries
         self._flip_sets: dict[int, _FlipSetEntry] = {}
-        self._syndromes: dict[int, int | None] = {}
+        self._syndromes: dict[int, tuple[int, int] | None] = {}
         self._verdicts: dict[tuple[int, int, int], bool] = {}
 
     @property
@@ -512,12 +519,13 @@ class _FlipSetEntry:
 
 
 class _Corrections:
-    """The logical classes of the Pauli strings of weight at most ``max_weight`` with each syndrome.
+    """The logical class and least weight of the light Pauli strings with each syndrome.
 
-    ``stabilizers`` and ``logical_ops`` are binary matrices in ``[X|Z]`` order.  ``logical_ops``
-    holds the logical X operators, then the logical Z operators, which must form a symplectic basis,
-    and for CSS weight the logical Z operators must have Z type.  A logical class holds the
-    commutation with ``logical_ops`` as bits, in their order.
+    Light Pauli strings have weight at most ``max_weight``.  ``stabilizers`` and ``logical_ops`` are
+    binary matrices in ``[X|Z]`` order.  ``logical_ops`` holds the logical X operators, then the
+    logical Z operators, which must form a symplectic basis, and for CSS weight the logical Z
+    operators must have Z type.  A logical class holds the commutation with ``logical_ops`` as bits,
+    in their order.
     """
 
     def __init__(
@@ -575,10 +583,10 @@ class _Corrections:
         self._extensions = self._search.pack_syndromes(extension_bits)
         self._num_stabilizers = len(stabilizers)
 
-    def get_class(self, syndrome: int) -> int | None:
-        """The logical class of the light Pauli strings with a syndrome, or None if none exist."""
+    def get_correction(self, syndrome: int) -> tuple[int, int] | None:
+        """The logical class and least weight of the light Pauli strings with a syndrome, if any."""
         if self._search is None:
-            return 0 if syndrome == 0 else None
+            return (0, 0) if syndrome == 0 else None
 
         # the extension of the syndrome with an error of weight at most max_weight, which is unique
         batch = self._extensions ^ int_to_words(syndrome, self._extensions.shape[1])
@@ -590,10 +598,11 @@ class _Corrections:
         extended = syndrome | int(light[0]) << self._num_stabilizers
         bound = self._search.get_min_weight_bound(extended, self.max_weight)
         assert bound.within_max_weight
-        return sum(
+        logical_class = sum(
             ((bound.representative & dual).bit_count() & 1) << index
             for index, dual in enumerate(self._logical_duals)
         )
+        return logical_class, int(weights[light[0]])
 
 
 def _embed(

@@ -236,13 +236,15 @@ def get_span_basis(
 
 
 def get_dense_analysis(
-    table: CircuitErrorPropagationTable,
+    state: npt.NDArray[np.complex128],
     code: OutputCode,
-    fault: tuple[int, ...],
-    span_basis: npt.NDArray[np.complex128],
-) -> tuple[float, dict[int, tuple[float, bool]]]:
-    """The acceptance probability, and the probability and verdict of each sector, by definition."""
-    state = get_state(table, fault)
+    span_bases: Sequence[npt.NDArray[np.complex128]],
+) -> tuple[float, dict[int, tuple[float, int | None]]]:
+    """The acceptance probability, and the probability and residual weight of each sector.
+
+    By definition, from the state of ``get_state`` with a fault: the residual weight is the least
+    ``w`` such that ``span_bases[w]`` holds the state of each branch, or None if there is none.
+    """
     for detector in code.detectors:
         state = project(state, detector, False)
     acceptance = float(np.vdot(state, state).real)
@@ -252,15 +254,17 @@ def get_dense_analysis(
     others, stabilizers = measured[: len(code.other_qubits)], measured[len(code.other_qubits) :]
     sectors = {}
     for syndrome, sector in get_outcomes(state, stabilizers).items():
-        within_bound = True
+        within_bound = [True] * len(span_bases)
         for flips, branch in get_outcomes(sector, others).items():
             for index, qubit in enumerate(code.other_qubits):
                 if flips >> index & 1:
                     branch = apply_pauli(branch, stim.PauliString({qubit: "X"}))
             branch = branch / np.linalg.norm(branch)
-            residual = branch - span_basis @ (span_basis.conj().T @ branch)
-            within_bound &= bool(np.linalg.norm(residual) < _TOLERANCE)
-        sectors[syndrome] = (float(np.vdot(sector, sector).real) / acceptance, within_bound)
+            for weight, basis in enumerate(span_bases):
+                residual = branch - basis @ (basis.conj().T @ branch)
+                within_bound[weight] &= bool(np.linalg.norm(residual) < _TOLERANCE)
+        residual_weight = within_bound.index(True) if any(within_bound) else None
+        sectors[syndrome] = (float(np.vdot(sector, sector).real) / acceptance, residual_weight)
     return acceptance, sectors
 
 
@@ -268,21 +272,29 @@ def check_against_state_vectors(
     table: CircuitErrorPropagationTable,
     analyzers: list[FaultAnalyzer],
     faults: Sequence[tuple[int, ...]],
-) -> None:
-    """Check the analyses of faults against ``get_dense_analysis``, with each analyzer's code."""
+) -> set[int | None]:
+    """Check the analyses of faults against ``get_dense_analysis``, with each analyzer's code.
+
+    Return the residual weights of the sectors.
+    """
     noiseless = get_state(table)
     bases = [
-        get_span_basis(analyzer.code, noiseless, analyzer.max_weight, analyzer.css_weight)
+        [
+            get_span_basis(analyzer.code, noiseless, weight, analyzer.css_weight)
+            for weight in range(analyzer.max_weight + 1)
+        ]
         for analyzer in analyzers
     ]
     num_qubits = table.circuit.num_qubits
+    residual_weights = set()
     for fault in faults:
         skeleton = stim.PauliString(num_qubits)
         for index in fault:
             skeleton *= packed.to_stim(table.packed_skeleton_paulis[index], 0, num_qubits)
-        for analyzer, basis in zip(analyzers, bases):
+        state = get_state(table, fault)
+        for analyzer, span_bases in zip(analyzers, bases):
             code = analyzer.code
-            acceptance, sectors = get_dense_analysis(table, code, fault, basis)
+            acceptance, sectors = get_dense_analysis(state, code, span_bases)
             aggregate = analyzer.aggregate(fault)
             logicals = [
                 embed(op, code.data_qubits, num_qubits)
@@ -297,16 +309,18 @@ def check_against_state_vectors(
             assert np.isclose(analyzer.get_acceptance_probability(aggregate), acceptance)
             assert [sector.syndrome for sector in result.sectors] == sorted(sectors)
             for sector in result.sectors:
-                probability, within_bound = sectors[sector.syndrome]
+                probability, residual_weight = sectors[sector.syndrome]
                 assert np.isclose(probability, 1 / len(result.sectors))
-                assert sector.within_bound == within_bound
+                assert sector.residual_weight == residual_weight
+                residual_weights.add(residual_weight)
+    return residual_weights
 
 
 def get_analyzers(table: CircuitErrorPropagationTable) -> list[FaultAnalyzer]:
-    """Analyzers in physical and, for a CSS code, CSS weight, with bound 1 if valid, else 0."""
+    """Analyzers in physical and, for a CSS code, CSS weight, with the largest valid bound <= 2."""
     analyzers = []
     for css_weight in (False, True):
-        for max_weight in (1, 0):
+        for max_weight in (2, 1, 0):
             try:
                 analyzers.append(FaultAnalyzer(table, max_weight, css_weight=css_weight))
                 break
@@ -343,7 +357,7 @@ def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> N
     physical, css = analyzers = get_analyzers(table)
     assert physical.max_weight == css.max_weight == 1 and css.css_weight
     singles = [(j,) for j in range(num_errors)]
-    check_against_state_vectors(table, [physical], singles)
+    assert check_against_state_vectors(table, [physical], singles) == {0, 1, None}
     check_against_state_vectors(table, analyzers, pairs)
     # the single faults alone evict entries from a one-entry cache, whatever pairs are drawn
     small = FaultAnalyzer(table, 1, max_cache_entries=1)
@@ -358,6 +372,23 @@ def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> N
     assert physical.cache.num_flip_sets == physical.cache.num_syndromes == 0
     assert physical.cache.num_verdicts == 0
     assert physical.analyze(aggregate) == small.analyze(aggregate)
+
+
+def test_no_logical_qubits_against_state_vectors() -> None:
+    """Residual weights up to 1 and 2, by physical and CSS weight, without logical qubits."""
+    circuit = stim.Circuit("RX 0 2\nR 1\nCX 0 1\nDEPOLARIZE1(0.1) 0 1 2\nS[T] 0\nS_DAG[T] 1")
+    table = get_circuit_error_propagation_table(circuit)
+    faults = list(itertools.combinations(range(table.num_circuit_errors), 2))
+    expected = {1: {0, 1, None}, 2: {0, 1, 2}}
+    analyses = {}
+    for max_weight, css_weight in itertools.product((1, 2), (False, True)):
+        analyzer = FaultAnalyzer(table, max_weight, css_weight=css_weight)
+        assert not analyzer.code.logical_xs
+        assert check_against_state_vectors(table, [analyzer], faults) == expected[max_weight]
+        analyses[max_weight, css_weight] = [
+            analyzer.analyze(analyzer.aggregate(fault)) for fault in faults
+        ]
+    assert analyses[2, False] != analyses[2, True]
 
 
 def test_law_against_state_vectors(rng: np.random.Generator) -> None:
@@ -415,7 +446,7 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
 def test_corrections_against_brute_force(
     code: QuditCode, css_weight: bool, max_weight: int
 ) -> None:
-    """The logical class of each syndrome's light Pauli strings, against brute force."""
+    """The logical class and least weight of each syndrome's light Pauli strings, by brute force."""
     table = get_circuit_error_propagation_table(get_magic_state_preparation(code))
     analyzer = FaultAnalyzer(table, max_weight, css_weight=css_weight)
     output = analyzer.code
@@ -438,7 +469,9 @@ def test_corrections_against_brute_force(
     for syndrome in range(2 ** len(stabilizers)):
         light = get_light_classes(syndrome, max_weight)
         assert len(light) <= 1
-        assert analyzer._corrections.get_class(syndrome) == (light.pop() if light else None)
+        weight = min((w for w in range(max_weight + 1) if classes[syndrome, w]), default=None)
+        expected = None if weight is None else (light.pop(), weight)
+        assert analyzer._corrections.get_correction(syndrome) == expected
     assert any(len(get_light_classes(s, max_weight + 1)) > 1 for s in range(2 ** len(stabilizers)))
     with pytest.raises(MaxWeightTooLargeError, match="not below the distance"):
         FaultAnalyzer(table, max_weight + 1, css_weight=css_weight)
@@ -451,11 +484,11 @@ def test_branches() -> None:
     analyzer = FaultAnalyzer(table, 0)
     result = analyzer.analyze(analyzer.aggregate([0]))
     assert result.acceptance_probability == 1
-    assert result.sectors == (SyndromeSector(2, False), SyndromeSector(3, False))
+    assert result.sectors == (SyndromeSector(2, None), SyndromeSector(3, None))
     assert analyzer.aggregate([]) == FaultAggregate(0, 0, 0)
     noiseless = analyzer.analyze(analyzer.aggregate([]))
     assert noiseless.acceptance_probability == 1
-    assert noiseless.sectors == (SyndromeSector(0, True),)
+    assert noiseless.sectors == (SyndromeSector(0, 0),)
     capped = FaultAnalyzer(table, 0, max_branches=1)
     assert capped.get_acceptance_probability(analyzer.aggregate([0])) == 1
     with pytest.raises(TooManyBranchesError, match="2 branches"):
@@ -479,7 +512,7 @@ def test_branches() -> None:
             "H 0\nS[T] 0\nSPP[T] Z0*X1\nZ_ERROR(0.1) 1\nSPP_DAG[T] Z0*X1\nZ_ERROR(0.1) 0\nM 1",
             ([0], [0, 1]),
             1.0,
-            [(0, False)],
+            [(0, None)],
         ),
         # a detector row with two detector bits
         (
@@ -487,14 +520,14 @@ def test_branches() -> None:
             + "MPP X0*X1\nDETECTOR rec[-1]\n" * 2,
             ([0],),
             0.5,
-            [(2, False)],
+            [(2, None)],
         ),
         # axes with χ_0 χ_1 = -1
         (
             "H 0 1\nX_ERROR(0.1) 0\nS[T] 0\nSPP_DAG[T] Z0*X1\nMPP X0\nDETECTOR rec[-1]",
             ([0],),
             1.0,
-            [(0, True)],
+            [(0, 0)],
         ),
         # a random detector past bit 63, from a flip set of 65 axes
         (
@@ -505,14 +538,14 @@ def test_branches() -> None:
             + "MPP Y0\nDETECTOR rec[-1]",
             ([0],),
             0.5,
-            [(0, True)],
+            [(0, 0)],
         ),
         (
             "RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1\nM 2\n"
             + "DETECTOR rec[-1]\n" * 64,
             ([0],),
             1.0,
-            [(2, False), (3, False)],
+            [(2, None), (3, None)],
         ),
     ],
 )
@@ -520,7 +553,7 @@ def test_fixed_faults(
     circuit: str,
     faults: tuple[list[int], ...],
     acceptance: float,
-    sectors: list[tuple[int, bool]],
+    sectors: list[tuple[int, int | None]],
 ) -> None:
     """Small faults with known acceptance and sectors at ``w = 0``."""
     table = get_circuit_error_propagation_table(stim.Circuit(circuit))
@@ -559,7 +592,7 @@ def test_more_than_64_measured_paulis() -> None:
     result = repeated_analyzer.analyze(repeated_analyzer.aggregate([0]))
     assert result == analyzer.analyze(aggregate)
     assert result.acceptance_probability == 1
-    assert result.sectors == (SyndromeSector(0, True),)
+    assert result.sectors == (SyndromeSector(0, 0),)
 
 
 def test_rewritten_circuit_with_custom_data_qubits() -> None:
@@ -589,11 +622,12 @@ def test_more_than_64_data_qubits() -> None:
     steane_table = get_circuit_error_propagation_table(steane)
     assert table.num_circuit_errors == steane_table.num_circuit_errors
 
-    def get_summary(analyzer: FaultAnalyzer, index: int) -> tuple[float, list[bool]]:
+    def get_summary(
+        analyzer: FaultAnalyzer, index: int
+    ) -> tuple[float, collections.Counter[int | None]]:
         result = analyzer.analyze(analyzer.aggregate([index]))
-        return result.acceptance_probability, sorted(
-            sector.within_bound for sector in result.sectors
-        )
+        weights = collections.Counter(sector.residual_weight for sector in result.sectors)
+        return result.acceptance_probability, weights
 
     for css_weight in (False, True):
         analyzer = FaultAnalyzer(table, 1, css_weight=css_weight)
@@ -618,7 +652,37 @@ def test_bits_past_bit_63() -> None:
     assert aggregate.logical_bits >> 64
     result = analyzer.analyze(aggregate)
     assert result.acceptance_probability == 1
-    assert not all(sector.within_bound for sector in result.sectors)
+    assert None in {sector.residual_weight for sector in result.sectors}
+
+
+def test_residual_weights_past_bit_63() -> None:
+    """Residual weights of faults on qubits 63 to 65 of ``|0>^65 |+>``, in both weights."""
+    circuit = stim.Circuit("H 65\nX_ERROR(0.1) 63 64\nZ_ERROR(0.1) 65")
+    table = get_circuit_error_propagation_table(circuit)
+    paulis = [table.get_error_pauli(index) for index in range(table.num_circuit_errors)]
+    x63, x64, z65 = (
+        paulis.index(stim.PauliString(name) * stim.PauliString(66))
+        for name in ("X63", "X64", "Z65")
+    )
+    faults: list[tuple[int, ...]] = [(x64,), (x64, z65), (x63, x64, z65)]
+    expected: dict[tuple[bool, int], list[int | None]] = {
+        (False, 1): [1, None, None],
+        (False, 2): [1, 2, None],
+        (True, 1): [1, 1, None],
+        (True, 2): [1, 1, 2],
+    }
+    for (css_weight, max_weight), residual_weights in expected.items():
+        analyzer = FaultAnalyzer(table, max_weight, css_weight=css_weight)
+        code = analyzer.code
+        stabilizers = [embed(h, code.data_qubits, code.num_qubits) for h in code.stabilizers]
+        for fault, residual_weight in zip(faults, residual_weights):
+            pauli = stim.PauliString(66)
+            for index in fault:
+                pauli *= paulis[index]
+            syndrome = get_anticommuting_bits(pauli, stabilizers)
+            assert syndrome >> 64
+            result = analyzer.analyze(analyzer.aggregate(fault))
+            assert result.sectors == (SyndromeSector(syndrome, residual_weight),)
 
 
 def test_no_data_qubits() -> None:
@@ -630,7 +694,7 @@ def test_no_data_qubits() -> None:
     assert analyzer.analyze(analyzer.aggregate([0])).acceptance_probability == 0
     result = analyzer.analyze(analyzer.aggregate([]))
     assert result.acceptance_probability == 1
-    assert result.sectors == (SyndromeSector(0, True),)
+    assert result.sectors == (SyndromeSector(0, 0),)
 
 
 @pytest.mark.parametrize(("num_qubits", "qubit"), [(1, 0), (65, 64)])
