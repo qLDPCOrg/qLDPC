@@ -274,12 +274,23 @@ def test_listing_all_violations_leaves_out_zero_syndromes_and_light_representati
             assert checked == expected
 
 
+@pytest.mark.parametrize("memory_limit", [None, 2**20])
 @pytest.mark.parametrize("skip_by_syndrome", [False, True])
 @pytest.mark.parametrize("skip_by_representatives", [False, True])
 def test_each_skip_alone(
-    skip_by_syndrome: bool, skip_by_representatives: bool, pytestconfig: pytest.Config
+    memory_limit: int | None,
+    skip_by_syndrome: bool,
+    skip_by_representatives: bool,
+    pytestconfig: pytest.Config,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Each skip of the listing leaves out its own faults, whatever the other does."""
+    """Each skip of the listing leaves out its own faults, whatever the other does.
+
+    The skip by syndrome leaves out a fault whose syndrome is in the table: only the zero syndrome
+    without remembered syndromes, and otherwise the syndromes of earlier faults, including faults
+    that the skip by representatives leaves out.  A small initial table makes it grow.
+    """
+    monkeypatch.setattr(_fault_search, "_INITIAL_SYNDROME_TABLE_SIZE", 2)
 
     def check(lister: _fault_search.FaultLister, fault_weight: int) -> list[tuple[Any, int]]:
         passed: list[tuple[Any, int]] = []
@@ -289,24 +300,33 @@ def test_each_skip_alone(
             return False
 
         lister._check_listed_faults(
-            fault_weight, check_batch, skip_by_syndrome, skip_by_representatives
+            fault_weight,
+            check_batch,
+            skip_by_syndrome=skip_by_syndrome,
+            skip_by_representatives=skip_by_representatives,
         )
         return passed
 
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
     for flags, syndromes, representatives, num_starts in _listing_cases(rng):
-        lister = _fault_search.FaultLister(
-            flags, syndromes, representatives, 4, False, num_starts, None
-        )
         for fault_weight in range(2, 6):
+            lister = _fault_search.FaultLister(
+                flags, syndromes, representatives, 4, False, num_starts, memory_limit
+            )
+            seen = {0} if memory_limit is None else set()
             expected = []
             for fault, syndrome in _passed_faults(flags, syndromes, fault_weight, num_starts):
+                if skip_by_syndrome:
+                    if syndrome in seen:
+                        continue
+                    if memory_limit is not None:
+                        seen.add(syndrome)
                 error = _xor(representatives, fault)
-                light = (error & 0b1111 | error >> 4).bit_count() <= fault_weight
-                if not (skip_by_syndrome and not syndrome) and not (
-                    skip_by_representatives and light
+                if skip_by_representatives and (error & 0b1111 | error >> 4).bit_count() <= (
+                    fault_weight
                 ):
-                    expected.append((fault, syndrome))
+                    continue
+                expected.append((fault, syndrome))
             assert check(lister, fault_weight) == expected
 
 

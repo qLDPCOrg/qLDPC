@@ -547,7 +547,9 @@ class FaultLister:
             found.append(_get_fault(members[index], syndromes[index]))
             return True
 
-        self._check_listed_faults(fault_weight, check_batch, True, True)
+        self._check_listed_faults(
+            fault_weight, check_batch, skip_by_syndrome=True, skip_by_representatives=True
+        )
         return found[0] if found else None
 
     def find_all(
@@ -582,7 +584,9 @@ class FaultLister:
                 violations.append(_get_fault(members[index], syndromes[index]))
             return max_count is not None and len(violations) >= max_count
 
-        self._check_listed_faults(fault_weight, check_batch, True, True)
+        self._check_listed_faults(
+            fault_weight, check_batch, skip_by_syndrome=True, skip_by_representatives=True
+        )
         return violations
 
     def list_faults(
@@ -596,12 +600,15 @@ class FaultLister:
         its representatives.  ``check_batch`` gets the faults as ``_check_listed_faults``
         describes, and the listing stops at the first batch for which it returns True.
         """
-        self._check_listed_faults(fault_weight, check_batch, False, False)
+        self._check_listed_faults(
+            fault_weight, check_batch, skip_by_syndrome=False, skip_by_representatives=False
+        )
 
     def _check_listed_faults(
         self,
         fault_weight: int,
         check_batch: Callable[[npt.NDArray[np.int64], npt.NDArray[np.uint64]], bool],
+        *,
         skip_by_syndrome: bool,
         skip_by_representatives: bool,
     ) -> None:
