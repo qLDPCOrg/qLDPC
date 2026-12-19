@@ -36,6 +36,7 @@ from qldpc.experimental.circuits.non_clifford import (
 )
 from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     FaultAggregate,
+    FaultAnalysisCache,
     FaultAnalysisError,
     FaultAnalyzer,
     MaxWeightTooLargeError,
@@ -389,6 +390,14 @@ def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> N
     assert physical.cache.num_flip_sets == physical.cache.num_syndromes == 0
     assert physical.cache.num_verdicts == 0
     assert physical.analyze(aggregate) == small.analyze(aggregate)
+
+
+def test_cache_drops_its_oldest_entry() -> None:
+    """A full table of the cache drops its oldest entry for each new one."""
+    cache = FaultAnalysisCache(2)
+    table: collections.OrderedDict[int, int] = collections.OrderedDict()
+    assert [cache._store(table, key, -key) for key in range(4)] == [0, -1, -2, -3]
+    assert table == {2: -2, 3: -3}
 
 
 def test_no_logical_qubits_against_state_vectors() -> None:
