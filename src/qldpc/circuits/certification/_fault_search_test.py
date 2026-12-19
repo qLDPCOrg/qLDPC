@@ -234,6 +234,8 @@ def test_listing_every_fault_matches_brute_force(
             batches = _list_every_fault(lister, fault_weight)
             expected = _passed_faults(flags, syndromes, fault_weight, num_starts)
             assert [fault for batch in batches for fault in batch] == expected
+            if len(batches) > 1:
+                assert _list_every_fault(lister, fault_weight, 0) == batches[:1]
             if batches:
                 stop = int(rng.integers(len(batches)))
                 assert _list_every_fault(lister, fault_weight, stop) == batches[: stop + 1]
@@ -270,6 +272,42 @@ def test_listing_all_violations_leaves_out_zero_syndromes_and_light_representati
             checked.clear()
             lister.find_all(fault_weight, find_violations)
             assert checked == expected
+
+
+@pytest.mark.parametrize("skip_by_syndrome", [False, True])
+@pytest.mark.parametrize("skip_by_representatives", [False, True])
+def test_each_skip_alone(
+    skip_by_syndrome: bool, skip_by_representatives: bool, pytestconfig: pytest.Config
+) -> None:
+    """Each skip of the listing leaves out its own faults, whatever the other does."""
+
+    def check(lister: _fault_search.FaultLister, fault_weight: int) -> list[tuple[Any, int]]:
+        passed: list[tuple[Any, int]] = []
+
+        def check_batch(members: npt.NDArray[np.int64], rows: npt.NDArray[np.uint64]) -> bool:
+            passed.extend(zip(map(tuple, members.tolist()), rows[:, 0].tolist(), strict=True))
+            return False
+
+        lister._check_listed_faults(
+            fault_weight, check_batch, skip_by_syndrome, skip_by_representatives
+        )
+        return passed
+
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    for flags, syndromes, representatives, num_starts in _listing_cases(rng):
+        lister = _fault_search.FaultLister(
+            flags, syndromes, representatives, 4, False, num_starts, None
+        )
+        for fault_weight in range(2, 6):
+            expected = []
+            for fault, syndrome in _passed_faults(flags, syndromes, fault_weight, num_starts):
+                error = _xor(representatives, fault)
+                light = (error & 0b1111 | error >> 4).bit_count() <= fault_weight
+                if not (skip_by_syndrome and not syndrome) and not (
+                    skip_by_representatives and light
+                ):
+                    expected.append((fault, syndrome))
+            assert check(lister, fault_weight) == expected
 
 
 def test_listing_every_fault_past_the_first_word() -> None:

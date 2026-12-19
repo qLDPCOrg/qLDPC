@@ -547,7 +547,7 @@ class FaultLister:
             found.append(_get_fault(members[index], syndromes[index]))
             return True
 
-        self._check_listed_faults(fault_weight, check_batch, skip_faults=True)
+        self._check_listed_faults(fault_weight, check_batch, True, True)
         return found[0] if found else None
 
     def find_all(
@@ -582,7 +582,7 @@ class FaultLister:
                 violations.append(_get_fault(members[index], syndromes[index]))
             return max_count is not None and len(violations) >= max_count
 
-        self._check_listed_faults(fault_weight, check_batch, skip_faults=True)
+        self._check_listed_faults(fault_weight, check_batch, True, True)
         return violations
 
     def list_faults(
@@ -596,22 +596,23 @@ class FaultLister:
         its representatives.  ``check_batch`` gets the faults as ``_check_listed_faults``
         describes, and the listing stops at the first batch for which it returns True.
         """
-        self._check_listed_faults(fault_weight, check_batch, skip_faults=False)
+        self._check_listed_faults(fault_weight, check_batch, False, False)
 
     def _check_listed_faults(
         self,
         fault_weight: int,
         check_batch: Callable[[npt.NDArray[np.int64], npt.NDArray[np.uint64]], bool],
-        skip_faults: bool,
+        skip_by_syndrome: bool,
+        skip_by_representatives: bool,
     ) -> None:
         """Pass the listed faults of a fault weight to ``check_batch``.
 
-        With ``skip_faults``, the faults that ``find_first`` or ``find_all`` describes as left out
-        are not passed.  ``check_batch(members, syndromes)`` gets batches of growing size (see
-        ``_INITIAL_BATCH_SIZE``) as two arrays with one fault per row: the positions of its
-        primitive faults, in the order of its classes, and its syndrome, with word ``j`` holding
-        bits ``64 j`` and up.  The listing stops at the first batch for which ``check_batch``
-        returns True.
+        ``skip_by_syndrome`` and ``skip_by_representatives`` leave out faults as
+        ``_expand_class_tuples`` describes.  ``check_batch(members, syndromes)`` gets batches of
+        growing size (see ``_INITIAL_BATCH_SIZE``) as two arrays with one fault per row: the
+        positions of its primitive faults, in the order of its classes, and its syndrome, with word
+        ``j`` holding bits ``64 j`` and up.  The listing stops at the first batch for which
+        ``check_batch`` returns True.
         """
         # A batch holds, for each fault to check, the positions of its primitive faults and its
         # syndrome.
@@ -655,8 +656,8 @@ class FaultLister:
                         self._num_starts,
                         self._primitive_rows,
                         self._css_weight,
-                        skip_faults,
-                        skip_faults,
+                        skip_by_syndrome,
+                        skip_by_representatives,
                         batch_size,
                         batch_members,
                         batch_syndromes,
