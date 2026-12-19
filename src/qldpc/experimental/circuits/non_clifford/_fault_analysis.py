@@ -360,7 +360,7 @@ class FaultAnalyzer:
         residual_weights: dict[int, int | None] = {}
         for branch in branches:
             syndrome = (measured_bits ^ branch) >> self._syndrome_shift
-            if residual_weights.get(syndrome, 0) is not None:
+            if syndrome not in residual_weights or residual_weights[syndrome] is not None:
                 residual_weights[syndrome] = self._get_residual_weight(
                     entry, flip_set, branch, syndrome, aggregate.logical_bits
                 )

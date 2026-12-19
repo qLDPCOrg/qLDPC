@@ -254,8 +254,8 @@ def get_dense_analysis(
     """The acceptance probability, and the probability and residual weight of each sector.
 
     By definition, from the state of ``get_state`` with a fault, with post-selection on the given
-    detectors: the residual weight is the least ``w`` such that ``span_bases[w]`` holds the state of
-    each branch, or None if there is none.
+    detectors: the residual weight is the least ``w`` such that ``span_bases[w]`` contains the state
+    of each branch, or None if there is none.
     """
     for index in detectors:
         state = project(state, code.detectors[index], False)
