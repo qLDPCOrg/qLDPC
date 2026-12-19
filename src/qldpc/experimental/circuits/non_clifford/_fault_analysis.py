@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import dataclasses
 import operator
+from collections import OrderedDict
 from collections.abc import Iterable, Sequence
 from typing import TypeVar
 
@@ -477,9 +478,9 @@ class FaultAnalysisCache:
 
     def __init__(self, max_entries: int) -> None:
         self._max_entries = max_entries
-        self._flip_sets: dict[int, _FlipSetEntry] = {}
-        self._syndromes: dict[int, tuple[int, int] | None] = {}
-        self._verdicts: dict[tuple[int, int, int], bool] = {}
+        self._flip_sets: OrderedDict[int, _FlipSetEntry] = OrderedDict()
+        self._syndromes: OrderedDict[int, tuple[int, int] | None] = OrderedDict()
+        self._verdicts: OrderedDict[tuple[int, int, int], bool] = OrderedDict()
 
     @property
     def max_entries(self) -> int:
@@ -507,10 +508,10 @@ class FaultAnalysisCache:
         self._syndromes.clear()
         self._verdicts.clear()
 
-    def _store(self, table: dict[_Key, _Value], key: _Key, value: _Value) -> _Value:
+    def _store(self, table: OrderedDict[_Key, _Value], key: _Key, value: _Value) -> _Value:
         """Store an entry in a table, after dropping its oldest entry if it is full."""
         if len(table) >= self._max_entries:
-            del table[next(iter(table))]
+            table.popitem(last=False)
         table[key] = value
         return value
 
