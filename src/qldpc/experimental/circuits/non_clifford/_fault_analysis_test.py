@@ -542,6 +542,7 @@ def test_branches() -> None:
     at_cap = FaultAnalyzer(table, 0, max_branches=2)
     assert at_cap.analyze(analyzer.aggregate([0])) == result
     assert at_cap.max_branches == 2 and at_cap.max_weight == 0 and not at_cap.css_weight
+    assert at_cap.table is table
 
     # a rejected fault is not capped
     circuit.append(stim.Circuit("X_ERROR(0.1) 2\nM 2\nDETECTOR rec[-1]"))
