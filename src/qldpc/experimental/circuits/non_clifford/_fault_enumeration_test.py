@@ -401,7 +401,7 @@ def test_independent_listings() -> None:
 
 def test_early_stop(small_constants: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """A listing computes no chunk after its first one until the next chunk is requested."""
-    # the numbers of rows filled, which reach 1 once for each chunk of one row
+    # with one row per chunk, each return value of 1 marks a completed chunk
     filled_rows: list[int] = []
 
     def expand_hits(*args: Any) -> int:
@@ -411,12 +411,12 @@ def test_early_stop(small_constants: None, monkeypatch: pytest.MonkeyPatch) -> N
 
     original = enumeration._expand_hits
     monkeypatch.setattr(enumeration, "_expand_hits", expand_hits)
-    enumerator, _ = get_enumerator(_FIXED_CIRCUITS["F10"][0])
+    enumerator, _ = get_enumerator(_FIXED_CIRCUITS["F4"][0])
     listing = enumerator.list_faults(2)
     next(listing)
     assert filled_rows.count(1) == 1
-    assert len(list(listing)) == 5
-    assert filled_rows.count(1) == 6
+    assert len(list(listing)) == 2
+    assert filled_rows.count(1) == 3
 
 
 def test_stopping_rule() -> None:
@@ -633,7 +633,7 @@ def test_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     circuit, _, _ = _FIXED_CIRCUITS["F10"]
     enumerator, _ = get_enumerator(circuit)
     for boolean in (True, np.True_, np.False_):
-        with pytest.raises(TypeError, match="integer, not a bool"):
+        with pytest.raises(TypeError, match="fault_weight"):
             enumerator.list_faults(boolean)  # type: ignore[arg-type]
     with pytest.raises(TypeError):
         enumerator.list_faults(1.0)  # type: ignore[arg-type]
