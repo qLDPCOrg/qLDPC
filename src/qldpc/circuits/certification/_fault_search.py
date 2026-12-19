@@ -594,11 +594,10 @@ class FaultLister:
         fault_weight: int,
         check_batch: Callable[[npt.NDArray[np.int64], npt.NDArray[np.uint64]], bool],
     ) -> None:
-        """Pass each listed fault of a fault weight to ``check_batch``, in order, leaving none out.
+        """Pass every listed fault of a fault weight to ``check_batch``, in order.
 
-        Unlike ``find_first`` and ``find_all``, it leaves out no fault, whatever its syndrome or
-        its representatives.  ``check_batch`` gets the faults as ``_check_listed_faults``
-        describes, and the listing stops at the first batch for which it returns True.
+        Unlike ``find_first`` and ``find_all``, it leaves out no fault.  ``check_batch`` gets the
+        faults as ``_check_listed_faults`` describes.
         """
         self._check_listed_faults(
             fault_weight, check_batch, skip_by_syndrome=False, skip_by_representatives=False
@@ -618,9 +617,14 @@ class FaultLister:
         ``_expand_class_tuples`` describes.  ``check_batch(members, syndromes)`` gets batches of
         growing size (see ``_INITIAL_BATCH_SIZE``) as two arrays with one fault per row: the
         positions of its primitive faults, in the order of its classes, and its syndrome, with word
-        ``j`` holding bits ``64 j`` and up.  The listing stops at the first batch for which
-        ``check_batch`` returns True.
+        ``j`` holding bits ``64 j`` and up.  Later batches overwrite both arrays, so
+        ``check_batch`` must copy any rows that it keeps.  The listing stops at the first batch for
+        which ``check_batch`` returns True.
         """
+        # Every primitive fault has nonzero flags, so no fault of one primitive fault is listed.
+        if fault_weight < 2:
+            return
+
         # A batch holds, for each fault to check, the positions of its primitive faults and its
         # syndrome.
         batch_members = np.empty((_BATCH_SIZE, fault_weight), dtype=np.int64)
@@ -1434,17 +1438,15 @@ def _expand_class_tuples(
                     chosen_row_sums[level, word] ^ primitive_rows[member, word]
                 )
             if not is_last:
-                # With ``skip_by_syndrome``, skip every fault that completes this choice if an
+                # With ``skip_by_syndrome``, skip the faults that complete this choice if an
                 # earlier choice of members of the same classes of this class tuple had the same
-                # syndrome, and a start member if and only if this one has, since the table then
-                # holds the syndromes of all these faults (see
-                # ``fault_propagation.md#sec-skipping-listed-syndromes``).  This needs a table that
-                # has had room for every syndrome so far in this call of ``FaultLister.find_first``,
-                # as that section says.  A table that is not full now has had that room.  A table
-                # grows when half full whenever it can, so a full table never grows.  A table is
-                # cleared only when a violation ends the listing.  This applies only past the first
-                # level whose class has more than one member (see above).  Otherwise remember the
-                # choice, if there is room.
+                # syndrome, and a start member exactly when this one has, since the table then holds
+                # their syndromes (``fault_propagation.md#sec-skipping-listed-syndromes``).  This
+                # needs a table that has had room for every syndrome so far in this listing, which
+                # a table that is not full now has: a full table never grows, and only a violation,
+                # which ends the listing, clears it.  Otherwise remember the choice, if there is
+                # room.  Both apply only past the first level whose class has more than one member
+                # (see above).
                 if (
                     skip_by_syndrome
                     and num_syndromes < len(syndrome_rows)

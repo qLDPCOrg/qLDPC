@@ -56,6 +56,14 @@ def _irreducible_faults(
     return faults
 
 
+def _get_class_numbers(flags: Sequence[int]) -> dict[int, int]:
+    """The number of each class of primitive faults, by its flags, in the order of first members."""
+    class_numbers: dict[int, int] = {}
+    for flag in flags:
+        class_numbers.setdefault(flag, len(class_numbers))
+    return class_numbers
+
+
 def _listed_faults(
     flags: Sequence[int], fault_weight: int, num_starts: int
 ) -> list[tuple[int, ...]]:
@@ -65,9 +73,7 @@ def _listed_faults(
     lexicographic order, and lists the faults of each class tuple in lexicographic order of their
     members, in the order of their classes.
     """
-    class_numbers: dict[int, int] = {}
-    for flag in flags:
-        class_numbers.setdefault(flag, len(class_numbers))
+    class_numbers = _get_class_numbers(flags)
 
     def position(fault: tuple[int, ...]) -> tuple[list[int], list[int]]:
         members = sorted(fault, key=lambda jj: (class_numbers[flags[jj]], jj))
@@ -145,9 +151,7 @@ def _passed_faults(
     Each fault is given as a batch holds it: the positions of its primitive faults, in the order of
     its classes, and its syndrome.
     """
-    class_numbers: dict[int, int] = {}
-    for flag in flags:
-        class_numbers.setdefault(flag, len(class_numbers))
+    class_numbers = _get_class_numbers(flags)
     return [
         (
             tuple(sorted(fault, key=lambda jj: (class_numbers[flags[jj]], jj))),
@@ -215,9 +219,7 @@ def test_listing_every_fault_matches_brute_force(
 ) -> None:
     """``list_faults`` passes each irreducible accepted fault with a start member once, in order.
 
-    It leaves out no fault: neither one of zero syndrome, nor one with the syndrome of an earlier
-    fault or of a fault in the table of syndromes, nor one whose representatives have a light
-    product.  It stops after the first batch for which ``check_batch`` returns True.
+    It stops after the first batch for which ``check_batch`` returns True.
     """
     # Small batches make a listing pause and resume often.
     monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
@@ -228,7 +230,7 @@ def test_listing_every_fault_matches_brute_force(
             flags, syndromes, representatives, 4, False, num_starts, memory_limit
         )
         for fault_weight in range(2, 6):
-            # A search for a first violation at this fault weight first fills the table.
+            # Search first, so that the table can already hold the syndromes listed.
             if memory_limit is not None:
                 _check_faults(lister, fault_weight, ())
             batches = _list_every_fault(lister, fault_weight)
@@ -244,10 +246,10 @@ def test_listing_every_fault_matches_brute_force(
 def test_listing_all_violations_leaves_out_zero_syndromes_and_light_representatives(
     pytestconfig: pytest.Config,
 ) -> None:
-    """``find_all`` checks each listed fault, in order, unless it satisfies the bound evidently.
+    """``find_all`` checks the listed faults in order, leaving out exactly two kinds.
 
-    It leaves out a fault whose syndrome is zero, or whose representatives have a product of Pauli
-    weight at most its fault weight, and no other fault.
+    These are the faults of zero syndrome, and those whose representatives have a product of Pauli
+    weight at most the fault weight.
     """
     checked: list[int] = []
 
@@ -330,17 +332,30 @@ def test_each_skip_alone(
             assert check(lister, fault_weight) == expected
 
 
-def test_listing_every_fault_past_the_first_word() -> None:
-    """``list_faults`` matches brute force with more than 64 of each packed quantity.
+def test_listing_leaves_the_table_of_syndromes_unchanged() -> None:
+    """A listing neither adds syndromes to the table nor removes them, as ``find_first`` shows."""
+    args = ([1, 1], [0, 7], [0, 7], 3, False, 2, 2**20)
+    lister = _fault_search.FaultLister(*args)
+    assert _list_every_fault(lister, 2) == [[((0, 1), 7)]]
+    assert _check_faults(lister, 2, (7,)) == ([7], ((0, 1), 7))
 
-    There are more than 64 primitive faults, and their flags, syndromes, and representatives have
-    bits past bit 63.
-    """
-    # The first 66 of 70 primitive faults, the start members, have small flags 1 to 27 in turn, and
-    # the last four have small flags 28, 29, 30, and 1, so that the last is a member of a start
-    # class but not a start member.  Bit ``b`` of a small flag is bit ``flag_bits[b]`` of the flags.
-    # The syndromes take five values, zero among them, with bits on both sides of the end of the
-    # first word, and every third representative is the identity.
+    lister = _fault_search.FaultLister(*args)
+    assert _check_faults(lister, 2, ()) == ([7], None)
+    assert _list_every_fault(lister, 2) == [[((0, 1), 7)]]
+    assert _check_faults(lister, 2, (7,)) == ([], None)
+
+
+def test_listing_no_fault_of_one_primitive_fault() -> None:
+    """``list_faults`` passes nothing at fault weight 1, since every primitive fault has flags."""
+    lister = _fault_search.FaultLister([1, 1], [0, 7], [0, 7], 3, False, 2, None)
+    assert _list_every_fault(lister, 1) == []
+
+
+def test_listing_every_fault_past_the_first_word() -> None:
+    """``list_faults`` matches brute force with every packed quantity past bit 63."""
+    # The first 66 of 70 primitive faults are the start members; the last has the small flag 1 of a
+    # start class but is not a start member.  Bit ``b`` of a small flag is bit ``flag_bits[b]`` of
+    # the flags.
     flag_bits = (0, 63, 64, 127, 130)
     small_flags = [1 + jj % 27 for jj in range(66)] + [28, 29, 30, 1]
     flags = [sum((ff >> bb & 1) << bit for bb, bit in enumerate(flag_bits)) for ff in small_flags]
