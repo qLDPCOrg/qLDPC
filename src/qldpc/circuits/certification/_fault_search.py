@@ -35,7 +35,7 @@ from qldpc.codes.distance._tuning import get_tuning
 # remembers, to skip the faults that complete a later choice with a remembered syndrome.
 _MAX_REMEMBERED_CHOICES = 2**12
 
-# The number of faults in the first batch of a call of ``FaultLister.find_first`` or ``find_all``.
+# The number of faults in the first batch of a listing of ``FaultLister``.
 # Each batch doubles in size, so that an early violation is found quickly, and larger later batches
 # spread the overhead of each call of the oracle over more faults.
 _INITIAL_BATCH_SIZE = 2**6
@@ -547,7 +547,7 @@ class FaultLister:
             found.append(_get_fault(members[index], syndromes[index]))
             return True
 
-        self._check_listed_faults(fault_weight, check_batch)
+        self._check_listed_faults(fault_weight, check_batch, skip_faults=True)
         return found[0] if found else None
 
     def find_all(
@@ -582,20 +582,36 @@ class FaultLister:
                 violations.append(_get_fault(members[index], syndromes[index]))
             return max_count is not None and len(violations) >= max_count
 
-        self._check_listed_faults(fault_weight, check_batch)
+        self._check_listed_faults(fault_weight, check_batch, skip_faults=True)
         return violations
+
+    def list_faults(
+        self,
+        fault_weight: int,
+        check_batch: Callable[[npt.NDArray[np.int64], npt.NDArray[np.uint64]], bool],
+    ) -> None:
+        """Pass each listed fault of a fault weight to ``check_batch``, in order, leaving none out.
+
+        Unlike ``find_first`` and ``find_all``, it leaves out no fault, whatever its syndrome or
+        its representatives.  ``check_batch`` gets the faults as ``_check_listed_faults``
+        describes, and the listing stops at the first batch for which it returns True.
+        """
+        self._check_listed_faults(fault_weight, check_batch, skip_faults=False)
 
     def _check_listed_faults(
         self,
         fault_weight: int,
         check_batch: Callable[[npt.NDArray[np.int64], npt.NDArray[np.uint64]], bool],
+        skip_faults: bool,
     ) -> None:
-        """Pass the listed faults of a fault weight that are not left out to ``check_batch``.
+        """Pass the listed faults of a fault weight to ``check_batch``.
 
-        ``check_batch(members, syndromes)`` gets batches of growing size (see
+        With ``skip_faults``, the faults that ``find_first`` or ``find_all`` describes as left out
+        are not passed.  ``check_batch(members, syndromes)`` gets batches of growing size (see
         ``_INITIAL_BATCH_SIZE``) as two arrays with one fault per row: the positions of its
-        primitive faults, in the order of its classes, and its syndrome.  The listing stops at the
-        first batch for which ``check_batch`` returns True.
+        primitive faults, in the order of its classes, and its syndrome, with word ``j`` holding
+        bits ``64 j`` and up.  The listing stops at the first batch for which ``check_batch``
+        returns True.
         """
         # A batch holds, for each fault to check, the positions of its primitive faults and its
         # syndrome.
@@ -639,8 +655,8 @@ class FaultLister:
                         self._num_starts,
                         self._primitive_rows,
                         self._css_weight,
-                        True,
-                        True,
+                        skip_faults,
+                        skip_faults,
                         batch_size,
                         batch_members,
                         batch_syndromes,
