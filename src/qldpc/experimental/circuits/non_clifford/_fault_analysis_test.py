@@ -28,6 +28,7 @@ from qldpc.codes import (
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
     NoncommutingAxesError,
+    NondeterministicDetectorError,
     OutputCode,
     get_circuit_error_propagation_table,
     get_output_code,
@@ -136,15 +137,22 @@ def get_magic_state_preparation(code: QuditCode, injection: str = "S") -> stim.C
     return circuit + get_encoding_circuit(code)
 
 
-def get_measured_paulis(code: OutputCode) -> list[stim.PauliString]:
-    """The measured Paulis, in the order of ``FaultAnalyzer``, with their noiseless signs."""
+def get_measured_paulis(
+    code: OutputCode, detectors: Sequence[int] | None = None
+) -> list[stim.PauliString]:
+    """The measured Paulis, in the order of ``FaultAnalyzer``, with their noiseless signs.
+
+    ``detectors`` holds the indices of the post-selection detectors, all by default.
+    """
     num_qubits = code.num_qubits
+    if detectors is None:
+        detectors = range(len(code.detectors))
     others = [
         sign * stim.PauliString({qubit: "Z"}) * stim.PauliString(num_qubits)
         for qubit, sign in zip(code.other_qubits, code.other_signs)
     ]
     stabilizers = [embed(h, code.data_qubits, num_qubits) for h in code.stabilizers]
-    return [*code.detectors, *others, *stabilizers]
+    return [*(code.detectors[index] for index in detectors), *others, *stabilizers]
 
 
 def get_anticommuting_bits(pauli: stim.PauliString, others: Sequence[stim.PauliString]) -> int:
@@ -238,19 +246,21 @@ def get_span_basis(
 def get_dense_analysis(
     state: npt.NDArray[np.complex128],
     code: OutputCode,
+    detectors: Sequence[int],
     span_bases: Sequence[npt.NDArray[np.complex128]],
 ) -> tuple[float, dict[int, tuple[float, int | None]]]:
     """The acceptance probability, and the probability and residual weight of each sector.
 
-    By definition, from the state of ``get_state`` with a fault: the residual weight is the least
-    ``w`` such that ``span_bases[w]`` holds the state of each branch, or None if there is none.
+    By definition, from the state of ``get_state`` with a fault, with post-selection on the given
+    detectors: the residual weight is the least ``w`` such that ``span_bases[w]`` holds the state of
+    each branch, or None if there is none.
     """
-    for detector in code.detectors:
-        state = project(state, detector, False)
+    for index in detectors:
+        state = project(state, code.detectors[index], False)
     acceptance = float(np.vdot(state, state).real)
     if acceptance < _TOLERANCE:
         return 0.0, {}
-    measured = get_measured_paulis(code)[len(code.detectors) :]
+    measured = get_measured_paulis(code, ())
     others, stabilizers = measured[: len(code.other_qubits)], measured[len(code.other_qubits) :]
     sectors = {}
     for syndrome, sector in get_outcomes(state, stabilizers).items():
@@ -293,15 +303,15 @@ def check_against_state_vectors(
             skeleton *= packed.to_stim(table.packed_skeleton_paulis[index], 0, num_qubits)
         state = get_state(table, fault)
         for analyzer, span_bases in zip(analyzers, bases):
-            code = analyzer.code
-            acceptance, sectors = get_dense_analysis(state, code, span_bases)
+            code, detectors = analyzer.code, analyzer.post_selection_detectors
+            acceptance, sectors = get_dense_analysis(state, code, detectors, span_bases)
             aggregate = analyzer.aggregate(fault)
             logicals = [
                 embed(op, code.data_qubits, num_qubits)
                 for op in (*code.logical_xs, *code.logical_zs)
             ]
             assert aggregate.measured_bits == get_anticommuting_bits(
-                skeleton, get_measured_paulis(code)
+                skeleton, get_measured_paulis(code, detectors)
             )
             assert aggregate.logical_bits == get_anticommuting_bits(skeleton, logicals)
             result = analyzer.analyze(aggregate)
@@ -334,7 +344,10 @@ def get_analyzers(table: CircuitErrorPropagationTable) -> list[FaultAnalyzer]:
 
 
 def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None:
-    """Every single circuit error and random faults of random circuits, against state vectors."""
+    """Every single circuit error and random faults of random circuits, against state vectors.
+
+    Also with post-selection on a random subset of the detectors.
+    """
     for base in get_random_bases(rng):
         table = get_circuit_error_propagation_table(get_random_preparation(rng, base))
         num_errors = table.num_circuit_errors
@@ -343,7 +356,10 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
             for size in rng.integers(2, 4, size=10)
             if size <= num_errors
         ]
-        check_against_state_vectors(table, get_analyzers(table), faults)
+        num_detectors = len(get_output_code(table).detectors)
+        selected = np.flatnonzero(rng.integers(2, size=num_detectors)).tolist()
+        subset = FaultAnalyzer(table, 0, post_selection_detectors=selected)
+        check_against_state_vectors(table, [*get_analyzers(table), subset], faults)
 
 
 def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> None:
@@ -565,6 +581,39 @@ def test_fixed_faults(
     check_against_state_vectors(table, [analyzer], [tuple(fault) for fault in faults])
 
 
+def test_post_selection_detectors() -> None:
+    """Post-selection on some of the detectors, across bit 64, against state vectors."""
+    # 66 copies of a deterministic detector, then one that the fault makes random
+    circuit = stim.Circuit(
+        "H 0 1\nS[T] 0\nX_ERROR(0.1) 0\nSPP[T] Z0*X1\n"
+        + "S[T] 0\nSPP[T] Z0*X1\n" * 32
+        + "M 2\n"
+        + "DETECTOR rec[-1]\n" * 66
+        + "MPP Y0\nDETECTOR rec[-1]"
+    )
+    table = get_circuit_error_propagation_table(circuit)
+    for detectors, acceptance in [((), 1.0), ((0, 65), 1.0), ((65, 66), 0.5)]:
+        analyzer = FaultAnalyzer(table, 0, post_selection_detectors=detectors)
+        assert analyzer.post_selection_detectors == detectors
+        assert analyzer.get_acceptance_probability(analyzer.aggregate([0])) == acceptance
+        check_against_state_vectors(table, [analyzer], [(0,)])
+
+    # the detector of the Steane preparation, after 64 others, rejects some single faults
+    table = get_circuit_error_propagation_table(get_steane_preparation_with_more_detectors())
+    unselected, crossing = (
+        FaultAnalyzer(table, 1, post_selection_detectors=detectors)
+        for detectors in (range(64), [64, 63, 64])
+    )
+    assert crossing.post_selection_detectors == (63, 64)
+    faults = [(index,) for index in range(0, table.num_circuit_errors, 8)]
+    check_against_state_vectors(table, [unselected, crossing], faults)
+    assert any(
+        unselected.get_acceptance_probability(unselected.aggregate(fault))
+        > crossing.get_acceptance_probability(crossing.aggregate(fault))
+        for fault in faults
+    )
+
+
 def test_more_than_64_measured_paulis() -> None:
     """The fault of ``_FLIPPED_DETECTOR`` is accepted, also with its detector repeated 70 times."""
     copies = 70
@@ -770,6 +819,13 @@ def test_errors() -> None:
         FaultAnalyzer(table, 0, max_cache_entries=True)
     with pytest.raises(ValueError, match="positive"):
         FaultAnalyzer(table, 0, max_cache_entries=0)
+    with pytest.raises(TypeError, match="integer"):
+        FaultAnalyzer(table, 0, post_selection_detectors=[True])
+    with pytest.raises(TypeError, match="integer"):
+        FaultAnalyzer(table, 0, post_selection_detectors=[0.5])  # type: ignore[list-item]
+    for index in (-1, 1):
+        with pytest.raises(ValueError, match="range"):
+            FaultAnalyzer(table, 0, post_selection_detectors=[index])
 
     # errors of get_output_code propagate
     with pytest.raises(ValueError, match="distinct qubits"):
@@ -779,6 +835,11 @@ def test_errors() -> None:
     noncommuting = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0\nH 0\nS[T] 0"))
     with pytest.raises(NoncommutingAxesError):
         FaultAnalyzer(noncommuting, 0)
+    nondeterministic = get_circuit_error_propagation_table(
+        stim.Circuit("H 0\nM 0\nDETECTOR rec[-1]")
+    )
+    with pytest.raises(NondeterministicDetectorError):
+        FaultAnalyzer(nondeterministic, 0, post_selection_detectors=())
 
     # read-only properties
     analyzer = FaultAnalyzer(table, 0)
@@ -788,6 +849,7 @@ def test_errors() -> None:
         (analyzer, "max_weight"),
         (analyzer, "css_weight"),
         (analyzer, "max_branches"),
+        (analyzer, "post_selection_detectors"),
         (analyzer.cache, "max_entries"),
     ]
     for owner, name in read_only:

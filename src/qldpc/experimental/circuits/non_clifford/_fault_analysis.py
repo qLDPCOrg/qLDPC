@@ -7,15 +7,15 @@ The notation is that of ``circuit_error_propagation`` and ``output_code``: the n
 and ``R^±_N = ∏_{l ∈ N} R_{π/2}(±a_l)``.  A fault with skeleton Pauli string ``P_F`` and flip set
 ``L`` leaves ``P_F W σ_L`` up to phase, with ``σ_L = R^-_L|s>``.
 
-**Acceptance and sectors.**  The *measured Paulis* are the detectors, the ``Z`` of each qubit
-outside the data qubits, and the code stabilizers ``h_i``.  Each has a *proxy*, a Pauli string with
-expectation +1 on ``|s>`` whose outcome on ``σ_L`` is that of the measured Pauli on ``W σ_L`` (step
-4 of ``output_code``).  So the outcome bits are ``f ⊕ y``, where ``f`` marks the measured Paulis
-that ``P_F`` anticommutes with, and ``y`` holds the outcomes of the proxies on ``σ_L``.  By Isaac H.
-Kim, "Extended detector error model," arXiv:2612.09313 (2026), Eqs. (8) and (9), ``y`` is uniform
-over an affine space ``A_L``, which ``_get_affine_space`` finds.  The points of ``A_L`` with the
-detector bits of ``f`` are the equally likely *branches* of an accepted fault, and branches with
-equal syndromes ``z_h`` form a *syndrome sector*.
+**Acceptance and sectors.**  The *measured Paulis* are the detectors that the analyzer post-selects
+on, the ``Z`` of each qubit outside the data qubits, and the code stabilizers ``h_i``.  Each has a
+*proxy*, a Pauli string with expectation +1 on ``|s>`` whose outcome on ``σ_L`` is that of the
+measured Pauli on ``W σ_L`` (step 4 of ``output_code``).  So the outcome bits are ``f ⊕ y``, where
+``f`` marks the measured Paulis that ``P_F`` anticommutes with, and ``y`` holds the outcomes of the
+proxies on ``σ_L``.  By Isaac H. Kim, "Extended detector error model," arXiv:2612.09313 (2026),
+Eqs. (8) and (9), ``y`` is uniform over an affine space ``A_L``, which ``_get_affine_space`` finds.
+The points of ``A_L`` with the detector bits of ``f`` are the equally likely *branches* of an
+accepted fault, and branches with equal syndromes ``z_h`` form a *syndrome sector*.
 
 **Residual weights.**  If the code has logical qubits and ``2 max_weight < d`` for its distance
 ``d``, the Pauli strings ``E`` of weight at most ``max_weight`` with a syndrome ``z_h`` differ by
@@ -49,6 +49,7 @@ from qldpc._binary import (
     words_to_int,
 )
 from qldpc._compilation import always_compiled
+from qldpc.circuits._post_selection import is_integer
 from qldpc.codes import CSSCode, QuditCode
 from qldpc.codes.distance import CosetLeaderSearch
 from qldpc.experimental.objects import _packed_paulis as packed
@@ -84,8 +85,8 @@ class FaultAggregate:
         flip_set: The T gates, in the order of the propagation table, about whose end-frame axes
             the fault rotates.
         measured_bits: Which of the following ``P_F`` anticommutes with, in this order: the
-            detectors of the analyzer's code, the ``Z`` of each of its ``other_qubits``, and its
-            stabilizers.
+            analyzer's ``post_selection_detectors``, the ``Z`` of each of its code's
+            ``other_qubits``, and its code's stabilizers.
         logical_bits: Which logical operators of the code ``P_F`` anticommutes with: the logical X
             operators, then the logical Z operators.
     """
@@ -117,7 +118,7 @@ class FaultAnalysis:
     """The acceptance probability and syndrome sectors of a fault.
 
     Attributes:
-        acceptance_probability: The probability that post-selection on all detectors accepts the
+        acceptance_probability: The probability that the analyzer's post-selection accepts the
             fault.
         sectors: The syndrome sectors that the accepted state reaches, which are equally likely,
             in increasing order of their syndromes; empty if the fault is rejected.
@@ -140,6 +141,8 @@ class FaultAnalyzer:
         max_weight: The largest ``SyndromeSector.residual_weight`` that ``analyze`` reports.  If
             the code has logical qubits, twice ``max_weight`` must be less than its distance.
         data_qubits: The qubits that hold the prepared state, as for ``get_output_code``.
+        post_selection_detectors: The indices of the detectors to post-select on; all by default.
+            ``get_output_code`` still requires every detector to be deterministic without noise.
         css_weight: Whether to weigh Pauli strings by CSS weight ``max(|x|, |z|)``, not physical
             weight.
         max_branches: The largest number of branches that ``analyze`` enumerates for a fault.
@@ -147,9 +150,11 @@ class FaultAnalyzer:
 
     Raises:
         ValueError: If ``max_weight`` is negative, ``max_branches`` or ``max_cache_entries`` is not
-            positive, or ``get_output_code`` rejects ``data_qubits``.
-        TypeError: If ``max_weight``, ``max_branches``, or ``max_cache_entries`` is not an integer
-            or is a bool, or ``get_output_code`` rejects ``data_qubits``.
+            positive, an index in ``post_selection_detectors`` is out of range, or
+            ``get_output_code`` rejects ``data_qubits``.
+        TypeError: If ``max_weight``, ``max_branches``, ``max_cache_entries``, or an index in
+            ``post_selection_detectors`` is not an integer or is a bool, or ``get_output_code``
+            rejects ``data_qubits``.
         OutputCodeError: If ``get_output_code`` raises it.
         NonCssCodeError: If ``css_weight`` is True and the code is not CSS.
         MaxWeightTooLargeError: If ``max_weight`` is too large for the code's distance.
@@ -161,6 +166,7 @@ class FaultAnalyzer:
         max_weight: int,
         *,
         data_qubits: Sequence[int] | None = None,
+        post_selection_detectors: Iterable[int] | None = None,
         css_weight: bool = False,
         max_branches: int = 2**10,
         max_cache_entries: int = 2**16,
@@ -182,6 +188,21 @@ class FaultAnalyzer:
         self._code = code = get_output_code(table, data_qubits)
         num_qubits = code.num_qubits
 
+        # the detectors to post-select on
+        num_detectors = len(code.detectors)
+        if post_selection_detectors is None:
+            self._post_selection_detectors = tuple(range(num_detectors))
+        else:
+            indices = list(post_selection_detectors)
+            if not all(is_integer(index) for index in indices):
+                raise TypeError("post_selection_detectors must contain integer detector indices")
+            if not all(0 <= index < num_detectors for index in indices):
+                raise ValueError(
+                    f"The code has {num_detectors} detectors, so post_selection_detectors must lie"
+                    f" in range({num_detectors}), not {indices}"
+                )
+            self._post_selection_detectors = tuple(sorted({int(index) for index in indices}))
+
         # check the code against the bound, and prepare the logical classes of light Pauli strings
         num_data = len(code.data_qubits)
         stabilizer_bits = _unpack(packed.from_stim_strings(code.stabilizers, num_data)[0], num_data)
@@ -196,15 +217,16 @@ class FaultAnalyzer:
             code.skeleton_stabilizers, num_qubits
         )
         axis_words, axis_phases = packed.from_stim_strings(code.end_frame_t_axes, num_qubits)
+        selected = [code.detectors[index] for index in self._post_selection_detectors]
         measured_words = np.concatenate(
             [
-                packed.from_stim_strings(code.detectors, num_qubits)[0],
+                packed.from_stim_strings(selected, num_qubits)[0],
                 _get_z_products([[qubit] for qubit in code.other_qubits], num_qubits),
                 _embed(stabilizer_bits, code.data_qubits, num_qubits),
             ]
         )
         logical_words = _embed(logical_bits, code.data_qubits, num_qubits)
-        self._num_detectors = len(code.detectors)
+        self._num_detectors = len(selected)
         self._detector_mask = (1 << self._num_detectors) - 1
         self._num_measured = len(measured_words)
         self._syndrome_shift = self._num_detectors + len(code.other_qubits)
@@ -266,6 +288,11 @@ class FaultAnalyzer:
         return self._corrections.max_weight
 
     @property
+    def post_selection_detectors(self) -> tuple[int, ...]:
+        """The indices of the detectors that the analyzer post-selects on, in increasing order."""
+        return self._post_selection_detectors
+
+    @property
     def css_weight(self) -> bool:
         """Whether the bound weighs Pauli strings by CSS weight, rather than physical weight."""
         return self._corrections.css_weight
@@ -294,7 +321,7 @@ class FaultAnalyzer:
         return FaultAggregate(flip_set, measured_bits, logical_bits)
 
     def get_acceptance_probability(self, aggregate: FaultAggregate) -> float:
-        """The probability that post-selection on all detectors accepts a fault.
+        """The probability that the analyzer's post-selection accepts a fault.
 
         It does not enumerate branches, so ``max_branches`` does not limit it.
 
