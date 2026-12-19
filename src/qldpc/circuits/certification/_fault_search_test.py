@@ -368,6 +368,27 @@ def test_searching_while_listing(monkeypatch: pytest.MonkeyPatch) -> None:
         assert _check_faults(searched_while_listing, fault_weight, ()) == expected
 
 
+def test_no_search_by_syndrome_within_another(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A listing that skips faults by syndrome cannot run within another one of its lister."""
+    monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
+
+    def list_with_a_search(skip_by_representatives: bool) -> _fault_search.FaultLister:
+        lister = _fault_search.FaultLister([1, 1], [0, 7], [0, 7], 3, False, 2, 2**20)
+        with pytest.raises(RuntimeError, match="during another"):
+            lister._check_listed_faults(
+                2,
+                lambda members, rows: lister.find_first(2, lambda syndromes, _: 0) is None,
+                skip_by_syndrome=True,
+                skip_by_representatives=skip_by_representatives,
+            )
+        return lister
+
+    for skip_by_representatives in (False, True):
+        # the failed listing leaves the lister usable
+        lister = list_with_a_search(skip_by_representatives)
+        assert _check_faults(lister, 3, ()) == ([], None)
+
+
 def test_listing_no_fault_of_one_primitive_fault() -> None:
     """``list_faults`` passes no fault at fault weight 1."""
     lister = _fault_search.FaultLister([1, 1], [0, 7], [0, 7], 3, False, 2, None)
