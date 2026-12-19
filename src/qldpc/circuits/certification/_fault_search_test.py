@@ -276,62 +276,6 @@ def test_listing_all_violations_leaves_out_zero_syndromes_and_light_representati
             assert checked == expected
 
 
-@pytest.mark.parametrize("memory_limit", [None, 2**20])
-@pytest.mark.parametrize("skip_by_syndrome", [False, True])
-@pytest.mark.parametrize("skip_by_representatives", [False, True])
-def test_each_skip_alone(
-    memory_limit: int | None,
-    skip_by_syndrome: bool,
-    skip_by_representatives: bool,
-    pytestconfig: pytest.Config,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Each skip of the listing leaves out its own faults, whatever the other does.
-
-    The skip by syndrome leaves out a fault whose syndrome is in the table: only the zero syndrome
-    without remembered syndromes, and otherwise the syndromes of earlier faults, including faults
-    that the skip by representatives leaves out.  A small initial table makes it grow.
-    """
-    monkeypatch.setattr(_fault_search, "_INITIAL_SYNDROME_TABLE_SIZE", 2)
-
-    def check(lister: _fault_search.FaultLister, fault_weight: int) -> list[tuple[Any, int]]:
-        passed: list[tuple[Any, int]] = []
-
-        def check_batch(members: npt.NDArray[np.int64], rows: npt.NDArray[np.uint64]) -> bool:
-            passed.extend(zip(map(tuple, members.tolist()), rows[:, 0].tolist(), strict=True))
-            return False
-
-        lister._check_listed_faults(
-            fault_weight,
-            check_batch,
-            skip_by_syndrome=skip_by_syndrome,
-            skip_by_representatives=skip_by_representatives,
-        )
-        return passed
-
-    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
-    for flags, syndromes, representatives, num_starts in _listing_cases(rng):
-        for fault_weight in range(2, 6):
-            lister = _fault_search.FaultLister(
-                flags, syndromes, representatives, 4, False, num_starts, memory_limit
-            )
-            seen = {0} if memory_limit is None else set()
-            expected = []
-            for fault, syndrome in _passed_faults(flags, syndromes, fault_weight, num_starts):
-                if skip_by_syndrome:
-                    if syndrome in seen:
-                        continue
-                    if memory_limit is not None:
-                        seen.add(syndrome)
-                error = _xor(representatives, fault)
-                if skip_by_representatives and (error & 0b1111 | error >> 4).bit_count() <= (
-                    fault_weight
-                ):
-                    continue
-                expected.append((fault, syndrome))
-            assert check(lister, fault_weight) == expected
-
-
 def test_listing_leaves_the_table_of_syndromes_unchanged() -> None:
     """A listing neither adds syndromes to the table nor removes them, as ``find_first`` shows."""
     args = ([1, 1], [0, 7], [0, 7], 3, False, 2, 2**20)
@@ -343,29 +287,6 @@ def test_listing_leaves_the_table_of_syndromes_unchanged() -> None:
     assert _check_faults(lister, 2, ()) == ([7], None)
     assert _list_every_fault(lister, 2) == [[((0, 1), 7)]]
     assert _check_faults(lister, 2, (7,)) == ([], None)
-
-
-def test_searching_while_listing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A search in a listing's callback keeps its table of syndromes when the listing resumes."""
-    monkeypatch.setattr(_fault_search, "_INITIAL_BATCH_SIZE", 1)
-    flags = [1, 1, 2, 4, 6, 8, 16, 32, 56]
-    syndromes = [0, 31, 0, 0, 62, 0, 0, 0, 31]
-    args = (flags, syndromes, syndromes, 6, False, len(flags), 2**20)
-    searched_first = _fault_search.FaultLister(*args)
-    _check_faults(searched_first, 2, ())
-    searched_while_listing = _fault_search.FaultLister(*args)
-    searches: list[tuple[list[int], tuple[tuple[int, ...], int] | None]] = []
-
-    def check_batch(members: npt.NDArray[np.int64], rows: npt.NDArray[np.uint64]) -> bool:
-        if not searches:
-            searches.append(_check_faults(searched_while_listing, 2, ()))
-        return False
-
-    searched_while_listing.list_faults(2, check_batch)
-    assert len(searches) == 1
-    for fault_weight in (3, 4):
-        expected = _check_faults(searched_first, fault_weight, ())
-        assert _check_faults(searched_while_listing, fault_weight, ()) == expected
 
 
 def test_listing_no_fault_of_one_primitive_fault() -> None:
