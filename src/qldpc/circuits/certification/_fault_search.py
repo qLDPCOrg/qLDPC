@@ -515,11 +515,11 @@ class FaultLister:
 
         A listed fault is left out if the product of the representatives of its primitive faults has
         Pauli weight at most its fault weight, or if its syndrome is in a table of syndromes listed
-        by this call and earlier ones.  This loses no violation
+        by this call and earlier ones.  This does not change the result
         (``fault_propagation.md#sec-checking-one-fault``) if every call uses the same
         ``find_violation`` at non-decreasing fault weights, a syndrome within the bound at one fault
-        weight is within it at every larger one, no earlier call raised, and no call starts within
-        ``find_violation``.
+        weight is within it at every larger one, and each call starts after the previous one
+        returned normally.
 
         Returns:
             The positions of the primitive faults of the first violating fault that was passed, in
