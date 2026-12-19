@@ -611,7 +611,8 @@ class FaultLister:
         one fault per row: the positions of its primitive faults, in the order of its classes, and
         its syndrome, with word ``j`` holding bits ``64 j`` and up.  Later batches overwrite both
         arrays, so ``check_batch`` must copy any rows that it keeps.  The listing stops at the first
-        batch for which ``check_batch`` returns True.  ``check_batch`` must not use this lister.
+        batch for which ``check_batch`` returns True.  ``check_batch`` must not start another
+        listing or search on this lister.
         """
         # Every primitive fault has nonzero flags, so no fault of one primitive fault is listed.
         if fault_weight < 2:

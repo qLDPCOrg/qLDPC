@@ -191,10 +191,9 @@ def _listing_cases(
 
     In the first case, the faults {0, 1}, {0, 2}, and {1, 3} of the class with flags 1 have zero
     syndrome, a light product of representatives, and the syndrome of {0, 3}, in turn.  In the
-    second, the choices {0, 2} and {1, 3} of members of the classes with flags 1 and 2, which form a
-    class codeword with the class with flags 3, have the same syndrome, so that a search skips the
-    faults that complete {1, 3} without looking them up.  In the random cases, syndromes take few
-    values, so that faults of zero syndrome and of repeated syndromes are common.
+    second, the choices {0, 2} and {1, 3} have the same syndrome, so ``find_first`` skips the
+    completions of {1, 3}.  In the random cases, syndromes take few values, so that faults of zero
+    syndrome and of repeated syndromes are common.
     """
     cases = [
         ([1, 1, 1, 1], [1, 1, 2, 4], [0b1, 0b110, 0, 0b11110000], 4),
@@ -236,6 +235,8 @@ def test_listing_every_fault_matches_brute_force(
             batches = _list_every_fault(lister, fault_weight)
             expected = _passed_faults(flags, syndromes, fault_weight, num_starts)
             assert [fault for batch in batches for fault in batch] == expected
+            if len(batches) > 2:
+                assert len(batches[1]) > len(batches[0])
             if len(batches) > 1:
                 assert _list_every_fault(lister, fault_weight, 0) == batches[:1]
             if batches:
@@ -286,7 +287,7 @@ def test_listing_leaves_the_table_of_syndromes_unchanged() -> None:
     lister = _fault_search.FaultLister(*args)
     assert _check_faults(lister, 2, ()) == ([7], None)
     assert _list_every_fault(lister, 2) == [[((0, 1), 7)]]
-    assert _check_faults(lister, 2, (7,)) == ([], None)
+    assert _check_faults(lister, 2, ()) == ([], None)
 
 
 def test_listing_no_fault_of_one_primitive_fault() -> None:
