@@ -482,7 +482,6 @@ class FaultLister:
         self._css_weight = css_weight
         self._num_starts = num_starts
         self._num_threads = num_threads
-        self._table_in_use = False
 
         # Start with an empty table of syndromes, or, without remembered syndromes, a full one that
         # cannot grow, and so takes no other syndromes.  Each syndrome takes a row of its hash and
@@ -620,12 +619,8 @@ class FaultLister:
         positions of its primitive faults, in the order of its classes, and its syndrome, with word
         ``j`` holding bits ``64 j`` and up.  Later batches overwrite both arrays, so
         ``check_batch`` must copy any rows that it keeps.  The listing stops at the first batch for
-        which ``check_batch`` returns True.
-
-        Raises:
-            RuntimeError: If ``skip_by_syndrome`` is set, and a listing of this lister with
-                ``skip_by_syndrome`` set is under way, as when ``check_batch`` runs ``find_first``
-                on this lister, since both would change the table of syndromes.
+        which ``check_batch`` returns True.  With ``skip_by_syndrome``, ``check_batch`` must not run
+        another listing of this lister with ``skip_by_syndrome``, such as ``find_first``.
         """
         # Every primitive fault has nonzero flags, so no fault of one primitive fault is listed.
         if fault_weight < 2:
@@ -661,10 +656,7 @@ class FaultLister:
         # end, check the last batch.  Closing the batches of class tuples stops the threads that
         # list them, if any, when ``check_batch`` ends the listing early or an exception is raised
         # (``fault_propagation.md#sec-thread-requirements``).
-        with (
-            self._using_table(skip_by_syndrome),
-            contextlib.closing(self._iter_class_tuples(fault_weight)) as class_tuple_batches,
-        ):
+        with contextlib.closing(self._iter_class_tuples(fault_weight)) as class_tuple_batches:
             for class_tuples in class_tuple_batches:
                 expansion_state[0], expansion_state[1] = 0, -1
                 while expansion_state[0] < len(class_tuples):
@@ -707,23 +699,6 @@ class FaultLister:
                         expansion_state[2] = 0
                         batch_size = min(2 * batch_size, _BATCH_SIZE)
         check_filled(int(expansion_state[2]))
-
-    @contextlib.contextmanager
-    def _using_table(self, skip_by_syndrome: bool) -> Iterator[None]:
-        """Mark the table of syndromes in use, with ``skip_by_syndrome``, during a listing."""
-        if not skip_by_syndrome:
-            yield
-            return
-        if self._table_in_use:
-            raise RuntimeError(
-                "A listing that skips faults by syndrome cannot start during another such listing of"
-                " the same lister"
-            )
-        self._table_in_use = True
-        try:
-            yield
-        finally:
-            self._table_in_use = False
 
     def _iter_class_tuples(self, fault_weight: int) -> Generator[npt.NDArray[np.int64], None, None]:
         """Yield the class tuples of a fault weight in batches, one class tuple per row.
@@ -1469,10 +1444,10 @@ def _expand_class_tuples(
             if not is_last:
                 # With ``skip_by_syndrome``, past the first level whose class has more than one
                 # member (see above), and while the table is not full, compare this choice with the
-                # remembered choices of members of the same classes of this class tuple.  If one
-                # has the same syndrome, and a start member exactly when this one has, skip the
-                # faults that complete this choice, since the table holds their syndromes.
-                # Otherwise remember this choice, if there is room
+                # remembered choices at the same level of this class tuple.  If one has the same
+                # syndrome, and a start member exactly when this one has, skip the faults that
+                # complete this choice, since the table holds their syndromes.  Otherwise remember
+                # this choice, if the remembered choices have room
                 # (``fault_propagation.md#sec-skipping-listed-syndromes``).  A table that is not
                 # full has had room for every syndrome so far in this listing: a full table never
                 # grows, and only a violation, which ends the listing, clears it.
