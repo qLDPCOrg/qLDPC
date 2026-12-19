@@ -11,7 +11,8 @@ rejected set of classes is formed.  The rest of this docstring shows that the li
 **Bits.**  Let ``S`` be the detectors that the analyzer post-selects on, its first ``|S|`` measured
 Paulis, and let ``π_S`` keep their coordinates.  A circuit error ``e`` has its flip set ``L_e`` and
 its *flags* ``f_e``, the bits of its ``FaultAggregate``: the flip set, and the low ``|S|`` measured
-bits.  A T gate ``l`` has ``g_l``, the bits of its end-frame axis in the detectors of ``S``.  The
+bits.  A T gate ``l`` has ``g'_l``, the bits of its end-frame axis in all measured Paulis, and
+``g_l = π_S(g'_l)``, its bits in the detectors of ``S``.  The
 members ``e`` and ``e'`` of a class of ``get_merged_circuit_errors`` have equal aggregates.  Equal
 rows give equal flags, and equal signatures equal flip sets.  ``P_e P_e'`` commutes with every
 skeleton stabilizer and every axis, so it stabilizes ``|Ψ>`` up to phase.  So it commutes with every
@@ -25,20 +26,21 @@ and ``B_L = π_S(rowspace(M_L))``.  A fault with flags ``f_F`` and flip set ``L`
 exactly if ``f_F ∈ C_L``.  Indeed, the pivot of each row of ``_get_affine_space``, its lowest set
 bit, is set in no other row, and the detectors come first.  So the rows whose pivots are detectors
 restrict to a reduced basis of ``B_L``, and the others have no detector bits.  Calling
-``_get_affine_space`` with the ``g_l`` in place of the bits of the axes in all measured Paulis gives
-``B_L``, since the rows of its matrix are those of ``M_L`` restricted to ``S``.  Its offset ``o'``
-lies in ``C_L``.  Indeed, the equation that fixes ``v_L`` on the kernel of ``M_L``, in the
-docstring of ``_get_affine_space``, holds on each vector of the kernel of the restricted matrix,
-padded with zeros.  So ``o' ⊕ o_L`` lies in the orthogonal complement of that kernel, ``B_L``.
+``_get_affine_space`` with the ``g_l`` in place of the ``g'_l`` gives ``B_L``, since the rows of
+its matrix are those of ``M_L`` restricted to ``S``.  Its offset ``o'`` lies in ``C_L``.  Indeed,
+the equation that fixes ``v_L`` on the kernel of ``M_L``, in the docstring of
+``_get_affine_space``, holds on each vector of the kernel of the restricted matrix, padded with
+zeros.  So ``o' ⊕ o_L`` lies in the orthogonal complement of that kernel, ``B_L``.
 
 **Span.**  Let ``Γ`` be the span of all ``g_l``.  ``C_L`` lies in the span of the ``g_l`` with
-``l ∈ L``, so in ``Γ``.  Indeed, each row of ``M_L`` is a sum of such ``g_l``, and a vector ``u``
-orthogonal to them all is in the kernel of ``M_L`` with ``B = ∅`` in that equation, so that
-``v_L · u = 0``.  Let ``Γ`` have the basis in reduced row echelon form whose pivots are the lowest
-set bits of its rows.  ``ρ(f)`` reduces ``f`` modulo that basis, and ``γ(f)`` holds the bits of
-``f`` at the pivots, the coordinates of ``f ⊕ ρ(f)`` in the basis.  An accepted fault has
-``ρ(f_F) = 0``.  Then ``f_F ⊕ o_L`` lies in ``Γ``, on which ``γ`` is injective, so the fault is
-accepted exactly if ``γ(f_F) ⊕ γ(o_L)`` lies in ``γ(B_L)``.
+``l ∈ L``, so in ``Γ``.  Indeed, each row of ``M_L`` is a sum of ``g'_l`` with ``l ∈ L``, and a
+vector ``u`` orthogonal to all these ``g'_l`` is in the kernel of ``M_L`` with ``B = ∅`` in that
+equation, so that ``v_L · u = 0``.  So ``A_L`` lies in the span of these ``g'_l``, and ``π_S``
+maps it into the span of their ``g_l``.  Let ``Γ`` have the basis in reduced row echelon form whose
+pivots are the lowest set bits of its rows.  ``ρ(f)`` reduces ``f`` modulo that basis, and ``γ(f)``
+holds the bits of ``f`` at the pivots, the coordinates of ``f ⊕ ρ(f)`` in the basis.  An accepted
+fault has ``ρ(f_F) = 0``.  Then ``f_F ⊕ o_L`` lies in ``Γ``, on which ``γ`` is injective, so the
+fault is accepted exactly if ``γ(f_F) ⊕ γ(o_L)`` lies in ``γ(B_L)``.
 
 **Listing.**  The *bin* of a class ``c`` is ``(ρ(f_c), L_c)``.  A *value* is a bin and the flags
 ``f_c`` of one of its classes, and holds the classes of the bin with those flags.  Bins are ranked
@@ -47,8 +49,9 @@ smallest classes.  At fault weight ``w``, with ``h = floor(w / 2)``, the listing
 
 1. A *half table* holds the nondecreasing sequences of ``w - h`` bins, keyed by their sums of ``ρ``.
    Each nondecreasing sequence of ``h`` bins joins those with the same key that start at or after
-   its last bin.  This yields each nondecreasing sequence of ``w`` bins with ``Σ ρ = 0`` once.
-2. The sum of the flip sets of the bins is ``L``.  ``_get_affine_space`` gives ``γ(o_L)`` and a
+   its last bin; at ``w = 1``, the empty sequence joins every sequence with key 0.  This yields
+   each nondecreasing sequence of ``w`` bins with ``Σ ρ = 0`` once.
+2. The sum of the flip sets of the bins is ``L``.  ``_get_coset`` gives ``γ(o_L)`` and a reduced
    basis of ``γ(B_L)``, by which a *closing index* reduces ``γ(f)`` for each value of the last bin.
 3. Each choice of values of the first ``w - 1`` bins, increasing within each bin, probes the closing
    index for the values that make ``γ(f_F) ⊕ γ(o_L)`` lie in ``γ(B_L)``.  If the last two bins
@@ -119,8 +122,7 @@ _BATCH = 2**12
 # The largest number of rows of a chunk of a listing, and of value tuples that it expands at once.
 _CHUNK_ROWS = 2**12
 
-# The largest numbers of accepted cosets and of closing indices that a listing keeps.  Each holds
-# up to about r_G words for r_G-dimensional Γ, or the reduced coordinates of the values of a bin.
+# The largest numbers of accepted cosets and of closing indices that a listing keeps.
 _MAX_COSETS = 2**16
 _MAX_INDICES = 2**16
 
@@ -268,16 +270,17 @@ class FaultEnumerator:
         num_bytes = 8 * num_halves * (length + bins.rhos.shape[1])
         if num_bytes > _MAX_HALF_BYTES:
             raise FaultEnumerationLimitError(
-                f"The half table of fault weight {fault_weight} would take {num_bytes} bytes, more"
-                f" than the {_MAX_HALF_BYTES} that the enumerator allows"
+                f"The half table of fault weight {fault_weight} would take more than the"
+                f" {_MAX_HALF_BYTES} bytes that the enumerator allows"
             )
         return self._list_faults(fault_weight, bins, num_halves)
 
     def get_circuit_errors(self, classes: Iterable[int]) -> tuple[int, ...]:
         """One circuit error of each of some classes, from pairwise distinct channels.
 
-        The choice is the same on every call: classes and channels are matched in increasing order,
-        and each class gives its first member on its channel.
+        The choice is the same on every call.  A matching by augmenting paths visits the classes in
+        increasing order and tries the channels of each class in increasing order, and each class
+        gives its first member on its channel.
 
         Args:
             classes: Distinct class indices.
@@ -663,6 +666,7 @@ def _join_halves(
 
     The left halves are the nondecreasing sequences of ``len(state) - 2`` bins, in lexicographic
     order, and each joins the right halves with its key that start at or after its last bin.  The
+    empty left half, the only one at weight 1, joins every right half with key 0.  The
     state holds the progress, the next right half or -1, and the current left half, and is updated
     so that the next call continues where this one stopped.
 
@@ -710,7 +714,7 @@ def _find_half(
     key: npt.NDArray[np.uint64],
     bin_: int,
 ) -> int:
-    """The first entry of the sorted half table whose key and first bin are not below the given."""
+    """The insertion position of ``(key, bin_)`` in the half table sorted by key, then first bin."""
     low, high = 0, len(halves)
     while low < high:
         middle = (low + high) // 2

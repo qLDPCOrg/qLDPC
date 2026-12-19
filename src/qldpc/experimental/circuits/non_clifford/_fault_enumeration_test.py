@@ -4,7 +4,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
+import math
+import sys
 from collections.abc import Sequence
 from functools import reduce
 from unittest import mock
@@ -286,20 +289,22 @@ def get_random_circuit(rng: np.random.Generator) -> stim.Circuit:
     """A random noisy circuit with commuting end-frame axes and deterministic detectors.
 
     On data qubits 0 to 2, a circuit of ``get_random_commuting_circuit`` has single-qubit
-    depolarizing noise after four random instructions.  Ancillas 3 and 4 each have a gadget: a T
+    depolarizing noise after four random instructions.  Ancillas 4 and 5 each have a gadget: a T
     gate about its X, a random correlated error on it and a data qubit, the inverse T gate, and a
-    detector on it, which anticommutes with the axes of the gadget.  Up to two detectors measure
-    random stabilizers of the noiseless output of the data qubits.
+    detector on it, which anticommutes with the axes of the gadget.  Two detectors measure random
+    stabilizers of the noiseless output of data qubits 0 to 3, products of nonempty sets of its
+    independent generators.  Data qubit 3 stays idle, so that these generators exist.
     """
     base = get_random_commuting_circuit(rng, 3)
-    stabilizers = get_output_code(get_circuit_error_propagation_table(base)).output_stabilizers
-    noisy = set(rng.choice(len(base), size=4, replace=False).tolist())
+    idle = base + stim.Circuit("I 3")
+    stabilizers = get_output_code(get_circuit_error_propagation_table(idle)).output_stabilizers
+    noisy = set(rng.choice(len(base), size=min(4, len(base)), replace=False).tolist())
     circuit = stim.Circuit()
     for index, instruction in enumerate(base):
         circuit.append(instruction)
         if index in noisy:
             circuit.append("DEPOLARIZE1", [int(rng.integers(3))], 0.1)
-    for ancilla in (3, 4):
+    for ancilla in (4, 5):
         gates = ["SPP", "SPP_DAG"]
         rng.shuffle(gates)
         error = [
@@ -310,13 +315,14 @@ def get_random_circuit(rng: np.random.Generator) -> stim.Circuit:
         circuit.append("E", error, 0.1)
         circuit.append(gates[1], [stim.target_x(ancilla)], tag="T")
     for _ in range(2):
-        stabilizer = stim.PauliString(3)
-        for generator in itertools.compress(stabilizers, rng.integers(2, size=len(stabilizers))):
+        bits = rng.integers(2, size=len(stabilizers))
+        bits[rng.integers(len(stabilizers))] = 1
+        stabilizer = stim.PauliString(4)
+        for generator in itertools.compress(stabilizers, bits):
             stabilizer *= generator
-        if stabilizer.weight:
-            circuit.append("MPP", stim.target_combined_paulis(stabilizer))
-            circuit.append("DETECTOR", [stim.target_rec(-1)])
-    circuit.append("M", [3, 4])
+        circuit.append("MPP", stim.target_combined_paulis(stabilizer))
+        circuit.append("DETECTOR", [stim.target_rec(-1)])
+    circuit.append("M", [4, 5])
     circuit.append("DETECTOR", [stim.target_rec(-2)])
     circuit.append("DETECTOR", [stim.target_rec(-1)])
     return circuit
@@ -372,7 +378,16 @@ def test_suspension(small_constants: None) -> None:
     circuit, expected, _ = _FIXED_CIRCUITS["F7"]
     enumerator, _ = get_enumerator(circuit)
     chunks = list(enumerator.list_faults(2))
-    assert [chunk.tolist() for chunk in chunks] == [[list(row)] for row in expected[2]]
+    assert all(len(chunk) == 1 for chunk in chunks)
+    assert sorted(tuple(chunk[0]) for chunk in chunks) == expected[2]
+
+
+def test_suspension_within_a_closing_key(small_constants: None) -> None:
+    """A listing resumed between two values of one bin with the same closing key gives both."""
+    circuit = "SPP[T] X0\nE(0.1) Y0\nE(0.1) Z0\nSPP_DAG[T] X0\nM 0\nDETECTOR rec[-1]"
+    enumerator, analyzer = get_enumerator(circuit)
+    assert get_class_bits(enumerator, analyzer) == [(0b10, 1), (0b10, 0)]
+    assert sorted(check_listing(enumerator, analyzer, 1)) == [(0,), (1,)]
 
 
 def test_independent_listings() -> None:
@@ -398,8 +413,8 @@ def test_early_stop(small_constants: None, monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_stopping_rule() -> None:
     """``max_fault_weight`` is ``min(rank Φ + 1, C)``, and no weight above it lists anything."""
-    # three classes on one channel: rank Φ + 1 = 3, and C = 1
-    one_channel = "DEPOLARIZE2(0.1) 0 1\nM 0 1\nDETECTOR rec[-2]\nDETECTOR rec[-1]"
+    # three classes on one channel: rank Φ + 1 = 3, and C = 1; the channel of Z_ERROR has no class
+    one_channel = "DEPOLARIZE2(0.1) 0 1\nZ_ERROR(0.1) 2\nM 0 1\nDETECTOR rec[-2]\nDETECTOR rec[-1]"
     for circuit, expected in (
         (_FIXED_CIRCUITS["F7"][0], 2),
         (_FIXED_CIRCUITS["F9"][0], 1),
@@ -559,18 +574,19 @@ def test_closing_keys_past_bit_63() -> None:
     # Class 0, with rank B_L = 65, reduces to 0 only through a row whose pivot is past 63, and
     # class 1 differs from it only in coordinate 65 of Γ, outside B_L.  Class 5 is accepted since
     # its offset has coordinate 66 of Γ, and the same bin holds class 6 with flags 0.
-    assert check_listing(enumerator, analyzer, 1) == [(0,), (5,)]
+    assert sorted(check_listing(enumerator, analyzer, 1)) == [(0,), (5,)]
     # classes 2 and 4 have coordinate 0 of Γ, and class 3 coordinate 65, in the same bin
     assert (2, 4) in check_listing(enumerator, analyzer, 2)
 
 
 def test_flip_sets_past_bit_63() -> None:
-    """The first class is accepted, and the pair listed, only by their flip sets past bit 63."""
+    """The first class is accepted only by its flip set, whose bit lies past bit 63."""
     enumerator, analyzer = get_enumerator(
         _WIDE_PREFIX + "SPP[T] X2\nE(0.1) Y2\nSPP_DAG[T] X2\nX_ERROR(0.1) 2\nM 2\nDETECTOR rec[-1]"
     )
     assert get_class_bits(enumerator, analyzer) == [(1 << 129, 1 << 64), (0, 1 << 64)]
     assert check_listing(enumerator, analyzer, 1) == [(0,)]
+    # the pair, with the same flags as both classes, is accepted with either flip set
     assert check_listing(enumerator, analyzer, 2) == [(0, 1)]
 
 
@@ -614,3 +630,14 @@ def test_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         enumerator.list_faults(2)
     monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 0)
     assert not list(enumerator.list_faults(5))
+
+    # a size with more digits than Python converts to a string, from 10**8 bins at weight 2000, set
+    # as private state without allocating them
+    many_bins = dataclasses.replace(
+        enumerator._bins[1], rhos=np.broadcast_to(np.zeros((1, 1), dtype=np.uint64), (10**8, 1))
+    )
+    enumerator._bins = (enumerator._bins[0], many_bins)
+    enumerator._max_fault_weight = 2000
+    assert math.comb(10**8 + 999, 1000) > 10 ** sys.get_int_max_str_digits()
+    with pytest.raises(FaultEnumerationLimitError):
+        enumerator.list_faults(2000)

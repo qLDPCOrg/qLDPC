@@ -883,6 +883,7 @@ def test_errors() -> None:
         (analyzer, "css_weight"),
         (analyzer, "max_branches"),
         (analyzer, "post_selection_detectors"),
+        (analyzer, "table"),
         (analyzer.cache, "max_entries"),
     ]
     for owner, name in read_only:
