@@ -92,8 +92,8 @@ from qldpc._compilation import always_compiled
 from qldpc.experimental.objects import _packed_circuits
 from qldpc.experimental.objects import _packed_paulis as packed
 
-from .. import transforms
 from .._circuit_errors import get_circuit_errors
+from ..transforms.deferred_measurement import _to_deferred_measurement_form_with_sources
 
 _Array = TypeVar("_Array", bound=npt.NDArray[np.generic])
 
@@ -137,6 +137,24 @@ class CircuitErrorPropagationTable:
     table refers to a circuit error by its index in this order, and ``get_error_pauli`` gives its
     Pauli string ``E``.
 
+    ``channel_sources`` locates the channels of ``circuit`` in the input circuit ``C`` of
+    ``get_circuit_error_propagation_table``: circuit error ``e`` comes from the target group
+    ``channel_sources[error_channels[e]]`` of ``C``.  Each of these *sources* is a pair
+    ``(path, group)`` of zero-based indices:
+
+    * ``path`` starts with the index ``i`` of an instruction ``C[i]``.  Stim fuses consecutive
+      compatible instructions when it builds a circuit, so ``i`` need not count the lines of the
+      text of ``C``.  While the instruction is a ``REPEAT`` block, the path continues with an
+      iteration of the block and the index of an instruction in its body.
+    * ``group`` is an index into the ``target_groups()`` of the instruction that ``path`` reaches.
+
+    For example, ``((2, 1, 0), 3)`` is the fourth target group of the first instruction in the body
+    of the block ``C[2]``, in its second iteration.  If the instruction of a source is noise, the
+    channel applies the same outcomes to the same qubits as its target group.  If it is a
+    measurement, the channel is the ``X_ERROR`` that replaces its readout error, which flips the
+    record of its target group, and may act on a fresh ancilla qubit.  Every channel has a source,
+    including channels without circuit errors, such as those of probability zero.
+
     The *signature* of a circuit error is its row with its bits in the columns of earlier T gates
     set to 0, since only later T gates act on its Pauli string.  The T bits of its signature are
     its flip set.  ``get_merged_circuit_errors`` groups circuit errors with equal rows and equal
@@ -174,6 +192,8 @@ class CircuitErrorPropagationTable:
         error_channels: For each circuit error, the index of its channel among all channels of
             ``circuit``, which are the target groups of its noise instructions other than
             ``I_ERROR`` and ``II_ERROR``.
+        channel_sources: For each channel of ``circuit``, in the order of ``error_channels``, its
+            source in the input circuit, a pair ``(path, group)`` (see above).
         error_probabilities: For each circuit error, its probability.
         packed_error_bits: The bits of the circuit errors with the columns, as an array of shape
             ``(num_circuit_errors, ceil(num_columns / 64))``.
@@ -194,6 +214,7 @@ class CircuitErrorPropagationTable:
     circuit: stim.Circuit = dataclasses.field(repr=False)
     error_locations: npt.NDArray[np.int64]
     error_channels: npt.NDArray[np.int64]
+    channel_sources: tuple[tuple[tuple[int, ...], int], ...] = dataclasses.field(repr=False)
     error_probabilities: npt.NDArray[np.float64]
     packed_error_bits: npt.NDArray[np.uint64]
     t_locations: npt.NDArray[np.int64]
@@ -409,7 +430,8 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     * Its circuit errors are those of the input circuit, with one ``X_ERROR`` circuit error for each
       readout error.  They leave out outcomes of probability zero.  They also leave out each noise
       channel whose qubits are all reset before anything other than noise acts on them, since the
-      resets erase that noise.
+      resets erase that noise.  The table's ``channel_sources`` gives the target group of the input
+      circuit from which the channel of each circuit error comes.
     * Rewriting can leave fewer qubits than the input has, as when it adds no qubits and the only
       instructions on the last qubits of the input are annotations, ``R`` resets, and the noise
       that those resets erase.  This function then starts the rewritten circuit with an ``I``
@@ -452,7 +474,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     # rewrite the circuit, split it into packed unitary operations and terminal measurements, and
     # find the T gates among the operations
     num_input_qubits = circuit.num_qubits
-    circuit = transforms.to_deferred_measurement_form(circuit)
+    circuit, channel_sources = _to_deferred_measurement_form_with_sources(circuit)
     if circuit.num_qubits < num_input_qubits:
         # keep the last qubits of the input, which rewriting drops if it adds no qubits and only
         # annotations, R resets, and noise that those resets erase act on them
@@ -551,6 +573,7 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
         circuit=circuit,
         error_locations=_read_only(error_locations),
         error_channels=_read_only(np.array([error.channel for error in errors], dtype=np.int64)),
+        channel_sources=channel_sources,
         error_probabilities=_read_only(
             np.array([error.probability for error in errors], dtype=np.float64)
         ),

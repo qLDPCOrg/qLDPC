@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import collections
 import math
+import sys
 from collections.abc import Callable
 
 import galois
@@ -196,6 +197,50 @@ def _get_errors(circuit: stim.Circuit) -> collections.Counter[tuple[str, float]]
             targets = " ".join(sorted(str(target) for target in instruction.targets_copy()))
             errors[targets, round(instruction.args_copy()[0], 12)] += 1
     return errors
+
+
+def _check_channel_sources(
+    circuit: stim.Circuit, rewritten: stim.Circuit, sources: tuple[tuple[tuple[int, ...], int], ...]
+) -> None:
+    """Check that each channel of a rewritten circuit matches the target group of its source.
+
+    A channel from noise has the name, tag, arguments, and targets of its source.  A channel from a
+    measurement is an X error with the readout probability of the measurement.
+    """
+    channels = [
+        (instruction, group)
+        for instruction in rewritten
+        if deferred_measurement._is_noise(instruction.name)
+        and instruction.name not in ("I_ERROR", "II_ERROR")
+        for group in instruction.target_groups()
+    ]
+    assert len(channels) == len(sources)
+    for (instruction, group), (path, index) in zip(channels, sources):
+        source = _get_instruction(circuit, path)
+        arguments = source.gate_args_copy()
+        if stim.gate_data(source.name).produces_measurements:
+            assert (instruction.name, instruction.gate_args_copy(), len(group)) == (
+                "X_ERROR",
+                arguments[:1],
+                1,
+            )
+        else:
+            assert (instruction.name, instruction.tag, instruction.gate_args_copy(), group) == (
+                source.name,
+                source.tag,
+                arguments,
+                source.target_groups()[index],
+            )
+
+
+def _get_instruction(circuit: stim.Circuit, path: tuple[int, ...]) -> stim.CircuitInstruction:
+    """The instruction of a circuit that a path of instruction indices and iterations reaches."""
+    item = circuit[path[0]]
+    for index in path[2::2]:
+        assert isinstance(item, stim.CircuitRepeatBlock)
+        item = item.body_copy()[index]
+    assert isinstance(item, stim.CircuitInstruction)
+    return item
 
 
 @pytest.mark.parametrize(
@@ -485,6 +530,72 @@ def test_simplify_measurements() -> None:
             deferred_measurement.simplify_measurements(stim.Circuit(text))
 
 
+def test_channel_sources() -> None:
+    """Each channel of the rewritten circuit comes from a target group of the input circuit.
+
+    The sources skip ``I_ERROR`` and ``II_ERROR`` and the group that ``R 3`` erases, but include
+    channels without circuit errors.  The ``REPEAT`` blocks fuse groups from several iterations into
+    one instruction, and include bodies without sources.  The X errors of readout errors come after
+    all other noise, in the order of the records, though ``DEPOLARIZE1`` follows ``M``.  The rewrite
+    copies the records that ``M`` and ``MR`` make of qubits 0 and 5 onto fresh ancilla qubits.
+    """
+    circuit = stim.Circuit("""
+        I_ERROR(0.2) 0
+        II_ERROR(0.2) 1 0
+        E(0.1) X1 X1
+        X_ERROR(0) 1
+        X_ERROR(0.1) 0 3 2
+        R 3
+        REPEAT 2 {
+            REPEAT 3 {
+                REPEAT 2 {
+                }
+                H 4
+            }
+            REPEAT 2 {
+                Z_ERROR(0.1) 1 2
+            }
+        }
+        M(0.1) 0 1
+        DEPOLARIZE1(0.1) 0
+        MPP(0.1) Z2*Z3 Z4
+        MR(0.05) 5
+    """)
+    rewritten, sources = deferred_measurement._to_deferred_measurement_form_with_sources(circuit)
+    assert rewritten == deferred_measurement.to_deferred_measurement_form(circuit)
+    repeated = [
+        ((6, outer, 1, inner, 0), group) for outer in (0, 1) for inner in (0, 1) for group in (0, 1)
+    ]
+    assert sources == (
+        ((2,), 0),
+        ((3,), 0),
+        ((4,), 0),
+        ((4,), 2),
+        *repeated,
+        ((8,), 0),
+        ((7,), 0),
+        ((7,), 1),
+        ((9,), 0),
+        ((9,), 1),
+        ((10,), 0),
+    )
+    _check_channel_sources(circuit, rewritten, sources)
+
+
+def test_channel_sources_of_deep_blocks() -> None:
+    """Sources reach into REPEAT blocks nested deeper than Python's recursion limit.
+
+    The rewritten circuit is that of to_deferred_measurement_form, with shifted coordinates.
+    """
+    depth = sys.getrecursionlimit() + 1
+    body = "SHIFT_COORDS(1)\nX_ERROR(0.1) 0\nM 0\nDETECTOR(0) rec[-1]\n"
+    circuit = stim.Circuit("REPEAT 1 {\n" * depth + body + "}\n" * depth)
+    rewritten, sources = deferred_measurement._to_deferred_measurement_form_with_sources(circuit)
+    assert rewritten == deferred_measurement.to_deferred_measurement_form(circuit)
+    assert rewritten.get_detector_coordinates() == {0: [1.0]}
+    assert sources == (((0, 0) * depth + (1,), 0),)
+
+
 @pytest.mark.parametrize(
     "rewrite",
     [
@@ -492,6 +603,7 @@ def test_simplify_measurements() -> None:
         deferred_measurement.defer_measurements,
         deferred_measurement.simplify_measurements,
         deferred_measurement.to_deferred_measurement_form,
+        deferred_measurement._to_deferred_measurement_form_with_sources,
     ],
 )
 @pytest.mark.parametrize(
