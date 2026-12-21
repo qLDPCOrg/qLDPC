@@ -4,6 +4,7 @@
 
 :class:`SearchTuning` collects the values with which a search for an exact distance, a count of
 logical operators, or a ``CosetLeaderSearch`` chooses its route and limits its batches and memory.
+Clifford fault searches also use this tuning for threads and joins of pairs of flag classes.
 The code standard (``docs/source/contributing/standards/code.rst``, "Code style and organization")
 says which values belong here.
 
@@ -516,8 +517,8 @@ class SearchTuning:
     #: The number of threads on which searches run costly work.  A BZ distance search scans a costly
     #: layer of a set on these threads, which share one copy of the set's completion tables.  A
     #: connected-cluster distance search searches a costly weight limit on them, and the batch
-    #: queries of ``CosetLeaderSearch`` search the blocks of a batch.  The fault lister of the
-    #: certifier of bounded fault propagation runs each costly listing on them too
+    #: queries of ``CosetLeaderSearch`` search the blocks of a batch.  The Clifford fault lister
+    #: uses them for costly walks but joins pairs on the calling thread alone
     #: (``circuits/certification/fault_propagation.md#sec-threads``).  At least 1, and 1 runs on the
     #: calling thread alone.  ``None`` takes the value of the environment variable
     #: ``QLDPC_NUM_THREADS`` when qLDPC was imported, if it was set, and otherwise
@@ -564,6 +565,16 @@ class SearchTuning:
     #: Zero disables the table.  Defaults to ``2**18``, a budget of memory: a table of tens of
     #: megabytes, reached at 511 qubits whose single-qubit errors have distinct syndromes.
     max_css_single_pairs: int = 2**18
+
+    #: Maximum bytes for the table of pairs in one pass of a Clifford fault search at weight
+    #: four.  Zero disables the join.  The 2 MiB budget matches the size limit of the join's
+    #: output buffer and fits about 4,000 classes with evenly distributed low hash bits.
+    max_fault_pair_bytes: int = 2**21
+
+    #: Least projected walk work per thread, in probes, to consider a weight-four pair join.
+    #: The default matches the ordinary walk's threshold for starting a thread, so a small
+    #: listing need not set up a second algorithm.
+    min_fault_pair_probes: int = 2**18
 
     def __post_init__(self) -> None:
         """Validate the fields, and store them as Python bools, integers, and floats.
