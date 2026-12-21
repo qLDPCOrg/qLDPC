@@ -345,11 +345,11 @@ def _releases_the_lock(decorator: ast.expr) -> bool:
 
 
 def _limit_galois_compilation() -> None:
-    """Keep the galois mode "auto" for GF(2) and use plain Python for other fields in that mode.
+    """Use plain Python for galois mode "auto" except in GF(2).  Leave other modes unchanged.
 
     Compiling kernels for each field costs more than it saves on most of our small matrices.
     The large binary matrices in the minimum-weight basis and surgery tests are the exception:
-    row reduction in plain Python can take minutes.  Keep explicit choices of mode in every field.
+    row reduction in plain Python can take minutes.
     """
     compile_field = vars(galois.FieldArray)["compile"].__func__
 
