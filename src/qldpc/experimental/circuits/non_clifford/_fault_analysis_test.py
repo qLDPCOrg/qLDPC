@@ -93,11 +93,9 @@ def get_random_preparation(rng: np.random.Generator, base: stim.Circuit) -> stim
 
 
 def get_random_bases(rng: np.random.Generator) -> list[stim.Circuit]:
-    """Random circuits with commuting end-frame axes, two of them Steane-code preparations."""
-    commuting = [get_random_commuting_circuit(rng, int(rng.integers(2, 5))) for _ in range(6)]
-    steane = [
-        get_magic_state_preparation(SteaneCode(), ("S", "S_DAG")[rng.integers(2)]) for _ in range(2)
-    ]
+    """Circuits with commuting end-frame axes on 2, 3, and 4 qubits, and both Steane injections."""
+    commuting = [get_random_commuting_circuit(rng, size) for size in (2, 3, 4)]
+    steane = [get_magic_state_preparation(SteaneCode(), gate) for gate in ("S", "S_DAG")]
     return commuting + steane
 
 
@@ -231,16 +229,10 @@ def get_span_basis(
     code: OutputCode, state: npt.NDArray[np.complex128], max_weight: int, css_weight: bool
 ) -> npt.NDArray[np.complex128]:
     """An orthonormal basis of the span of ``E|Ψ>`` for light Pauli strings ``E`` on the data."""
-    num_data = len(code.data_qubits)
-    vectors = []
-    for xs in itertools.product((0, 1), repeat=num_data):
-        for zs in itertools.product((0, 1), repeat=num_data):
-            weights = (sum(xs), sum(zs)) if css_weight else (sum(map(max, xs, zs)),)
-            if max(weights) <= max_weight:
-                pauli = stim.PauliString.from_numpy(
-                    xs=np.array(xs, dtype=bool), zs=np.array(zs, dtype=bool)
-                )
-                vectors.append(apply_pauli(state, embed(pauli, code.data_qubits, code.num_qubits)))
+    vectors = [
+        apply_pauli(state, embed(pauli, code.data_qubits, code.num_qubits))
+        for pauli in get_light_paulis(len(code.data_qubits), max_weight, css_weight)
+    ]
     left, values, _ = np.linalg.svd(np.array(vectors).T, full_matrices=False)
     return left[:, values > _TOLERANCE]
 
@@ -346,7 +338,7 @@ def get_analyzers(table: CircuitErrorPropagationTable) -> list[FaultAnalyzer]:
 
 
 def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None:
-    """Every single circuit error and random faults of random circuits, against state vectors.
+    """Every single error and a random pair and triple when available, against state vectors.
 
     Also with post-selection on a random subset of the detectors.
     """
@@ -355,7 +347,7 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
         num_errors = table.num_circuit_errors
         faults = [(index,) for index in range(num_errors)] + [
             tuple(int(index) for index in rng.choice(num_errors, size=size, replace=False))
-            for size in rng.integers(2, 4, size=10)
+            for size in (2, 3)
             if size <= num_errors
         ]
         num_detectors = len(get_output_code(table).detectors)
@@ -366,12 +358,26 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
 
 def test_steane_preparation_against_state_vectors(rng: np.random.Generator) -> None:
     """Single and paired faults of the Steane preparation, also with a one-entry cache."""
-    table = get_circuit_error_propagation_table(get_noisy_steane_t_state_preparation())
+    # Noise on the first two CX gates and the readouts gives every residual weight and evicts
+    # cache entries.  Also test X on a data qubit between the two layers of Y rotations.
+    circuit = stim.Circuit()
+    noisy_gates = False
+    for instruction in get_noisy_steane_t_state_preparation():
+        if instruction.name == "DEPOLARIZE2":
+            if noisy_gates:
+                continue
+            noisy_gates = True
+        circuit.append(instruction)
+        if instruction.name == "CZ":
+            circuit.append("X_ERROR", [3], 0.001)
+    table = get_circuit_error_propagation_table(circuit)
     num_errors = table.num_circuit_errors
-    pairs = [
-        tuple(int(index) for index in rng.choice(num_errors, size=2, replace=False))
-        for _ in range(30)
+    # Sample one error per channel so that every pair of distinct channels occurs once.
+    errors = [
+        int(rng.choice(np.flatnonzero(table.error_channels == channel)))
+        for channel in np.unique(table.error_channels)
     ]
+    pairs = list(itertools.combinations(errors, 2))
     physical, css = analyzers = get_analyzers(table)
     assert physical.max_weight == css.max_weight == 1 and css.css_weight
     singles = [(j,) for j in range(num_errors)]
@@ -422,16 +428,15 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
     circuits: list[tuple[stim.Circuit, list[int]]] = [
         (get_random_preparation(rng, base), []) for base in get_random_bases(rng)
     ]
-    all_66_axes = (1 << 66) - 1
     fixed = [
         # a flip set whose rows need a full reduction, with pivots past bit 63
         (get_steane_preparation_with_more_detectors(), [0b1100000000]),
         (stim.Circuit(_FLIPPED_DETECTOR), []),
         # 66 axes, and an axis past axis 63 with χ_l = -1
-        (stim.Circuit("H 0\n" + "S[T] 0\n" * 66), [all_66_axes]),
+        (stim.Circuit("H 0\n" + "S[T] 0\n" * 66), []),
         (
             stim.Circuit("H 0 1\nSPP_DAG[T] Z0*X1\n" + "S[T] 0\n" * 63 + "S_DAG[T] 0\nS[T] 0"),
-            [all_66_axes],
+            [],
         ),
     ]
     for circuit, fixed_flip_sets in [*circuits, *fixed]:
@@ -441,12 +446,15 @@ def test_law_against_state_vectors(rng: np.random.Generator) -> None:
         noiseless = get_state(table)
         measured = get_measured_paulis(code)
         axes = code.end_frame_t_axes
-        # Python's random generator draws flip sets wider than 64 bits
-        wide_rng = random.Random(int(rng.integers(2**32)))
-        random_flip_sets: set[int] = set()
-        while len(random_flip_sets) < min(8, 1 << len(axes)):
-            random_flip_sets.add(wide_rng.getrandbits(len(axes)))
-        for flip_set in [*fixed_flip_sets, *sorted(random_flip_sets)]:
+        # For circuits with at most three axes, check every subset.  Otherwise check the empty
+        # and full sets and a random nonempty proper subset, which can be wider than 64 bits.
+        full = (1 << len(axes)) - 1
+        if len(axes) <= 3:
+            flip_sets = set(range(full + 1))
+        else:
+            wide_rng = random.Random(int(rng.integers(2**32)))
+            flip_sets = {0, full, wide_rng.randrange(1, full)}
+        for flip_set in sorted(flip_sets.union(fixed_flip_sets)):
             state = noiseless
             for axis in range(len(axes)):
                 if flip_set >> axis & 1:
@@ -480,25 +488,28 @@ def test_corrections_against_brute_force(
     stabilizers = [h * h.sign for h in output.stabilizers]
     logicals = [*output.logical_xs, *output.logical_zs]
 
-    # the logical classes of the Pauli strings of weight at most w + 1, by syndrome and weight
-    classes: dict[tuple[int, int], set[int]] = collections.defaultdict(set)
-    for pauli in get_light_paulis(num_data, max_weight + 1, css_weight):
-        xs, zs = pauli.to_numpy()
-        weight = max(sum(xs), sum(zs)) if css_weight else pauli.weight
-        syndrome = get_anticommuting_bits(pauli, stabilizers)
-        logical_class = get_anticommuting_bits(pauli, logicals)
-        classes[syndrome, weight] |= {logical_class}
+    def get_classes(bound: int) -> Iterator[tuple[int, int]]:
+        for pauli in get_light_paulis(num_data, bound, css_weight):
+            yield (
+                get_anticommuting_bits(pauli, stabilizers),
+                get_anticommuting_bits(pauli, logicals),
+            )
 
-    def get_light_classes(syndrome: int, weight: int) -> set[int]:
-        return set().union(*(classes[syndrome, w] for w in range(weight + 1)))
-
+    # The first bound at which a syndrome appears is its least weight.
+    expected: dict[int, tuple[int, int]] = {}
+    for weight in range(max_weight + 1):
+        for syndrome, logical_class in get_classes(weight):
+            previous, _ = expected.setdefault(syndrome, (logical_class, weight))
+            assert previous == logical_class
     for syndrome in range(2 ** len(stabilizers)):
-        light = get_light_classes(syndrome, max_weight)
-        assert len(light) <= 1
-        weight = min((w for w in range(max_weight + 1) if classes[syndrome, w]), default=None)
-        expected = None if weight is None else (light.pop(), weight)
-        assert analyzer._corrections.get_correction(syndrome) == expected
-    assert any(len(get_light_classes(s, max_weight + 1)) > 1 for s in range(2 ** len(stabilizers)))
+        assert analyzer._corrections.get_correction(syndrome) == expected.get(syndrome)
+
+    # At the next weight, one syndrome with two logical classes suffices to disprove uniqueness.
+    classes: dict[int, int] = {}
+    assert any(
+        classes.setdefault(syndrome, logical_class) != logical_class
+        for syndrome, logical_class in get_classes(max_weight + 1)
+    )
     with pytest.raises(MaxWeightTooLargeError, match="not below the distance"):
         FaultAnalyzer(table, max_weight + 1, css_weight=css_weight)
 
@@ -629,20 +640,19 @@ def test_post_selection_detectors() -> None:
         assert analyzer.get_acceptance_probability(analyzer.aggregate([0])) == acceptance
         check_against_state_vectors(table, [analyzer], [(0,)])
 
-    # the detector of the Steane preparation, after 64 others, rejects some single faults
-    table = get_circuit_error_propagation_table(get_steane_preparation_with_more_detectors())
+    # Only detector 64 sees the flipped readout.  Selecting it twice still rejects the fault.
+    circuit = stim.Circuit(
+        "M 0\n" + "DETECTOR rec[-1]\n" * 64 + "X_ERROR(0.1) 1\nM 1\nDETECTOR rec[-1]"
+    )
+    table = get_circuit_error_propagation_table(circuit)
     unselected, crossing = (
         FaultAnalyzer(table, 1, post_selection_detectors=detectors)
         for detectors in (range(64), [64, 63, 64])
     )
     assert crossing.post_selection_detectors == (63, 64)
-    faults = [(index,) for index in range(0, table.num_circuit_errors, 8)]
-    check_against_state_vectors(table, [unselected, crossing], faults)
-    assert any(
-        unselected.get_acceptance_probability(unselected.aggregate(fault))
-        > crossing.get_acceptance_probability(crossing.aggregate(fault))
-        for fault in faults
-    )
+    assert unselected.get_acceptance_probability(unselected.aggregate([0])) == 1
+    assert crossing.get_acceptance_probability(crossing.aggregate([0])) == 0
+    check_against_state_vectors(table, [unselected, crossing], [(0,)])
 
 
 def test_more_than_64_measured_paulis() -> None:

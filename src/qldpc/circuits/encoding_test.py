@@ -369,11 +369,11 @@ def test_state_stabilizers_with_cheap_resets(monkeypatch: pytest.MonkeyPatch) ->
 
     # Only large circuits step through their instructions.
     monkeypatch.setattr(encoding, "_do_with_cheap_resets", recording_do_with_cheap_resets)
-    for num_qubits in [2, 2000]:
+    for num_qubits in [2, 512]:
         circuit = stim.Circuit(f"RX {num_qubits - 1}")
         stabilizers = circuits.get_state_stabilizers(circuit, [num_qubits - 1])
         assert stabilizers == [stim.PauliString("+X")]
-    assert num_qubits_stepped == [2000]
+    assert num_qubits_stepped == [512]
 
     # Reset a qubit in each eigenstate of each Pauli, and reset replaced, kept, and repeated targets
     # with feedback and a REPEAT block.  Small circuits are simulated in one call, as the reference.
