@@ -25,7 +25,7 @@ import pytest
 import stim
 
 from qldpc import _num_threads, circuits, conftest
-from qldpc.codes.distance import CosetMethod, _threads, _tuning
+from qldpc.codes.distance import CosetLeaderSearch, CosetMethod, _threads, _tuning
 from qldpc.codes.distance import conftest as distance_conftest
 from qldpc.codes.distance.conftest import THREAD_TIMEOUT
 
@@ -543,13 +543,27 @@ def test_syndromes_of_listed_faults_are_not_checked_again(monkeypatch: pytest.Mo
         # memory, the table keeps only the syndrome of the first pair, {0, 1}.
         assert checked == ([0] if memory_limit else [0, 1 ^ 4, 1 ^ 8])
 
-    # A search that finds a violation clears the table, so a second search finds the violation
-    # again.
+    # Keep just the last four primitive faults, so there is only one pair.  A hit must clear
+    # the table both for the next search to find the pair and for a triple to fit afterwards.
     searcher = _fault_search.FaultLister(
-        flags, syndromes, representatives, num_qubits, False, 6, 2**20
+        flags[2:], syndromes[2:], representatives[2:], num_qubits, False, 4, 1
     )
     for _ in range(2):
-        assert _check_faults(searcher, 2, {1 ^ 4})[1] == ((0, 2), 1 ^ 4)
+        assert _check_faults(searcher, 2, {4 ^ 8})[1] == ((0, 1), 4 ^ 8)
+    assert _check_faults(searcher, 3, ())[0] == [1 ^ 4, 1 ^ 8]
+    assert _check_faults(searcher, 3, ())[0] == [1 ^ 8]
+
+
+def test_a_violation_does_not_hide_a_heavier_fault() -> None:
+    """An unchecked syndrome in a batch of pairs must not hide a violating triple."""
+    # On |0000>, pair {0, 1} violates with syndrome 7.  The search stops before checking pair
+    # {0, 2}, whose syndrome 15 also belongs to the only violating triple, {0, 3, 4}.
+    flags = [1, 1, 1, 2, 3]
+    syndromes = [0, 7, 15, 3, 12]
+    searcher = _fault_search.FaultLister(flags, syndromes, syndromes, 4, False, 5, 256)
+    for weight, expected in ((2, ((0, 1), 7)), (3, ((0, 3, 4), 15))):
+        violating = {syndrome for syndrome in range(2**4) if syndrome.bit_count() > weight}
+        assert _check_faults(searcher, weight, violating)[1] == expected
 
 
 def test_checked_faults_follow_the_table_of_syndromes(
@@ -562,7 +576,7 @@ def test_checked_faults_follow_the_table_of_syndromes(
     weight.  This holds whether or not the table fills up, though the lister skips many of the
     faults that the table leaves out without looking them up.
     """
-    # With no memory, the table of syndromes keeps room for its first two syndromes.
+    # With 80 bytes, the table has room for two syndromes of either one or two words.
     monkeypatch.setattr(_fault_search, "_INITIAL_SYNDROME_TABLE_SIZE", 2)
     default_remembered = _fault_search._MAX_REMEMBERED_CHOICES
 
@@ -578,7 +592,7 @@ def test_checked_faults_follow_the_table_of_syndromes(
         Also check it when the lister remembers only one choice of members of each class tuple, and
         by both the physical and the CSS weight.
         """
-        cases = itertools.product(((0, 2), (2**20, None)), (default_remembered, 1), (False, True))
+        cases = itertools.product(((80, 2), (2**20, None)), (default_remembered, 1), (False, True))
         for (memory_limit, room), remembered, css_weight in cases:
             monkeypatch.setattr(_fault_search, "_MAX_REMEMBERED_CHOICES", remembered)
             lister = _fault_search.FaultLister(
@@ -698,7 +712,7 @@ def test_listing_on_threads_checks_the_faults_of_one_thread(
     monkeypatch.setattr(_fault_search, "_CODEWORD_BATCH_SIZE", 1)
     monkeypatch.setattr(_fault_search, "_PROBES_PER_CALL", 1)
     monkeypatch.setattr(_threads, "OUTPUTS_PER_THREAD", 1)
-    # With no memory, the table of syndromes keeps room for its first two syndromes.
+    # Start with at most two rows in the syndrome table.  A zero budget still gives it one row.
     monkeypatch.setattr(_fault_search, "_INITIAL_SYNDROME_TABLE_SIZE", 2)
 
     # Record the work and the class codewords of each call of the walk, and, for a call on a thread
@@ -1214,7 +1228,7 @@ def test_the_table_of_syndromes_stays_within_the_memory_limit(
     takes two words, and so 40 bytes in the table (see ``FaultLister``), and
     while the table grows, its old and new rows are both in use.  So, from two rows, the table
     grows to 1024 rows with room for 1536 syndromes, which also holds the old 512, but not with room
-    for 1535.  After a violation empties the table, it grows again as far.
+    for 1535.  After a violation, the lister reuses the space without skipping the violation.
     """
     monkeypatch.setattr(_fault_search, "_INITIAL_SYNDROME_TABLE_SIZE", 2)
     grow_syndrome_table = _fault_search._grow_syndrome_table
@@ -1235,10 +1249,11 @@ def test_the_table_of_syndromes_stays_within_the_memory_limit(
             _check_faults(lister, weight, ())
         assert max(sizes) == largest_size
         sizes.clear()
-        _check_faults(lister, 6, set(range(0, 2**12, 31)))
-        _check_faults(lister, 6, ())
-        assert max(sizes) == largest_size
-        sizes.clear()
+        violating = set(range(0, 2**12, 31))
+        _, hit = _check_faults(lister, 6, violating)
+        assert hit is not None
+        assert _check_faults(lister, 6, {hit[1]})[1] == hit
+        assert not sizes
 
 
 def test_sorting_a_full_array_of_class_codewords_takes_about_as_much_memory_again() -> None:
@@ -1456,6 +1471,171 @@ def test_batches_have_a_word_for_every_64_output_qubits() -> None:
     # Together, the two primitive faults pass post-selection and leave X on three qubits.
     failure = _certify_map([1, 1], [0b011, 0b100], None, 70)
     assert failure is not None and failure.fault_indices == (0, 1)
+
+
+def test_css_faults_with_separate_detectors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pair in one sector stops both searches before triples, and lifts to a mixed error."""
+    # On |0000++++>, the first four syndrome bits count X errors and the last four Z errors.
+    # The X component can violate at three (flags 1, 2, 3).  The Z component violates at two
+    # (flags 4, 4).  Unflagged fault 5 lifts the X projection of fault 3 (syndrome 17).
+    checks = _z_state(8)
+    checks[4:] = np.roll(checks[4:], 8, axis=1)
+    flags = [1, 2, 3, 4, 4, 0, 5, 6]
+    syndromes = [3, 12, 0, 17, 224, 1, 19, 236]
+    find_first = _fault_search.FaultLister.find_first
+    weights: list[int] = []
+
+    def record(
+        lister: _fault_search.FaultLister,
+        weight: int,
+        check: Callable[[npt.NDArray[np.uint64], int], int],
+    ) -> tuple[tuple[int, ...], int] | None:
+        weights.append(weight)
+        return find_first(lister, weight, check)
+
+    # Count both tables, including any replacement allocated before releasing the old one on a hit.
+    allocations: list[int] = []
+    allocate = _fault_search._get_empty_syndrome_table
+
+    def measure(*args: int) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
+        rows, slots = allocate(*args)
+        assert len(rows) and len(slots) == 2 * len(rows)
+        assert len(slots).bit_count() == 1
+        allocations.append(rows.nbytes + slots.nbytes)
+        return rows, slots
+
+    monkeypatch.setattr(_fault_search, "_get_empty_syndrome_table", measure)
+    monkeypatch.setattr(_fault_search.FaultLister, "find_first", record)
+    first = _fault_search.find_smallest_violation(flags, syndromes, checks, None, True, 65536)
+    assert len(allocations) == 2 and sum(allocations) <= 65536
+    assert set(weights) == {2}
+    assert first and set(first.fault_indices) == {3, 4} and first.syndrome == 241
+    error = first.bound.representative
+    assert (error & 15) | ((error >> 8) & 240) == 241
+    assert any(
+        set(v.fault_indices) == {0, 1, 2}
+        for v in _fault_search.find_all_violations(flags, syndromes, checks, 3, True)
+    )
+
+    # Now the Z pair is within the bound, so the X triple must be found even with tiny tables.
+    # With one syndrome word, the two tables need at least one 32-byte row each.
+    syndromes = [3, 12, 0, 17, 112, 1, 19, 124]
+    for limit in (1, 32768, 65535):
+        allocations.clear()
+        triple = _fault_search.find_smallest_violation(flags, syndromes, checks, 3, True, limit)
+        assert triple and set(triple.fault_indices) == {0, 1, 2} and triple.syndrome == 15
+        assert len(allocations) == 2 and sum(allocations) <= max(64, limit)
+
+
+def test_memory_limit_preserves_tied_css_counterexamples() -> None:
+    """Changing only the memory limit must preserve the counterexample even in a tie."""
+    circuit = stim.Circuit("""
+        H 3 4 5
+        X_ERROR(0.1) 6 7
+        E(0.1) Z4 Z5
+        E(0.1) X0 X2
+        M 6 7
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    results = [
+        circuits.certify_bounded_fault_propagation(circuit, post_select=True, memory_limit=limit)
+        for limit in (1, 32768, 65536, 2**20)
+    ]
+    first = results[0].counterexample
+    assert first and first.fault_weight == 1
+    assert all(result == results[0] for result in results[1:])
+
+
+def test_certifier_projects_only_for_one_css_counterexample(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The certifier shares its table budget between sectors only for the first CSS violation."""
+    # Each detector guards two errors on |00++>.  The last noise instruction can leave all four
+    # errors after the two measurement flips cancel its flags, violating only by physical weight.
+    circuit = stim.Circuit("""
+        H 2 3
+        X_ERROR(0.1) 4 5
+        E(0.1) X0 X1 X4
+        E(0.1) Z2 Z3 X5
+        E(0.1) X0 X1 Z2 Z3 X4 X5
+        M 4 5
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    prepare = mock.Mock(wraps=_fault_search._get_fault_lister)
+    monkeypatch.setattr(_fault_search, "_get_fault_lister", prepare)
+    certify = functools.partial(
+        circuits.certify_bounded_fault_propagation, circuit, post_select=True
+    )
+    limit = 2**20
+    assert certify(memory_limit=limit).certified
+    assert prepare.call_count == 2
+    assert 0 < sum(call.args[2] for call in prepare.call_args_list) <= limit
+
+    # Physical weight and listing both need the original signatures.
+    prepare.reset_mock()
+    physical = certify(css_weight=False).counterexample
+    assert physical and physical.fault_weight == 3
+    assert prepare.call_count == 1
+    prepare.reset_mock()
+    assert certify(max_counterexamples=None).certified
+    assert prepare.call_count == 1
+
+
+def test_css_detector_lifts_are_required() -> None:
+    """Ignoring a missing lift can invent a violation or hide an accepted pair."""
+    checks = _z_state(3)
+    flags = [1, 4, 3, 4, 2]
+    syndromes = [3, 4, 4, 0, 0]
+    signatures = {(p, s): i for i, (p, s) in enumerate(zip(flags, syndromes, strict=True))}
+    # Dropping the second flag would let faults 0 and 2 pass.  The lift (1, 4) is missing.
+    assert _fault_search._project_css_faults(signatures, checks) is None
+    assert _fault_search.find_smallest_violation(flags, syndromes, checks, 3, True) is None
+
+    # Only flag bit 0 is retained.  With flags 3, fault 2 lacks a lift (1, 0).  With flags 2,
+    # fault 1 lacks a lift (0, 7).  Omitting either signature loses the only violating pair.
+    for flags in ([1, 3, 3], [1, 2, 2]):
+        failure = _fault_search.find_smallest_violation(flags, [7, 7, 0], checks, 3, True)
+        assert failure and set(failure.fault_indices) == {1, 2}
+
+
+def test_css_projection_fallback() -> None:
+    """Keep the original problem for mixed generators, including those of a CSS state."""
+    checks = _z_state(3)
+    checks[2] = np.roll(checks[2], 3)
+    checks[0] ^= checks[2]  # Z0 X2, Z1, X2 on |00+>
+    flags, syndromes = [1, 2, 0], [0, 0, 3]
+    signatures = {(1, 0): 0, (2, 0): 1, (0, 3): 2}
+    assert _fault_search._project_css_faults(signatures, checks) is None
+    assert _fault_search.find_smallest_violation(flags, syndromes, checks, None, True)
+    checks[0] = [1, 0, 0, 1, 0, 0]  # Y0, Z1, X2: Z0 X1 has CSS weight one
+    assert _fault_search._project_css_faults(signatures, checks) is None
+    assert _fault_search.find_smallest_violation(flags, syndromes, checks, None, True) is None
+    # Flipping all three checks requires X1 and Z2, plus X0 or Z0, so the CSS weight is two.
+    failure = _fault_search.find_smallest_violation([0, 2, 3], [7, 0, 0], checks, 3, True)
+    assert failure and failure.fault_indices == (0,)
+
+    # A single stabilizer may be given as a vector.  On |00+>, a mixed error that flips all
+    # three checks gives two projected signatures for just one original signature.
+    assert _fault_search.find_smallest_violation([1, 2], [1, 0], [0, 1], 3, True) is None
+    checks[0] = [0, 0, 0, 1, 0, 0]
+    assert _fault_search._project_css_faults({(1, 7): 0}, checks) is None
+
+    # Masking must not hide an invalid packed syndrome from the oracle.
+    for invalid in (4, -4):
+        with pytest.raises(ValueError, match="syndrome"):
+            _fault_search.find_smallest_violation([1, 2], [invalid, 0], _z_state(2), 3, True)
+
+
+def test_invalid_lifts_raise() -> None:
+    """A lift must use distinct indices, pass all flags, and violate the bound."""
+    oracle = CosetLeaderSearch(_z_state(4), css_weight=True)
+    for flag, syndrome in ((1, 3), (0, 1)):
+        with pytest.raises(RuntimeError, match="lift"):
+            _fault_search._lift_violation((0,), [flag], [syndrome], oracle)
+    with pytest.raises(RuntimeError, match="lift"):
+        _fault_search._lift_violation((0, 0, 0), [0], [15], oracle)
 
 
 def test_failures_report_the_smallest_faults() -> None:
@@ -1711,8 +1891,8 @@ def test_memory_limit_does_not_change_results(
 ) -> None:
     """With almost no memory, the search finds the same counterexample as with ample memory.
 
-    The table of syndromes starts with room for two, so that it grows with ample memory, and fills
-    without.
+    The syndrome table starts with at most two rows and can grow with ample memory.  With a
+    one-byte limit it has only the one required row.
     """
     monkeypatch.setattr(_fault_search, "_INITIAL_SYNDROME_TABLE_SIZE", 2)
     rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
