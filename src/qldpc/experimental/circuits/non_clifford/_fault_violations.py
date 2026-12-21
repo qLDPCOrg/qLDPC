@@ -40,9 +40,9 @@ accepted, its errors are on distinct channels, and:
 Every choice of members of the classes of a candidate has the same aggregate (see the module
 docstring of ``_fault_enumeration``), so analyzing its first members decides whether its classes
 violate.  As ``w <= T``, which is at most the analyzer's ``max_weight``, the residual weights that
-the analyzer reports decide each verdict.  So the search finds ``w`` if some fault of fault weight
-at most ``T`` violates.  Only exhausting the listing of fault weight ``w`` finds every set of
-classes that violates there.
+the analyzer reports decide each verdict.  So if the search returns, it finds ``w`` if some fault
+of fault weight at most ``T`` violates.  Exhausting the listing at weight ``w`` therefore finds
+every violating class set at that weight.
 """
 
 from __future__ import annotations

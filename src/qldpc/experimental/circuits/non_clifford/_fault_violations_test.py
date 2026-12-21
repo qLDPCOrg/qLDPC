@@ -115,7 +115,7 @@ _CEILING_PASSING = _CEILING.replace("X0 X1 X3", "X0 X3")
 # Physical weight 2 but CSS weight 1, on |0+>.
 _METRICS = "H 1\nE(0.1) X0 Z1"
 
-# The correlated error alone is accepted with probability 1, whatever the X error does.
+# The correlated error alone is accepted with probability 1.
 _ACCEPTANCE = "E(0.1) X0 X1\nX_ERROR(0.25) 2\nM 2\nDETECTOR rec[-1]"
 
 # Both channels always apply their errors, which cancel, but each error alone violates.
@@ -232,7 +232,7 @@ def check_search(
         expected = get_first_violations(table, max_fault_weight, get_summary)
         assert (result.checked_weight, found) == expected
 
-    # a limit returns a prefix, which is incomplete even if it holds every violation
+    # a limit returns a prefix
     for max_count in range(1, len(result.violations) + 2):
         limited = find_violations(analyzer, max_fault_weight, max_count=max_count)
         assert limited == FaultViolations(
