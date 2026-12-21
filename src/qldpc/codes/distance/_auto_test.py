@@ -458,7 +458,10 @@ def test_the_probe_skips_the_costly_stages_of_setup(
 
 
 def test_a_switch_compares_work_to_a_level_or_with_faster_growth_to_the_probe_bound() -> None:
-    """A search switches if it would work more than BZ to a level, or, growing faster, to a bound.
+    """A switch on the short comparison alone is possible only for one sector.
+
+    With two sectors the projection to the probe bound must also favor BZ.
+    If the short comparison favors clusters, switching also requires faster cluster growth.
 
     It compares nothing before it has a growth: a first limit that a cutoff raises predicts a
     placeholder number of states, far above the BZ work here.
@@ -515,3 +518,8 @@ def test_a_switch_compares_work_to_a_level_or_with_faster_growth_to_the_probe_bo
         _auto.BrouwerZimmermannProblem([*get_shapes(16, 16).sectors, *get_shapes(200, 200).sectors])
     )
     assert _auto._should_switch(clusters, steep, 8, 4 * 10**7)
+
+    # With both sectors active, restarting both in BZ needs the comparison at the bound too.
+    # Doubling the cluster work still leaves it well below the BZ work to reach the bound.
+    assert not _auto._should_switch(pair, steep, 8, 4 * 10**7)
+    assert _auto._should_switch(pair, steep, 8, 10**10)

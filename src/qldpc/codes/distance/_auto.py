@@ -18,9 +18,10 @@ spent so far plus the predicted work of that limit.
   its upper bound ``U`` caps the connected-cluster search.
 - Before each limit whose expected work exceeds ``auto_free_work``, the search switches to a BZ
   search with the full tuning and the upper bound ``U`` if its spent and projected work to certify
-  one weight divisor above that limit exceeds the estimated work of BZ.  Otherwise it switches if
-  its spent and projected work to reach ``U`` exceeds that of BZ, but only while its states grow
-  faster per unit of weight than BZ's would, since that projection extrapolates the growth.  It can
+  one weight divisor above that limit exceeds the estimated work of BZ.  For two CSS sectors, the
+  comparison at ``U`` must also favor BZ, since switching restarts both sectors.  If the short
+  comparison does not favor BZ, the comparison at ``U`` suffices only while the current sector's
+  states grow faster per unit of weight than BZ's would, since it extrapolates that growth.  It can
   switch only once it has measured that growth, after at least two limits without a witness, so a
   search whose cutoff is within about two weight divisors of the distance may never switch.
 
@@ -287,8 +288,9 @@ def _should_switch(
     level = max_weight + clusters.searches[index].weight_divisor
     spent = clusters.num_states * state_cost
     if spent + _project_states(clusters, level) * state_cost > costs.get_work(level):
-        return True
-    if growth <= costs.get_growth(index, level):
+        if len(clusters.searches) == 1:
+            return True
+    elif growth <= costs.get_growth(index, level):
         return False
     projected = _project_states(clusters, probe_bound)
     projected += clusters.predict_states(index, probe_bound) / 2

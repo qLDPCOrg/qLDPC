@@ -20,10 +20,14 @@ It is for contributors who change how a problem is reduced to searches or which 
 ### Choosing a method
 
 For each search of a distance function, `method="auto"` runs brute force, the Brouwer-Zimmermann (BZ) method, or a connected-cluster search that may probe with a BZ search and switch to one (`DistanceMethod` says when, and [`_auto.py`](_auto.py) how).
-The choice keeps every result exact, and `cutoff` and `upper_bound` mean what they mean for each method.
-The probe is a BZ search whose tuning changes only its family of information sets, which no result depends on, so if it finishes, its result is the answer.
-Otherwise, its upper bound `U` is the weight of a nontrivial word that it found, or the caller's upper bound if that is less, so a search capped at `U` returns the smaller of the distance and the caller's upper bound, as a search without the cap does.
+The choice preserves the guarantees of the distance search, including its cap `upper_bound` and the early exit at `cutoff`.
+Early exit can return an upper bound rather than the exact distance.
+The probe is a BZ search whose tuning changes only its family of information sets, so if it finishes, its result meets the same guarantees.
+Otherwise, its upper bound `U` is the weight of a nontrivial word that it found, or the caller's upper bound if that is less.
+Unless it exits early, a search capped at `U` therefore returns the smaller of the distance and the caller's upper bound, just as it would without the probe.
 The connected-cluster search runs with this cap, and a BZ search that replaces it searches the same sectors with `U` as its upper bound, and takes nothing else from it.
+When both CSS sectors remain, a switch restarts both even if one has already passed the current weight limit.
+So a cost advantage for BZ at the next weight level alone does not trigger a switch: the projected cost through `U` must also favor BZ.
 
 <a name="sec-one-sector"></a>
 ### Searching one sector of a CSS code
