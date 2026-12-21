@@ -302,7 +302,6 @@ def test_is_in_deferred_measurement_form() -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "REPEAT 2 {\nH 0\nSHIFT_COORDS(1)\n}\nM 0",
         "M(0.1) 0",
         "M !0",
         "M 0\nM 0",
@@ -315,6 +314,14 @@ def test_is_in_deferred_measurement_form() -> None:
 def test_not_in_deferred_measurement_form(text: str) -> None:
     """A circuit that breaks one condition of deferred-measurement form is not in the form."""
     assert not deferred_measurement.is_in_deferred_measurement_form(stim.Circuit(text))
+
+
+@pytest.mark.parametrize("shift", ["", "SHIFT_COORDS(1)\n"])
+def test_deferred_measurement_form_of_deep_blocks(shift: str) -> None:
+    """Blocks nested past Python's recursion limit are in the form unless they shift coordinates."""
+    depth = sys.getrecursionlimit() + 1
+    circuit = stim.Circuit("REPEAT 1 {\n" * depth + "H 0\n" + shift + "}\n" * depth + "M 0")
+    assert deferred_measurement.is_in_deferred_measurement_form(circuit) == (not shift)
 
 
 def test_memory_experiment() -> None:

@@ -233,13 +233,19 @@ def _get_deferred_measurement_instructions(
 
 
 def _has_shift_coords(circuit: stim.Circuit) -> bool:
-    """Whether a circuit has a ``SHIFT_COORDS`` instruction, possibly in a ``REPEAT`` block."""
-    return any(
-        _has_shift_coords(instruction.body_copy())
-        if isinstance(instruction, stim.CircuitRepeatBlock)
-        else instruction.name == "SHIFT_COORDS"
-        for instruction in circuit
-    )
+    """Whether a circuit has a ``SHIFT_COORDS`` instruction, possibly in a ``REPEAT`` block.
+
+    The check keeps a stack of bodies to scan rather than recursing, since stim nests ``REPEAT``
+    blocks deeper than Python's recursion limit.  It scans each body once, not once per repetition.
+    """
+    bodies = [circuit]
+    while bodies:
+        for instruction in bodies.pop():
+            if isinstance(instruction, stim.CircuitRepeatBlock):
+                bodies.append(instruction.body_copy())
+            elif instruction.name == "SHIFT_COORDS":
+                return True
+    return False
 
 
 ####################################################################################################
