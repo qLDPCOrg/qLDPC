@@ -318,7 +318,7 @@ def test_not_in_deferred_measurement_form(text: str) -> None:
 
 @pytest.mark.parametrize("shift", ["", "SHIFT_COORDS(1)\n"])
 def test_deferred_measurement_form_of_deep_blocks(shift: str) -> None:
-    """Blocks nested past Python's recursion limit are in the form unless they shift coordinates."""
+    """Only the variant without a coordinate shift is in deferred-measurement form."""
     depth = sys.getrecursionlimit() + 1
     circuit = stim.Circuit("REPEAT 1 {\n" * depth + "H 0\n" + shift + "}\n" * depth + "M 0")
     assert deferred_measurement.is_in_deferred_measurement_form(circuit) == (not shift)
