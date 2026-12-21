@@ -1,15 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests of ``find_violations`` on small circuits whose violations follow from their faults.
-
-In each circuit, the data qubits start in ``|0...0>``, and the rotations of ``SPP[T]`` and
-``SPP_DAG[T]`` cancel without noise.  A fault between them that anticommutes with their axis ``A``
-reaches the branches ``P`` and ``P A``, for its part ``P`` on the data qubits.
-"""
+"""Tests of ``find_violations`` on small circuits whose violations follow from their faults."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any, cast
 
 import numpy as np
@@ -44,17 +38,36 @@ def get_analyzer(circuit: str, max_weight: int, **kwargs: Any) -> FaultAnalyzer:
     return FaultAnalyzer(table, max_weight, **kwargs)
 
 
+def get_sectors(
+    analyzer: FaultAnalyzer, *residuals: tuple[str, int | None]
+) -> tuple[SyndromeSector, ...]:
+    """The sectors of Pauli strings on the data qubits, with residual weights, by syndrome."""
+    sectors = [
+        SyndromeSector(
+            sum(
+                1 << index
+                for index, stabilizer in enumerate(analyzer.code.stabilizers)
+                if not stabilizer.commutes(stim.PauliString(pauli))
+            ),
+            residual_weight,
+        )
+        for pauli, residual_weight in residuals
+    ]
+    return tuple(sorted(sectors, key=lambda sector: sector.syndrome))
+
+
 ####################################################################################################
 # tests
 
 
 def test_order_and_limits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Violations follow the listing, even with equal analyses, and a limit stops the listing.
+    """A limited search returns a prefix of the listing's violations, and stops listing there.
 
-    Each single fault applies ``X0 X1``, up to the stabilizer ``Z2``.  The first and last have equal
-    aggregates, and the second flips both rotations, which still cancel.
+    Each single fault applies ``X0 X1``, up to the stabilizer ``Z2``, so all three violate alike.
+    The first and last have equal aggregates, and the second flips both rotations, which still
+    cancel.  With at most two faults per chunk, the listing has at least two chunks.
     """
-    monkeypatch.setattr(enumeration, "_CHUNK_ROWS", 1)
+    monkeypatch.setattr(enumeration, "_CHUNK_ROWS", 2)
     analyzer = get_analyzer(
         """
         E(0.1) X0 X1
@@ -66,45 +79,45 @@ def test_order_and_limits(monkeypatch: pytest.MonkeyPatch) -> None:
         2,
     )
     enumerator = FaultEnumerator(analyzer)
+    sectors = get_sectors(analyzer, ("XX", 2))
     violations = tuple(
-        Violation(enumerator.get_circuit_errors(row), 1.0, (SyndromeSector(3, 2),))
+        Violation(enumerator.get_circuit_errors(row), 1.0, sectors)
         for chunk in enumerator.list_faults(1)
         for row in chunk
     )
 
-    # with one fault per chunk, a search takes one chunk per violation that it returns
+    # record the number of faults of each chunk that a search takes
     list_faults = FaultEnumerator.list_faults
-    taken: list[npt.NDArray[np.int64]] = []
+    taken: list[int] = []
 
-    def list_and_record(
-        enumerator: FaultEnumerator, fault_weight: int
-    ) -> Iterator[npt.NDArray[np.int64]]:
-        for chunk in list_faults(enumerator, fault_weight):
-            taken.append(chunk)
-            yield chunk
+    def record(chunk: npt.NDArray[np.int64]) -> npt.NDArray[np.int64]:
+        taken.append(len(chunk))
+        return chunk
 
-    monkeypatch.setattr(FaultEnumerator, "list_faults", list_and_record)
-    for max_count, num_violations, complete in [
-        (1, 1, False),
-        (3, 3, False),
-        (4, 3, True),
-        (None, 3, True),
-    ]:
+    monkeypatch.setattr(
+        FaultEnumerator,
+        "list_faults",
+        lambda enumerator, fault_weight: map(record, list_faults(enumerator, fault_weight)),
+    )
+    for max_count in [1, 3, 4]:
         taken.clear()
+        num_violations = min(max_count, 3)
         result = find_violations(analyzer, 1, max_count=max_count)
-        assert result == FaultViolations(violations[:num_violations], 1, complete)
-        assert len(taken) == num_violations
+        assert result == FaultViolations(violations[:num_violations], 1, max_count == 4)
+        assert sum(taken[:-1]) < num_violations <= sum(taken)
 
 
 def test_first_violating_fault_weight(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A search passes fault weight 1, finds a pair at 2, and lists no heavier fault.
+    """A search finds a pair at fault weight 2, and lists no heavier fault.
 
     ``X0`` and ``X1`` before the ``CX`` gates are rejected alone, and together apply ``X0 X1 X2``.
     Their first circuit errors share a channel, so the pair takes the ``X1`` of another channel.
-    ``X2`` after the gates passes, and ``X4`` is never accepted.
+    ``X2`` after the gates passes, and ``X4`` is never accepted.  Without ``CX 0 2``, the faults
+    flip the same detectors, but the pair applies ``X0 X1`` and passes.  A search up to fault
+    weight 3 then reaches the listing of that weight, which exceeds the limit.
     """
-    analyzer = get_analyzer(
-        """
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 48)
+    circuit = """
         PAULI_CHANNEL_2(0.1, 0, 0, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) 0 1
         X_ERROR(0.1) 1
         CX 0 2 0 3 1 3
@@ -112,56 +125,43 @@ def test_first_violating_fault_weight(monkeypatch: pytest.MonkeyPatch) -> None:
         M 3 4
         DETECTOR rec[-2]
         DETECTOR rec[-1]
-        """,
-        3,
-    )
-    assert find_violations(analyzer, 1) == FaultViolations((), 1, True)
-
-    # the listing of fault weight 3, but no lighter one, exceeds the limit
-    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 48)
+    """
+    analyzer = get_analyzer(circuit.replace("CX 0 2 0 3", "CX 0 3"), 3)
+    assert find_violations(analyzer, 2) == FaultViolations((), 2, True)
     with pytest.raises(FaultEnumerationLimitError):
-        FaultEnumerator(analyzer).list_faults(3)
-    violation = Violation((1, 2), 1.0, (SyndromeSector(3, 3),))
+        find_violations(analyzer, 3)
+
+    analyzer = get_analyzer(circuit, 3)
+    violation = Violation((1, 2), 1.0, get_sectors(analyzer, ("XXX", 3)))
     assert find_violations(analyzer, 3, max_count=None) == FaultViolations((violation,), 2, True)
 
 
 def test_violating_sectors() -> None:
     """A fault violates if any sector that it reaches exceeds its fault weight.
 
-    ``Z0 Z3`` reaches ``I`` and ``X0 X1 X2``, beyond the analyzer's ``max_weight``.  As it also
-    anticommutes with ``X3``, it is accepted half of the time.  ``Y0`` reaches ``X0`` and ``X1 X2``.
+    The rotations of ``X0 X1 X2`` and ``X3`` cancel without noise.  Between them, ``Z0 Z3``
+    anticommutes with both axes.  It is accepted half of the time, with the data components
+    ``Z0|000>`` and ``Z0 X0 X1 X2|000>`` up to phase, so it reaches the sectors of ``I`` and of
+    ``X0 X1 X2``, beyond the analyzer's ``max_weight``.  Likewise ``Y0`` reaches those of ``X0``
+    and ``X1 X2``.  Each fault has two branches, so an analyzer with ``max_branches=1`` raises.
     """
-    analyzer = get_analyzer(
-        """
+    circuit = """
         SPP[T] X0*X1*X2 X3
         E(0.1) Z0 Z3
         E(0.1) Y0
         SPP_DAG[T] X0*X1*X2 X3
         M 3
         DETECTOR rec[-1]
-        """,
-        2,
-    )
+    """
+    analyzer = get_analyzer(circuit, 2)
     result = find_violations(analyzer, 2, max_count=None)
     assert result.checked_weight == 1
     assert set(result.violations) == {
-        Violation((0,), 0.5, (SyndromeSector(0, 0), SyndromeSector(4, None))),
-        Violation((1,), 1.0, (SyndromeSector(3, 2), SyndromeSector(7, 1))),
+        Violation((0,), 0.5, get_sectors(analyzer, ("", 0), ("XXX", None))),
+        Violation((1,), 1.0, get_sectors(analyzer, ("X", 1), ("_XX", 2))),
     }
-
-
-def test_limit_stops_analysis() -> None:
-    """A search stops at its limit before analyzing a later fault, whose analysis raises.
-
-    ``Z0`` between the rotations reaches two branches, more than ``max_branches`` allows.
-    """
-    analyzer = get_analyzer(
-        "E(0.1) X0 X1\nSPP[T] X0*X1\nZ_ERROR(0.1) 0\nSPP_DAG[T] X0*X1", 2, max_branches=1
-    )
-    violation = Violation((0,), 1.0, (SyndromeSector(2, 2),))
-    assert find_violations(analyzer, 1) == FaultViolations((violation,), 1, False)
     with pytest.raises(TooManyBranchesError):
-        find_violations(analyzer, 1, max_count=None)
+        find_violations(get_analyzer(circuit, 2, max_branches=1), 2)
 
 
 def test_pass_beyond_last_candidates() -> None:
