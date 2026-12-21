@@ -352,10 +352,10 @@ def _defer_resets(
     instructions = _drop_annotations(instructions)
     _reject_unsupported(instructions)
 
-    # Remove the noise that resets erase: discard each target group of a noise instruction whose
-    # qubits are all reset next, and drop the instruction if no groups remain.  Keep the sources of
-    # the kept channels, and check that the channels consume all sources; this checks counts, not
-    # which source each channel gets.
+    # Remove the noise that resets erase.  For each noise instruction, discard any target group
+    # whose qubits are all reset before anything other than noise acts on them.  Drop the
+    # instruction if no groups remain.  Keep the sources of the kept channels, and check that the
+    # channels consume all sources; this checks counts, not which source each channel gets.
     dead = _get_noise_before_resets(instructions)
     kept = []
     kept_sources: list[_ChannelSource] = []
@@ -918,6 +918,6 @@ def _get_gate_data(name: str) -> stim.GateData:
 
 
 def _is_noise(name: str) -> bool:
-    """Whether an instruction is a noise channel, rather than a noisy measurement."""
+    """Whether an instruction is a noise instruction, rather than a noisy measurement."""
     data = _get_gate_data(name)
     return data.is_noisy_gate and not data.produces_measurements

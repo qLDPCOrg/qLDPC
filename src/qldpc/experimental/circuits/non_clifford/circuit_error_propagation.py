@@ -423,11 +423,11 @@ class CircuitErrorPropagationTable:
 def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPropagationTable:
     """Compute the commutation bits of the circuit errors and T gates of a Clifford+T circuit.
 
-    The circuit is first rewritten into deferred-measurement form (see
-    ``transforms.to_deferred_measurement_form``): the rewritten circuit has no resets, has all of
-    its measurements at the end, and has ``X_ERROR`` instructions in place of readout errors.  The
-    table refers to the rewritten circuit (see ``CircuitErrorPropagationTable``).  Compared with the
-    input circuit:
+    This function starts from the same rewrite into deferred-measurement form as
+    ``transforms.to_deferred_measurement_form``: the rewritten circuit has no resets, has all of its
+    measurements at the end, and has ``X_ERROR`` instructions in place of readout errors.  The table
+    refers to the rewritten circuit (see ``CircuitErrorPropagationTable``).  Compared with the input
+    circuit:
 
     * Its circuit errors are those of the input circuit, with one ``X_ERROR`` circuit error for each
       readout error.  They leave out outcomes of probability zero.  They also leave out each noise

@@ -160,7 +160,7 @@ def test_channel_sources_against_stim() -> None:
     # the detectors, source, and effect of each circuit error that stim explains: a flip of a
     # record, or a Pauli string on the input qubits.  Stim gives the flat index of the first target
     # of a group, which is the index of the group here, since each group of the noise and
-    # measurements that stim explains has one target (each group of CX has two).
+    # measurements that stim explains has one target.
     expected = []
     for explained in circuit.explain_detector_error_model_errors(
         reduce_to_one_representative_error=False
@@ -183,8 +183,8 @@ def test_channel_sources_against_stim() -> None:
             group = location.instruction_targets.target_range_start
             expected.append((detectors, path, group, effect))
 
-    # the same for each circuit error of the table that flips detectors, whose source is a
-    # measurement if stim explains the flip of a record there
+    # Collect the same tuples from the table.  Use Stim's record flips to identify measurement
+    # paths.
     measurements = {path for _, path, _, effect in expected if effect == "flip"}
     found = []
     for index, channel in enumerate(table.error_channels):
