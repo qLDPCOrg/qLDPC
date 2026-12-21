@@ -207,20 +207,31 @@ def test_outdated_cache_directories_unused_for_a_week_are_deleted(
     assert in_use.stat().st_mtime > now - day
 
 
-def test_importing_qldpc_deletes_outdated_cache_directories(tmp_path: Path) -> None:
-    """A fresh interpreter that imports qLDPC deletes an outdated directory of its compiled code.
+def test_compilation_and_cache_cleanup_on_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Importing qLDPC enables compilation and deletes outdated cache directories unless disabled.
 
-    It keeps the directory if compilation is disabled.
+    The interpreters that ``run_python`` starts do not inherit ``QLDPC_DISABLE_COMPILATION``.
     """
     outdated = tmp_path / f"qldpc-{'0' * _compilation._HASH_LENGTH}"
     _make_outdated_directory(outdated, str(_compilation._PACKAGE_DIRECTORY.resolve()))
-    run_python(
-        "import qldpc",
-        env={"NUMBA_CACHE_DIR": str(tmp_path), _compilation.DISABLE_COMPILATION_VARIABLE: "1"},
-    )
-    assert outdated.exists()
-    run_python("import qldpc", env={"NUMBA_CACHE_DIR": str(tmp_path), "NUMBA_DISABLE_JIT": "0"})
-    assert not outdated.exists()
+    monkeypatch.setenv("NUMBA_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("NUMBA_DISABLE_JIT", "0")
+    monkeypatch.setenv("QLDPC_DISABLE_COMPILATION", "1")
+    # Check cleanup immediately after the package import, before importing the function.
+    code = f"""
+from pathlib import Path
+import qldpc
+print(Path({str(outdated)!r}).exists())
+from qldpc import _binary
+print(type(_binary.pack_bits).__name__)
+"""
+    disabled = run_python(code, env={"QLDPC_DISABLE_COMPILATION": "1"})
+    assert disabled.split() == ["True", "function"]
+    assert run_python(code).split() == ["False", "CPUDispatcher"]
+    enabled = run_python(code, env={"QLDPC_DISABLE_COMPILATION": "0"})
+    assert enabled.split() == ["False", "CPUDispatcher"]
 
 
 def test_cache_directories_are_scanned_at_most_once_a_day(tmp_path: Path) -> None:
@@ -508,18 +519,6 @@ def test_functions_run_as_plain_python_if_compilation_is_disabled(
         assert globals()["_scaled_sum"] is plain
     finally:
         _compilation.set_on_request_functions_compiled(False)
-
-
-def test_the_environment_variable_disables_compilation(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``QLDPC_DISABLE_COMPILATION`` disables compilation if it is 1 when qLDPC is imported.
-
-    The interpreters that ``run_python`` starts do not inherit it, so they compile as a user's does.
-    """
-    code = "from qldpc import _binary\nprint(type(_binary.pack_bits).__name__)"
-    monkeypatch.setenv("QLDPC_DISABLE_COMPILATION", "1")
-    assert run_python(code).strip() == "CPUDispatcher"
-    assert run_python(code, env={"QLDPC_DISABLE_COMPILATION": "0"}).strip() == "CPUDispatcher"
-    assert run_python(code, env={"QLDPC_DISABLE_COMPILATION": "1"}).strip() == "function"
 
 
 def test_a_later_process_loads_compiled_code_until_a_callee_changes(tmp_path: Path) -> None:
