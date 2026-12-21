@@ -1272,9 +1272,9 @@ def _search_supports(
 
     # For the state at each depth, syndromes[depth] holds its syndrome as num_words 64-bit words.
     # The first num_branches[depth] entries of branches[depth] hold its branches, and
-    # cursors[depth] points to its next branch.  A state that restricts its subtree sets
-    # restricts[depth], since it may allow no symbols, and allows
-    # allowances[allowance_starts[depth] : allowance_starts[depth + 1]].  Room for every state to
+    # cursors[depth] points to its next branch, or is -1 until its branches are chosen.
+    # A state that restricts its subtree sets restricts[depth] even if it allows no symbols.
+    # It allows allowances[allowance_starts[depth] : allowance_starts[depth + 1]].  Room for it to
     # allow every symbol would be large under a large cutoff, so allowances grows as needed.  A
     # state may also write one entry past the symbols that it allows (see _allow_viable_symbols), so
     # allowances keeps room for one more.
@@ -1325,37 +1325,16 @@ def _search_supports(
         replay_depth = path_length
 
         # The empty state has an empty syndrome, and no restriction, unless a query starts it.
-        cursors[0] = 0
         depth = 0
         syndromes[0] = 0
         restricts[0] = False
         allowance_starts[1] = allowance_starts[0]
         if root < 0:
-            # Branch on an unsatisfied check of the starting syndrome, as a state does.
             syndromes[0] = start_syndrome
-            stamp += 1
-            num_branches[0] = _get_branches(
-                check_starts,
-                check_symbols,
-                symbol_masks,
-                levels,
-                num_restrictions,
-                syndromes,
-                num_words,
-                branches,
-                restricts,
-                allowance_starts,
-                allowances,
-                0,
-                max_weight,
-                inverse_overlaps,
-                workspace,
-                stamp,
-                restrict_viable_symbols,
-            )
-            num_restrictions += restricts[0]
+            cursors[0] = -1
         else:
             # Block the variables of lower rank than the root, and branch on its available values.
+            cursors[0] = 0
             _shift_lower_ranks(levels, ranks, root, _BLOCKED)
             num_branches[0] = 0
             for value in range(num_values):
@@ -1365,8 +1344,33 @@ def _search_supports(
 
         # Search the states of the item in DFS order.
         while depth >= 0:
-            # Back at a state from a branch, unblock the other values of the variable of the branch.
-            if cursors[depth]:
+            # Choose branches once on entry, including at the empty state of a syndrome query.
+            # Keep this call in one place so Numba inlines it only once per compiled version.
+            if cursors[depth] < 0:
+                cursors[depth] = 0
+                stamp += 1
+                num_branches[depth] = _get_branches(
+                    check_starts,
+                    check_symbols,
+                    symbol_masks,
+                    levels,
+                    num_restrictions,
+                    syndromes,
+                    num_words,
+                    branches,
+                    restricts,
+                    allowance_starts,
+                    allowances,
+                    depth,
+                    max_weight - depth,
+                    inverse_overlaps,
+                    workspace,
+                    stamp,
+                    restrict_viable_symbols,
+                )
+                num_restrictions += restricts[depth]
+            elif cursors[depth]:
+                # Back from a branch, unblock the other values of its variable.
                 _shift_other_values(
                     levels, branches[depth, cursors[depth] - 1], num_variables, -_BLOCKED
                 )
@@ -1456,8 +1460,7 @@ def _search_supports(
             if depth >= replay_depth:
                 item_states[item] += 1
                 num_counted += 1
-            num_branches[depth] = 0
-            cursors[depth] = 0
+            cursors[depth] = -1
             allowance_starts[depth + 1] = allowance_starts[depth]
             restricts[depth] = False
             if num_unsatisfied == 0:
@@ -1469,35 +1472,15 @@ def _search_supports(
                         np.empty(0, dtype=np.int64),
                         np.empty(0, dtype=np.int64),
                     )
+                cursors[depth] = 0
+                num_branches[depth] = 0
                 continue
 
-            # Make room for the symbols that this state may allow, each at most once, and the entry
-            # past them, and choose its branches.
+            # Make room for each symbol that this state may allow and one entry past them.
             if allowance_starts[depth] + num_symbols + 1 > len(allowances):
                 grown = np.empty(2 * len(allowances) + num_symbols + 1, dtype=np.int64)
                 grown[: allowance_starts[depth]] = allowances[: allowance_starts[depth]]
                 allowances = grown
-            stamp += 1
-            num_branches[depth] = _get_branches(
-                check_starts,
-                check_symbols,
-                symbol_masks,
-                levels,
-                num_restrictions,
-                syndromes,
-                num_words,
-                branches,
-                restricts,
-                allowance_starts,
-                allowances,
-                depth,
-                max_weight - depth,
-                inverse_overlaps,
-                workspace,
-                stamp,
-                restrict_viable_symbols,
-            )
-            num_restrictions += restricts[depth]
 
         # Unblock the variables of lower rank than the root.
         if root >= 0:
@@ -1511,13 +1494,11 @@ def _search_supports(
     )
 
 
-# _get_branches has two call sites, but inlining it makes each state up to about a tenth cheaper,
-# for the cost of compiling its code at both sites.  It takes the arrays of the check tables rather
-# than their record, since reading a field of a record that is an argument of the search counts
-# references to its array.  Its helpers, one for each rule that it applies (the bound Y, viability,
-# and the order of branches) so that a test can check each rule alone, are inlined with it.  They
-# still count references to the arrays that they take at each state, including those of the check
-# tables, which threads share, at a cost of a few percent.
+# Inlining _get_branches makes each state up to about a tenth cheaper.  It takes the arrays of the
+# check tables rather than their record, since reading a field of a record that is an argument of
+# the search counts references to its array.  The helpers for the bound Y, viability, and the order
+# of branches are inlined with it but can be tested separately.  They still count references to
+# their arguments at each state, including the shared check tables, at a cost of a few percent.
 @always_compiled(inline=True)
 def _get_branches(
     check_starts: npt.NDArray[np.int64],

@@ -375,6 +375,9 @@ So the replay rebuilds the forbidden and blocked symbols, including those that a
 The thread then searches the subtree of the item as one thread does, until it goes back above the frontier.
 
 **Stopping and resuming in chunks.**
+On each entry, including during replay, a state with a nonempty syndrome chooses its branches before following the path or stopping.
+This includes the empty support of a syndrome query, so the compiled search needs only one copy of the branch selection code.
+A distance root starts instead with the available values of its variable, and a nonempty support with zero syndrome needs no branches.
 A compiled call of the search stops once it has counted a chunk of states (states that a replay enters do not count), just before a state takes its next branch.
 So it returns to Python often, whether it runs on one thread or on several ([Computing the distance from searches](#sec-search-to-distance)).
 It returns its stack as a path: the branch that each state on it takes, and the next branch of its last state.
