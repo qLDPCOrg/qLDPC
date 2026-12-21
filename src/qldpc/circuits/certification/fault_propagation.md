@@ -211,11 +211,10 @@ The search checks both sectors at each fault weight before moving to the next.
 The [fault weight bound](#sec-fault-weight-bound) for the original flags suffices in both sectors, since deleting rows and columns cannot increase rank.
 Before reporting a projected violation, the search checks the lifted fault against the original flags and calls the oracle on the full original syndrome for the reported bound and representative.
 
-The search tries this reduction only for a single counterexample, since inequivalent original faults can have the same projected signature.
-It skips the attempt when the fault weight bound is at most two.
+The search skips this reduction when the fault weight bound is at most two.
 It uses the ordinary search if a generator is mixed, a lift is missing, or the two sectors together do not reduce the number of signatures.
 The ordinary and projected searches can break ties differently, so the memory limit never enters this choice.
-The sectors split the limit equally between their syndrome tables, with at least one row per table even if its share is smaller.
+For a single counterexample, the sectors split the limit equally between their syndrome tables, with at least one row per table even if its share is smaller.
 
 <a name="sec-first-violation"></a>
 ### The first violation has the smallest fault weight
@@ -233,6 +232,12 @@ If the search finds no violation, no violating accepted fault of fault weight at
 Call two faults **equivalent** if the primitive faults of one can be paired one-to-one with those of the other, each with one of the same signature.
 Asked for more than one counterexample, the certifier reports one [minimal violation](#sec-irreducible-faults) of each set of equivalent ones, up to fault weight `K`, so every violating accepted fault of fault weight at most `K` contains a reported fault or one equivalent to it.
 A limit on the number of counterexamples stops the search early, and the guarantee then holds only below the fault weight of the last reported fault.
+
+**The [CSS sectors](#sec-sector-lift) can prove that the list is empty.**
+If no primitive fault with zero flags violates the bound, the certifier can search the sectors for a first violation, using the minimum table size in each sector.
+If neither sector has a violation, the original problem has none either.
+If either sector has a violation, the certifier discards that result and lists violations using the original signatures.
+Inequivalent minimal violations can project to the same violation, so counting projected violations could miss entries even in a limited listing.
 
 **Every minimal violation is equivalent to one made of kept primitive faults.**
 A minimal violation contains neither a primitive fault of zero signature nor two of the same signature: either is a nonzero accepted fault, so by irreducibility it would be the whole fault, whose zero syndrome satisfies the bound.
