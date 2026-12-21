@@ -73,11 +73,22 @@ instructions (``S[T]``, ``SPP[T]``).
 from __future__ import annotations
 
 import functools
+import itertools
 import math
+from collections.abc import Iterator
 from typing import NamedTuple
 
 import stim
 
+from .._circuit_errors import _IDENTITY_CHANNELS
+
+# The source of a channel: the path of an instruction and the index of one of its target groups (see
+# _to_deferred_measurement_form_with_sources).
+_ChannelSource = tuple[tuple[int, ...], int]
+# Paths of instructions relative to a circuit, with their numbers of target groups.
+_Occurrences = list[tuple[tuple[int, ...], int]]
+# The items of a circuit, with their indices.
+_IndexedItem = tuple[int, stim.CircuitInstruction | stim.CircuitRepeatBlock]
 # The Pauli basis of each single-qubit measurement, measure-reset, or reset.
 _MEASUREMENT_BASES = {"M": "Z", "MZ": "Z", "MX": "X", "MY": "Y"}
 _MEASURE_RESETS = {"MR": ("M", "R"), "MRZ": ("MZ", "RZ"), "MRX": ("MX", "RX"), "MRY": ("MY", "RY")}
@@ -120,15 +131,7 @@ def to_deferred_measurement_form(circuit: stim.Circuit) -> stim.Circuit:
             product that repeats a qubit, or would need a fresh ancilla qubit beyond stim's largest
             qubit index, ``2**24 - 1``.
     """
-    # Run the four passes on lists of instructions.  Each pass numbers its fresh ancilla qubits from
-    # the number of qubits of the input circuit or the number of qubits after the previous passes,
-    # whichever is larger, so that no ancilla reuses the index of a qubit of the input circuit.
-    instructions = _split_measure_resets(_get_instructions(circuit))
-    instructions = _defer_resets(instructions, circuit.num_qubits)
-    num_qubits = max(circuit.num_qubits, _get_num_qubits(instructions))
-    instructions = _defer_measurements(instructions, num_qubits)
-    num_qubits = max(num_qubits, _get_num_qubits(instructions))
-    return _get_circuit(_simplify_measurements(instructions, num_qubits))
+    return _get_circuit(_get_deferred_measurement_instructions(circuit))
 
 
 def is_in_deferred_measurement_form(circuit: stim.Circuit) -> bool:
@@ -171,6 +174,62 @@ def is_in_deferred_measurement_form(circuit: stim.Circuit) -> bool:
         else:
             return False
     return True
+
+
+def _to_deferred_measurement_form_with_sources(
+    circuit: stim.Circuit,
+) -> tuple[stim.Circuit, tuple[_ChannelSource, ...]]:
+    """Rewrite a circuit into deferred-measurement form, and locate its channels in the input.
+
+    The rewritten circuit is that of ``to_deferred_measurement_form``, which raises the same errors.
+    Its *channels* are the target groups of its noise instructions other than ``I_ERROR`` and
+    ``II_ERROR``, in order.  Each channel comes from a target group of an instruction of the input
+    circuit: either a noise channel that resets do not erase, with the same outcomes on the same
+    qubits, or a measurement with a readout error, which becomes an ``X`` error that flips its
+    record.
+
+    Returns:
+        The rewritten circuit, and the *source* of each of its channels: a pair ``(path, group)``.
+        The path starts with the index of an instruction in the input circuit, as in
+        ``circuit[index]``.  While that instruction is a ``REPEAT`` block, the path continues with
+        an iteration of the block and the index of an instruction in its body.  The group is an
+        index into ``target_groups()`` of the instruction that the path reaches.
+    """
+    # Rewrite the circuit, keeping the sources of the noise channels that resets do not erase.
+    sources, readout_sources = _get_channel_sources(circuit)
+    instructions = _get_deferred_measurement_instructions(circuit, sources)
+
+    # The rewritten circuit has the kept noise channels in their flattened order, followed by the X
+    # errors that replace readout errors, which simplify_measurements adds in the order of the
+    # records.  Check that there are as many sources as channels; this checks counts, not which
+    # source each channel gets.
+    sources += readout_sources
+    num_channels = sum(
+        len(instruction.groups)
+        for instruction in instructions
+        if _is_noise(instruction.name) and instruction.name not in _IDENTITY_CHANNELS
+    )
+    assert len(sources) == num_channels
+    return _get_circuit(instructions), tuple(sources)
+
+
+def _get_deferred_measurement_instructions(
+    circuit: stim.Circuit, noise_sources: list[_ChannelSource] | None = None
+) -> list[_CircuitInstruction]:
+    """Rewrite a circuit into deferred-measurement form, as a list of instructions.
+
+    If ``noise_sources`` is given, it holds the sources of the noise channels of the flattened
+    circuit, in order, and is reduced in place to those of the channels that resets do not erase.
+    """
+    # Run the four passes on lists of instructions.  Each pass numbers its fresh ancilla qubits from
+    # the number of qubits of the input circuit or the number of qubits after the previous passes,
+    # whichever is larger, so that no ancilla reuses the index of a qubit of the input circuit.
+    instructions = _split_measure_resets(_get_instructions(circuit))
+    instructions = _defer_resets(instructions, circuit.num_qubits, noise_sources)
+    num_qubits = max(circuit.num_qubits, _get_num_qubits(instructions))
+    instructions = _defer_measurements(instructions, num_qubits)
+    num_qubits = max(num_qubits, _get_num_qubits(instructions))
+    return _simplify_measurements(instructions, num_qubits)
 
 
 def _has_shift_coords(circuit: stim.Circuit) -> bool:
@@ -278,32 +337,47 @@ def _split_measure_resets(instructions: list[_CircuitInstruction]) -> list[_Circ
 
 
 def _defer_resets(
-    instructions: list[_CircuitInstruction], num_qubits: int
+    instructions: list[_CircuitInstruction],
+    num_qubits: int,
+    noise_sources: list[_ChannelSource] | None = None,
 ) -> list[_CircuitInstruction]:
     """Replace resets by preparations of fresh qubits and swaps; see ``defer_resets``.
 
     The instructions must not have measure-resets, and ``num_qubits`` must be at least the number
-    of qubits that they address.
+    of qubits that they address.  If ``noise_sources`` is given, it holds the sources of the noise
+    channels of the instructions (their target groups, other than those of ``I_ERROR`` and
+    ``II_ERROR``), in order, and is reduced in place to those of the channels that are kept.
     """
     # Drop annotations, which deferral discards, and reject instructions that it does not support.
     instructions = _drop_annotations(instructions)
     _reject_unsupported(instructions)
 
-    # Remove the noise that resets erase: drop each group of targets of a noise channel whose qubits
-    # are all reset next, and drop noise channels that have no groups left.
+    # Remove the noise that resets erase.  For each noise instruction, discard any target group
+    # whose qubits are all reset before anything other than noise acts on them.  Drop the
+    # instruction if no groups remain.  Keep the sources of the kept channels, and check that the
+    # channels consume all sources; this checks counts, not which source each channel gets.
     dead = _get_noise_before_resets(instructions)
     kept = []
+    kept_sources: list[_ChannelSource] = []
+    num_sources = 0
     for instruction, dead_qubits in zip(instructions, dead):
         if _is_noise(instruction.name):
-            groups = tuple(
-                group
+            alive = [
+                not all(target.value in dead_qubits for target in group)
                 for group in instruction.groups
-                if not all(target.value in dead_qubits for target in group)
-            )
+            ]
+            if noise_sources is not None and instruction.name not in _IDENTITY_CHANNELS:
+                sources = noise_sources[num_sources : num_sources + len(alive)]
+                kept_sources += itertools.compress(sources, alive)
+                num_sources += len(alive)
+            groups = tuple(itertools.compress(instruction.groups, alive))
             if not groups:
                 continue
             instruction = instruction._replace(groups=groups)
         kept.append(instruction)
+    if noise_sources is not None:
+        assert num_sources == len(noise_sources)
+        noise_sources[:] = kept_sources
 
     # Replace each reset by the preparation of the +1 eigenstate of its basis, tracking the qubits
     # that earlier instructions have acted on (all instructions but detectors and observables, which
@@ -716,6 +790,70 @@ def _get_instructions(circuit: stim.Circuit) -> list[_CircuitInstruction]:
     return instructions
 
 
+def _get_channel_sources(
+    circuit: stim.Circuit,
+) -> tuple[list[_ChannelSource], list[_ChannelSource]]:
+    """The sources of the noise channels and readout errors of a circuit, in flattened order.
+
+    The noise channels are the target groups of noise instructions other than ``I_ERROR`` and
+    ``II_ERROR``, and the readout errors are the target groups of measurements with a nonzero
+    readout probability.  Sources are as in ``_to_deferred_measurement_form_with_sources``.  The
+    walk finds the sources of each ``REPEAT`` body once, and repeats them for each iteration, so
+    that the cost of a body without sources does not grow with its repeat count.  It keeps a stack
+    of bodies rather than recursing, since stim nests ``REPEAT`` blocks deeper than Python's
+    recursion limit.  The stack holds only the unvisited items of each body, not a copy of the
+    whole body: such a copy would hold the block that the walk is in, so the memory of the walk
+    would grow with the square of the depth of nesting.
+    """
+    # Each level of the walk visits one circuit: the input circuit, or the body of a REPEAT block,
+    # with the index and repeat count of the block.  It collects the paths, relative to its circuit,
+    # of the instructions with noise channels and with readout errors, with their numbers of groups.
+    levels: list[tuple[Iterator[_IndexedItem], int, int, _Occurrences, _Occurrences]] = [
+        (enumerate(circuit), 0, 1, [], [])
+    ]
+    while levels:
+        items, block_index, repeat_count, noise, readouts = levels[-1]
+        for index, item in items:
+            if isinstance(item, stim.CircuitRepeatBlock):
+                unvisited = list(enumerate(item.body_copy()))[::-1]
+                levels.append((_pop_all(unvisited), index, item.repeat_count, [], []))
+                break
+            if _is_noise(item.name) and item.name not in _IDENTITY_CHANNELS:
+                occurrences = noise
+            elif _get_gate_data(item.name).produces_measurements and any(item.gate_args_copy()[:1]):
+                occurrences = readouts
+            else:
+                continue
+            num_groups = len(item.target_groups())
+            if num_groups:
+                occurrences.append(((index,), num_groups))
+        else:
+            # The circuit is done.  Repeat the occurrences of a body for each iteration of its
+            # block, prefixing their paths with the index of the block and the iteration.
+            levels.pop()
+            if levels:
+                *_, parent_noise, parent_readouts = levels[-1]
+                for occurrences, parent in ((noise, parent_noise), (readouts, parent_readouts)):
+                    if occurrences:
+                        parent += [
+                            ((block_index, iteration, *path), num_groups)
+                            for iteration in range(repeat_count)
+                            for path, num_groups in occurrences
+                        ]
+
+    # list the sources of the groups of each occurrence in the input circuit
+    return (
+        [(path, group) for path, num_groups in noise for group in range(num_groups)],
+        [(path, group) for path, num_groups in readouts for group in range(num_groups)],
+    )
+
+
+def _pop_all(stack: list[_IndexedItem]) -> Iterator[_IndexedItem]:
+    """Pop the items of a stack from its top, one at a time, as they are needed."""
+    while stack:
+        yield stack.pop()
+
+
 def _get_circuit(instructions: list[_CircuitInstruction]) -> stim.Circuit:
     """The circuit of a list of instructions, built by parsing its text once.
 
@@ -780,6 +918,6 @@ def _get_gate_data(name: str) -> stim.GateData:
 
 
 def _is_noise(name: str) -> bool:
-    """Whether an instruction is a noise channel, rather than a noisy measurement."""
+    """Whether an instruction is a noise instruction, rather than a noisy measurement."""
     data = _get_gate_data(name)
     return data.is_noisy_gate and not data.produces_measurements
