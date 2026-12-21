@@ -20,24 +20,25 @@ of the detectors, which must be deterministic.  On the data qubits, the qubits t
 prepared state, it finds the stabilizer group of that state, with signs, and a logical basis of its
 code.  It uses linear algebra over GF(2) on Pauli strings, with no state vector.
 
-``certify_bounded_fault_propagation`` decides exactly whether the faults of at most a given number
-of circuit errors of such a circuit leave errors no heavier than their numbers of circuit errors on
-the prepared state, as the function of the same name in ``qldpc.circuits`` does for Clifford
-circuits.  It returns a ``BoundedFaultPropagationCertificate``, with counterexamples located in the
-input circuit.
+``certify_bounded_fault_propagation`` decides exactly whether every accepted fault of such a
+circuit, up to a given number of circuit errors, leaves an error on the prepared state whose
+residual weight is at most its number of circuit errors.  It returns a
+``BoundedFaultPropagationCertificate``, with counterexamples located in the input circuit.  The
+module ``fault_analysis`` defines the syndrome sectors of these counterexamples, and the errors of
+the certifier.
 """
 
-from ._fault_analysis import (
+from .circuit_error_propagation import (
+    CircuitErrorPropagationTable,
+    get_circuit_error_propagation_table,
+)
+from .fault_analysis import (
     FaultAnalysisError,
+    FaultEnumerationLimitError,
     MaxWeightTooLargeError,
     NonCssCodeError,
     SyndromeSector,
     TooManyBranchesError,
-)
-from ._fault_enumeration import FaultEnumerationLimitError
-from .circuit_error_propagation import (
-    CircuitErrorPropagationTable,
-    get_circuit_error_propagation_table,
 )
 from .fault_propagation import (
     BoundedFaultPropagationCertificate,

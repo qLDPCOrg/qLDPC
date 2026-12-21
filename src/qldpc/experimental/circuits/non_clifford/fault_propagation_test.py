@@ -4,12 +4,16 @@
 
 from __future__ import annotations
 
+from unittest import mock
+
 import pytest
 import stim
 
 from qldpc import circuits
 from qldpc.codes import SteaneCode
+from qldpc.codes.distance import CosetLeaderSearch
 from qldpc.experimental.circuits.non_clifford import (
+    NonCssCodeError,
     NondeterministicQubitError,
     SyndromeSector,
     certify_bounded_fault_propagation,
@@ -35,12 +39,24 @@ _FOUR_WIRES = """
 
 
 def test_four_wire_preparation_fails_with_a_hidden_error() -> None:
-    """Post-selection catches every single error, but a readout error can hide a damaging one."""
+    """Post-selection rejects the damaging branch of one fault, but a readout error can hide it.
+
+    The search reports a residual weight above its bound as a lower bound, and resolves it with a
+    larger bound.
+    """
     circuit = stim.Circuit(_FOUR_WIRES)
 
-    # without post-selection, a single Z error can leave |111>, whose residual weight is 3
+    # without post-selection, a single Z error reaches |000> and |111>, whose residual weight is 3
     unselected = certify_bounded_fault_propagation(circuit, max_weight=1, output_qubits=range(3))
     assert unselected.post_selection_detectors == () and not unselected.certified
+    xs = stim.PauliString("XXX")
+    syndrome = sum(
+        (not stabilizer.commutes(xs)) << index
+        for index, stabilizer in enumerate(unselected.state_stabilizers)
+    )
+    (counterexample,) = unselected.counterexamples
+    assert counterexample.sectors == (SyndromeSector(0, 0), SyndromeSector(syndrome, None))
+    assert counterexample.residual_weight_lower_bound == 2
     passing = certify_bounded_fault_propagation(
         circuit, max_weight=1, output_qubits=range(3), post_select=[0]
     )
@@ -50,18 +66,13 @@ def test_four_wire_preparation_fails_with_a_hidden_error() -> None:
         " (CSS weight, post-selecting on 1 detector)"
     )
 
-    # the first Z error and the readout error, which is accepted if the check reads 0
+    # with the readout error, the check reports 0 exactly on the |111> branch of the Z error
     failing = certify_bounded_fault_propagation(
         circuit, max_weight=2, output_qubits=range(3), post_select=[0], max_counterexamples=None
     )
     assert failing.checked_weight == 2 and failing.complete
     (counterexample,) = failing.counterexamples
     assert counterexample.fault_weight == 2 and counterexample.acceptance_probability == 0.5
-    xs = stim.PauliString("XXX")
-    syndrome = sum(
-        (not stabilizer.commutes(xs)) << index
-        for index, stabilizer in enumerate(failing.state_stabilizers)
-    )
     assert counterexample.sectors == (SyndromeSector(syndrome, None),)
     assert counterexample.residual_weight_lower_bound == 3
     assert str(failing).splitlines()[1:] == [
@@ -73,12 +84,6 @@ def test_four_wire_preparation_fails_with_a_hidden_error() -> None:
         "    Z1 from Z_ERROR at instruction 0 in iteration 0 of REPEAT instruction 3",
         "    flip of measurement 0 from MR on qubits [3] at instruction 6",
     ]
-
-    # the search stops at the limit, and a larger bound resolves the residual weight
-    capped = certify_bounded_fault_propagation(
-        circuit, max_weight=2, output_qubits=range(3), post_select=[0]
-    )
-    assert capped.counterexamples == failing.counterexamples and not capped.complete
     resolved = certify_bounded_fault_propagation(
         circuit, max_weight=3, output_qubits=range(3), post_select=[0]
     )
@@ -88,12 +93,12 @@ def test_four_wire_preparation_fails_with_a_hidden_error() -> None:
 
 
 def test_added_flags_are_selected_by_default() -> None:
-    """A flag on the unaddressed readout of the check makes the circuit pass at one fault."""
-    circuit = stim.Circuit(_FOUR_WIRES.replace("DETECTOR rec[-1]", ""))
+    """A flag on the unaddressed readout of the check, after another detector, is selected."""
+    circuit = stim.Circuit("M 4\nDETECTOR rec[-1]" + _FOUR_WIRES.replace("DETECTOR rec[-1]", ""))
     certificate = certify_bounded_fault_propagation(
         circuit, max_weight=1, add_flags=True, output_qubits=range(3)
     )
-    assert certificate.flag_detectors == certificate.post_selection_detectors == (0,)
+    assert certificate.flag_detectors == certificate.post_selection_detectors == (1,)
     assert certificate.certified
 
 
@@ -110,8 +115,8 @@ def test_default_outputs_leave_out_measured_qubits() -> None:
     )
     assert not explicit.certified and explicit.checked_weight == 2
 
-    # a qubit that the circuit ends by measuring holds a record, not an output
-    with pytest.raises(ValueError, match="measuring"):
+    # measured in place at the end, qubit 0 holds a record in the deferred-measurement form
+    with pytest.raises(ValueError, match="measurement records"):
         certify_bounded_fault_propagation(
             stim.Circuit(plain), max_weight=2, output_qubits=(0, 1, 2)
         )
@@ -121,11 +126,18 @@ def test_automatic_weight_of_a_magic_state() -> None:
     """A Steane-code magic state has a CSS stabilizer group, so CSS weight is chosen.
 
     With CSS weight, the error X0 Z1 is light enough for one fault; with physical weight, it is not.
-    The Clifford certifier, which reads the T gate as an S gate, agrees for each weight.
+    The Clifford certifier, which reads the T gate as an S gate, agrees for each weight.  The search
+    of residual weights gets the method.
     """
     circuit = stim.Circuit("H 0\nS[T] 0") + circuits.get_encoding_circuit(SteaneCode())
     circuit.append("CORRELATED_ERROR", [stim.target_x(0), stim.target_z(1)], 0.01)
-    automatic = certify_bounded_fault_propagation(circuit, max_weight=1)
+    with mock.patch.object(
+        CosetLeaderSearch, "__init__", autospec=True, side_effect=CosetLeaderSearch.__init__
+    ) as init:
+        automatic = certify_bounded_fault_propagation(
+            circuit, max_weight=1, method="brouwer_zimmermann"
+        )
+    assert init.call_args.kwargs["method"] == "brouwer_zimmermann"
     assert automatic.css_weight and automatic.certified
     assert len(automatic.state_stabilizers) == 6
     physical = certify_bounded_fault_propagation(circuit, max_weight=1, css_weight=False)
@@ -135,6 +147,55 @@ def test_automatic_weight_of_a_magic_state() -> None:
             circuit, max_weight=1, css_weight=certificate.css_weight
         )
         assert clifford.certified == certificate.certified
+
+
+def test_non_css_state_with_reordered_outputs() -> None:
+    """Physical weight is chosen for a state with a Y stabilizer, whose two violations are listed.
+
+    The channel applies X0 or X0 X1, which leave Z0 X2 or Z0 X1 on ``|0>|-i>|0>``.
+    """
+    circuit = stim.Circuit("""
+        PAULI_CHANNEL_2(0, 0, 0, 0.1, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) 0 1
+        CX 1 2 0 2
+        H 0
+        S_DAG 0
+    """)
+    outputs = (2, 0, 1)
+    with pytest.raises(NonCssCodeError):
+        certify_bounded_fault_propagation(
+            circuit, max_weight=1, output_qubits=outputs, css_weight=True
+        )
+    unlimited = certify_bounded_fault_propagation(
+        circuit, max_weight=1, output_qubits=outputs, max_counterexamples=None
+    )
+    assert not unlimited.css_weight and unlimited.complete
+    assert sorted(counterexample.fault_indices for counterexample in unlimited.counterexamples) == [
+        (0,),
+        (1,),
+    ]
+    lines = str(unlimited).splitlines()
+    assert lines[1] == "  2 inequivalent violations of this fault weight"
+    assert lines[3] in (
+        "    X0 from PAULI_CHANNEL_2 on qubits [0, 1] at instruction 0",
+        "    X0 X1 from PAULI_CHANNEL_2 at instruction 0",
+    )
+    capped = certify_bounded_fault_propagation(
+        circuit, max_weight=1, output_qubits=outputs, max_counterexamples=2
+    )
+    assert capped.counterexamples == unlimited.counterexamples and not capped.complete
+    assert str(capped).splitlines()[1] == (
+        "  2 inequivalent violations found before the search stopped; more may exist"
+    )
+
+    # the signed stabilizers, on the outputs in their order, stabilize the noiseless state
+    simulator = stim.TableauSimulator()
+    simulator.do(stim.Circuit("CX 1 2 0 2\nH 0\nS_DAG 0"))
+    assert len(unlimited.state_stabilizers) == 3
+    for stabilizer in unlimited.state_stabilizers:
+        pauli = stim.PauliString(3)
+        for index, qubit in enumerate(outputs):
+            pauli[qubit] = stabilizer[index]
+        assert simulator.peek_observable_expectation(pauli * stabilizer.sign) == 1
 
 
 def test_printout_locates_errors_in_the_input() -> None:
@@ -185,6 +246,11 @@ def test_invalid_arguments_and_circuits_are_rejected() -> None:
         certify_bounded_fault_propagation(circuit, max_weight=1, output_qubits=[])
     with pytest.raises(ValueError, match="unmeasured"):
         certify_bounded_fault_propagation(stim.Circuit("M 0"), max_weight=1)
+    for record in ("DETECTOR rec[-1]", "OBSERVABLE_INCLUDE(0) rec[-1]"):
+        with pytest.raises(ValueError, match="before the first"):
+            certify_bounded_fault_propagation(
+                stim.Circuit(f"I 0\n{record}"), max_weight=1, add_flags=True
+            )
 
     # the measurement of qubit 0 is random
     with pytest.raises(NondeterministicQubitError) as error:

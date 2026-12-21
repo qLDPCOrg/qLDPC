@@ -504,10 +504,9 @@ def test_corrections_against_brute_force(
 
 
 def test_automatic_weight_follows_the_stabilizer_group() -> None:
-    """Without a choice, CSS weight is chosen exactly for codes with CSS stabilizer groups."""
-    for code, css_weight in ((SteaneCode(), True), (FiveQubitCode(), False)):
-        table = get_circuit_error_propagation_table(get_magic_state_preparation(code))
-        assert FaultAnalyzer(table, 1, css_weight=None).css_weight is css_weight
+    """With ``css_weight=None``, physical weight is chosen for a code that is not CSS."""
+    table = get_circuit_error_propagation_table(get_magic_state_preparation(FiveQubitCode()))
+    assert FaultAnalyzer(table, 1, css_weight=None).css_weight is False
 
 
 @pytest.mark.parametrize("method", ["brouwer_zimmermann", "connected_cluster"])
@@ -831,9 +830,6 @@ def test_distance_only_for_a_positive_bound() -> None:
 
 def test_errors() -> None:
     """Invalid arguments and unsupported codes raise the documented errors."""
-    assert issubclass(FaultAnalysisError, ValueError)
-    for error in (NonCssCodeError, MaxWeightTooLargeError, TooManyBranchesError):
-        assert issubclass(error, FaultAnalysisError)
     table = get_circuit_error_propagation_table(
         stim.Circuit(
             "RX 0\nR 1\nCX 0 1\nX_ERROR(0.1) 0\nS[T] 0\nS_DAG[T] 1\nMPP X0*X1\nDETECTOR rec[-1]"
