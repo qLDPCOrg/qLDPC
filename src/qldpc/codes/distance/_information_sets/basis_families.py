@@ -30,8 +30,7 @@ import numpy.typing as npt
 from qldpc._binary import pack_bits, row_reduce_binary, row_reduce_packed, unpack_bits
 from qldpc._compilation import always_compiled, compiled_on_request
 
-from .. import _tuning
-from .._code_matrices import get_nonzero_columns
+from .. import _code_matrices, _tuning
 from .._tuning import SearchTuning
 from . import matroid_partition
 from .certificates import (
@@ -200,7 +199,7 @@ def get_overlapping_family(
 
     # Find the nonzero columns, which the sets of the replacement can use, and the full sets of the
     # family, which the replacement starts from.
-    columns = get_nonzero_columns(basis)
+    columns = _code_matrices.get_nonzero_columns(basis)
     num_columns = len(columns)
     full_indices = np.flatnonzero(basis_family.ranks == dimension)
     num_full = len(full_indices)
@@ -415,7 +414,7 @@ def get_maximum_disjoint_family(
         ``basis_family``, and otherwise a family with no sets.
     """
     dimension = len(basis)
-    num_columns = len(get_nonzero_columns(basis))
+    num_columns = len(_code_matrices.get_nonzero_columns(basis))
     no_labels = np.empty((dimension, 0), dtype=np.uint8)
     # No disjoint family improves on one whose pivots use every nonzero column, or that holds as
     # many information sets as a packing keeps.
@@ -477,7 +476,7 @@ def _get_disjoint_sets(
     ``N`` nonzero columns (see ``_get_full_set_limit``).
     """
     # Only columns that are nonzero in the basis can be pivots.  Pack them in their natural order.
-    nonzero_columns = get_nonzero_columns(basis)
+    nonzero_columns = _code_matrices.get_nonzero_columns(basis)
     best = _get_disjoint_sets_for_columns(
         basis,
         labels,
@@ -596,7 +595,7 @@ def _check_overlapping_family(
     """
     max_sets, minimum_work, _, binomials, _ = policy
     dimension = basis.shape[0]
-    num_columns = len(get_nonzero_columns(basis))
+    num_columns = len(_code_matrices.get_nonzero_columns(basis))
     ranks = basis_family.ranks
     num_full = len(np.flatnonzero(ranks == dimension))
 
@@ -682,7 +681,7 @@ def _get_partition_plan(basis: npt.NDArray[np.uint8], tuning: SearchTuning) -> _
     # sets.  Then try coverages from two.  Coverage one is left to the disjoint packing of stage
     # one, so that searches at the default limit build no maximum disjoint family.
     dimension = len(basis)
-    num_columns = len(get_nonzero_columns(basis))
+    num_columns = len(_code_matrices.get_nonzero_columns(basis))
     max_sets = tuning.max_information_sets
     coverage_limit = tuning.partition_max_coverage
     if coverage_limit == 1:
@@ -707,7 +706,7 @@ def _get_maximum_disjoint_sets(basis: npt.NDArray[np.uint8]) -> list[list[int]]:
     # a family at the limit of a packing holds as many information sets as a packing keeps, and no
     # partial set.
     dimension = len(basis)
-    num_columns = len(get_nonzero_columns(basis))
+    num_columns = len(_code_matrices.get_nonzero_columns(basis))
     max_sets = min(num_columns // dimension + 1, _get_full_set_limit(dimension))
     return matroid_partition.get_information_sets_with_coverage(
         basis, 1, max_sets, keep_partial=True

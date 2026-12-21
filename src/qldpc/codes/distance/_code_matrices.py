@@ -17,7 +17,7 @@ import numpy.typing as npt
 import scipy.sparse
 
 from qldpc._binary import get_independent_rows, get_kernel, multiply_binary, row_reduce_binary
-from qldpc._compilation import always_compiled
+from qldpc._compilation import compiled_on_request
 
 ####################################################################################################
 # input checks
@@ -178,7 +178,7 @@ def get_eligible_rows(labels: npt.NDArray[np.uint8]) -> npt.NDArray[np.bool_]:
     return np.any(labels, axis=1)
 
 
-@always_compiled
+@compiled_on_request
 def get_nonzero_columns(matrix: npt.NDArray[np.uint8]) -> npt.NDArray[np.int64]:
     """The indices of the columns of a binary matrix that hold a one, in increasing order."""
     return np.flatnonzero(matrix.sum(axis=0))

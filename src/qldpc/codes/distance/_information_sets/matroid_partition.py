@@ -20,7 +20,7 @@ import numpy.typing as npt
 
 from qldpc._binary import row_ints
 
-from .._code_matrices import get_nonzero_columns
+from .. import _code_matrices
 
 
 def get_information_sets_with_coverage(
@@ -46,7 +46,7 @@ def get_information_sets_with_coverage(
         The sorted column indices of each set.
     """
     dimension = len(basis)
-    columns = get_nonzero_columns(basis).tolist()
+    columns = _code_matrices.get_nonzero_columns(basis).tolist()
     vectors = row_ints(np.ascontiguousarray(basis[:, columns].T))
     # Element ``e`` is a copy of column ``columns[e // max_coverage]``.
     copies = [vector for vector in vectors for _ in range(max_coverage)]
