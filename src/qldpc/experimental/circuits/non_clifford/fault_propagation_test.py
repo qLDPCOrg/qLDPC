@@ -271,11 +271,6 @@ def test_invalid_arguments_and_circuits_are_rejected() -> None:
         certify_bounded_fault_propagation(circuit, max_weight=1, output_qubits=[])
     with pytest.raises(ValueError, match="unmeasured"):
         certify_bounded_fault_propagation(stim.Circuit("M 0"), max_weight=1)
-    for record in ("DETECTOR rec[-1]", "OBSERVABLE_INCLUDE(0) rec[-1]"):
-        with pytest.raises(ValueError, match="before the first"):
-            certify_bounded_fault_propagation(
-                stim.Circuit(f"I 0\n{record}"), max_weight=1, add_flags=True
-            )
 
     # the measurement of qubit 0 is random
     with pytest.raises(NondeterministicQubitError) as error:

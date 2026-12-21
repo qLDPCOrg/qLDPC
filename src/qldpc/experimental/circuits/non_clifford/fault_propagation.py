@@ -183,15 +183,9 @@ def certify_bounded_fault_propagation(
             raise ValueError("The circuit has no unmeasured qubits to use as output_qubits")
     qubits = _validate_output_qubits(output_qubits, state_prep_circuit.num_qubits)
 
-    # Flag detectors come after the detectors that the circuit already has.  Finding them fails
-    # with an IndexError if a detector or observable refers to a measurement before the first.
+    # Flag detectors come after the detectors that the circuit already has.
     detector_record = DetectorRecord({"prep": range(state_prep_circuit.num_detectors)})
-    try:
-        flag_detectors = get_flag_detectors(state_prep_circuit) if add_flags else stim.Circuit()
-    except IndexError:
-        raise ValueError(
-            "A detector or observable of the circuit refers to a measurement before the first"
-        ) from None
+    flag_detectors = get_flag_detectors(state_prep_circuit) if add_flags else stim.Circuit()
     detector_record.append({"flags": range(flag_detectors.num_detectors)})
     selected = get_selected_detectors(post_select, detector_record)
     circuit = state_prep_circuit + flag_detectors
