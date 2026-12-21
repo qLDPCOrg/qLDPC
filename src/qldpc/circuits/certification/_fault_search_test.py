@@ -1591,7 +1591,7 @@ def test_certifier_uses_css_sectors_to_rule_out_violations(
     assert any(v.fault_weight == 3 for v in listed.counterexamples)
 
 
-def test_css_listing_keeps_pairs_with_the_same_projection() -> None:
+def test_css_listing_keeps_pairs_with_the_same_projection(monkeypatch: pytest.MonkeyPatch) -> None:
     """The limit counts original violations, not distinct projected violations."""
     # On |000>, each pair with equal flags leaves XXX.  Keeping just the first detector
     # makes all three pairs identical, but their original signatures distinguish them.
@@ -1604,6 +1604,63 @@ def test_css_listing_keeps_pairs_with_the_same_projection() -> None:
         pairs = {tuple(sorted(v.fault_indices)) for v in listed}
         assert len(pairs) == len(listed) == (cap or 3)
         assert pairs <= {(0, 1), (2, 3), (4, 5)}
+
+    # Even the six rejected pairs cost two visits each.  The whole product must be skipped.
+    monkeypatch.setattr(_fault_search, "_MAX_LIFT_WORK", 10)
+    lift = mock.Mock(wraps=_fault_search._lift_violation)
+    monkeypatch.setattr(_fault_search, "_lift_violation", lift)
+    listed = _fault_search.find_all_violations(flags, syndromes, _z_state(3), 3, True)
+    lift.assert_not_called()
+    assert sorted(tuple(sorted(v.fault_indices)) for v in listed) == [(0, 1), (2, 3), (4, 5)]
+
+
+def test_css_listing_keeps_a_heavier_violation_that_shrinks() -> None:
+    """Faults {0, 1} and {1, 2, 3} both leave XXXX.
+
+    Dropping the second flag projects both to the same violating pair.
+    """
+    listed = _fault_search.find_all_violations([1, 1, 3, 2], [15, 0, 15, 0], _z_state(4), 3, True)
+    assert [set(v.fault_indices) for v in listed] == [{0, 1}, {1, 2, 3}]
+
+
+def test_css_listing_with_overlapping_sectors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Restore each pair once, even if the expansion stops partway through."""
+    # On |000+++>, the first four faults leave I, XXX, ZZZ, or both triples on disjoint halves.
+    # Every pair violates the bound.  Two pairs violate in both sectors.  The last two faults
+    # enable projection without belonging to any accepted fault.
+    checks = _z_state(6)
+    checks[3:] = np.roll(checks[3:], 6, axis=1)
+    flags = [1, 1, 1, 1, 2, 4]
+    syndromes = [0, 7, 56, 63, 0, 0]
+    lift = mock.Mock(wraps=_fault_search._lift_violation)
+    monkeypatch.setattr(_fault_search, "_lift_violation", lift)
+    list_faults = functools.partial(
+        _fault_search.find_all_violations, flags, syndromes, checks, 3, True
+    )
+
+    # Each sector has one projected pair with four matching pairs, costing eight primitive visits.
+    # With room for just one sector the listing with original signatures supplies two more pairs.
+    prefix = list_faults(max_count=4)
+    for budget, num_lifts in ((32, 6), (8, 4)):
+        monkeypatch.setattr(_fault_search, "_MAX_LIFT_WORK", budget)
+        lift.reset_mock()
+        every = list_faults()
+        assert lift.call_count == num_lifts
+        pairs = [tuple(sorted(v.fault_indices)) for v in every]
+        assert sorted(pairs) == list(itertools.combinations(range(4), 2))
+        for violation in every:
+            error = violation.bound.representative
+            assert (error & 7) | ((error >> 6) & 56) == violation.syndrome
+            assert violation.syndrome == _xor(syndromes, violation.fault_indices)
+        assert every[:4] == prefix
+        assert list_faults(max_count=5) == every[:5]
+
+    # Pair {0, 1} violates in both sectors.  The second sector must still look for two pairs
+    # to find {2, 3}, which violates only in Z.
+    flags = [1] * 4 + [2, 4, 8, 16]
+    syndromes = [0, 63, 9, 49] + [0] * 4
+    listed = _fault_search.find_all_violations(flags, syndromes, checks, 3, True, max_count=2)
+    assert {tuple(sorted(v.fault_indices)) for v in listed} == {(0, 1), (2, 3)}
 
 
 def test_css_detector_lifts_are_required() -> None:
