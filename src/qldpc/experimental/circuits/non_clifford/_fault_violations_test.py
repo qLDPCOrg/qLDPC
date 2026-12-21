@@ -5,10 +5,11 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import cast
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import stim
 
@@ -380,7 +381,10 @@ def test_residual_cutoff() -> None:
 
 
 def test_violations_in_two_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Violations are collected across chunks, past a passing fault, from any failing sector."""
+    """Violations are collected across chunks, past a passing fault, from any failing sector.
+
+    A search that reaches its limit in the first chunk takes no later chunk.
+    """
     monkeypatch.setattr(enumeration, "_CHUNK_ROWS", 2)
     analyzer = FaultAnalyzer(get_table(_THREE_SINGLES), 2, data_qubits=[0, 1, 2])
     chunks = [chunk.tolist() for chunk in FaultEnumerator(analyzer).list_faults(1)]
@@ -388,6 +392,24 @@ def test_violations_in_two_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
     result = check_search(analyzer, 1, dense=True)
     assert [violation.circuit_errors for violation in result.violations] == [(1,), (2,)]
     assert [sector.residual_weight for sector in result.violations[1].sectors] == [2, 1]
+
+    # the search with the default limit takes only the first chunk of the listing
+    list_faults = FaultEnumerator.list_faults
+    taken: list[list[list[int]]] = []
+
+    def record(chunks: Iterator[npt.NDArray[np.int64]]) -> Iterator[npt.NDArray[np.int64]]:
+        for chunk in chunks:
+            taken.append(chunk.tolist())
+            yield chunk
+
+    def list_and_record(
+        enumerator: FaultEnumerator, fault_weight: int
+    ) -> Iterator[npt.NDArray[np.int64]]:
+        return record(list_faults(enumerator, fault_weight))
+
+    monkeypatch.setattr(FaultEnumerator, "list_faults", list_and_record)
+    find_violations(analyzer, 1)
+    assert taken == chunks[:1]
 
 
 def test_stop_within_a_listing() -> None:

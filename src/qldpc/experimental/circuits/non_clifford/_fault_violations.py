@@ -34,8 +34,9 @@ accepted, its errors are on distinct channels, and:
    ``F``, and ``P_G`` preserves the parities of the post-selected detectors, so ``H`` is accepted,
    and ``A`` takes the span of the accepted data states of ``H`` onto that of ``F``.  As ``G`` and
    ``H`` are lighter, ``A|ψ>`` lies in ``V_g``, and the accepted data states of ``H`` in ``V_h``.
-   Then ``A E|ψ> = ±E A|ψ>`` lies in ``V_(g+h)``, since weights are subadditive, so ``F`` violates
-   nothing, a contradiction.
+   For each Pauli string ``E`` of weight at most ``h``, ``A E|ψ> = ±E A|ψ>`` then lies in
+   ``V_(g+h)``, since weights are subadditive.  So ``A`` maps ``V_h`` into ``V_(g+h)``, and ``F``
+   violates nothing, a contradiction.
 
 Every choice of members of the classes of a candidate has the same aggregate (see the module
 docstring of ``_fault_enumeration``), so analyzing its first members decides whether its classes
@@ -88,10 +89,11 @@ class FaultViolations:
         checked_weight: The fault weight of the violations, or ``max_fault_weight`` if there are
             none.  No fault of smaller fault weight violates.
         complete: Whether the search exhausted the listing of fault weight ``checked_weight``
-            without reaching ``max_count``, so that ``violations`` holds every violation of that
-            fault weight.  True after a search without violations, even if ``max_fault_weight``
-            exceeds ``FaultEnumerator.max_fault_weight``, above which there are no candidates.
-            False if the search stopped at ``max_count`` violations, even at the last violation.
+            without reaching ``max_count``, so that ``violations`` holds one realization of every
+            violating set of classes of that fault weight.  True after a search without
+            violations, even if ``max_fault_weight`` exceeds ``FaultEnumerator.max_fault_weight``,
+            above which there are no candidates.  False if the search stopped at ``max_count``
+            violations, even at the last violation.
     """
 
     violations: tuple[Violation, ...]
@@ -107,9 +109,9 @@ def find_violations(
     The search checks the fault weights 1 to ``max_fault_weight`` in turn, with the post-selected
     detectors, data qubits, and physical or CSS weight of the analyzer.  At the first fault weight
     with a violation, it returns each set of classes that violates once, up to ``max_count`` of
-    them.  If both return, a search with ``max_count`` returns the first violations of the search
-    with ``max_count=None``.  Errors of the analyzer and the enumerator propagate, even after
-    smaller fault weights have passed.
+    them.  If both searches return, a search with ``max_count`` returns a prefix of the violations
+    of the search with ``max_count=None``.  Errors of the analyzer and the enumerator propagate,
+    even after smaller fault weights have passed.
 
     Args:
         analyzer: The analyzer of the circuit, whose ``max_weight`` bounds the residual weights that
