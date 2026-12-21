@@ -19,11 +19,30 @@ of the circuit.  It finds the stabilizer group of the output, with signs, and th
 of the detectors, which must be deterministic.  On the data qubits, the qubits that hold the
 prepared state, it finds the stabilizer group of that state, with signs, and a logical basis of its
 code.  It uses linear algebra over GF(2) on Pauli strings, with no state vector.
+
+``certify_bounded_fault_propagation`` decides exactly whether the faults of at most a given number
+of circuit errors of such a circuit leave errors no heavier than their numbers of circuit errors on
+the prepared state, as the function of the same name in ``qldpc.circuits`` does for Clifford
+circuits.  It returns a ``BoundedFaultPropagationCertificate``, with counterexamples located in the
+input circuit.
 """
 
+from ._fault_analysis import (
+    FaultAnalysisError,
+    MaxWeightTooLargeError,
+    NonCssCodeError,
+    SyndromeSector,
+    TooManyBranchesError,
+)
+from ._fault_enumeration import FaultEnumerationLimitError
 from .circuit_error_propagation import (
     CircuitErrorPropagationTable,
     get_circuit_error_propagation_table,
+)
+from .fault_propagation import (
+    BoundedFaultPropagationCertificate,
+    BoundedFaultPropagationCounterexample,
+    certify_bounded_fault_propagation,
 )
 from .output_code import (
     NoncommutingAxesError,
@@ -35,12 +54,21 @@ from .output_code import (
 )
 
 __all__ = [
+    "BoundedFaultPropagationCertificate",
+    "BoundedFaultPropagationCounterexample",
     "CircuitErrorPropagationTable",
+    "FaultAnalysisError",
+    "FaultEnumerationLimitError",
+    "MaxWeightTooLargeError",
+    "NonCssCodeError",
     "NoncommutingAxesError",
     "NondeterministicDetectorError",
     "NondeterministicQubitError",
     "OutputCode",
     "OutputCodeError",
+    "SyndromeSector",
+    "TooManyBranchesError",
+    "certify_bounded_fault_propagation",
     "get_circuit_error_propagation_table",
     "get_output_code",
 ]

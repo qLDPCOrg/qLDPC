@@ -503,6 +503,13 @@ def test_corrections_against_brute_force(
         FaultAnalyzer(table, max_weight + 1, css_weight=css_weight)
 
 
+def test_automatic_weight_follows_the_stabilizer_group() -> None:
+    """Without a choice, CSS weight is chosen exactly for codes with CSS stabilizer groups."""
+    for code, css_weight in ((SteaneCode(), True), (FiveQubitCode(), False)):
+        table = get_circuit_error_propagation_table(get_magic_state_preparation(code))
+        assert FaultAnalyzer(table, 1, css_weight=None).css_weight is css_weight
+
+
 @pytest.mark.parametrize("method", ["brouwer_zimmermann", "connected_cluster"])
 def test_methods(method: CosetMethod) -> None:
     """Each method of the searches of light Pauli strings gives the analyses of the default."""
