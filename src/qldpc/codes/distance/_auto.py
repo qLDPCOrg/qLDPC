@@ -3,9 +3,10 @@
 """The parts of ``method="auto"`` that compare the costs of exact distance searches.
 
 ``DistanceMethod`` in ``distances.py`` states when ``"auto"`` takes each method, and
-``problems.md#sec-choosing-a-method`` proves that the choice keeps results exact.  The rule of
-``search_by_cost`` aims to avoid a very slow method, not to find the fastest, and uses no fitted
-thresholds.
+``problems.md#sec-choosing-a-method`` proves that the choice keeps the guarantees that every
+method gives, including those of an early exit at ``cutoff`` and of the cap ``upper_bound``.  The
+rule of ``search_by_cost`` aims to avoid a very slow method, not to find the fastest, and uses no
+fitted thresholds.
 
 ``search_by_cost`` counts work in Brouwer-Zimmermann (BZ) candidate/set evaluations
 (``brouwer_zimmermann_code.md#sec-work-estimates``), a connected-cluster state counting as
@@ -16,13 +17,21 @@ spent so far plus the predicted work of that limit.
   ``auto_free_work``, since below that the fixed costs that the estimates leave out dominate.
 - A BZ probe then runs.  If it finishes, its result is the answer; otherwise
   its upper bound ``U`` caps the connected-cluster search.
-- Before each limit whose expected work exceeds ``auto_free_work``, the search switches to a BZ
-  search with the full tuning and the upper bound ``U`` if its spent and projected work to certify
-  one weight divisor above that limit exceeds the estimated work of BZ.  Otherwise it switches if
-  its spent and projected work to reach ``U`` exceeds that of BZ, but only while its states grow
-  faster per unit of weight than BZ's would, since that projection extrapolates the growth.  It can
-  switch only once it has measured that growth, after at least two limits without a witness, so a
-  search whose cutoff is within about two weight divisors of the distance may never switch.
+- Before each limit whose expected work exceeds ``auto_free_work``, the search may switch to a BZ
+  search with the full tuning and the upper bound ``U``.  The comparison at a weight ``w`` favors
+  BZ if the work spent by the connected-cluster search, plus its projected work to show that no
+  witness weighs less than ``w``, exceeds the estimated work of BZ to show the same.  Let ``L`` be
+  one weight divisor above that limit.
+
+  - If the comparison at ``L`` favors BZ, the search switches, but with more than one sector only
+    if the comparison at ``U`` also favors BZ, since a switch restarts the search of every sector.
+  - Otherwise, it switches if the comparison at ``U`` favors BZ and the states of the sector that
+    it advances next grow faster per unit of weight than BZ's work on that sector would, since the
+    comparison at ``U`` extrapolates that growth.
+
+  It can switch only once it has measured that growth, after at least two limits without a
+  witness, so a search whose cutoff is within about two weight divisors of the distance may never
+  switch.
 
 Two overestimates offset each other: the cost model of ``_BrouwerZimmermannCosts`` leaves out
 completion tables, and the projection to ``U`` counts half of the states of the limit at ``U``,
@@ -287,8 +296,9 @@ def _should_switch(
     level = max_weight + clusters.searches[index].weight_divisor
     spent = clusters.num_states * state_cost
     if spent + _project_states(clusters, level) * state_cost > costs.get_work(level):
-        return True
-    if growth <= costs.get_growth(index, level):
+        if len(clusters.searches) == 1:
+            return True
+    elif growth <= costs.get_growth(index, level):
         return False
     projected = _project_states(clusters, probe_bound)
     projected += clusters.predict_states(index, probe_bound) / 2

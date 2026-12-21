@@ -11,7 +11,7 @@ The `distance` package answers four problems exactly:
 - the number of logical operators of a given weight.
 
 It reduces each to searches for light words, which [brouwer_zimmermann.md](brouwer_zimmermann.md) and [connected_cluster.md](connected_cluster.md) prove exact.
-This guide argues that each reduction, and the automatic choice of a method, keeps the answer exact.
+This guide argues that each reduction keeps the answer exact, and that the automatic choice of a method keeps the guarantees that every method gives, including those of an early exit and a weight limit.
 It is for contributors who change how a problem is reduced to searches or which method solves it.
 
 ## The distance of a code
@@ -20,17 +20,24 @@ It is for contributors who change how a problem is reduced to searches or which 
 ### Choosing a method
 
 For each search of a distance function, `method="auto"` runs brute force, the Brouwer-Zimmermann (BZ) method, or a connected-cluster search that may probe with a BZ search and switch to one (`DistanceMethod` says when, and [`_auto.py`](_auto.py) how).
-The choice keeps every result exact, and `cutoff` and `upper_bound` mean what they mean for each method.
-The probe is a BZ search whose tuning changes only its family of information sets, which no result depends on, so if it finishes, its result is the answer.
-Otherwise, its upper bound `U` is the weight of a nontrivial word that it found, or the caller's upper bound if that is less, so a search capped at `U` returns the smaller of the distance and the caller's upper bound, as a search without the cap does.
-The connected-cluster search runs with this cap, and a BZ search that replaces it searches the same sectors with `U` as its upper bound, and takes nothing else from it.
+The choice keeps the guarantees that every method gives, as `get_distance_from_generators` states them.
+An input without nontrivial words gives `NO_DISTANCE` before any choice.
+For any other input, let `d` be the distance, and let the cap `B` be `max_weight + 1`, or infinity if `max_weight` is not given.
+Every method returns `min(d, B)`, unless it exits early.
+An early exit returns the weight of a nontrivial word that the search found, which is at most `cutoff` but can exceed `d`.
+The probe is a BZ search with the same `cutoff` and cap `B`, whose tuning changes only its family of information sets, so if it finishes, its result meets the same guarantees.
+Otherwise, let `U` be the upper bound that the probe reports, which is at most `B`, and is either `B` or the weight of a nontrivial word that the probe found.
+The connected-cluster search takes the cap `U` in place of `B`.
+A BZ search that replaces it searches the same sectors with the cap `U`, and takes nothing else from the probe or the connected-cluster search.
+Since no nontrivial word weighs less than `d`, `min(d, U) = min(d, B)`, so both searches return `min(d, B)` unless they exit early.
+Since the probe did not exit early, and `max_weight` caps `cutoff`, `U` exceeds `cutoff`, so an early exit still returns the weight of a nontrivial word that the search found.
 
 <a name="sec-one-sector"></a>
 ### Searching one sector of a CSS code
 
 The distance of a CSS code is the smaller of the distances of its X and Z sectors.
 If a qubit permutation swaps the row spaces of the X-type and Z-type gauge generators, it maps the nontrivial words of each sector onto those of the other without changing their weights, so the two sectors have the same distance.
-`get_distance_css`, and `get_distance_pauli` on checks that generate a CSS group, then search only the X sector, with the same meaning of `cutoff` and `upper_bound`.
+`get_distance_css`, and `get_distance_pauli` on checks that generate a CSS group, then search only the X sector, with the same meaning of `cutoff` and `max_weight`.
 [`_sector_maps.py`](_sector_maps.py) looks for such a permutation and can miss one, in which case the search covers both sectors.
 Brute force never looks, so that it checks the other methods independently.
 
