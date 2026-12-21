@@ -247,8 +247,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     """Refuse the options of the compiled runs while compilation is disabled.
 
-    While compilation is disabled, as in the coverage check, later requests for the galois mode
-    "auto" get "python-calculate" instead (see ``_make_auto_galois_mode_compute_in_python``).
+    While qLDPC compilation is disabled, as in the coverage check, limit compilation in galois too.
     """
     options = [
         option
@@ -261,7 +260,7 @@ def pytest_configure(config: pytest.Config) -> None:
             " QLDPC_DISABLE_COMPILATION and NUMBA_DISABLE_JIT."
         )
     if _compilation.is_compilation_disabled():
-        _make_auto_galois_mode_compute_in_python()
+        _limit_galois_compilation()
 
 
 def pytest_ignore_collect(collection_path: pathlib.Path, config: pytest.Config) -> bool | None:
@@ -345,20 +344,21 @@ def _releases_the_lock(decorator: ast.expr) -> bool:
     )
 
 
-def _make_auto_galois_mode_compute_in_python() -> None:
-    """Make the galois mode "auto" compute in plain Python, in fields built or recompiled later.
+def _limit_galois_compilation() -> None:
+    """Use plain Python for galois mode "auto" except in GF(2).  Leave other modes unchanged.
 
-    In the mode "auto", which galois uses by default, galois compiles kernels with numba for each
-    field that a process builds, which costs tests more than computing in plain Python in their
-    small fields.  qLDPC's tests rely on galois being correct, not on how it computes.  So "auto",
-    whether by default or given explicitly, becomes "python-calculate"; other modes are kept.
+    Compiling kernels for each field costs more than it saves on most of our small matrices.
+    The large binary matrices in the minimum-weight basis and surgery tests are the exception:
+    row reduction in plain Python can take minutes.
     """
     compile_field = vars(galois.FieldArray)["compile"].__func__
 
-    def compile_in_python(cls: type[galois.FieldArray], mode: str) -> None:
-        compile_field(cls, "python-calculate" if mode == "auto" else mode)
+    def compile_for_tests(cls: type[galois.FieldArray], mode: str) -> None:
+        if mode == "auto" and cls is not galois.GF2:
+            mode = "python-calculate"
+        compile_field(cls, mode)
 
-    pytest.MonkeyPatch().setattr(galois.FieldArray, "compile", classmethod(compile_in_python))
+    pytest.MonkeyPatch().setattr(galois.FieldArray, "compile", classmethod(compile_for_tests))
 
 
 @pytest.hookimpl(tryfirst=True)
