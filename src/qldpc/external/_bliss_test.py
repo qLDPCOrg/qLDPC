@@ -87,6 +87,15 @@ def test_get_matrix_automorphism_generators(fake_pybliss: None) -> None:
     assert _bliss.get_matrix_automorphism_generators(np.array([[1, 1]])) == [[0, 2, 1]]
     assert _bliss.get_matrix_automorphism_generators(np.array([[1, 2]])) == []
 
+    # Identical rows can swap places.  Rows with different nonzero values cannot, even if a
+    # column permutation swaps their supports.  The empty row and column cannot swap places.
+    checks = np.array([[1, 0, 0], [1, 0, 0], [0, 2, 0], [0, 2, 0], [0, 0, 0]])
+    assert sorted(_bliss.get_matrix_automorphism_generators(checks)) == [
+        [0, 1, 3, 2, 4, 5, 6, 7],
+        [1, 0, 2, 3, 4, 5, 6, 7],
+        [1, 0, 3, 2, 4, 5, 6, 7],
+    ]
+
     # the only nontrivial automorphism swaps rows 0, 1 and columns 1, 2; entry colors must differ
     # from the colors of rows and columns, or a spurious automorphism appears
     three_valued_matrix = np.array([[0, 2, 3], [0, 3, 2], [1, 0, 0]])
