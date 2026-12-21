@@ -437,13 +437,14 @@ class _SectorSearch:
         is split across threads (``brouwer_zimmermann_code.md#sec-cross-file-behavior``, "Threads").
         Returns False if the scan stopped at the cutoff.
         """
-        tables = self._select_completion_tables(index, weight)
-        instance = self.instance
-        if (
+        threaded = (
             self.num_threads > 1
             and weight >= 3
             and math.comb(self.dimension, weight) > self.num_threads * self.batch_size
-        ):
+        )
+        tables = self._select_completion_tables(index, weight, self.num_threads if threaded else 1)
+        instance = self.instance
+        if threaded:
             return self._scan_set_on_threads(index, weight, tables)
         basis = self._get_packed_basis(index)
         support = np.zeros(weight, dtype=np.int64)
@@ -553,7 +554,7 @@ class _SectorSearch:
         )
 
     def _select_completion_tables(
-        self, index: int, weight: int
+        self, index: int, weight: int, num_threads: int
     ) -> completion_bounds.CompletionTables:
         """Choose the completion tables of a layer of the set ``index``.
 
@@ -577,6 +578,7 @@ class _SectorSearch:
             self.best,
             current=self.completion_tables,
             tuning=self.tuning,
+            num_threads=num_threads,
         )
         if tables is None:
             return completion_bounds.NO_TABLES

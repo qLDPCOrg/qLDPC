@@ -161,7 +161,10 @@ Two decisions rest on weak estimates, and are the known weak spots of the heuris
   After an exception, a witness that the interrupted scan found may be missing from the `U` that the sectors share, so build a new search before searching again.
 - **Threads.**
   A search scans a layer of a set on the `num_threads` threads of its tuning when the layer is costly, as the comment on `search_chunk_exponent` in [_tuning.py](_tuning.py) defines.
-  - *Work items.*
+  If the layer needs new completion tables, the search first builds them on up to that many threads, one block per work item.
+  Each worker needs its own temporary storage, including a tile of up to 4 MiB.
+  The limit on table bytes covers the completed tables, not this storage.
+  - *Scan work items.*
     The layer splits into **work items**: for a layer of `w` rows, an item holds the supports that share their first `k` rows, with `k ≤ w - 2`.
     So every completion that completion tables skip ([Skipping completions by completion tables](brouwer_zimmermann.md#sec-completion-tables)) lies in the same item as its prefix.
     The items partition the supports that a scan of the layer weighs or skips, and the prefixes at which it looks up bounds.
@@ -235,6 +238,11 @@ A change may use other representations, certificates, and search strategies, but
 - **When splitting coset batches, count only work done without the global interpreter lock.**
   The batch loops count as work only what they do without the global interpreter lock, in the units that the comment on `search_chunk_exponent` in [_tuning.py](_tuning.py) defines ([Behavior that spans modules](#sec-cross-file-behavior)).
   That work decides when [_threads.py](_threads.py) moves the rest of a batch to threads, so this rule keeps the speed of the split, not its answers, which are those of one thread on any split.
+- **Finish building the completion tables before scanning.**
+  The entries of a block depend only on the input rows and the columns of that block ([Tables and lookups](brouwer_zimmermann.md#sec-completion-lookups)).
+  Workers read the same rows and offsets, use private scratch arrays, and fill disjoint ranges of a single newly allocated array.
+  Each block is claimed once, and only a successful return from all workers makes the tables available to a scan.
+  Tests compare the entries with a serial build.
 - **Keep the scans of a layer splittable across threads** ([Behavior that spans modules](#sec-cross-file-behavior), "Threads").
   The scans are the compiled scans of a whole layer and of a range of work items of a distance search, in [_brouwer_zimmermann/affine_search.py](_brouwer_zimmermann/affine_search.py); a change to their shared body affects both.
   The coset scans split no layer.
