@@ -17,6 +17,8 @@ import numpy.typing as npt
 import pytest
 import stim
 
+from qldpc.circuits import get_encoding_circuit
+from qldpc.codes import GolayCode, QuantumGolayCode
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
     get_circuit_error_propagation_table,
@@ -28,10 +30,7 @@ from qldpc.experimental.circuits.non_clifford._fault_enumeration import (
     FaultEnumerationLimitError,
     FaultEnumerator,
 )
-from qldpc.experimental.circuits.non_clifford.conftest import (
-    get_golay_preparation,
-    get_random_commuting_circuit,
-)
+from qldpc.experimental.circuits.non_clifford.conftest import get_random_commuting_circuit
 
 # Fixed circuits, with the rows that each lists at fault weights 1 to 4, and the post-selected
 # detectors (all if None).  Each detector is on one measurement.
@@ -264,6 +263,26 @@ def check_listing(
         first_errors = enumerator.first_circuit_errors[list(row)]
         assert analyzer.aggregate(errors) == analyzer.aggregate(first_errors)
     return rows
+
+
+def get_golay_preparation() -> tuple[stim.Circuit, list[int]]:
+    """``|+_L>`` of the ``[[23, 1, 7]]`` Golay code, and the support of a weight-7 logical Z.
+
+    The logical Z is the first codeword of weight 7 of the classical Golay code whose support holds
+    qubit 0, in the order of the codewords' coefficients in the generator matrix.
+    """
+    code = QuantumGolayCode()
+    generator = np.asarray(GolayCode().generator, dtype=np.int64)
+    coefficients = np.arange(2 ** len(generator))[:, None] >> np.arange(len(generator)) & 1
+    codewords = coefficients @ generator % 2
+    logical = next(word for word in codewords if word.sum() == 7 and word[0])
+    support = np.flatnonzero(logical).tolist()
+
+    # Z̄ is logical: it commutes with the X checks, and has odd weight, unlike the Z checks
+    assert support[0] == 0 and len(support) == 7
+    assert not np.any(np.asarray(code.matrix_x, dtype=np.int64) @ logical % 2)
+    assert not np.any(np.asarray(code.matrix_z, dtype=np.int64).sum(axis=1) % 2)
+    return stim.Circuit("H 0") + get_encoding_circuit(code), support
 
 
 def get_random_circuit(rng: np.random.Generator) -> stim.Circuit:
