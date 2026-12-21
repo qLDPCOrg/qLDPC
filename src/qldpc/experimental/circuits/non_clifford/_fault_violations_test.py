@@ -71,6 +71,17 @@ _PARTIAL_SELECTION = """
     DETECTOR rec[-1]
 """
 
+# Three single faults: the first passes, the second violates, and the third violates in its first
+# sector but not in its second.
+_THREE_SINGLES = """
+    X_ERROR(0.1) 0
+    E(0.1) X0 X2
+    SPP[T] X0*X1*X2
+    E(0.1) Y1 X2
+    SPP_DAG[T] X0*X1*X2
+    M 2
+"""
+
 # The first of two single faults violates, and the second has two branches.
 _EARLY_STOP = """
     E(0.1) X0 X1
@@ -104,7 +115,7 @@ _CEILING_PASSING = _CEILING.replace("X0 X1 X3", "X0 X3")
 # Physical weight 2 but CSS weight 1, on |0+>.
 _METRICS = "H 1\nE(0.1) X0 Z1"
 
-# The X error, alone, is accepted with probability 1.
+# The correlated error alone is accepted with probability 1, whatever the X error does.
 _ACCEPTANCE = "E(0.1) X0 X1\nX_ERROR(0.25) 2\nM 2\nDETECTOR rec[-1]"
 
 # Both channels always apply their errors, which cancel, but each error alone violates.
@@ -163,8 +174,9 @@ def get_first_violations(
 ) -> tuple[int, dict[tuple[int, ...], _Summary]]:
     """The least fault weight with a violation, or ``max_fault_weight``, and its violations.
 
-    Every set of circuit errors on distinct channels is checked, and its violations are keyed by
-    their classes from ``get_class_labels``.
+    Every set of circuit errors on distinct channels is checked, one fault weight at a time up to
+    the first with a violation, and the violations are keyed by their classes from
+    ``get_class_labels``.
     """
     labels = get_class_labels(table)
     channels = table.error_channels.tolist()
@@ -220,6 +232,7 @@ def check_search(
         expected = get_first_violations(table, max_fault_weight, get_summary)
         assert (result.checked_weight, found) == expected
 
+    # a limit returns a prefix, which is incomplete even if it holds every violation
     for max_count in range(1, len(result.violations) + 2):
         limited = find_violations(analyzer, max_fault_weight, max_count=max_count)
         assert limited == FaultViolations(
@@ -306,7 +319,7 @@ def test_small_circuits_against_state_vectors(
 
 
 def test_order_and_limits() -> None:
-    """Violations follow the listing, and a limit returns the first, even if it is the last."""
+    """Violations follow the listing, and a limit stops the search, even at its last violation."""
     analyzer = FaultAnalyzer(get_table(_EQUAL_ANALYSES), 2)
     table, enumerator = analyzer.table, FaultEnumerator(analyzer)
     first_errors = enumerator.first_circuit_errors.tolist()
@@ -315,7 +328,7 @@ def test_order_and_limits() -> None:
     assert np.array_equal(signatures[0], signatures[1])
 
     # the violating rows of the listing, in its order
-    result = check_search(analyzer, 1)
+    result = find_violations(analyzer, 1, max_count=None)
     _, violations = get_first_violations(
         table, 1, lambda errors: summarize(analyzer.analyze(analyzer.aggregate(errors)))
     )
@@ -364,6 +377,17 @@ def test_residual_cutoff() -> None:
         assert result.checked_weight == 1 and result.complete
         (violation,) = result.violations
         assert violation.sectors == (SyndromeSector(0, 0), SyndromeSector(2, 2))
+
+
+def test_violations_in_two_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Violations are collected across chunks, past a passing fault, from any failing sector."""
+    monkeypatch.setattr(enumeration, "_CHUNK_ROWS", 2)
+    analyzer = FaultAnalyzer(get_table(_THREE_SINGLES), 2, data_qubits=[0, 1, 2])
+    chunks = [chunk.tolist() for chunk in FaultEnumerator(analyzer).list_faults(1)]
+    assert chunks == [[[0], [1]], [[2]]]
+    result = check_search(analyzer, 1, dense=True)
+    assert [violation.circuit_errors for violation in result.violations] == [(1,), (2,)]
+    assert [sector.residual_weight for sector in result.violations[1].sectors] == [2, 1]
 
 
 def test_stop_within_a_listing() -> None:
@@ -428,7 +452,7 @@ def test_faults_apply_only_their_errors() -> None:
     """A fault is analyzed with only its errors applied, whatever the other channels do."""
     analyzer = FaultAnalyzer(get_table(_ACCEPTANCE), 1)
     (violation,) = find_violations(analyzer, 1).violations
-    assert violation.acceptance_probability == 1
+    assert violation.circuit_errors == (0,) and violation.acceptance_probability == 1
 
     # each error of E(1) violates alone, though both always occur and cancel
     analyzer = FaultAnalyzer(get_table(_MODEL_BOUNDARY), 2)

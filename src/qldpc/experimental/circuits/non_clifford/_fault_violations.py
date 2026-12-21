@@ -1,20 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Search for the faults of least fault weight that violate bounded fault propagation.
+"""Search up to a fault weight for the lightest faults that violate bounded fault propagation.
 
 The notation is that of ``_fault_analysis`` and ``_fault_enumeration``.  A fault of ``w`` circuit
 errors on distinct channels *violates* bounded fault propagation if a ``FaultAnalyzer`` accepts it
 with positive probability and some syndrome sector that it reaches has residual weight above ``w``.
-``find_violations`` analyzes the candidates of ``FaultEnumerator`` one fault weight at a time, and
-stops at the first fault weight with a violation.
+For a requested bound ``T``, ``find_violations`` analyzes the candidates of ``FaultEnumerator`` of
+the fault weights 1 to ``T`` in turn, and stops at the first fault weight with a violation.  It
+checks no fault heavier than ``T``.
 
 As in the enumerator, a fault applies one circuit error on each of its channels and none on the
 others.  Its acceptance probability is over the outcomes of measurements with only these errors
 applied, not the probability of the fault under the noise model.  A fault counts even if some
 channel outside it always applies an error.
 
-**Exactness.**  Let ``F`` be a violation of least fault weight ``w``.  Its classes form a candidate
-of ``FaultEnumerator``, since ``F`` is accepted, its errors are on distinct channels, and:
+**Bound.**  Let ``|ψ>`` be the noiseless state of the data qubits, and ``V_j`` the span of ``E|ψ>``
+for Pauli strings ``E`` of weight at most ``j``.  Each ``E|ψ>`` has a definite syndrome, so
+projections onto syndromes preserve ``V_j``.  So a fault of fault weight ``j`` violates nothing
+exactly if its accepted data states, on all branches, lie in ``V_j``.
+
+**Exactness.**  Suppose that some fault of fault weight at most ``T`` violates, and let ``F`` be one
+of least fault weight ``w``.  Its classes form a candidate of ``FaultEnumerator``, since ``F`` is
+accepted, its errors are on distinct channels, and:
 
 1. Removing a circuit error with output signature 0, or two errors of one merged class, leaves the
    state of ``F`` up to phase, since output signatures add.  The rest would be a lighter violation,
@@ -22,20 +29,20 @@ of ``FaultEnumerator``, since ``F`` is accepted, its errors are on distinct chan
 2. Suppose that a nonempty proper subset ``G`` of these classes, of fault weight ``g``, has extended
    flags that sum to 0, and let ``H`` be the rest, of fault weight ``h = w - g``.  Then ``G`` flips
    no axis and no post-selected detector, so it acts as a Pauli string ``P_G`` after the noiseless
-   rotations, and it is accepted.  ``H`` has the flip set of ``F``, and ``P_G`` commutes with the
-   projector onto the accepted outcomes, so ``H`` is accepted.  The accepted data states of ``F``
-   then span the image under ``A``, the part of ``P_G`` on the data qubits, of the span of those of
-   ``H``.  Let ``V_j`` be the span of ``E|ψ>`` for the noiseless data state ``|ψ>`` and Pauli
-   strings ``E`` of weight at most ``j``.  A fault of fault weight ``j`` violates nothing exactly if
-   its accepted data states lie in ``V_j``, since projections onto syndromes preserve ``V_j``.  As
-   ``G`` and ``H`` are lighter, ``A|ψ>`` lies in ``V_g``, and the accepted data states of ``H`` in
-   ``V_h``.  Then ``A E|ψ> = ±E A|ψ>`` lies in ``V_(g+h)``, since weights are subadditive, so ``F``
-   violates nothing, a contradiction.
+   rotations, and it is accepted.  Let ``A`` be the part of ``P_G`` on the data qubits; the rest
+   permutes the outcomes of the qubits outside them, up to phase.  ``H`` has the flip set of
+   ``F``, and ``P_G`` preserves the parities of the post-selected detectors, so ``H`` is accepted,
+   and ``A`` takes the span of the accepted data states of ``H`` onto that of ``F``.  As ``G`` and
+   ``H`` are lighter, ``A|ψ>`` lies in ``V_g``, and the accepted data states of ``H`` in ``V_h``.
+   Then ``A E|ψ> = ±E A|ψ>`` lies in ``V_(g+h)``, since weights are subadditive, so ``F`` violates
+   nothing, a contradiction.
 
 Every choice of members of the classes of a candidate has the same aggregate (see the module
-docstring of ``_fault_enumeration``).  So analyzing the first members of each candidate finds every
-set of classes that violates at fault weight ``w``.  Since ``w`` is at most the analyzer's
-``max_weight``, the residual weights that it reports decide each verdict.
+docstring of ``_fault_enumeration``), so analyzing its first members decides whether its classes
+violate.  As ``w <= T``, which is at most the analyzer's ``max_weight``, the residual weights that
+the analyzer reports decide each verdict.  So the search finds ``w`` if some fault of fault weight
+at most ``T`` violates.  Only exhausting the listing of fault weight ``w`` finds every set of
+classes that violates there.
 """
 
 from __future__ import annotations
@@ -72,15 +79,19 @@ class Violation:
 
 @dataclasses.dataclass(frozen=True)
 class FaultViolations:
-    """The violations of the least fault weight that has any, and the coverage of the search.
+    """The violations of the least fault weight up to a bound, and the coverage of the search.
 
     Attributes:
         violations: Violations of fault weight ``checked_weight``, no two with the same classes, in
-            the order of ``FaultEnumerator.list_faults``.  Empty if no fault violates.
+            the order of ``FaultEnumerator.list_faults``.  Empty if no fault of fault weight at most
+            ``max_fault_weight`` violates; heavier faults are not checked.
         checked_weight: The fault weight of the violations, or ``max_fault_weight`` if there are
             none.  No fault of smaller fault weight violates.
-        complete: Whether ``violations`` holds every violation of fault weight ``checked_weight``.
-            False if the search stopped at ``max_count`` violations, even if there are no others.
+        complete: Whether the search exhausted the listing of fault weight ``checked_weight``
+            without reaching ``max_count``, so that ``violations`` holds every violation of that
+            fault weight.  True after a search without violations, even if ``max_fault_weight``
+            exceeds ``FaultEnumerator.max_fault_weight``, above which there are no candidates.
+            False if the search stopped at ``max_count`` violations, even at the last violation.
     """
 
     violations: tuple[Violation, ...]
@@ -91,14 +102,14 @@ class FaultViolations:
 def find_violations(
     analyzer: FaultAnalyzer, max_fault_weight: int, *, max_count: int | None = 1
 ) -> FaultViolations:
-    """Find the violations of bounded fault propagation of the least fault weight.
+    """Find the violations of bounded fault propagation of the least fault weight up to a bound.
 
     The search checks the fault weights 1 to ``max_fault_weight`` in turn, with the post-selected
     detectors, data qubits, and physical or CSS weight of the analyzer.  At the first fault weight
     with a violation, it returns each set of classes that violates once, up to ``max_count`` of
-    them.  These are the first violations of a search without ``max_count``, if that search
-    returns.  Errors of the analyzer and the enumerator propagate, even after smaller fault weights
-    have passed.
+    them.  If both return, a search with ``max_count`` returns the first violations of the search
+    with ``max_count=None``.  Errors of the analyzer and the enumerator propagate, even after
+    smaller fault weights have passed.
 
     Args:
         analyzer: The analyzer of the circuit, whose ``max_weight`` bounds the residual weights that
@@ -110,8 +121,9 @@ def find_violations(
         The violations and the coverage of the search.
 
     Raises:
-        TypeError: If ``max_fault_weight`` or ``max_count`` is not an integer or is a bool.
-        ValueError: If ``max_fault_weight`` or ``max_count`` is not positive, or if
+        TypeError: If ``max_fault_weight`` is not an integer, or ``max_count`` is neither an
+            integer nor None, or either is a bool.
+        ValueError: If ``max_fault_weight`` or an integer ``max_count`` is not positive, or if
             ``max_fault_weight`` exceeds ``analyzer.max_weight``.
         FaultAnalysisError: If ``FaultAnalyzer.analyze`` raises it, for example for an accepted
             fault with too many branches.
