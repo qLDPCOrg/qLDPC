@@ -105,8 +105,8 @@ def certify_bounded_fault_propagation(
     The time of the search can grow exponentially with ``max_weight``.  The certifier raises an
     error, rather than returning a partial result, if an accepted fault that the search analyzes
     has more than ``2**10`` branches, or if listing the faults of a fault weight that it checks
-    would take too much memory.  The search analyzes no fault after the last counterexample that it
-    reports, and lists no fault weight above the first with a violation.
+    would take too much memory.  If the search stops at ``max_counterexamples`` violations, it
+    analyzes no later fault.  It lists no fault weight above the first with a violation.
 
     Args:
         state_prep_circuit: Noisy Stim Clifford+T circuit starting in Stim's all-zero state.
@@ -266,7 +266,7 @@ class BoundedFaultPropagationCertificate:
 
     Printing a certificate states its verdict.  For a violation, it locates each circuit error of
     the first counterexample in ``diagnostic_circuit``.  It names a readout error by the measurement
-    record that it flips, counted from 0 over the whole circuit, and another error by its noise
+    record that it flips, counted from 0 over the whole circuit, and any other error by its noise
     channel, the target group of its instruction, counted from 0 as in
     ``stim.CircuitInstruction.target_groups``.  Instruction indices count from 0, and inside a
     REPEAT block they count within the block; the printout then names the iteration, from 0, and

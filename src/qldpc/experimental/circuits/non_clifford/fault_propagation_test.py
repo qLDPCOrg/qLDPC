@@ -47,7 +47,7 @@ def test_four_wire_preparation_fails_with_a_hidden_error() -> None:
     circuit = stim.Circuit(_FOUR_WIRES)
 
     # without post-selection, a single Z error reaches |000> and |111>, whose residual weight 3
-    # exceeds the bound 2
+    # exceeds max_weight = 2
     unselected = certify_bounded_fault_propagation(circuit, max_weight=2, output_qubits=range(3))
     assert unselected.post_selection_detectors == () and not unselected.certified
     xs = stim.PauliString("XXX")
@@ -189,12 +189,14 @@ def test_non_css_state_with_reordered_outputs() -> None:
         (0,),
         (1,),
     ]
+    # the printout locates the first counterexample, circuit error 0 (X0) or 1 (X0 X1)
     lines = str(unlimited).splitlines()
     assert lines[1] == "  2 inequivalent violations of this fault weight"
-    assert lines[3] in (
-        "    X0 from target group 0 of PAULI_CHANNEL_2 on qubits [0, 1] at instruction 0",
-        "    X0 X1 from target group 0 of PAULI_CHANNEL_2 at instruction 0",
-    )
+    expected: dict[tuple[int, ...], str] = {
+        (0,): "    X0 from target group 0 of PAULI_CHANNEL_2 on qubits [0, 1] at instruction 0",
+        (1,): "    X0 X1 from target group 0 of PAULI_CHANNEL_2 at instruction 0",
+    }
+    assert lines[3] == expected[unlimited.counterexamples[0].fault_indices]
     capped = certify_bounded_fault_propagation(
         circuit, max_weight=1, output_qubits=outputs, max_counterexamples=2
     )
@@ -215,9 +217,10 @@ def test_non_css_state_with_reordered_outputs() -> None:
 
 
 def test_printout_locates_errors_in_the_input() -> None:
-    """Readouts are named by their records, noise by its target groups, and REPEAT iterations.
+    """The printout locates circuit errors in the input circuit.
 
-    A correlated error keeps its factors, though two of them act on qubit 2.
+    Readouts are named by their records, noise by its target groups, and errors inside REPEAT blocks
+    by their iterations.  A correlated error keeps its factors, though two of them act on qubit 2.
     """
     circuit = stim.Circuit("""
         E(0.1) X0 X1 X2 Z2
@@ -241,7 +244,7 @@ def test_printout_locates_errors_in_the_input() -> None:
         ),
     ]
 
-    # only the second target group, X0, spreads to two qubits
+    # only the error X0, from the second target group, spreads to two qubits
     grouped = certify_bounded_fault_propagation(
         stim.Circuit("X_ERROR(0.1) 1 0\nCX 0 1"), max_weight=1
     )
