@@ -586,10 +586,11 @@ def test_channel_sources() -> None:
 def test_channel_sources_of_deep_blocks() -> None:
     """Sources reach into REPEAT blocks nested deeper than Python's recursion limit.
 
-    The rewritten circuit is that of to_deferred_measurement_form, with shifted coordinates.
+    The rewritten circuit is that of to_deferred_measurement_form, with shifted coordinates.  The
+    explicitly noiseless readout of ``M(0)`` has no source.
     """
     depth = sys.getrecursionlimit() + 1
-    body = "SHIFT_COORDS(1)\nX_ERROR(0.1) 0\nM 0\nDETECTOR(0) rec[-1]\n"
+    body = "SHIFT_COORDS(1)\nX_ERROR(0.1) 0\nM(0) 0\nDETECTOR(0) rec[-1]\n"
     circuit = stim.Circuit("REPEAT 1 {\n" * depth + body + "}\n" * depth)
     rewritten, sources = deferred_measurement._to_deferred_measurement_form_with_sources(circuit)
     assert rewritten == deferred_measurement.to_deferred_measurement_form(circuit)

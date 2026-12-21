@@ -133,11 +133,11 @@ def test_circuit_errors() -> None:
 
 
 def test_channel_sources_against_stim() -> None:
-    """Circuit errors come from the input locations at which stim explains a Clifford circuit.
+    """Compare the sources of detector-flipping errors with Stim's explanations.
 
-    The first channel has no circuit errors, a reset erases the first group of the second, and the
-    readout errors of ``MR`` move after both noise instructions of both iterations of the ``REPEAT``
-    block.
+    The first channel has no circuit errors, a reset erases the first target group of the second
+    noise instruction, and the readout errors of ``MR`` move after both noise instructions of both
+    iterations of the ``REPEAT`` block.
     """
     circuit = stim.Circuit("""
         X_ERROR(0) 2
@@ -157,21 +157,10 @@ def test_channel_sources_against_stim() -> None:
     table = get_circuit_error_propagation_table(circuit)
     assert "channel_sources" not in repr(table)
 
-    # the detectors, source, and effect of each circuit error that flips detectors: a flip of a
-    # record, or a Pauli string on the input qubits
-    found = []
-    for index, channel in enumerate(table.error_channels):
-        detectors = tuple(np.flatnonzero(table.error_bits[index, : table.num_detectors]).tolist())
-        if detectors:
-            path, group = table.channel_sources[channel]
-            if stim.gate_data(_get_instruction(circuit, path).name).produces_measurements:
-                effect = "flip"
-            else:
-                effect = str(table.get_error_pauli(index)[: circuit.num_qubits])
-            found.append((detectors, path, group, effect))
-
-    # the same from stim's explanations, in which the index of a group is that of its first target,
-    # since each group of this circuit has one target
+    # the detectors, source, and effect of each circuit error that stim explains: a flip of a
+    # record, or a Pauli string on the input qubits.  Stim gives the flat index of the first target
+    # of a group, which is the index of the group here, since each group of the noise and
+    # measurements that stim explains has one target (each group of CX has two).
     expected = []
     for explained in circuit.explain_detector_error_model_errors(
         reduce_to_one_representative_error=False
@@ -193,6 +182,20 @@ def test_channel_sources_against_stim() -> None:
                 effect = str(pauli)
             group = location.instruction_targets.target_range_start
             expected.append((detectors, path, group, effect))
+
+    # the same for each circuit error of the table that flips detectors, whose source is a
+    # measurement if stim explains the flip of a record there
+    measurements = {path for _, path, _, effect in expected if effect == "flip"}
+    found = []
+    for index, channel in enumerate(table.error_channels):
+        detectors = tuple(np.flatnonzero(table.error_bits[index, : table.num_detectors]).tolist())
+        if detectors:
+            path, group = table.channel_sources[channel]
+            if path in measurements:
+                effect = "flip"
+            else:
+                effect = str(table.get_error_pauli(index)[: circuit.num_qubits])
+            found.append((detectors, path, group, effect))
     assert collections.Counter(found) == collections.Counter(expected)
 
 
@@ -769,16 +772,6 @@ def _check_deterministic_measurements(circuit: stim.Circuit) -> None:
     state = get_circuit_state(unitary, circuit.num_qubits)
     for pauli in measured:
         assert abs(np.vdot(state, apply_pauli(state, pauli))) == pytest.approx(1, rel=0, abs=1e-12)
-
-
-def _get_instruction(circuit: stim.Circuit, path: tuple[int, ...]) -> stim.CircuitInstruction:
-    """The instruction of a circuit that a path of instruction indices and iterations reaches."""
-    item = circuit[path[0]]
-    for index in path[2::2]:
-        assert isinstance(item, stim.CircuitRepeatBlock)
-        item = item.body_copy()[index]
-    assert isinstance(item, stim.CircuitInstruction)
-    return item
 
 
 def _get_suffix(circuit: stim.Circuit, location: int, *, t_gates: bool) -> stim.Circuit:

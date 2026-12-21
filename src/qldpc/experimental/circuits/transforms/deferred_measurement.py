@@ -352,10 +352,10 @@ def _defer_resets(
     instructions = _drop_annotations(instructions)
     _reject_unsupported(instructions)
 
-    # Remove the noise that resets erase: drop each group of targets of a noise channel whose qubits
-    # are all reset next, and drop noise channels that have no groups left.  Keep the sources of the
-    # kept channels, and check that the channels consume all sources; this checks counts, not which
-    # source each channel gets.
+    # Remove the noise that resets erase: discard each target group of a noise instruction whose
+    # qubits are all reset next, and drop the instruction if no groups remain.  Keep the sources of
+    # the kept channels, and check that the channels consume all sources; this checks counts, not
+    # which source each channel gets.
     dead = _get_noise_before_resets(instructions)
     kept = []
     kept_sources: list[_ChannelSource] = []
