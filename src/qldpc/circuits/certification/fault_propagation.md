@@ -86,7 +86,7 @@ The search uses the minimum-weight oracle `qldpc.codes.distance.CosetLeaderSearc
 These tests use the syndromes of the current search, which may be [projected onto one sector](#sec-sector-lift).
 The method and tuning of the oracle can change the error that it returns and its lower bound, but never whether it finds an error of weight at most the threshold (see the docstring of `qldpc.codes.distance.MinWeightBound`), and only that decides the verdict and the faults that the certifier reports as counterexamples.
 
-The search skips the oracle for a fault `F` in two cases, neither of which can hide a violation.
+Two shortcuts let the search skip the oracle for a fault `F` without hiding a violation.
 
 1. It keeps a Pauli error with syndrome `s_j`, a **representative**, for each primitive fault `j`, and `F` satisfies the bound if the product of the representatives of its primitive faults has Pauli weight at most `|F|`.
 2. When the search looks for the first violation, it also remembers the syndrome of each fault that it lists, in a table that grows within the memory limit.
@@ -241,8 +241,11 @@ The replacement thus maps the minimal violations onto those made of kept primiti
 **Listing with the original signatures reports each minimal violation made of kept primitive faults once.**
 As in [the first violation](#sec-first-violation), each such minimal violation of fault weight at most `K` is either a kept primitive fault with zero flags, or contains a heavy one and has fault weight at most `min(K, rank(P) + 1)`.
 The search checks each fault of the first kind by itself, and [lists each fault](#sec-listing-once) of the second kind once.
-It passes each listed fault to the oracle unless the fault satisfies the bound because the product of the representatives of its primitive faults has Pauli weight at most its fault weight ([Checking one fault](#sec-checking-one-fault), case 1), or because its syndrome is zero.
-Unlike the search for the first violation, it skips no other fault by its syndrome, since a fault with the syndrome of an earlier violation can violate the bound too.
+It leaves out faults that satisfy the bound because the product of the representatives of their primitive faults has Pauli weight at most their fault weight ([Checking one fault](#sec-checking-one-fault), case 1), or because their syndrome is zero.
+At a fixed fault weight, faults with the same syndrome have the same residual weight, so one oracle answer suffices for all of them.
+Starting at the first violation in a batch, the search takes a block of consecutive rows and groups them by syndrome.
+If the current listing has room for `r` more violations, it groups at most `r` rows at a time.
+Within that block it reuses each answer for all matching rows and reports every violating fault in the original order.
 It reports each fault that the oracle finds violating, and nothing else, so it reports exactly the minimal violations made of kept primitive faults, each once, by increasing fault weight.
 
 <a name="sec-minimum-listing"></a>
