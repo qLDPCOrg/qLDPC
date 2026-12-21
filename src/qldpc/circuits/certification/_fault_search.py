@@ -31,6 +31,9 @@ from qldpc.codes.distance import CosetLeaderSearch, CosetMethod, MinWeightBound
 from qldpc.codes.distance._threads import get_num_threads, iterate_in_order
 from qldpc.codes.distance._tuning import get_tuning
 
+# Each kept (flags, syndrome) maps to an original DEM index.
+_Signatures = dict[tuple[int, int], int]
+
 # The number of choices of members of a class tuple whose syndromes ``_expand_class_tuples``
 # remembers, to skip the faults that complete a later choice with a remembered syndrome.
 _MAX_REMEMBERED_CHOICES = 2**12
@@ -73,7 +76,7 @@ _MAX_ROOT_CODEWORDS = 2**20
 # so that small listings never start threads.
 _SPLIT_PROBES_PER_THREAD = 2**18
 
-# The number of syndromes that the table of listed syndromes starts with room for.
+# The maximum initial capacity of the table of listed syndromes.
 _INITIAL_SYNDROME_TABLE_SIZE = 2**10
 
 # An odd 32-bit constant, near 2**32 divided by the golden ratio.  The slot of a syndrome in a table
@@ -122,7 +125,18 @@ def find_smallest_violation(
     signatures, max_fault_weight, oracle = _prepare_search(
         flags, syndromes, stabilizers, max_weight, css_weight, method
     )
-    return _search_irreducible_faults(signatures, max_fault_weight, oracle, memory_limit)
+
+    # The CSS sectors preserve the smallest violating fault weight, but can break ties differently
+    # (``fault_propagation.md#sec-sector-lift``).  Choose independently of the memory limit.
+    sectors = None
+    if css_weight and max_fault_weight >= 3:
+        sectors = _project_css_faults(signatures, np.asarray(stabilizers))
+    violation = _search_irreducible_faults(
+        sectors or [signatures], max_fault_weight, oracle, memory_limit
+    )
+    if sectors is None or violation is None:
+        return violation
+    return _lift_violation(violation.fault_indices, flags, syndromes, oracle)
 
 
 def find_all_violations(
@@ -192,7 +206,7 @@ def _prepare_search(
     max_weight: int | None,
     css_weight: bool,
     method: CosetMethod,
-) -> tuple[dict[tuple[int, int], int], int, CosetLeaderSearch]:
+) -> tuple[_Signatures, int, CosetLeaderSearch]:
     """Keep the primitive faults, bound the fault weight to check, and build the oracle.
 
     Return a map from the signature of each kept primitive fault to its DEM index, the largest fault
@@ -200,7 +214,7 @@ def _prepare_search(
     """
     # Keep the first primitive fault of each distinct nonzero signature (see
     # ``fault_propagation.md#sec-dropped-signatures``).
-    signatures: dict[tuple[int, int], int] = {}
+    signatures: _Signatures = {}
     for index, signature in enumerate(zip(flags, syndromes, strict=True)):
         if any(signature):
             signatures.setdefault(signature, index)
@@ -221,28 +235,100 @@ def _prepare_search(
     return signatures, max_fault_weight, oracle
 
 
+def _project_css_faults(
+    signatures: _Signatures, stabilizers: npt.NDArray[np.generic]
+) -> list[_Signatures] | None:
+    """Find two smaller searches with verified lifts (``fault_propagation.md#sec-sector-lift``).
+
+    Return two signature maps in the original syndrome coordinates, each with one component
+    zeroed, or None to use the ordinary search.
+    """
+    # Use the supplied coordinates only for a matrix of pure X and pure Z generators.
+    if stabilizers.ndim != 2:
+        return None
+    n = len(stabilizers)
+    # Leave invalid packed syndromes for the oracle to reject before masking could hide them.
+    if any(not 0 <= syndrome < 1 << n for _, syndrome in signatures):
+        return None
+    x = np.any(stabilizers[:, :n], axis=1)
+    z = np.any(stabilizers[:, n:], axis=1)
+    if np.any(x & z):
+        return None
+
+    # Guess which flags to keep from one primitive fault per nonzero projected syndrome.
+    sectors = []
+    for rows in (z, x):
+        mask = sum(1 << int(i) for i in np.flatnonzero(rows))
+        lightest: dict[int, int] = {}
+        for flags, syndrome in signatures:
+            part = syndrome & mask
+            if part and (part not in lightest or flags.bit_count() < lightest[part].bit_count()):
+                lightest[part] = flags
+        keep = 0
+        for flags in lightest.values():
+            keep |= flags
+
+        # Each nonzero projected signature must have a lift that flips no dropped flag.
+        lifted: _Signatures = {}
+        for (flags, syndrome), index in signatures.items():
+            part = syndrome & mask
+            if flags & keep == flags and (flags or part):
+                lifted.setdefault((flags, part), index)
+        for flags, syndrome in signatures:
+            key = flags & keep, syndrome & mask
+            if any(key) and key not in lifted:
+                return None
+        sectors.append(lifted)
+    if sum(map(len, sectors)) >= len(signatures):
+        return None
+    return sectors
+
+
+def _lift_violation(
+    indices: tuple[int, ...],
+    flags: Sequence[int],
+    syndromes: Sequence[int],
+    oracle: CosetLeaderSearch,
+) -> Violation:
+    """Check the original fault and get its bound (``fault_propagation.md#sec-sector-lift``)."""
+    flag = syndrome = 0
+    for index in indices:
+        flag ^= flags[index]
+        syndrome ^= syndromes[index]
+    violation = _check_fault(indices, syndrome, oracle)
+    if flag or len(set(indices)) != len(indices) or violation is None:
+        raise RuntimeError("A projected violation did not lift to a violating accepted fault")
+    return violation
+
+
 def _search_irreducible_faults(
-    signatures: dict[tuple[int, int], int],
+    searches: list[_Signatures],
     max_fault_weight: int,
     oracle: CosetLeaderSearch,
-    memory_limit: int = 2**30,  # 1 GiB
+    memory_limit: int,
 ) -> Violation | None:
     """Check the irreducible accepted faults that can violate the bound, by increasing fault weight.
 
-    The signatures map the (flags, syndrome) of each kept primitive fault to its DEM index, and
-    ``max_fault_weight`` is the largest fault weight to check.  Return a violating fault of the
-    smallest fault weight, or None if there is none.
+    Search the original signatures or both CSS projections, up to ``max_fault_weight``.  Return a
+    smallest violation in the coordinates of the search that found it, or None if there is none.
+    See ``fault_propagation.md#sec-sector-lift`` for why the sectors share a fault weight bound.
     """
-    # Check each primitive fault with zero flags alone, and keep the others for a lister.
-    failures, flagged = _check_unflagged(signatures, oracle)
-    if failures:
-        return failures[0]
+    # Check all single faults before preparing any larger ones.
+    groups = []
+    for signatures in searches:
+        failures, flagged = _check_unflagged(signatures, oracle)
+        if failures:
+            return failures[0]
+        groups.append(flagged)
 
-    # Build a lister of the other primitive faults, if any is heavy.
-    prepared = _get_fault_lister(flagged, oracle, memory_limit)
-    if prepared is None:
+    # Share the memory limit between the independent tables of listed syndromes.
+    listers = []
+    for flagged in groups:
+        prepared = _get_fault_lister(flagged, oracle, memory_limit // len(groups))
+        if prepared is not None:
+            listers.append(prepared)
+    if not listers:
         return None
-    primitives, lister = prepared
 
     # Check the faults by increasing fault weight, and keep the oracle's bound for a violating
     # syndrome, so that it is not searched again.
@@ -255,11 +341,12 @@ def _search_irreducible_faults(
         return index
 
     for fault_weight in range(2, max_fault_weight + 1):
-        violation = lister.find_first(fault_weight, find_violation)
-        if violation is not None:
-            positions, syndrome = violation
-            indices = tuple(primitives[jj][2] for jj in positions)
-            return Violation(indices, syndrome, bounds[-1])
+        for primitives, lister in listers:
+            violation = lister.find_first(fault_weight, find_violation)
+            if violation is not None:
+                positions, syndrome = violation
+                indices = tuple(primitives[jj][2] for jj in positions)
+                return Violation(indices, syndrome, bounds[-1])
     return None
 
 
@@ -322,9 +409,9 @@ def _get_fault_lister(
     # faults to check are the ones that contain one of the first ``len(heavy)`` primitive faults.
     primitives = heavy + light
 
-    # The oracle needs only small tables, so the lister may use the whole memory limit.  It lists on
-    # as many threads as the oracle's searches use, a number read here, on the calling thread, since
-    # the threads of a listing must not read the tuning
+    # The oracle needs only small tables, so the lister may use its whole share of the memory limit.
+    # It lists on as many threads as the oracle's searches use, a number read here, on the calling
+    # thread, since the threads of a listing must not read the tuning
     # (``fault_propagation.md#sec-thread-requirements``).
     lister = FaultLister(
         [flag for flag, _, _, _ in primitives],
@@ -340,7 +427,7 @@ def _get_fault_lister(
 
 
 def _check_unflagged(
-    signatures: dict[tuple[int, int], int], oracle: CosetLeaderSearch
+    signatures: _Signatures, oracle: CosetLeaderSearch
 ) -> tuple[list[Violation], list[tuple[int, int, int]]]:
     """Check each kept primitive fault with zero flags alone, and keep the others for a lister.
 
@@ -492,7 +579,7 @@ class FaultLister:
             syndrome_bytes = 8 * (self._num_syndrome_words + 3)
             self._max_syndromes = min(memory_limit // syndrome_bytes, 2**31)
             self._syndrome_rows, self._syndrome_slots = _get_empty_syndrome_table(
-                self._num_syndrome_words
+                self._num_syndrome_words, self._max_syndromes
             )
             self._num_syndromes = 0
         else:
@@ -540,9 +627,9 @@ class FaultLister:
             index = find_violation(syndromes, fault_weight)
             if index == len(syndromes):
                 return False
-            self._syndrome_rows, self._syndrome_slots = _get_empty_syndrome_table(
-                self._num_syndrome_words
-            )
+            # Discard even the syndromes batched after the hit.  No old row is reachable once
+            # every slot is empty, so reuse the arrays without allocating a replacement table.
+            self._syndrome_slots.fill(-1)
             self._num_syndromes = 0
             found.append(_get_fault(members[index], syndromes[index]))
             return True
@@ -917,10 +1004,13 @@ def _get_class_map(
 
 
 def _get_empty_syndrome_table(
-    num_words: int,
+    num_words: int, max_syndromes: int
 ) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
     """An empty table of syndromes of this many words (see ``_find_syndrome``)."""
-    size = _INITIAL_SYNDROME_TABLE_SIZE
+    # Round down for the power-of-two slot count of ``_get_first_slot``.  Even when the budget
+    # cannot hold one row, a lookup needs a nonempty array with a free slot.
+    capacity = min(_INITIAL_SYNDROME_TABLE_SIZE, max(1, max_syndromes))
+    size = 1 << (capacity.bit_length() - 1)
     return np.empty((size, 1 + num_words), dtype=np.uint64), np.full(2 * size, -1, dtype=np.int64)
 
 
