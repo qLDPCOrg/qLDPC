@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import math
 import sys
+import threading
+from collections.abc import Callable
 from typing import NamedTuple
 
 import numpy as np
@@ -31,6 +33,7 @@ import numpy.typing as npt
 from qldpc._binary import popcount_word
 from qldpc._compilation import always_compiled
 
+from .. import _threads
 from .._tuning import SearchTuning
 from . import certificates
 
@@ -62,13 +65,19 @@ class CompletionTables(NamedTuple):
 
     @staticmethod
     def build(
-        rows: npt.NDArray[np.uint64], block_bits: int, out: npt.NDArray[np.uint8] | None = None
+        rows: npt.NDArray[np.uint64],
+        block_bits: int,
+        out: npt.NDArray[np.uint8] | None = None,
+        *,
+        num_threads: int = 1,
     ) -> CompletionTables:
         """Build the tables of the packed tails of a basis, on blocks of columns.
 
-        A block lies within one packed word, and its table has ``2**block_bits`` entries for each
-        row, so ``block_bits`` divides 64 and is at most 16, as a tuning ensures.  The tables fill
-        ``out``, if given, which must have their size (see ``get_table_bytes_within``).
+        A block lies within one packed word, and its table has up to ``2**block_bits`` entries per
+        row.  The tuning ensures that ``block_bits`` divides 64 and is at most 16.  Tables fill
+        ``out``, if given, which must have their size (see ``get_table_bytes_within``).  Only a
+        build that owns its output can split blocks among ``num_threads`` threads
+        (``brouwer_zimmermann_code.md#sec-requirements``).
         """
         assert block_bits <= 16 and 64 % block_bits == 0
         offsets = _get_block_offsets(_get_num_tail_bits(rows), block_bits)
@@ -76,7 +85,18 @@ class CompletionTables(NamedTuple):
         tables = np.empty(num_bytes, dtype=np.uint8) if out is None else out
         # The compiled fill does not check bounds.
         assert tables.shape == (num_bytes,)
-        _fill_tables(rows, block_bits, offsets, tables)
+        num_blocks = len(offsets) - 1
+        if num_threads > 1 and num_blocks > 1 and out is None:
+
+            def start_worker(stop: threading.Event) -> Callable[[int, int], None]:
+                """Return the function that fills each range of blocks claimed by this worker."""
+                return lambda start, end: _fill_tables(
+                    rows, block_bits, offsets, tables, start, end
+                )
+
+            _threads.run_work_items(num_blocks, num_threads, start_worker, single_items=True)
+        else:
+            _fill_tables(rows, block_bits, offsets, tables, 0, num_blocks)
         return CompletionTables(tables, offsets, block_bits)
 
 
@@ -103,6 +123,8 @@ def select_completion_tables(
     upper_bound: int,
     current: CompletionTables | None,
     tuning: SearchTuning,
+    *,
+    num_threads: int = 1,
 ) -> CompletionTables | None:
     """Choose the tables, if any, with which to scan a layer.
 
@@ -125,6 +147,7 @@ def select_completion_tables(
     4. It uses tables if that cost is within ``is_within_cost_limit``.
 
     Sampling only predicts the value of tables; every skip rests on a computed bound.
+    ``num_threads`` limits the threads that build new tables, not the choice of tables.
 
     Returns:
         Tables, possibly ``current``, if the predicted cost of the layer with them is at most
@@ -143,7 +166,9 @@ def select_completion_tables(
 
     if not is_within_cost_limit(cost, tuning):
         return None
-    return CompletionTables.build(rows, block_bits) if current is None else current
+    if current is not None:
+        return current
+    return CompletionTables.build(rows, block_bits, num_threads=num_threads)
 
 
 def predict_completion_cost(
@@ -392,14 +417,19 @@ def _estimate_skipped_share(
 # compiled helpers
 
 
-@always_compiled
+@always_compiled(nogil=True)
 def _fill_tables(
     rows: npt.NDArray[np.uint64],
     block_bits: int,
     offsets: npt.NDArray[np.int64],
     tables: npt.NDArray[np.uint8],
+    start_block: int,
+    end_block: int,
 ) -> None:
-    """Fill the tables of ``CompletionTables`` for the packed tails of a basis.
+    """Fill the tables from ``start_block`` up to but not including ``end_block``.
+
+    Concurrent calls write disjoint blocks of ``tables`` and use private scratch arrays
+    (``brouwer_zimmermann_code.md#sec-requirements``).
 
     On each block, the table of row ``s`` holds the distance from each value to the nearest sum of a
     pair of rows from ``s`` on (``brouwer_zimmermann.md#sec-completion-lookups``).  A breadth-first
@@ -414,7 +444,7 @@ def _fill_tables(
     widest = offsets[1] if len(offsets) > 1 else 0
     tile = np.empty((min(tile_rows, num_table_rows), max(widest, 8)), dtype=np.uint8)
     words = tile.view(np.uint64)
-    for block in range(len(offsets) - 1):
+    for block in range(start_block, end_block):
         start = block * block_bits
         size = offsets[block + 1] - offsets[block]
         # Extract the value of each row's tail on the block.

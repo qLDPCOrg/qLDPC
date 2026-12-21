@@ -1463,11 +1463,11 @@ def test_searches_hold_the_tables_of_one_set_at_a_time(
     built: list[weakref.ref[npt.NDArray[np.uint8]]] = []
 
     def checking_build(
-        rows: npt.NDArray[np.uint64], block_bits: int
+        rows: npt.NDArray[np.uint64], block_bits: int, *, num_threads: int
     ) -> completion_bounds.CompletionTables:
         gc.collect()
         assert all(ref() is None for ref in built)
-        tables = build(rows, block_bits)
+        tables = build(rows, block_bits, num_threads=num_threads)
         built.append(weakref.ref(tables.tables))
         return tables
 
@@ -1861,6 +1861,41 @@ def test_searches_on_threads_stop_at_the_cutoff_within_a_layer(
     assert late_scans and not any(late_scans)
     (layer_weights,) = weights
     np.testing.assert_array_equal(layer_weights, items.cumulative_weights)
+
+
+@pytest.mark.usefixtures("small_batches")
+def test_builds_use_the_layer_thread_budget(tune: Tune, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A new build uses the search's thread budget even if the active tuning changes.
+
+    With a minimum of 100 supports, layer two (78 supports) builds no tables, so layer three
+    (286 supports) must build its own.
+    """
+    tune(**FORCED_TABLES | {"completion_bound_minimum_layer_work": 100})
+    build = completion_bounds.CompletionTables.build
+    budgets: list[int] = []
+
+    def record(*args: Any, **kwargs: Any) -> completion_bounds.CompletionTables:
+        budgets.append(kwargs.get("num_threads", 1))
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(completion_bounds.CompletionTables, "build", staticmethod(record))
+    sector = get_sector(qldpc.codes.SurfaceCode(5), Pauli.X)
+    for num_threads in (1, 3):
+        budgets.clear()
+        with use_tuning(num_threads=num_threads):
+            search = bz.BrouwerZimmermannSearch([sector], cutoff=0, upper_bound=5)
+        with use_tuning(num_threads=2):
+            while not search.finished:
+                search.advance()
+        assert search.best == 5
+        assert set(budgets) == {num_threads}
+
+    # Layer two runs on one thread even when the search has three.
+    budgets.clear()
+    with use_tuning(num_threads=3, completion_bound_minimum_layer_work=0):
+        search = bz.BrouwerZimmermannSearch([sector], cutoff=0, upper_bound=5)
+        search.advance()
+    assert set(budgets) == {1}
 
 
 @pytest.mark.usefixtures("small_batches")

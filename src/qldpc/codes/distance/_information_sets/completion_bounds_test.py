@@ -185,6 +185,54 @@ def test_tables_without_blocks_bound_nothing() -> None:
         assert bound == 0
 
 
+def test_workers_fill_disjoint_table_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Threaded builds fill each block once, with the same entries as a serial build.
+
+    Checks the table construction rule of ``brouwer_zimmermann_code.md#sec-requirements``.
+    The last block has only two bits, and the last tile only two rows.
+    """
+    tails = get_random_tails(np.random.default_rng(0), 67, 66)
+    tails[-1, -1] = 1
+    rows = pack_bits(tails)
+    rows.flags.writeable = False
+    serial = cb.CompletionTables.build(rows, 8)
+    filled: list[int] = []
+    fill = cb._fill_tables
+
+    def record(*args: Any) -> None:
+        start, end = args[-2:]
+        filled.extend(range(start, end))
+        fill(*args)
+
+    monkeypatch.setattr(cb, "_fill_tables", record)
+    run = cb._threads.run_work_items
+    budgets: list[int] = []
+
+    def record_budget(num_items: int, num_threads: int, *args: Any, **kwargs: Any) -> None:
+        budgets.append(num_threads)
+        run(num_items, num_threads, *args, **kwargs)
+
+    monkeypatch.setattr(cb._threads, "run_work_items", record_budget)
+    parallel = cb.CompletionTables.build(rows, 8, num_threads=3)
+    assert set(budgets) == {3}
+    assert sorted(filled) == list(range(len(serial.offsets) - 1))
+    np.testing.assert_array_equal(parallel.offsets, serial.offsets)
+    np.testing.assert_array_equal(parallel.tables, serial.tables)
+
+    # A fill must honor both endpoints even if writing a neighbor's bytes would give the same data.
+    guarded = np.full_like(serial.tables, 255)
+    fill(rows, 8, serial.offsets, guarded, 1, 3)
+    start, end = serial.offsets[[1, 3]] * (len(rows) - 1)
+    assert np.all(guarded[:start] == 255) and np.all(guarded[end:] == 255)
+    np.testing.assert_array_equal(guarded[start:end], serial.tables[start:end])
+
+    # A caller-owned output is filled serially, regardless of the thread budget.
+    budgets.clear()
+    cb.CompletionTables.build(rows, 8, out=guarded, num_threads=3)
+    assert all(budget == 1 for budget in budgets)
+    np.testing.assert_array_equal(guarded, serial.tables)
+
+
 def test_bounds_ignore_ones_past_the_tails() -> None:
     """A prefix with ones past the last tail column with a one reads only its own tables."""
     tails = np.eye(3, dtype=np.uint8)
