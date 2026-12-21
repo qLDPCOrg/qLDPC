@@ -7,7 +7,6 @@ from __future__ import annotations
 from typing import Any, cast
 
 import numpy as np
-import numpy.typing as npt
 import pytest
 import stim
 
@@ -61,11 +60,12 @@ def get_sectors(
 
 
 def test_order_and_limits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A limited search returns a prefix of the listing's violations, and stops listing there.
+    """A limited search returns a prefix of the listing's violations, and stops analyzing there.
 
     Each single fault applies ``X0 X1``, up to the stabilizer ``Z2``, so all three violate alike.
     The first and last have equal aggregates, and the second flips both rotations, which still
-    cancel.  With at most two faults per chunk, the listing has at least two chunks.
+    cancel.  With at most two faults per chunk, the listing has two chunks.  By default, a search
+    takes only the first chunk, and analyzes only its first fault.
     """
     monkeypatch.setattr(enumeration, "_CHUNK_ROWS", 2)
     analyzer = get_analyzer(
@@ -85,26 +85,32 @@ def test_order_and_limits(monkeypatch: pytest.MonkeyPatch) -> None:
         for chunk in enumerator.list_faults(1)
         for row in chunk
     )
+    for max_count in [3, 4]:
+        result = find_violations(analyzer, 1, max_count=max_count)
+        assert result == FaultViolations(violations, 1, max_count == 4)
 
-    # record the number of faults of each chunk that a search takes
-    list_faults = FaultEnumerator.list_faults
-    taken: list[int] = []
+    # record the chunks that a search takes and the faults that it analyzes
+    list_faults, analyze = FaultEnumerator.list_faults, FaultAnalyzer.analyze
+    events: list[str] = []
 
-    def record(chunk: npt.NDArray[np.int64]) -> npt.NDArray[np.int64]:
-        taken.append(len(chunk))
-        return chunk
+    def record(event: str, value: Any) -> Any:
+        events.append(event)
+        return value
 
     monkeypatch.setattr(
         FaultEnumerator,
         "list_faults",
-        lambda enumerator, fault_weight: map(record, list_faults(enumerator, fault_weight)),
+        lambda enumerator, fault_weight: (
+            record("chunk", chunk) for chunk in list_faults(enumerator, fault_weight)
+        ),
     )
-    for max_count in [1, 3, 4]:
-        taken.clear()
-        num_violations = min(max_count, 3)
-        result = find_violations(analyzer, 1, max_count=max_count)
-        assert result == FaultViolations(violations[:num_violations], 1, max_count == 4)
-        assert sum(taken[:-1]) < num_violations <= sum(taken)
+    monkeypatch.setattr(
+        FaultAnalyzer,
+        "analyze",
+        lambda analyzer, aggregate: record("analysis", analyze(analyzer, aggregate)),
+    )
+    assert find_violations(analyzer, 1) == FaultViolations(violations[:1], 1, False)
+    assert events == ["chunk", "analysis"]
 
 
 def test_first_violating_fault_weight(monkeypatch: pytest.MonkeyPatch) -> None:
