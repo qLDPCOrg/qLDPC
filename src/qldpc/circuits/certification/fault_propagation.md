@@ -82,7 +82,8 @@ With `W_X` and `W_Z` the X and Z parts of `g_1, ..., g_n`, these two kinds of st
 <a name="sec-checking-one-fault"></a>
 ### Checking one fault
 
-The search decides exactly whether `μ(S F) ≤ |F|`, and whether a primitive fault is heavy, with the minimum-weight oracle `qldpc.codes.distance.CosetLeaderSearch`.
+The search uses the minimum-weight oracle `qldpc.codes.distance.CosetLeaderSearch` to decide whether `μ(S F) ≤ |F|` and whether a primitive fault is heavy.
+These tests use the syndromes of the current search, which may be [projected onto one sector](#sec-sector-lift).
 The method and tuning of the oracle can change the error that it returns and its lower bound, but never whether it finds an error of weight at most the threshold (see the docstring of `qldpc.codes.distance.MinWeightBound`), and only that decides the verdict and the faults that the certifier reports as counterexamples.
 
 The search skips the oracle for a fault `F` in two cases, neither of which can hide a violation.
@@ -179,8 +180,47 @@ The search skips only while the table has had room for every syndrome.
 The table then holds, by induction on the listing order, the syndrome of every earlier fault, whether looked up or skipped, so skipping changes neither the faults that the search checks nor the table.
 Exactness needs less: the first fault with a given syndrome is never skipped, and the first violation is such a fault.
 
+<a name="sec-sector-lift"></a>
+### Separating the X and Z parts of a CSS search
+
+Suppose each generator is pure X or pure Z.
+For a given syndrome, let `m_X` be the smallest X weight consistent with its Z checks and `m_Z` the smallest Z weight consistent with its X checks.
+Only the X part of the error affects the Z checks, and only the Z part affects the X checks.
+The minimizing parts can be combined into one error, and any error has parts at least as heavy as the respective minima.
+Thus for CSS weight the residual weight is `max(m_X, m_Z)`.
+A fault violates the bound exactly when at least one minimum exceeds the fault weight.
+Each **sector** keeps just one set of checks and sets the other syndrome bits to zero.
+The omitted part of the error can then be zero, so the same oracle decides whether the sector's minimum exceeds the fault weight.
+
+Each sector can also drop some flags to reduce the number of distinct signatures.
+For each distinct nonzero projected syndrome of a primitive fault, choose a primitive fault that gives that projection and flips as few flags as possible.
+Try keeping just the flags flipped by at least one of these choices.
+Verify that every resulting nonzero signature has a **lift**: an original primitive fault with that projected signature that flips **none** of the dropped flags.
+This test includes signatures with zero projected syndrome or zero retained flags.
+Ignoring a signature without a lift can hide a violation: even a primitive fault with zero projected syndrome may cancel the flags of another fault.
+Keeping it without a lift can instead admit a fault that the dropped flags would reject.
+
+An accepted violation projects to a violation in a sector whose minimum exceeds the fault weight.
+Indeed, the retained flags still sum to zero, and dropping zero signatures and cancelling equal projected signatures in pairs preserves the projected syndrome without increasing the fault weight.
+Conversely, distinct projected signatures lift to distinct original DEM indices.
+An accepted projected fault therefore lifts to an accepted fault of the same weight: the retained flags sum to zero and each lift leaves the dropped flags zero.
+Its syndrome in the sector is unchanged, so a projected violation lifts to a violation.
+
+Thus the smallest violation across the sectors gives a smallest original violation.
+The search checks both sectors at each fault weight before moving to the next.
+The [fault weight bound](#sec-fault-weight-bound) for the original flags suffices in both sectors, since deleting rows and columns cannot increase rank.
+Before reporting a projected violation, the search checks the lifted fault against the original flags and calls the oracle on the full original syndrome for the reported bound and representative.
+
+The search tries this reduction only for a single counterexample, since inequivalent original faults can have the same projected signature.
+It skips the attempt when the fault weight bound is at most two.
+It uses the ordinary search if a generator is mixed, a lift is missing, or the two sectors together do not reduce the number of signatures.
+The ordinary and projected searches can break ties differently, so the memory limit never enters this choice.
+The sectors split the limit equally between their syndrome tables, with at least one row per table even if its share is smaller.
+
 <a name="sec-first-violation"></a>
 ### The first violation has the smallest fault weight
+
+When the [CSS projections](#sec-sector-lift) apply, the following argument applies to each projected search separately.
 
 The search checks the kept primitive faults with zero flags, then the [listed faults](#sec-listing-once) of fault weight 2, 3, and so on, up to `min(K, rank(P) + 1)`, and reports the first violation, which is accepted.
 A violating accepted fault of the smallest fault weight is [irreducible](#sec-irreducible-faults), stays such a fault when each primitive fault is replaced by the [kept primitive fault](#sec-dropped-signatures) of its signature, and is a primitive fault with zero flags or [contains a heavy one](#sec-heavy-primitive-fault), with [fault weight at most `rank(P) + 1`](#sec-fault-weight-bound).
