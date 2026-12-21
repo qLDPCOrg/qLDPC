@@ -630,7 +630,7 @@ def test_get_circuit_errors() -> None:
 def test_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     """Invalid fault weights and classes, and half tables over the cap, raise errors."""
     assert issubclass(FaultEnumerationLimitError, RuntimeError)
-    circuit, _, _ = _FIXED_CIRCUITS["F10"]
+    circuit, expected, _ = _FIXED_CIRCUITS["F10"]
     enumerator, _ = get_enumerator(circuit)
     for boolean in (True, np.True_, np.False_):
         with pytest.raises(TypeError, match="fault_weight"):
@@ -643,12 +643,16 @@ def test_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(ValueError, match="distinct indices"):
             enumerator.get_circuit_errors(classes)
 
-    # the half table of weight 2 holds a bin and a word of the sum of ρ for each of 4 bins
+    # the half table of weight 3 holds a bin and a word of the sum of ρ for each of 4 bins, and
+    # with one bin sequence per batch, the listing resumes among the bins that join one pair
     monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 4 * 16)
-    assert len(get_rows(enumerator, 2)) == 6
+    rows = get_rows(enumerator, 3)
+    assert sorted(rows) == expected[3]
+    monkeypatch.setattr(enumeration, "_BATCH", 1)
+    assert get_rows(enumerator, 3) == rows
     monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 4 * 16 - 1)
     with pytest.raises(FaultEnumerationLimitError):
-        enumerator.list_faults(2)
+        enumerator.list_faults(3)
     monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 0)
     assert not list(enumerator.list_faults(5))
 

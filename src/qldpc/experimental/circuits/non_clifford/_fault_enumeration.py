@@ -45,12 +45,16 @@ fault is accepted exactly if ``γ(f_F) ⊕ γ(o_L)`` lies in ``γ(B_L)``.
 **Listing.**  The *bin* of a class ``c`` is ``(ρ(f_c), L_c)``.  A *value* is a bin and the flags
 ``f_c`` of one of its classes, and holds the classes of the bin with those flags.  Bins are ranked
 by their numbers of values, then by their smallest classes, and the values of a bin by their
-smallest classes.  At fault weight ``w``, with ``h = floor(w / 2)``, the listing takes four steps:
+smallest classes.  At fault weight ``w``, with ``s = max(1, floor(w / 2))``, the listing takes
+four steps:
 
-1. A *half table* holds the nondecreasing sequences of ``w - h`` bins, keyed by their sums of ``ρ``.
-   Each nondecreasing sequence of ``h`` bins joins those with the same key that start at or after
-   its last bin; at ``w = 1``, the empty sequence joins every sequence with key 0.  This yields
-   each nondecreasing sequence of ``w`` bins with ``Σ ρ = 0`` once.
+1. A *half table* holds the nondecreasing sequences of ``s`` bins, keyed by their sums of ``ρ``.
+   Each nondecreasing sequence of ``w - s`` bins joins those with the same key that start at or
+   after its last bin; at ``w = 1``, the empty sequence joins every sequence with key 0.  This
+   yields each nondecreasing sequence of ``w`` bins with ``Σ ρ = 0`` once.  Indeed, such a
+   sequence splits in one way into its first ``w - s`` bins and its last ``s``, whose first bin may
+   equal the one before it, and ``Σ ρ = 0`` exactly if the two parts have the same key.  For
+   ``w >= 2``, the table holds a part no longer than the other, to save memory.
 2. The sum of the flip sets of the bins is ``L``.  ``_get_coset`` gives ``γ(o_L)`` and a reduced
    basis of ``γ(B_L)``, by which a *closing index* reduces ``γ(f)`` for each value of the last bin.
 3. Each choice of values of the first ``w - 1`` bins, increasing within each bin, probes the closing
@@ -156,9 +160,10 @@ class FaultEnumerator:
     ``w`` is at most the number ``C`` of channels that the members of classes use.
 
     The module docstring describes the listing.  Its cost grows with the number of nondecreasing
-    sequences of ``w - h`` bins, for ``h = floor(w / 2)``, all of which it holds in memory, and
-    with the number of probes, one for each choice of values of the first ``w - 1`` bins of each
-    sequence of ``w`` bins that it joins.
+    sequences of ``s = max(1, floor(w / 2))`` bins, all of which it holds in memory, with the
+    number of nondecreasing sequences of ``w - s`` bins, each of which it joins with those held,
+    and with the number of probes, one for each choice of values of the first ``w - 1`` bins of
+    each sequence of ``w`` bins that it joins.
 
     Args:
         analyzer: The analyzer whose propagation table, post-selected detectors, and acceptance
@@ -252,8 +257,8 @@ class FaultEnumerator:
             TypeError: If ``fault_weight`` is not an integer or is a bool.
             ValueError: If ``fault_weight`` is not positive.
             FaultEnumerationLimitError: If the half table of the listing, which holds
-                ``ceil(fault_weight / 2)`` bins and the sum of their ``ρ`` per entry, would exceed
-                ``_MAX_HALF_BYTES``.  It is raised before anything is allocated.
+                ``max(1, fault_weight // 2)`` bins and the sum of their ``ρ`` per entry, would
+                exceed ``_MAX_HALF_BYTES``.  It is raised before anything is allocated.
         """
         if isinstance(fault_weight, (bool, np.bool_)):
             raise TypeError("fault_weight must be an integer, not a bool")
@@ -265,15 +270,15 @@ class FaultEnumerator:
 
         # check the size of the half table
         bins = self._bins[fault_weight > 1]
-        length = fault_weight - fault_weight // 2
-        num_halves = math.comb(len(bins.rhos) + length - 1, length)
-        num_bytes = 8 * num_halves * (length + bins.rhos.shape[1])
+        half_length = max(1, fault_weight // 2)
+        num_halves = math.comb(len(bins.rhos) + half_length - 1, half_length)
+        num_bytes = 8 * num_halves * (half_length + bins.rhos.shape[1])
         if num_bytes > _MAX_HALF_BYTES:
             raise FaultEnumerationLimitError(
                 f"The half table of fault weight {fault_weight} would take more than the"
                 f" {_MAX_HALF_BYTES} bytes that the enumerator allows"
             )
-        return self._list_faults(fault_weight, bins, num_halves)
+        return self._list_faults(fault_weight, bins, half_length, num_halves)
 
     def get_circuit_errors(self, classes: Iterable[int]) -> tuple[int, ...]:
         """One circuit error of each of some classes, from pairwise distinct channels.
@@ -315,13 +320,11 @@ class FaultEnumerator:
         )
 
     def _list_faults(
-        self, fault_weight: int, bins: _Bins, num_halves: int
+        self, fault_weight: int, bins: _Bins, half_length: int, num_halves: int
     ) -> Iterator[npt.NDArray[np.int64]]:
         """List the candidate faults of a fault weight, as ``list_faults`` describes."""
-        left_length = fault_weight // 2
-
         # the half table, sorted by the sums of ρ, then by first bins
-        halves, keys = _get_half_table(bins.rhos, fault_weight - left_length, num_halves)
+        halves, keys = _get_half_table(bins.rhos, half_length, num_halves)
         order = np.lexsort([halves[:, 0], *keys.T[::-1]])
         halves, keys = halves[order], keys[order]
         del order  # which the generator would otherwise keep
@@ -343,7 +346,7 @@ class FaultEnumerator:
         hits = np.empty((_CHUNK_ROWS, fault_weight), dtype=np.int64)
         rows = np.empty((_CHUNK_ROWS, fault_weight), dtype=np.int64)
         num_rows = 0
-        join_state = np.zeros(2 + left_length, dtype=np.int64)
+        join_state = np.zeros(2 + fault_weight - half_length, dtype=np.int64)
         while join_state[0] != _DONE:
             num_tuples = _join_halves(halves, keys, bins.rhos, join_state, batch)
             tuples = batch[:num_tuples]

@@ -114,32 +114,35 @@ def test_order_and_limits(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_first_violating_fault_weight(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A search finds a pair at fault weight 2, and lists no heavier fault.
+    """A search finds a triple at fault weight 3, and lists no heavier fault.
 
-    ``X0`` and ``X1`` before the ``CX`` gates are rejected alone, and together apply ``X0 X1 X2``.
-    Their first circuit errors share a channel, so the pair takes the ``X1`` of another channel.
-    ``X2`` after the gates passes, and ``X4`` is never accepted.  Without ``CX 0 2``, the faults
-    flip the same detectors, but the pair applies ``X0 X1`` and passes.  A search up to fault
-    weight 3 then reaches the listing of that weight, which exceeds the limit.
+    ``X0``, ``X1``, and ``X2 X4 X5`` are rejected alone and in pairs, and together apply
+    ``X0 X1 X2 X3``.  The first circuit errors of ``X0`` and ``X1`` share a channel, so the triple
+    takes the ``X1`` of another channel.  ``X3`` after the gates passes, and ``X6`` is never
+    accepted.  Without ``CX 0 3``, the faults flip the same detectors, but the triple applies
+    ``X0 X1 X2`` and passes.  A search up to fault weight 4 then reaches the listing of that weight,
+    which exceeds the limit.
     """
-    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 48)
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 80)
     circuit = """
         PAULI_CHANNEL_2(0.1, 0, 0, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) 0 1
         X_ERROR(0.1) 1
-        CX 0 2 0 3 1 3
-        X_ERROR(0.1) 2 4
-        M 3 4
+        CX 0 3 0 4 1 5
+        E(0.1) X2 X4 X5
+        X_ERROR(0.1) 3 6
+        M 4 5 6
+        DETECTOR rec[-3]
         DETECTOR rec[-2]
         DETECTOR rec[-1]
     """
-    analyzer = get_analyzer(circuit.replace("CX 0 2 0 3", "CX 0 3"), 3)
-    assert find_violations(analyzer, 2) == FaultViolations((), 2, True)
+    analyzer = get_analyzer(circuit.replace("CX 0 3 0 4", "CX 0 4"), 4)
+    assert find_violations(analyzer, 3) == FaultViolations((), 3, True)
     with pytest.raises(FaultEnumerationLimitError):
-        find_violations(analyzer, 3)
+        find_violations(analyzer, 4)
 
-    analyzer = get_analyzer(circuit, 3)
-    violation = Violation((1, 2), 1.0, get_sectors(analyzer, ("XXX", 3)))
-    assert find_violations(analyzer, 3, max_count=None) == FaultViolations((violation,), 2, True)
+    analyzer = get_analyzer(circuit, 4)
+    violation = Violation((1, 2, 3), 1.0, get_sectors(analyzer, ("XXXX", 4)))
+    assert find_violations(analyzer, 4, max_count=None) == FaultViolations((violation,), 3, True)
 
 
 def test_violating_sectors() -> None:
