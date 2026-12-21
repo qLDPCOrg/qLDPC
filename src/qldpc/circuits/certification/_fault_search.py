@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import itertools
+import math
 import threading
 from collections.abc import Callable, Collection, Generator, Iterator, Sequence
 from typing import NamedTuple
@@ -33,6 +35,10 @@ from qldpc.codes.distance._tuning import get_tuning
 
 # Each kept (flags, syndrome) maps to an original DEM index.
 _Signatures = dict[tuple[int, int], int]
+
+# Limit the primitive faults visited in products of matching originals, including rejected
+# combinations.  If the products are too large, finish listing with the original signatures.
+_MAX_LIFT_WORK = 2**20
 
 # The number of choices of members of a class tuple whose syndromes ``_expand_class_tuples``
 # remembers, to skip the faults that complete a later choice with a remembered syndrome.
@@ -131,9 +137,8 @@ def find_smallest_violation(
     sectors = None
     if css_weight and max_fault_weight >= 3:
         sectors = _project_css_faults(signatures, np.asarray(stabilizers))
-    violation = _search_irreducible_faults(
-        sectors or [signatures], max_fault_weight, oracle, memory_limit
-    )
+    searches = [sector.signatures for sector in sectors] if sectors else [signatures]
+    violation = _search_irreducible_faults(searches, max_fault_weight, oracle, memory_limit)
     if sectors is None or violation is None:
         return violation
     return _lift_violation(violation.fault_indices, flags, syndromes, oracle)
@@ -165,19 +170,51 @@ def find_all_violations(
     if max_fault_weight < 2:
         return violations
 
-    # The sectors can prove that the list is empty, but cannot distinguish all its entries
-    # (``fault_propagation.md#sec-sector-lift``).  Keep the syndrome tables at their minimum size.
+    # The sectors guarantee recovery of every violation only at the smallest violating weight
+    # (``fault_propagation.md#sec-minimum-listing``).
+    start_weight = 2
     if css_weight and not violations and max_fault_weight >= 3:
         sectors = _project_css_faults(signatures, np.asarray(stabilizers))
         if sectors is not None:
-            first = _search_irreducible_faults(sectors, max_fault_weight, oracle, memory_limit=0)
-            if first is None:
-                return []
+            violations, start_weight = _list_css_minimum(
+                sectors, signatures, flags, syndromes, oracle, max_fault_weight, max_count
+            )
+            if start_weight > max_fault_weight or len(violations) == max_count:
+                return violations
 
-    # List the remaining violations using the original signatures.
+    # A partial expansion leaves a prefix at start_weight.  Ask for the full cap at that
+    # weight, since the listing with the original signatures can include the whole prefix.
     prepared = _get_fault_lister(flagged, oracle, memory_limit=None)
     if prepared is None:
         return violations
+    seen = {v.fault_indices for v in violations if len(v.fault_indices) == start_weight}
+    for weight in range(start_weight, max_fault_weight + 1):
+        count = None if max_count is None else max_count - len(violations) + len(seen)
+        for violation in _list_at_weight(prepared, oracle, weight, count):
+            if seen and tuple(sorted(violation.fault_indices)) in seen:
+                continue
+            violations.append(violation)
+            if len(violations) == max_count:
+                return violations
+        seen.clear()
+    return violations
+
+
+class _Sector(NamedTuple):
+    """A verified CSS projection and the masks that produce its signatures."""
+
+    signatures: _Signatures
+    flag_mask: int
+    syndrome_mask: int
+
+
+def _list_at_weight(
+    prepared: tuple[list[tuple[int, int, int, int]], FaultLister],
+    oracle: CosetLeaderSearch,
+    weight: int,
+    max_count: int | None,
+) -> Iterator[Violation]:
+    """Yield the violations at one weight (``fault_propagation.md#sec-all-violations``)."""
     primitives, lister = prepared
 
     # Keep every violating row of each batch, with the oracle's bound for it, up to ``max_count``.
@@ -186,9 +223,7 @@ def find_all_violations(
     def find_violations(batch: npt.NDArray[np.uint64], fault_weight: int) -> list[int]:
         rows: list[int] = []
         start = 0
-        while start < len(batch) and (
-            max_count is None or len(violations) + len(bounds) < max_count
-        ):
+        while start < len(batch) and (max_count is None or len(bounds) < max_count):
             index, bound = oracle.find_first_not_within_max_weight(batch[start:], fault_weight)
             if bound is None:
                 break
@@ -197,16 +232,70 @@ def find_all_violations(
             start += index + 1
         return rows
 
-    for fault_weight in range(2, max_fault_weight + 1):
-        bounds.clear()
-        remaining = None if max_count is None else max_count - len(violations)
-        listed = lister.find_all(fault_weight, find_violations, remaining)
-        for (positions, syndrome), bound in zip(listed, bounds, strict=True):
-            indices = tuple(primitives[jj][2] for jj in positions)
-            violations.append(Violation(indices, syndrome, bound))
-        if max_count is not None and len(violations) >= max_count:
-            break
-    return violations
+    listed = lister.find_all(weight, find_violations, max_count)
+    for (positions, syndrome), bound in zip(listed, bounds, strict=True):
+        indices = tuple(primitives[jj][2] for jj in positions)
+        yield Violation(indices, syndrome, bound)
+
+
+def _list_css_minimum(
+    sectors: list[_Sector],
+    signatures: _Signatures,
+    flags: Sequence[int],
+    syndromes: Sequence[int],
+    oracle: CosetLeaderSearch,
+    max_weight: int,
+    max_count: int | None,
+) -> tuple[list[Violation], int]:
+    """Return a prefix of the lightest violations and where to resume with original signatures.
+
+    The caller has ruled out single faults.  See ``fault_propagation.md#sec-minimum-listing``.
+    """
+    searches = []
+    for sector in sectors:
+        flagged = [(p, s, i) for (p, s), i in sector.signatures.items() if p]
+        prepared = _get_fault_lister(flagged, oracle, memory_limit=None)
+        if prepared is not None:
+            searches.append((sector, prepared))
+
+    # Each distinct projected violation has a distinct lift within its sector.  Ask both
+    # sectors for the full cap, since their lifts can overlap.
+    found: dict[tuple[int, ...], Violation] = {}
+    remaining = _MAX_LIFT_WORK
+    for weight in range(2, max_weight + 1):
+        for sector, prepared in searches:
+            groups: dict[tuple[int, int], list[int]] = {}
+            count = remaining // weight + 1
+            if max_count is not None:
+                count = min(count, max_count)
+            for hit in _list_at_weight(prepared, oracle, weight, count):
+                # Group the originals only once a projected violation needs expanding.
+                if not groups:
+                    for (p, s), i in signatures.items():
+                        key = p & sector.flag_mask, s & sector.syndrome_mask
+                        if key[0]:
+                            groups.setdefault(key, []).append(i)
+                choices = [
+                    groups[flags[i], syndromes[i] & sector.syndrome_mask] for i in hit.fault_indices
+                ]
+                remaining -= weight * math.prod(map(len, choices))
+                if remaining < 0:
+                    return list(found.values()), weight
+
+                # Retain exactly the products in which the omitted flags cancel too.
+                for indices in itertools.product(*choices):
+                    parity = 0
+                    for i in indices:
+                        parity ^= flags[i]
+                    if not parity:
+                        fault = tuple(sorted(indices))
+                        if fault not in found:
+                            found[fault] = _lift_violation(fault, flags, syndromes, oracle)
+                            if len(found) == max_count:
+                                return list(found.values()), weight + 1
+        if found:
+            return list(found.values()), weight + 1
+    return [], max_weight + 1
 
 
 def _prepare_search(
@@ -247,11 +336,11 @@ def _prepare_search(
 
 def _project_css_faults(
     signatures: _Signatures, stabilizers: npt.NDArray[np.generic]
-) -> list[_Signatures] | None:
+) -> list[_Sector] | None:
     """Find two smaller searches with verified lifts (``fault_propagation.md#sec-sector-lift``).
 
-    Return two signature maps in the original syndrome coordinates, each with one component
-    zeroed, or None to use the ordinary search.
+    Return two sectors, each with the masks for its flags and syndrome and a map from projected
+    signatures to original DEM indices.  Return None to use the ordinary search.
     """
     # Use the supplied coordinates only for a matrix of pure X and pure Z generators.
     if stabilizers.ndim != 2:
@@ -288,8 +377,8 @@ def _project_css_faults(
             key = flags & keep, syndrome & mask
             if any(key) and key not in lifted:
                 return None
-        sectors.append(lifted)
-    if sum(map(len, sectors)) >= len(signatures):
+        sectors.append(_Sector(lifted, keep, mask))
+    if sum(len(sector.signatures) for sector in sectors) >= len(signatures):
         return None
     return sectors
 

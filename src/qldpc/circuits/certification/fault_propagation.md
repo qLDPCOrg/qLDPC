@@ -233,23 +233,48 @@ Call two faults **equivalent** if the primitive faults of one can be paired one-
 Asked for more than one counterexample, the certifier reports one [minimal violation](#sec-irreducible-faults) of each set of equivalent ones, up to fault weight `K`, so every violating accepted fault of fault weight at most `K` contains a reported fault or one equivalent to it.
 A limit on the number of counterexamples stops the search early, and the guarantee then holds only below the fault weight of the last reported fault.
 
-**The [CSS sectors](#sec-sector-lift) can prove that the list is empty.**
-If no primitive fault with zero flags violates the bound, the certifier can search the sectors for a first violation, using the minimum table size in each sector.
-If neither sector has a violation, the original problem has none either.
-If either sector has a violation, the certifier discards that result and lists violations using the original signatures.
-Inequivalent minimal violations can project to the same violation, so counting projected violations could miss entries even in a limited listing.
-
 **Every minimal violation is equivalent to one made of kept primitive faults.**
 A minimal violation contains neither a primitive fault of zero signature nor two of the same signature: either is a nonzero accepted fault, so by irreducibility it would be the whole fault, whose zero syndrome satisfies the bound.
 So its primitive faults have distinct nonzero signatures, and replacing each by the [kept primitive fault](#sec-dropped-signatures) of its signature changes neither its flags nor its syndrome, nor which of its subsets are accepted.
 The replacement thus maps the minimal violations onto those made of kept primitive faults, and two faults have the same image exactly when they are equivalent.
 
-**The search reports each minimal violation made of kept primitive faults once.**
+**Listing with the original signatures reports each minimal violation made of kept primitive faults once.**
 As in [the first violation](#sec-first-violation), each such minimal violation of fault weight at most `K` is either a kept primitive fault with zero flags, or contains a heavy one and has fault weight at most `min(K, rank(P) + 1)`.
 The search checks each fault of the first kind by itself, and [lists each fault](#sec-listing-once) of the second kind once.
 It passes each listed fault to the oracle unless the fault satisfies the bound because the product of the representatives of its primitive faults has Pauli weight at most its fault weight ([Checking one fault](#sec-checking-one-fault), case 1), or because its syndrome is zero.
 Unlike the search for the first violation, it skips no other fault by its syndrome, since a fault with the syndrome of an earlier violation can violate the bound too.
 It reports each fault that the oracle finds violating, and nothing else, so it reports exactly the minimal violations made of kept primitive faults, each once, by increasing fault weight.
+
+<a name="sec-minimum-listing"></a>
+### Recovering the lightest violations from the CSS sectors
+
+When no primitive fault with zero flags violates the bound, the certifier can use the [verified CSS projections](#sec-sector-lift) to list the lightest violations.
+It searches both sectors by increasing fault weight until it finds a violation or proves the list empty.
+Suppose the first violating weight is `m`.
+
+Every original violation of weight `m` projects in at least one sector to a violation with **`m` distinct nonzero signatures**.
+Otherwise deleting zero signatures or cancelling equal pairs in the violating sector would give a violation of smaller weight.
+Its verified lift would contradict the minimality of `m`.
+For the same reason the projected violation cannot contain a smaller violation, so the sector listing finds it.
+
+For each such projected violation, take all ways to choose one kept original primitive fault for each projected signature.
+The chosen primitive faults are distinct because their projected signatures are distinct.
+Keep exactly the combinations whose original flags sum to zero.
+They still violate the bound in this sector, so each is an original violation of weight `m` and hence minimal.
+The search checks the original syndrome and reports a combination only once even if both sectors find it.
+
+For a limit of `C` counterexamples, it suffices to consider the first `C` projected violations of weight `m` in **each** sector.
+Within a sector they have distinct verified lifts, so if the sector has that many violations the combined list has at least `C` entries.
+Lifts in different sectors can coincide, so the second sector may need the full limit even if only one more entry is needed.
+
+The Cartesian product of matching original primitive faults can be large, even if most combinations fail the flag check.
+The search charges `m` primitive visits per combination, including rejected ones, and stops before expanding a product that would exceed its budget.
+Each product costs at least `m`, since each projected signature has a verified lift.
+With `b` visits left, requesting at most `floor(b / m) + 1` projected violations therefore suffices to detect exhaustion.
+On exhaustion it keeps the prefix already found and finishes weight `m` with the original signatures, skipping duplicates.
+Requesting up to `C` original violations still suffices: every skipped entry is already in the prefix.
+
+At higher weights an original minimal violation can shrink under projection, so the search always lists these weights with the original signatures.
 
 <a name="sec-threads"></a>
 ## Threads
