@@ -277,7 +277,7 @@ class FaultEnumerator:
         if num_bytes > _MAX_HALF_BYTES:
             raise FaultEnumerationLimitError(
                 f"Listing the faults of fault weight {fault_weight} would take more than the"
-                f" {_MAX_HALF_BYTES} bytes that a listing may use for its half table"
+                f" {_MAX_HALF_BYTES} bytes that a listing may use for an intermediate table"
             )
         return self._list_faults(fault_weight, bins, half_length, num_halves)
 

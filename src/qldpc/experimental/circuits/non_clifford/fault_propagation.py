@@ -50,7 +50,7 @@ def certify_bounded_fault_propagation(
     Fault-tolerant state preparation requires that a few faults cannot leave an error on the
     prepared state that is too heavy for later error correction.  This function decides exactly
     whether every accepted fault of at most ``max_weight`` circuit errors leaves an error whose
-    residual weight is at most its number of circuit errors.  It is the counterpart of
+    residual weight is at most the number of circuit errors in the fault.  It is the counterpart of
     ``qldpc.circuits.certify_bounded_fault_propagation`` for circuits with π/4 rotations, encoded
     as described in ``circuit_error_propagation``.
 
@@ -86,9 +86,10 @@ def certify_bounded_fault_propagation(
     **Counterexamples.**  The search checks the fault weights 1 to ``max_weight`` in turn, and stops
     at the first fault weight with a violation: an accepted fault whose residual weight exceeds its
     fault weight.  The circuit errors of a class of
-    ``CircuitErrorPropagationTable.get_merged_circuit_errors`` are interchangeable, and faults whose
-    circuit errors come from the same classes are equivalent.  The certificate holds one violation
-    of each set of equivalent ones, up to ``max_counterexamples`` of them.
+    ``CircuitErrorPropagationTable.get_merged_circuit_errors`` are interchangeable, and two faults
+    are equivalent if their circuit errors pair up one to one, each with an interchangeable one.
+    Of the violations of that first fault weight, the certificate holds one of each set of
+    equivalent ones, up to ``max_counterexamples`` of them.
 
     **Requirements.**  The circuit must meet these requirements:
 
@@ -99,11 +100,13 @@ def certify_bounded_fault_propagation(
       measurement must have a deterministic outcome, not only every detector.  They also include
       the qubits that resets discard, so every reset must act on a qubit in a ``Z`` eigenstate.
     - If the code of the prepared state has logical qubits, its distance, which the certifier
-      computes, exceeds ``2 max_weight``.
+      computes, exceeds twice ``max_weight``.
 
     The time of the search can grow exponentially with ``max_weight``.  The certifier raises an
-    error, rather than returning a partial result, if an accepted fault has more than ``2**10``
-    branches or a listing of faults would take too much memory.
+    error, rather than returning a partial result, if an accepted fault that the search analyzes
+    has more than ``2**10`` branches, or if listing the faults of a fault weight that it checks
+    would take too much memory.  The search analyzes no fault after the last counterexample that it
+    reports, and lists no fault weight above the first with a violation.
 
     Args:
         state_prep_circuit: Noisy Stim Clifford+T circuit starting in Stim's all-zero state.
@@ -120,13 +123,13 @@ def certify_bounded_fault_propagation(
         css_weight: True to choose CSS weight as the Pauli weight, or False to choose physical
             weight.  Default: CSS weight if the stabilizer group of the prepared state is generated
             by pure-X and pure-Z Pauli strings, and physical weight otherwise.
-        output_qubits: Distinct indices of the output qubits, at least one, in the order of the
-            Pauli strings of the certificate's ``state_stabilizers``.  No output qubit may hold a
-            measurement record in the deferred-measurement form.  A single-qubit measurement
-            after which nothing acts on its qubit measures that qubit in place there, whereas a
-            Pauli-product measurement such as ``MPP``, or a measurement of a qubit that is used
-            later, copies its record onto a fresh qubit.  Default: all qubits that the circuit acts
-            on and never measures, in increasing order.
+        output_qubits: Distinct indices of the output qubits, at least one.  The Pauli strings of
+            the certificate's ``state_stabilizers`` act on them in this order.  No output qubit may
+            hold a measurement record in the deferred-measurement form.  For example, an ``M``
+            measurement after which nothing acts on its qubit measures that qubit in place, so the
+            qubit holds the record.  ``MR`` and ``MPP`` instead copy the record onto a fresh qubit,
+            and ``MR`` then resets its qubit.  Default: all qubits that the circuit acts on and
+            never measures, in increasing order.
         max_counterexamples: The largest number of counterexamples to report, a positive integer,
             or None for all violations of the first fault weight that has any.  Default: 1.
         method: The exact search of residual weights: ``"auto"`` (the default),
@@ -144,10 +147,11 @@ def certify_bounded_fault_propagation(
             string or a non-integer index.
         ValueError: If ``max_weight`` or ``max_counterexamples`` is not positive, if
             ``output_qubits`` is empty, repeats a qubit, has an index out of range, or has a qubit
-            that holds a measurement record, if the circuit has no qubits for the default
-            ``output_qubits``, if ``post_select`` has an index out of range, if ``method`` is
-            unknown, if a detector or observable refers to a measurement before the first, or if
-            ``get_circuit_error_propagation_table`` does not support the circuit otherwise.
+            that holds a measurement record, if ``output_qubits`` is None and the circuit acts on no
+            qubit that it never measures, if ``post_select`` has an index out of range, if
+            ``method`` is unknown, if a detector or observable refers to a measurement before the
+            first, or if ``get_circuit_error_propagation_table`` does not support the circuit
+            otherwise.
         OutputCodeError: If two end-frame axes anticommute, a detector is not deterministic, or a
             qubit outside the output qubits does not end in a ``Z`` eigenstate, as its subclasses
             ``NoncommutingAxesError``, ``NondeterministicDetectorError``, and
@@ -155,12 +159,14 @@ def certify_bounded_fault_propagation(
         NonCssCodeError: If ``css_weight`` is True, but the stabilizer group of the prepared state
             is not generated by pure-X and pure-Z Pauli strings.
         MaxWeightTooLargeError: If the code of the prepared state has logical qubits, and its
-            distance is at most ``2 max_weight``.
-        TooManyBranchesError: If an accepted fault has more than ``2**10`` branches.
-        FaultAnalysisError: If the acceptance probability of an accepted fault is too small for a
-            float.  It is also the base class of the three errors above.
-        FaultEnumerationLimitError: If a listing of the faults of a fault weight would take more
-            memory than the search allows.
+            distance is at most twice ``max_weight``.
+        TooManyBranchesError: If an accepted fault that the search analyzes has more than
+            ``2**10`` branches.
+        FaultAnalysisError: If the acceptance probability of an accepted fault that the search
+            analyzes is too small for a float.  It is also the base class of the three errors
+            above.
+        FaultEnumerationLimitError: If listing the faults of a fault weight that the search checks
+            would take more memory than the search allows.
     """
     # Check the arguments before the costly analysis of the circuit.
     max_weight = _get_positive_integer(max_weight, "max_weight")
@@ -258,9 +264,17 @@ class BoundedFaultPropagationCertificate:
     Faults, fault weight, branches, acceptance, Pauli weight, residual weight, violations, and
     equivalence are as defined in ``certify_bounded_fault_propagation``.
 
+    Printing a certificate states its verdict.  For a violation, it locates each circuit error of
+    the first counterexample in ``diagnostic_circuit``.  It names a readout error by the measurement
+    record that it flips, counted from 0 over the whole circuit, and another error by its noise
+    channel, the target group of its instruction, counted from 0 as in
+    ``stim.CircuitInstruction.target_groups``.  Instruction indices count from 0, and inside a
+    REPEAT block they count within the block; the printout then names the iteration, from 0, and
+    the index of the block.
+
     Attributes:
-        output_qubits: The output qubit indices.  The ``i``-th Pauli of each of
-            ``state_stabilizers`` acts on qubit ``output_qubits[i]``.
+        output_qubits: The output qubit indices, in the order of the Paulis of
+            ``state_stabilizers``: the ``i``-th Pauli of each acts on qubit ``output_qubits[i]``.
         state_stabilizers: Independent generators, with their signs, of the stabilizer group of
             the noiseless prepared state: ``len(output_qubits) - k`` of them, where ``k`` is the
             number of logical qubits of their code.  If the group is generated by pure-X and pure-Z
@@ -274,14 +288,14 @@ class BoundedFaultPropagationCertificate:
         flag_detectors: The flag detectors that the certifier added, as indices in increasing order
             among the detectors of ``diagnostic_circuit``.
         max_weight: The largest fault weight that the certifier was asked to check.
-        css_weight: Whether the certificate chose CSS weight (True) or physical weight (False) as
-            the Pauli weight.
+        css_weight: Whether the certifier used CSS weight (True) or physical weight (False) as
+            the Pauli weight, as requested or as it chose by default.
         counterexamples: Violations of fault weight ``checked_weight``, one of each set of
             equivalent ones, in an order that is deterministic and otherwise unspecified.
-        complete: Whether every violation of fault weight ``checked_weight`` is equivalent to one
-            of ``counterexamples``, because the search did not stop at ``max_counterexamples`` of
-            them.  It is False after stopping there, even if no other violation exists, and True
-            if the circuit is certified.
+        complete: Whether the search exhausted the listing of fault weight ``checked_weight``, so
+            that every violation of that fault weight is equivalent to one of ``counterexamples``.
+            It is False if the search stopped at ``max_counterexamples`` violations, even if the
+            last of them was the final one, and True if the circuit is certified.
     """
 
     output_qubits: tuple[int, ...]
@@ -309,20 +323,14 @@ class BoundedFaultPropagationCertificate:
     def checked_weight(self) -> int:
         """The fault weight of the counterexamples, or ``max_weight`` if there are none.
 
-        Every accepted fault of smaller fault weight meets the bound, and no heavier fault was
-        checked.
+        Every accepted fault of smaller fault weight has residual weight at most its fault weight.
+        No heavier fault was checked.
         """
         counterexample = self.counterexample
         return self.max_weight if counterexample is None else counterexample.fault_weight
 
     def __str__(self) -> str:
-        """Summarize the certificate: its verdict and, if violated, where the violation occurs.
-
-        For a violation, the printout names each circuit error of the first counterexample by its
-        noise channel in ``diagnostic_circuit``.  Instruction indices start at 0 and index the
-        instructions of ``diagnostic_circuit``.  Inside a REPEAT block, an index counts within the
-        block, and the printout names the iteration, from 0, and the block's own index.
-        """
+        """Summarize the certificate, as the class docstring describes."""
         settings = _describe_settings(self.css_weight, len(self.post_selection_detectors))
         if self.certified:
             return (
@@ -391,7 +399,8 @@ def _describe_circuit_error(
 ) -> str:
     """Describe a circuit error by its flips, its noise channel, and the channel's position.
 
-    The channel is a target group of an instruction of ``circuit``, the input of ``table``.  The
+    The channel is a target group of an instruction of ``circuit``, the input of ``table``.  A
+    noise channel is named by the index of its group, and a readout error by its record.  The
     qubits of the group follow the instruction's name, unless the circuit error is a Pauli error on
     exactly those qubits.  A correlated error keeps the factors of its targets.
     """
@@ -426,7 +435,8 @@ def _describe_circuit_error(
 
     # Stim names CORRELATED_ERROR by its alias E.  Name enclosing REPEAT blocks from the inside out.
     gate = "CORRELATED_ERROR" if name == "E" else name
+    channel = f"{gate}{on_qubits}" if is_readout else f"target group {group} of {gate}{on_qubits}"
     position = f"instruction {path[-1]}"
     for depth in range(len(path) - 3, -1, -2):
         position += f" in iteration {path[depth + 1]} of REPEAT instruction {path[depth]}"
-    return f"{' '.join(flips)} from {gate}{on_qubits} at {position}"
+    return f"{' '.join(flips)} from {channel} at {position}"

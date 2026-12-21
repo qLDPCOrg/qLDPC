@@ -22,10 +22,10 @@ code.  It uses linear algebra over GF(2) on Pauli strings, with no state vector.
 
 ``certify_bounded_fault_propagation`` decides exactly whether every accepted fault of such a
 circuit, up to a given number of circuit errors, leaves an error on the prepared state whose
-residual weight is at most its number of circuit errors.  It returns a
+residual weight is at most the number of circuit errors in the fault.  It returns a
 ``BoundedFaultPropagationCertificate``, with counterexamples located in the input circuit.  The
-module ``fault_analysis`` defines the syndrome sectors of these counterexamples, and the errors of
-the certifier.
+module ``fault_analysis`` defines the syndrome sectors of these counterexamples and the errors of
+the analysis of faults; the certifier also raises the errors of ``get_output_code``.
 """
 
 from .circuit_error_propagation import (

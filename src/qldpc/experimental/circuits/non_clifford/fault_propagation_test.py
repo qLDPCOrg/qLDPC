@@ -46,8 +46,9 @@ def test_four_wire_preparation_fails_with_a_hidden_error() -> None:
     """
     circuit = stim.Circuit(_FOUR_WIRES)
 
-    # without post-selection, a single Z error reaches |000> and |111>, whose residual weight is 3
-    unselected = certify_bounded_fault_propagation(circuit, max_weight=1, output_qubits=range(3))
+    # without post-selection, a single Z error reaches |000> and |111>, whose residual weight 3
+    # exceeds the bound 2
+    unselected = certify_bounded_fault_propagation(circuit, max_weight=2, output_qubits=range(3))
     assert unselected.post_selection_detectors == () and not unselected.certified
     xs = stim.PauliString("XXX")
     syndrome = sum(
@@ -55,8 +56,9 @@ def test_four_wire_preparation_fails_with_a_hidden_error() -> None:
         for index, stabilizer in enumerate(unselected.state_stabilizers)
     )
     (counterexample,) = unselected.counterexamples
+    assert counterexample.fault_weight == 1
     assert counterexample.sectors == (SyndromeSector(0, 0), SyndromeSector(syndrome, None))
-    assert counterexample.residual_weight_lower_bound == 2
+    assert counterexample.residual_weight_lower_bound == 3
     passing = certify_bounded_fault_propagation(
         circuit, max_weight=1, output_qubits=range(3), post_select=[0]
     )
@@ -81,25 +83,36 @@ def test_four_wire_preparation_fails_with_a_hidden_error() -> None:
             "  for example, with acceptance probability 0.5 and residual weight at least 3, by the"
             " fault of"
         ),
-        "    Z1 from Z_ERROR at instruction 0 in iteration 0 of REPEAT instruction 3",
+        (
+            "    Z1 from target group 0 of Z_ERROR at instruction 0 in iteration 0 of REPEAT"
+            " instruction 3"
+        ),
         "    flip of measurement 0 from MR on qubits [3] at instruction 6",
     ]
     resolved = certify_bounded_fault_propagation(
         circuit, max_weight=3, output_qubits=range(3), post_select=[0]
     )
-    assert resolved.checked_weight == 2
+    assert resolved.checked_weight == 2 and not resolved.complete
     assert resolved.counterexamples[0].sectors == (SyndromeSector(syndrome, 3),)
     assert "and residual weight 3, by" in str(resolved)
 
 
 def test_added_flags_are_selected_by_default() -> None:
-    """A flag on the unaddressed readout of the check, after another detector, is selected."""
+    """A flag on the unaddressed readout of the check, after another detector, is selected.
+
+    Without post-selection, the circuit fails at one fault.
+    """
     circuit = stim.Circuit("M 4\nDETECTOR rec[-1]" + _FOUR_WIRES.replace("DETECTOR rec[-1]", ""))
     certificate = certify_bounded_fault_propagation(
         circuit, max_weight=1, add_flags=True, output_qubits=range(3)
     )
     assert certificate.flag_detectors == certificate.post_selection_detectors == (1,)
     assert certificate.certified
+    unselected = certify_bounded_fault_propagation(
+        circuit, max_weight=1, add_flags=True, post_select=False, output_qubits=range(3)
+    )
+    assert unselected.flag_detectors == (1,) and unselected.post_selection_detectors == ()
+    assert not unselected.certified
 
 
 def test_default_outputs_leave_out_measured_qubits() -> None:
@@ -126,8 +139,8 @@ def test_automatic_weight_of_a_magic_state() -> None:
     """A Steane-code magic state has a CSS stabilizer group, so CSS weight is chosen.
 
     With CSS weight, the error X0 Z1 is light enough for one fault; with physical weight, it is not.
-    The Clifford certifier, which reads the T gate as an S gate, agrees for each weight.  The search
-    of residual weights gets the method.
+    The Clifford certifier, which reads the T gate as an S gate, agrees for each weight.  The
+    residual-weight search receives the requested method.
     """
     circuit = stim.Circuit("H 0\nS[T] 0") + circuits.get_encoding_circuit(SteaneCode())
     circuit.append("CORRELATED_ERROR", [stim.target_x(0), stim.target_z(1)], 0.01)
@@ -152,7 +165,8 @@ def test_automatic_weight_of_a_magic_state() -> None:
 def test_non_css_state_with_reordered_outputs() -> None:
     """Physical weight is chosen for a state with a Y stabilizer, whose two violations are listed.
 
-    The channel applies X0 or X0 X1, which leave Z0 X2 or Z0 X1 on ``|0>|-i>|0>``.
+    The channel applies X0 or X0 X1, which leave Z0 X2 or Z0 X1 on the noiseless state, in which
+    input qubit 0 is in ``|-i>`` and the others are in ``|0>``.
     """
     circuit = stim.Circuit("""
         PAULI_CHANNEL_2(0, 0, 0, 0.1, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) 0 1
@@ -169,6 +183,8 @@ def test_non_css_state_with_reordered_outputs() -> None:
         circuit, max_weight=1, output_qubits=outputs, max_counterexamples=None
     )
     assert not unlimited.css_weight and unlimited.complete
+    assert unlimited.output_qubits == outputs
+    assert unlimited.counterexample == unlimited.counterexamples[0]
     assert sorted(counterexample.fault_indices for counterexample in unlimited.counterexamples) == [
         (0,),
         (1,),
@@ -176,8 +192,8 @@ def test_non_css_state_with_reordered_outputs() -> None:
     lines = str(unlimited).splitlines()
     assert lines[1] == "  2 inequivalent violations of this fault weight"
     assert lines[3] in (
-        "    X0 from PAULI_CHANNEL_2 on qubits [0, 1] at instruction 0",
-        "    X0 X1 from PAULI_CHANNEL_2 at instruction 0",
+        "    X0 from target group 0 of PAULI_CHANNEL_2 on qubits [0, 1] at instruction 0",
+        "    X0 X1 from target group 0 of PAULI_CHANNEL_2 at instruction 0",
     )
     capped = certify_bounded_fault_propagation(
         circuit, max_weight=1, output_qubits=outputs, max_counterexamples=2
@@ -199,7 +215,7 @@ def test_non_css_state_with_reordered_outputs() -> None:
 
 
 def test_printout_locates_errors_in_the_input() -> None:
-    """Readouts are named by their records, and errors inside REPEAT blocks by their iterations.
+    """Readouts are named by their records, noise by its target groups, and REPEAT iterations.
 
     A correlated error keeps its factors, though two of them act on qubit 2.
     """
@@ -218,12 +234,18 @@ def test_printout_locates_errors_in_the_input() -> None:
     circuit.clear()
     assert str(certificate) == printout
     assert printout.splitlines()[3:] == [
-        "    X0 X1 X2 Z2 from CORRELATED_ERROR at instruction 0",
+        "    X0 X1 X2 Z2 from target group 0 of CORRELATED_ERROR at instruction 0",
         (
             "    flip of measurement 6 from MR on qubits [3] at instruction 2 in iteration 1 of"
             " REPEAT instruction 2"
         ),
     ]
+
+    # only the second target group, X0, spreads to two qubits
+    grouped = certify_bounded_fault_propagation(
+        stim.Circuit("X_ERROR(0.1) 1 0\nCX 0 1"), max_weight=1
+    )
+    assert str(grouped).splitlines()[-1] == "    X0 from target group 1 of X_ERROR at instruction 0"
 
 
 def test_invalid_arguments_and_circuits_are_rejected() -> None:

@@ -14,7 +14,7 @@ from qldpc.experimental.circuits.non_clifford.fault_analysis import (
 
 
 def test_error_hierarchy() -> None:
-    """Errors of the analysis are value errors, and the memory limit of listings a runtime error."""
+    """Errors of the fault analysis are value errors, and the listing limit is a runtime error."""
     assert issubclass(FaultAnalysisError, ValueError)
     for error in (NonCssCodeError, MaxWeightTooLargeError, TooManyBranchesError):
         assert issubclass(error, FaultAnalysisError)
