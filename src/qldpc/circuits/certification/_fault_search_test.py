@@ -25,7 +25,7 @@ import pytest
 import stim
 
 from qldpc import _num_threads, circuits, conftest
-from qldpc.codes.distance import CosetLeaderSearch, CosetMethod, _threads, _tuning
+from qldpc.codes.distance import CosetLeaderSearch, CosetMethod, MinWeightBound, _threads, _tuning
 from qldpc.codes.distance import conftest as distance_conftest
 from qldpc.codes.distance.conftest import THREAD_TIMEOUT
 
@@ -1894,6 +1894,43 @@ def test_all_violations_include_faults_with_the_syndrome_of_an_earlier_violation
         [1, 1, 1, 1], [0b111, 0, 0b100, 0b011], _z_state(3), 2, False
     )
     assert [sorted(violation.fault_indices) for violation in violations] == [[0, 1], [2, 3]]
+
+
+def test_listing_reuses_bounds_without_losing_faults(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Repeated syndromes share a bound, not a position in the list of violations."""
+    # Each flag class gives one pair on |0...0>.  Extra Zs on the first member of each pair
+    # make every product heavy, so the oracle must distinguish 3 from 3 with bit 64 set.
+    high = 3 | (1 << 64)
+    pairs = [7, 3, high, 7, 1, 3, high]
+    size = len(pairs)
+    flags = [1 << i for i in range(size)] * 2
+    syndromes = pairs + [0] * size
+    errors = [s | (7 << 65) for s in pairs] + [0] * size
+    primitives = list(zip(flags, syndromes, range(2 * size), errors, strict=True))
+    lister = _fault_search.FaultLister(flags, syndromes, errors, 65, False, size, None)
+    oracle = CosetLeaderSearch(_z_state(65), css_weight=False)
+    check = oracle.find_first_not_within_max_weight
+    checked: list[list[int]] = []
+
+    def record(batch: npt.NDArray[np.uint64], weight: int) -> tuple[int, MinWeightBound | None]:
+        index, bound = check(batch, weight)
+        checked.extend(batch[: index + 1].tolist())
+        return index, bound
+
+    # Count only the rows decided by each call, up to and including its first violation.
+    monkeypatch.setattr(oracle, "find_first_not_within_max_weight", record)
+    every = list(_fault_search._list_at_weight((primitives, lister), oracle, 2, None))
+    assert sorted(checked) == [[1, 0], [3, 0], [3, 1], [7, 0]]
+    assert [v.fault_indices for v in every] == [(i, i + size) for i in (0, 2, 3, 6)]
+    assert [v.syndrome for v in every] == [7, high, 7, high]
+    for violation in every:
+        assert violation.bound.representative & ((1 << 65) - 1) == violation.syndrome
+
+    # The first three rows contain only two violations.  The next row fills the limit.
+    checked.clear()
+    capped = list(_fault_search._list_at_weight((primitives, lister), oracle, 2, 3))
+    assert capped == every[:3]
+    assert [1, 0] not in checked
 
 
 def test_all_violations_on_threads_match_those_on_one_thread(

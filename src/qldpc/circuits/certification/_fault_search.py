@@ -227,9 +227,38 @@ def _list_at_weight(
             index, bound = oracle.find_first_not_within_max_weight(batch[start:], fault_weight)
             if bound is None:
                 break
-            rows.append(start + index)
-            bounds.append(bound)
-            start += index + 1
+            start += index
+
+            # Take at most as many rows as there are violations left to report.
+            # Group by all words of the syndrome (``fault_propagation.md#sec-all-violations``).
+            stop = len(batch)
+            if max_count is not None:
+                stop = min(stop, start + max_count - len(bounds))
+            keys = [row.tobytes() for row in batch[start:stop]]
+            first: dict[bytes, int] = {}
+            for position, key in enumerate(keys, start):
+                first.setdefault(key, position)
+
+            # We already have the first bound.  Check the remaining distinct syndromes.
+            hits = {keys[0]: bound}
+            distinct = batch[list(first.values())]
+            offset = 1
+            while offset < len(distinct):
+                index, bound = oracle.find_first_not_within_max_weight(
+                    distinct[offset:], fault_weight
+                )
+                if bound is None:
+                    break
+                offset += index
+                hits[distinct[offset].tobytes()] = bound
+                offset += 1
+
+            # Keep every violating fault in the original order, including repeated syndromes.
+            for position, key in enumerate(keys, start):
+                if key in hits:
+                    rows.append(position)
+                    bounds.append(hits[key])
+            start = stop
         return rows
 
     listed = lister.find_all(weight, find_violations, max_count)
