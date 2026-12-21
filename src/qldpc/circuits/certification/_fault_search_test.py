@@ -1525,6 +1525,8 @@ def test_css_faults_with_separate_detectors(monkeypatch: pytest.MonkeyPatch) -> 
         triple = _fault_search.find_smallest_violation(flags, syndromes, checks, 3, True, limit)
         assert triple and set(triple.fault_indices) == {0, 1, 2} and triple.syndrome == 15
         assert len(allocations) == 2 and sum(allocations) <= max(64, limit)
+    listed = _fault_search.find_all_violations(flags, syndromes, checks, 3, True)
+    assert any(set(v.fault_indices) == {0, 1, 2} for v in listed)
 
 
 def test_memory_limit_preserves_tied_css_counterexamples() -> None:
@@ -1547,10 +1549,10 @@ def test_memory_limit_preserves_tied_css_counterexamples() -> None:
     assert all(result == results[0] for result in results[1:])
 
 
-def test_certifier_projects_only_for_one_css_counterexample(
+def test_certifier_uses_css_sectors_to_rule_out_violations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The certifier shares its table budget between sectors only for the first CSS violation."""
+    """Both searches can certify a circuit by checking both CSS sectors."""
     # Each detector guards two errors on |00++>.  The last noise instruction can leave all four
     # errors after the two measurement flips cancel its flags, violating only by physical weight.
     circuit = stim.Circuit("""
@@ -1573,14 +1575,35 @@ def test_certifier_projects_only_for_one_css_counterexample(
     assert prepare.call_count == 2
     assert 0 < sum(call.args[2] for call in prepare.call_args_list) <= limit
 
-    # Physical weight and listing both need the original signatures.
+    # If neither sector has a violation, the listing is empty for any cap.
+    for cap in (2, None):
+        prepare.reset_mock()
+        result = certify(max_counterexamples=cap)
+        assert result.certified and result.exhaustive
+        assert prepare.call_count == 2
+
+    # Physical weight still needs the original signatures.
     prepare.reset_mock()
     physical = certify(css_weight=False).counterexample
     assert physical and physical.fault_weight == 3
     assert prepare.call_count == 1
-    prepare.reset_mock()
-    assert certify(max_counterexamples=None).certified
-    assert prepare.call_count == 1
+    listed = certify(css_weight=False, max_counterexamples=None)
+    assert any(v.fault_weight == 3 for v in listed.counterexamples)
+
+
+def test_css_listing_keeps_pairs_with_the_same_projection() -> None:
+    """The limit counts original violations, not distinct projected violations."""
+    # On |000>, each pair with equal flags leaves XXX.  Keeping just the first detector
+    # makes all three pairs identical, but their original signatures distinguish them.
+    flags = [1, 1, 3, 3, 5, 5]
+    syndromes = [7, 0] * 3
+    for cap in (2, None):
+        listed = _fault_search.find_all_violations(
+            flags, syndromes, _z_state(3), 3, True, max_count=cap
+        )
+        pairs = {tuple(sorted(v.fault_indices)) for v in listed}
+        assert len(pairs) == len(listed) == (cap or 3)
+        assert pairs <= {(0, 1), (2, 3), (4, 5)}
 
 
 def test_css_detector_lifts_are_required() -> None:
@@ -1598,6 +1621,8 @@ def test_css_detector_lifts_are_required() -> None:
     for flags in ([1, 3, 3], [1, 2, 2]):
         failure = _fault_search.find_smallest_violation(flags, [7, 7, 0], checks, 3, True)
         assert failure and set(failure.fault_indices) == {1, 2}
+        listed = _fault_search.find_all_violations(flags, [7, 7, 0], checks, 3, True)
+        assert len(listed) == 1 and set(listed[0].fault_indices) == {1, 2}
 
 
 def test_css_projection_fallback() -> None:

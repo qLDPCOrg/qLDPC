@@ -158,13 +158,23 @@ def find_all_violations(
         flags, syndromes, stabilizers, max_weight, css_weight, method
     )
 
-    # Check each primitive fault with zero flags alone, and list the other faults, if any can
-    # violate the bound, with a lister that leaves out only faults that satisfy it.
+    # Check each primitive fault with zero flags alone.
     violations, flagged = _check_unflagged(signatures, oracle)
     if max_count is not None and len(violations) >= max_count:
         return violations[:max_count]
     if max_fault_weight < 2:
         return violations
+
+    # The sectors can prove that the list is empty, but cannot distinguish all its entries
+    # (``fault_propagation.md#sec-sector-lift``).  Keep the syndrome tables at their minimum size.
+    if css_weight and not violations and max_fault_weight >= 3:
+        sectors = _project_css_faults(signatures, np.asarray(stabilizers))
+        if sectors is not None:
+            first = _search_irreducible_faults(sectors, max_fault_weight, oracle, memory_limit=0)
+            if first is None:
+                return []
+
+    # List the remaining violations using the original signatures.
     prepared = _get_fault_lister(flagged, oracle, memory_limit=None)
     if prepared is None:
         return violations
