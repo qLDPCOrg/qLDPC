@@ -118,11 +118,13 @@ def test_first_violating_fault_weight(monkeypatch: pytest.MonkeyPatch) -> None:
 
     ``X0``, ``X1``, and ``X2 X4 X5`` are rejected alone and in pairs, and together apply
     ``X0 X1 X2 X3``.  The first circuit errors of ``X0`` and ``X1`` share a channel, so the triple
-    takes the ``X1`` of another channel.  ``X3`` after the gates passes, and ``X6`` is never
-    accepted.  Without ``CX 0 3``, the faults flip the same detectors, but the triple applies
-    ``X0 X1 X2`` and passes.  A search up to fault weight 4 then reaches the listing of that weight,
-    which exceeds the limit.
+    takes the ``X1`` of another channel.  ``X3`` after the gates passes.  ``X6`` is never accepted,
+    but raises ``FaultEnumerator.max_fault_weight`` to 4, so that a search up to fault weight 4
+    reaches the listing of that weight.  Without ``CX 0 3``, the faults flip the same detectors,
+    but the triple applies ``X0 X1 X2`` and passes.  A search up to fault weight 4 then reaches the
+    listing of that weight, which exceeds the limit.
     """
+    # the half tables take at most 80 bytes through fault weight 3, but 240 at fault weight 4
     monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 80)
     circuit = """
         PAULI_CHANNEL_2(0.1, 0, 0, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) 0 1

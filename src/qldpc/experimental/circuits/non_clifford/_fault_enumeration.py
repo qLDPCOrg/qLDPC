@@ -52,9 +52,10 @@ four steps:
    Each nondecreasing sequence of ``w - s`` bins joins those with the same key that start at or
    after its last bin; at ``w = 1``, the empty sequence joins every sequence with key 0.  This
    yields each nondecreasing sequence of ``w`` bins with ``Σ ρ = 0`` once.  Indeed, such a
-   sequence splits in one way into its first ``w - s`` bins and its last ``s``, whose first bin may
-   equal the one before it, and ``Σ ρ = 0`` exactly if the two parts have the same key.  For
-   ``w >= 2``, the table holds a part no longer than the other, to save memory.
+   sequence splits in one way into its first ``w - s`` bins and its last ``s``.  Keys add by XOR,
+   so ``Σ ρ = 0`` exactly if the two parts have the same key.  For odd ``w >= 3``, the table holds
+   the shorter part.  It then has fewer rows than a table of the longer part if there is more than
+   one bin.
 2. The sum of the flip sets of the bins is ``L``.  ``_get_coset`` gives ``γ(o_L)`` and a reduced
    basis of ``γ(B_L)``, by which a *closing index* reduces ``γ(f)`` for each value of the last bin.
 3. Each choice of values of the first ``w - 1`` bins, increasing within each bin, probes the closing
@@ -159,11 +160,10 @@ class FaultEnumerator:
     candidate has ``w <= rank Φ + 1`` for the matrix ``Φ`` of the ``ε_c`` of all classes, and
     ``w`` is at most the number ``C`` of channels that the members of classes use.
 
-    The module docstring describes the listing.  Its cost grows with the number of nondecreasing
-    sequences of ``s = max(1, floor(w / 2))`` bins, all of which it holds in memory, with the
-    number of nondecreasing sequences of ``w - s`` bins, each of which it joins with those held,
-    and with the number of probes, one for each choice of values of the first ``w - 1`` bins of
-    each sequence of ``w`` bins that it joins.
+    The module docstring describes the listing.  The listing stores all nondecreasing sequences of
+    ``s = max(1, floor(w / 2))`` bins and streams those of ``w - s`` bins.  Its cost grows with the
+    numbers of both, and with the number of probes, one for each choice of values of the first
+    ``w - 1`` bins of each sequence of ``w`` bins that it joins.
 
     Args:
         analyzer: The analyzer whose propagation table, post-selected detectors, and acceptance
@@ -258,7 +258,7 @@ class FaultEnumerator:
             ValueError: If ``fault_weight`` is not positive.
             FaultEnumerationLimitError: If the half table of the listing, which holds
                 ``max(1, fault_weight // 2)`` bins and the sum of their ``ρ`` per entry, would
-                exceed ``_MAX_HALF_BYTES``.  It is raised before anything is allocated.
+                exceed ``_MAX_HALF_BYTES``.  It is raised before the half table is allocated.
         """
         if isinstance(fault_weight, (bool, np.bool_)):
             raise TypeError("fault_weight must be an integer, not a bool")
