@@ -458,10 +458,10 @@ def test_the_probe_skips_the_costly_stages_of_setup(
 
 
 def test_a_switch_compares_work_to_a_level_or_with_faster_growth_to_the_probe_bound() -> None:
-    """A switch on the short comparison alone is possible only for one sector.
+    """A search switches if it would work more than BZ to a level, or, growing faster, to a bound.
 
-    With two sectors the projection to the probe bound must also favor BZ.
-    If the short comparison favors clusters, switching also requires faster cluster growth.
+    With more than one sector, it switches only if it would work more than BZ to the bound, since a
+    switch restarts the search of every sector.
 
     It compares nothing before it has a growth: a first limit that a cutoff raises predicts a
     placeholder number of states, far above the BZ work here.
@@ -519,7 +519,8 @@ def test_a_switch_compares_work_to_a_level_or_with_faster_growth_to_the_probe_bo
     )
     assert _auto._should_switch(clusters, steep, 8, 4 * 10**7)
 
-    # With both sectors active, restarting both in BZ needs the comparison at the bound too.
-    # Doubling the cluster work still leaves it well below the BZ work to reach the bound.
+    # With two sectors, the comparison at the bound must also favor BZ.  At the state cost
+    # 4 * 10**7, twice the states still fall short of the BZ work to the bound, but at 10**10 they
+    # exceed it.
     assert not _auto._should_switch(pair, steep, 8, 4 * 10**7)
     assert _auto._should_switch(pair, steep, 8, 10**10)
