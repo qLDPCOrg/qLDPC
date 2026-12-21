@@ -207,8 +207,9 @@ def test_outdated_cache_directories_unused_for_a_week_are_deleted(
     assert in_use.stat().st_mtime > now - day
 
 
+@pytest.mark.parametrize("setting", [None, "0", "1"])
 def test_compilation_and_cache_cleanup_on_import(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    setting: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Importing qLDPC enables compilation and deletes outdated cache directories unless disabled.
 
@@ -227,11 +228,10 @@ print(Path({str(outdated)!r}).exists())
 from qldpc import _binary
 print(type(_binary.pack_bits).__name__)
 """
-    disabled = run_python(code, env={"QLDPC_DISABLE_COMPILATION": "1"})
-    assert disabled.split() == ["True", "function"]
-    assert run_python(code).split() == ["False", "CPUDispatcher"]
-    enabled = run_python(code, env={"QLDPC_DISABLE_COMPILATION": "0"})
-    assert enabled.split() == ["False", "CPUDispatcher"]
+    env = {} if setting is None else {"QLDPC_DISABLE_COMPILATION": setting}
+    output = run_python(code, env=env)
+    expected = ["True", "function"] if setting == "1" else ["False", "CPUDispatcher"]
+    assert output.split() == expected
 
 
 def test_cache_directories_are_scanned_at_most_once_a_day(tmp_path: Path) -> None:
