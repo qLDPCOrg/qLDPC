@@ -43,11 +43,13 @@ def certify_bounded_fault_propagation(
 
     Fault-tolerant state preparation requires that a few faults cannot leave an error on the
     prepared state that is too heavy for later error correction.  This function decides exactly
-    whether a circuit meets, up to ``max_weight`` if one is given, a sufficient criterion, bounded
-    fault propagation (Definition 3 in Section 4.2 of `arXiv:0904.2557
-    <https://arxiv.org/abs/0904.2557>`_), and returns a certificate of the result.  The
-    :guide:`guide to the certifier <circuits/certification/fault_propagation.md>` explains how it
-    searches, and why the search is exact.
+    whether a circuit has bounded fault propagation, up to ``max_weight`` if one is given, and
+    returns a certificate of the result.  This property, defined below, compares the output of each
+    fault with the noiseless output of the circuit.  So a certificate does not show which logical
+    state the circuit prepares, or the distance of a code (see :guide:`Relation to fault-tolerant
+    preparation <circuits/certification/fault_propagation.md#sec-fault-tolerant-preparation>`).
+    The :guide:`guide to the certifier <circuits/certification/fault_propagation.md>` explains how
+    it searches, and why the search is exact.
 
     Faults are sets of error mechanisms, which are the error instructions of the detector error
     model (DEM) of the circuit after adding any flag detectors and one noiseless detector for each

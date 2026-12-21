@@ -29,7 +29,16 @@ Entry `i` of the **syndrome** of a Pauli error is 1 if the error anticommutes wi
 Column `j` of the **fault syndrome matrix** `S` is the syndrome `s_j` of the error that primitive fault `j` leaves on the output qubits, so a fault `F` leaves an error of syndrome `S F`.
 The **Pauli weight** of an error is its **physical weight**, the number of qubits that it acts on, or its **CSS weight** `max(|x|, |z|)`, for its X and Z supports `x` and `z`.
 Let `μ(s)` be the smallest Pauli weight of an error with syndrome `s`, so that the **residual weight** of `F` is `μ(S F)`.
-`F` **violates** the bound if `μ(S F) > |F|`, and fault propagation is **bounded** up to fault weight `K`, a positive integer or ∞, if no nonzero accepted fault of fault weight at most `K` violates it (Definition 3 in Section 4.2 of [arXiv:0904.2557](https://arxiv.org/abs/0904.2557)).
+`F` **violates** the bound if `μ(S F) > |F|`, and fault propagation is **bounded** up to fault weight `K`, a positive integer or ∞, if no nonzero accepted fault of fault weight at most `K` violates it.
+
+<a name="sec-fault-tolerant-preparation"></a>
+### Relation to fault-tolerant preparation
+
+Daniel Gottesman, "An Introduction to Quantum Error Correction and Fault-Tolerant Quantum Computation", [arXiv:0904.2557](https://arxiv.org/abs/0904.2557) (2009), defines fault-tolerant preparation for a code that corrects `t` errors in Definition 3 of Section 4.2.
+That definition asks that a preparation with `s ≤ t` faults output a state within `s` errors of a properly encoded state, and that an ideal decoder decode this state to the intended one.
+Bounded fault propagation is a different property: it compares the output of each accepted fault of the circuit's noise model with the circuit's noiseless output, by the chosen Pauli weight.
+So a certificate does not show that the noiseless output is the intended logical state, or relate `K` to the distance of a code.
+Also, a residual weight of at most `s` by CSS weight bounds the residual physical weight only by `2 s`.
 
 <a name="sec-facts"></a>
 ## Facts that the certifier relies on
