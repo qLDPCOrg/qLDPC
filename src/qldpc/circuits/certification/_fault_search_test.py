@@ -240,7 +240,11 @@ def test_the_walk_lists_each_class_codeword_once_in_lexicographic_order(
         for fault_weight in range(3, max_fault_weight + 1):
             expected = _class_codewords(flags, fault_weight, num_starts)
             walk = _fault_search._SharedFlagWalk(
-                lister._class_rows, lister._bit_index, lister._class_map, fault_weight
+                lister._class_rows,
+                lister._bit_index,
+                lister._class_map,
+                fault_weight,
+                lister._exclusions,
             )
             listed = distance_conftest.run_on_a_thread(
                 functools.partial(_list_paused, walk, lister._num_start_classes, len(expected)),
@@ -414,6 +418,199 @@ def test_rows_hash_alike_whenever_they_are_hashed() -> None:
     assert _fault_search._hashed_rows([3], 1).tolist() == heavy.tolist()
 
 
+def test_residual_bound() -> None:
+    """Known light syndromes bound the number of summands needed for any syndrome."""
+    # Without a common shift, the sum of the four basis labels shortens any triple to two.
+    assert _fault_search._residual_bound({0, 1, 2, 4, 8, 15}, 4) == 2
+    assert _fault_search._residual_bound({0, 1, 2, 4, 7, 8}, 4) == 3
+    # A fifth bit can be supplied by any summand, or by itself.
+    lifted = {2 * label + bit for label in (0, 1, 2, 4, 8, 15) for bit in (0, 1)}
+    assert _fault_search._residual_bound(lifted, 5) == 2
+    # Even a large set can miss a dimension.
+    assert _fault_search._residual_bound(lifted, 6) == 6
+
+
+def test_residual_bound_limits_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both searches stop before weight three when no residual can exceed three."""
+    weights: list[int] = []
+    original = _fault_search.FaultLister._iter_class_tuples
+
+    def record(lister: _fault_search.FaultLister, weight: int) -> Iterator[npt.NDArray[np.int64]]:
+        weights.append(weight)
+        yield from original(lister, weight)
+
+    monkeypatch.setattr(_fault_search.FaultLister, "_iter_class_tuples", record)
+    args = [1, 1, 2], [3, 0, 0], _z_state(3), None, False
+    assert _fault_search.find_smallest_violation(*args) is None
+    assert weights == [2]
+    weights.clear()
+    assert not _fault_search.find_all_violations(*args)
+    assert weights == [2]
+
+
+def test_flag_proof_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exhausting a discovery budget must not be mistaken for a successful proof."""
+    flagged = [(7, 15, 0), (1, 0, 1), (2, 0, 2), (4, 0, 3)]
+    assert _fault_search._certify_by_layers(flagged, {0}, 3)
+    assert not _fault_search._certify_by_layers(flagged, {0}, 4)
+    assert _fault_search._certify_by_layers(flagged[:1], {0}, 3)
+    assert not _fault_search._certify_flagged_faults([(1 << 20000, 15, 0)], {0}, 3)
+    monkeypatch.setattr(_fault_search, "_MAX_BLOCK_IMAGES", 1)
+    assert not _fault_search._check_flag_split(flagged, {0}, 3, 3, 3)
+    for budget in (0, 7, 11):
+        monkeypatch.setattr(_fault_search, "_LAYER_BUDGET", budget)
+        assert not _fault_search._certify_by_layers(flagged, {0}, 3)
+
+
+@pytest.mark.parametrize("rounds, limit", [(3, None), (4, 3)])
+def test_verified_cat(rounds: int, limit: int | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Certify a cat with interleaved checks or more rounds than the requested depth."""
+    circuit = stim.Circuit("H 0\nCX 0 1 0 2 0 3 0 4 0 5 0 6 0 7")
+    for _ in range(rounds):
+        for qubit in range(7):
+            circuit.append("R", [8])
+            circuit.append("CX", [qubit, 8, qubit + 1, 8])
+            circuit.append("M", [8])
+    records = list(range(-7 * rounds, 0))
+    if limit is None:
+        records.sort(key=lambda record: record % 7)
+    for record in records:
+        circuit.append("DETECTOR", [stim.target_rec(record)])
+    noisy = circuits.DepolarizingNoiseModel(1e-3).noisy_circuit(circuit)
+    lister = mock.Mock(wraps=_fault_search.FaultLister)
+    monkeypatch.setattr(_fault_search, "FaultLister", lister)
+    result = circuits.certify_bounded_fault_propagation(
+        noisy, post_select=True, max_weight=limit, max_counterexamples=None
+    )
+    assert result.certified and result.exhaustive
+    lister.assert_not_called()
+
+
+def test_flag_blocks_certify_without_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three repeated checks protect an error on five outputs through fault weight three."""
+    # The first fault flips all five outputs and every check.  Each other fault hides one check.
+    # To hide the first fault takes all three others.  Observe whether a listing was needed.
+    stabilizers = _z_state(5)
+    flags = [7, 1, 2, 4]
+    syndromes = [31, 0, 0, 0]
+    lister = mock.Mock(wraps=_fault_search.FaultLister)
+    monkeypatch.setattr(_fault_search, "FaultLister", lister)
+    assert _fault_search.find_smallest_violation(flags, syndromes, stabilizers, 3, False) is None
+    assert not _fault_search.find_all_violations(flags, syndromes, stabilizers, 3, False)
+    singles = _fault_search.find_all_violations(flags + [0], syndromes + [3], stabilizers, 3, False)
+    assert [v.fault_indices for v in singles] == [(4,)]
+    lister.assert_not_called()
+    for limit in (4, None):
+        first = _fault_search.find_smallest_violation(flags, syndromes, stabilizers, limit, False)
+        assert first and sorted(first.fault_indices) == [0, 1, 2, 3]
+
+
+def test_flag_exceptions() -> None:
+    """Count the original frame and repeated bad translations even after completing a basis."""
+    flags = [21, 42, 37, 33, 4]
+    syndromes = [15, 0, 15, 0, 0]
+    failures = _fault_search.find_all_violations(flags, syndromes, _z_state(4), 3, False)
+    assert [sorted(v.fault_indices) for v in failures] == [[2, 3, 4]]
+
+    # Six checks can tolerate two bad positions per primitive through weight three.  Through
+    # four, three two-check hiders and the first primitive violate the bound.
+    flagged = [(63, 31, 0), (3, 0, 1), (12, 0, 2), (48, 0, 3)]
+    assert _fault_search._check_flag_split(flagged, {0}, 6, 6, 3)
+    assert not _fault_search._check_flag_split(flagged, {0}, 6, 6, 4)
+
+
+def test_flag_block_basis() -> None:
+    """Reduce repeated two-bit blocks together with their syndromes, even with dependent rows."""
+    # Map 11 to 1111 and 10 to 1100, so 01 maps to 0011.  The first row repeats with a light
+    # discrepancy.  The last primitive fault flips only one check, in the middle block.
+    flagged = [(63, 15, 0), (63, 14, 1), (42, 12, 2), (21, 3, 3), (4, 0, 4)]
+    assert _fault_search._check_flag_split(flagged, {0, 1}, 6, 3, 3)
+    assert _fault_search._certify_flagged_faults(flagged, {0, 1}, 3)
+    # The first two rows alone supply no two-bit basis, but do supply a one-bit basis.
+    assert not _fault_search._check_flag_split(flagged[:2], {0, 1}, 6, 3, 3)
+    assert _fault_search._certify_flagged_faults(flagged[:2], {0, 1}, 3)
+    # Even when no split is tried, the assignments agree up to the light discrepancy.
+    assert _fault_search._certify_by_layers(flagged, {0, 1}, 4)
+
+
+def test_sparse_flags() -> None:
+    """Differences preserve every dependence, including duplicates and a partial last word."""
+    repeat = ((1 << 72) - 1) // 7
+    flags = [repeat * i for i in (3, 1, 2, 4, 3)] + [1 << 71]
+    sparse = _fault_search._sparsify_flags(flags)
+    assert sum(map(int.bit_count, sparse)) < sum(map(int.bit_count, flags))
+    for size in range(1, len(flags) + 1):
+        for subset in itertools.combinations(range(len(flags)), size):
+            assert bool(_xor(flags, subset)) == bool(_xor(sparse, subset))
+    assert _fault_search._sparsify_flags([7, 1, 2, 4]) == [7, 1, 2, 4]
+
+
+def test_replaceable_pairs() -> None:
+    """A single covered member pair does not make the whole class pair replaceable."""
+    # Only 3 + 0 + 12 has residual weight four.  Replacing 0 + 0 by 0 would be safe, but that
+    # replacement cannot be used for 3 + 0.  A fourth class raises the rank to three.
+    # With five outputs the residual bound leaves the maximum weight at four, enabling exclusions.
+    flags = [i * 585 for i in (1, 1, 2, 3, 3, 4)]
+    syndromes = [0, 3, 0, 12, 0, 0]
+    stabilizers = _z_state(5)
+    for css in (False, True):
+        first = _fault_search.find_smallest_violation(flags, syndromes, stabilizers, 4, css)
+        assert first and sorted(first.fault_indices) == [1, 2, 3]
+
+    # A replaceable triple may still be an inclusion-minimal violation.
+    args = [585 * i for i in (1, 2, 3, 3, 4)], [3, 4, 8, 7, 0], stabilizers, 4, False
+    assert [sorted(v.fault_indices) for v in _fault_search.find_all_violations(*args)] == [
+        [2, 3],
+        [0, 1, 2],
+    ]
+
+
+def test_pair_marks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Bounded pair exclusions remove work in the same order across pauses and threads."""
+    flags = list(range(1, 16))
+    syndromes = [0] * 15
+    lister = _fault_search.FaultLister(flags, syndromes, syndromes, 1, False, 15, 0, 2)
+    lister._exclude_pairs(flags, syndromes, {0})
+    monkeypatch.setattr(_fault_search, "_SPLIT_PROBES_PER_THREAD", 1)
+    monkeypatch.setattr(_fault_search, "_PROBES_PER_CALL", 1)
+    for weight in (3, 4):
+        actual = _take_class_tuples(lister, weight, 1000)
+        assert len(actual) < len(_class_codewords(flags, weight, 15))
+        serial = _fault_search.FaultLister(flags, syndromes, syndromes, 1, False, 15, 0)
+        serial._exclude_pairs(flags, syndromes, {0})
+        assert actual == _take_class_tuples(serial, weight, 1000)
+
+
+def test_pair_marks_keep_violations(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An exclusion from one sibling must not hide a violation in a later sibling or pass."""
+    # Only flag 1 has nonzero syndrome.  Removing 3 and 5 keeps it out of every triangle
+    # involving 2 or 4.  Other triangles give pair exclusions, while four odd flags summing
+    # to zero that include 1 give smallest violations.
+    flags = [1, *range(7, 24, 2), 2, 4]
+    syndromes = [31] + [0] * (len(flags) - 1)
+    expected = {
+        ids
+        for ids in itertools.combinations(range(len(flags)), 4)
+        if not _xor(flags, ids) and _xor(syndromes, ids).bit_count() > 4
+    }
+    assert len([t for t in expected if t[0] == 0]) > 2
+    monkeypatch.setattr(_fault_search, "_MAX_ROOT_CODEWORDS", 2)
+    monkeypatch.setattr(_fault_search, "_CODEWORD_BATCH_SIZE", 1)
+    monkeypatch.setattr(_fault_search, "_SPLIT_PROBES_PER_THREAD", 0)
+    monkeypatch.setattr(_fault_search, "_PROBES_PER_CALL", 1)
+    listings = []
+    for threads in (1, 2):
+        lister = _fault_search.FaultLister(
+            flags, syndromes, syndromes, 5, False, len(flags), 0, threads
+        )
+        lister._exclude_pairs(flags, syndromes, {0})
+        rows = _take_class_tuples(lister, 4, 100)
+        assert rows == sorted(set(rows))
+        assert expected <= set(rows)
+        listings.append(rows)
+    assert listings[0] == listings[1]
+
+
 def test_heavy_primitive_faults_get_products_of_light_representatives(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -432,7 +629,7 @@ def test_heavy_primitive_faults_get_products_of_light_representatives(
     lister = mock.Mock(wraps=_fault_search.FaultLister)
     monkeypatch.setattr(_fault_search, "FaultLister", lister)
     flags = [1 << jj for jj in range(len(syndromes))]
-    assert _fault_search.find_smallest_violation(flags, syndromes, stabilizers, None, False) is None
+    assert _fault_search.find_smallest_violation(flags, syndromes, stabilizers, 2, False) is None
     _, primitive_syndromes, representatives, *_, num_starts, _ = lister.call_args.args
 
     def syndrome_of(pauli: int) -> int:
@@ -756,6 +953,7 @@ def test_listing_on_threads_checks_the_faults_of_one_thread(
             "_class_rows",
             "_bit_index",
             "_class_map",
+            "_exclusions",
             "_class_offsets",
             "_class_members",
             "_primitive_rows",

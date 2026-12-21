@@ -31,6 +31,11 @@ from qldpc.codes.distance import CosetLeaderSearch, CosetMethod, MinWeightBound
 from qldpc.codes.distance._threads import get_num_threads, iterate_in_order
 from qldpc.codes.distance._tuning import get_tuning
 
+# Limits on optional proof discovery, not on the exact search.  The first bounds the number of
+# distinct block images cached per split.  The second limits work on dense flag columns.
+_MAX_BLOCK_IMAGES = 2**15
+_LAYER_BUDGET = 2**20
+
 # The number of choices of members of a class tuple whose syndromes ``_expand_class_tuples``
 # remembers, to skip the faults that complete a later choice with a remembered syndrome.
 _MAX_REMEMBERED_CHOICES = 2**12
@@ -151,10 +156,10 @@ def find_all_violations(
         return violations[:max_count]
     if max_fault_weight < 2:
         return violations
-    prepared = _get_fault_lister(flagged, oracle, memory_limit=None)
+    prepared = _get_fault_lister(flagged, oracle, max_fault_weight, memory_limit=None)
     if prepared is None:
         return violations
-    primitives, lister = prepared
+    primitives, lister, max_fault_weight = prepared
 
     # Keep every violating row of each batch, with the oracle's bound for it, up to ``max_count``.
     bounds: list[MinWeightBound] = []
@@ -238,11 +243,11 @@ def _search_irreducible_faults(
     if failures:
         return failures[0]
 
-    # Build a lister of the other primitive faults, if any is heavy.
-    prepared = _get_fault_lister(flagged, oracle, memory_limit)
+    # Build a lister only if the flagged faults still need checking.
+    prepared = _get_fault_lister(flagged, oracle, max_fault_weight, memory_limit)
     if prepared is None:
         return None
-    primitives, lister = prepared
+    primitives, lister, max_fault_weight = prepared
 
     # Check the faults by increasing fault weight, and keep the oracle's bound for a violating
     # syndrome, so that it is not searched again.
@@ -266,13 +271,14 @@ def _search_irreducible_faults(
 def _get_fault_lister(
     flagged: list[tuple[int, int, int]],
     oracle: CosetLeaderSearch,
+    max_fault_weight: int,
     memory_limit: int | None,
-) -> tuple[list[tuple[int, int, int, int]], FaultLister] | None:
+) -> tuple[list[tuple[int, int, int, int]], FaultLister, int] | None:
     """Order the primitive faults with nonzero flags, and build a ``FaultLister`` of them.
 
     ``flagged`` holds the (flags, syndrome, DEM index) of each kept primitive fault with nonzero
-    flags.  Return the primitive faults as (flags, syndrome, DEM index, representative), in the
-    order of the lister's positions, and the lister, or None if no primitive fault is heavy.
+    flags.  Return (primitives, lister, largest weight to check), or None if no listing is needed.
+    The primitives are (flags, syndrome, DEM index, representative), in the lister's order.
     """
     # Split the primitive faults into heavy and light ones.  A fault that contains no heavy
     # primitive fault satisfies the bound (see ``fault_propagation.md#sec-heavy-primitive-fault``),
@@ -293,6 +299,15 @@ def _get_fault_lister(
     if not heavy:
         return None
 
+    # Limit the listing by a bound on every residual weight, then try to avoid it altogether
+    # (``fault_propagation.md#sec-syndrome-radius``).
+    light_errors = {syndrome: error for _, syndrome, _, error in light}
+    if max_fault_weight >= 3:
+        known = set(light_errors) | {0}
+        max_fault_weight = min(max_fault_weight, _residual_bound(known, oracle.num_qubits) - 1)
+        if max_fault_weight < 2 or _certify_flagged_faults(flagged, known, max_fault_weight):
+            return None
+
     # Give each primitive fault a representative of low Pauli weight, so that ``FaultLister`` skips
     # more faults (see ``fault_propagation.md#sec-checking-one-fault``).  A light primitive fault's
     # representative has Pauli weight at most one.  A heavy primitive fault whose syndrome is the
@@ -301,7 +316,6 @@ def _get_fault_lister(
     # Compiled code does it, since its time is proportional to the number of distinct heavy
     # syndromes times the number of light ones.  Any other heavy primitive fault keeps the error
     # that the oracle returned for it.
-    light_errors = {syndrome: error for _, syndrome, _, error in light}
     light_syndromes = list(light_errors)
     heavy_syndromes = list(dict.fromkeys(syndrome for _, syndrome, _, _ in heavy))
     num_words = _get_num_words_for_values(light_syndromes + heavy_syndromes)
@@ -321,14 +335,17 @@ def _get_fault_lister(
     # Order the primitive faults with the heavy ones first, and each group in DEM order, so that the
     # faults to check are the ones that contain one of the first ``len(heavy)`` primitive faults.
     primitives = heavy + light
+    flags = [flag for flag, _, _, _ in primitives]
+    syndromes = [syndrome for _, syndrome, _, _ in primitives]
+    sparse = _sparsify_flags(flags) if memory_limit is not None and max_fault_weight >= 4 else flags
 
     # The oracle needs only small tables, so the lister may use the whole memory limit.  It lists on
     # as many threads as the oracle's searches use, a number read here, on the calling thread, since
     # the threads of a listing must not read the tuning
     # (``fault_propagation.md#sec-thread-requirements``).
     lister = FaultLister(
-        [flag for flag, _, _, _ in primitives],
-        [syndrome for _, syndrome, _, _ in primitives],
+        sparse,
+        syndromes,
         [representative for _, _, _, representative in primitives],
         oracle.num_qubits,
         oracle.css_weight,
@@ -336,7 +353,206 @@ def _get_fault_lister(
         memory_limit,
         num_threads=get_num_threads(get_tuning().num_threads),
     )
-    return primitives, lister
+    if sparse is not flags:
+        lister._exclude_pairs(sparse, syndromes, known)
+    return primitives, lister, max_fault_weight
+
+
+def _sparsify_flags(flags: list[int]) -> list[int]:
+    """Try differences of repeated blocks (``fault_propagation.md#sec-sparse-flags``)."""
+    # Use the shortest block that repeats throughout the first heavy primitive's flags.
+    bits = max(flags).bit_length()
+    mask = (1 << bits) - 1
+    for width in range(1, bits // 2 + 1):
+        if bits % width == 0 and flags[0] >> width == flags[0] & (mask >> width):
+            # Keep the differences only if they halve the number of class-bit incidences.
+            classes = set(flags)
+            differences = {p: p ^ ((p << width) & mask) for p in classes}
+            if 2 * sum(map(int.bit_count, differences.values())) <= sum(
+                map(int.bit_count, classes)
+            ):
+                return [differences[p] for p in flags]
+            break
+    return flags
+
+
+def _residual_bound(known: set[int], num_qubits: int) -> int:
+    """Bound all residual weights as in ``fault_propagation.md#sec-syndrome-radius``."""
+    # Every Pauli weighs at most num_qubits.  Try to improve this only with a small spanning set.
+    if len(known) < num_qubits + 1 or num_qubits * len(known) > 2**20:
+        return num_qubits
+    # Work modulo one light syndrome if both lifts of every light label are known light.
+    shift = min(known - {0})
+    if any(x ^ shift not in known for x in known):
+        shift = 0
+
+    # Express each dependent label in the basis already chosen.  The longest expression gives
+    # the largest saving by taking the cheaper of the two representations of each subset.
+    pivots: dict[int, tuple[int, int]] = {}
+    longest = 0
+    for syndrome in sorted(known):
+        value = min(syndrome, syndrome ^ shift)
+        support = 0
+        while value:
+            bit = value.bit_length()
+            if bit not in pivots:
+                pivots[bit] = value, support ^ (1 << len(pivots))
+                break
+            row, mask = pivots[bit]
+            value ^= row
+            support ^= mask
+        else:
+            longest = max(longest, support.bit_count())
+    if len(pivots) + bool(shift) != num_qubits:
+        return num_qubits
+    return max(1, len(pivots) - longest // 2)
+
+
+def _certify_by_layers(flagged: list[tuple[int, int, int]], light: set[int], weight: int) -> bool:
+    """Try successive maps without assuming a flag order (``fault_propagation.md#sec-layers``)."""
+    # Prefer rare flag bits for elimination.  They disturb fewer of the other translations.
+    occurrences: dict[int, int] = {}
+    budget = _LAYER_BUDGET - sum(flag.bit_count() for flag, _, _ in flagged)
+    if budget < 0:
+        return False
+    for flag, _, _ in flagged:
+        while flag:
+            bit = flag & -flag
+            occurrences[bit] = occurrences.get(bit, 0) + 1
+            flag ^= bit
+
+    pivots = 0
+    basis: dict[int, tuple[int, int]] = {}
+    for _layer in range(weight):
+        # Evaluate the current map on every primitive.  Only the pivot bits have nonzero images.
+        heavy = []
+        budget -= len(flagged)
+        for flag, original, _ in flagged:
+            syndrome = original
+            bits = flag & pivots
+            budget -= bits.bit_count()
+            if budget < 0:
+                return False
+            while bits:
+                bit = bits & -bits
+                syndrome ^= basis[bit][1]
+                bits ^= bit
+            if syndrome not in light:
+                heavy.append((flag, original))
+        if not heavy:
+            return True
+
+        # Extend the assignment to the span of the old and new heavy columns, checking that
+        # each new one becomes light permanently.
+        for flag, syndrome in heavy:
+            bits = flag & pivots
+            budget -= len(basis) + bits.bit_count() + flag.bit_count()
+            if budget < 0:
+                return False
+            while bits:
+                bit = bits & -bits
+                row, image = basis[bit]
+                flag ^= row
+                syndrome ^= image
+                bits ^= bit
+            if not flag:
+                if syndrome not in light:
+                    return False
+                continue
+            # Prefer a pivot that affects few original columns.
+            pivot = flag & -flag
+            rest = flag ^ pivot
+            while rest:
+                bit = rest & -rest
+                if occurrences[bit] < occurrences[pivot]:
+                    pivot = bit
+                rest ^= bit
+            # Keep the pivot columns of the basis equal to the identity matrix.
+            for bit, (row, image) in basis.items():
+                if row & pivot:
+                    basis[bit] = row ^ flag, image ^ syndrome
+            basis[pivot] = flag, syndrome
+            pivots |= pivot
+    return True
+
+
+def _certify_flagged_faults(
+    flagged: list[tuple[int, int, int]], light: set[int], weight: int
+) -> bool:
+    """Try to rule out every flagged irreducible violation through the given fault weight.
+
+    See ``fault_propagation.md#sec-flag-blocks`` and ``fault_propagation.md#sec-layers``.
+    A failed attempt leaves the listing unchanged.
+    """
+    num_bits = max(flag for flag, _, _ in flagged).bit_length()
+    # Each basis row can take as many bits as the flag width.  Avoid a large quadratic basis.
+    if num_bits > 2**14:
+        return False
+    # For disjoint exceptions a heavy primitive must flip a flag in every block.  Use the same
+    # limit on the splits tried even when extra blocks allow some exceptions to overlap.
+    max_blocks = min(
+        (flag.bit_count() for flag, syndrome, _ in flagged if syndrome not in light), default=0
+    )
+    if any(
+        _check_flag_split(flagged, light, num_bits, blocks, weight)
+        for blocks in range(weight, max_blocks + 1)
+        if num_bits % blocks == 0 and blocks * len(flagged) <= 2**22
+    ):
+        return True
+    return _certify_by_layers(flagged, light, weight)
+
+
+def _check_flag_split(
+    flagged: list[tuple[int, int, int]], light: set[int], num_bits: int, blocks: int, weight: int
+) -> bool:
+    """Try one split into equal blocks as in ``fault_propagation.md#sec-flag-blocks``."""
+    # Learn a linear map from repeated blocks to syndromes.
+    width = num_bits // blocks
+    mask = (1 << width) - 1
+    repeat = ((1 << num_bits) - 1) // mask
+    basis: dict[int, tuple[int, int]] = {}
+    for flag, syndrome, _ in flagged:
+        block = flag & mask
+        if block * repeat != flag:
+            continue
+        while block:
+            pivot = block.bit_length()
+            if pivot not in basis:
+                basis[pivot] = block, syndrome
+                break
+            row, image = basis[pivot]
+            block ^= row
+            syndrome ^= image
+        if len(basis) == width:
+            break
+    else:
+        return False
+
+    # Check every primitive, including those that gave the basis.  At most ``weight`` primitives
+    # must leave a common light position among the original syndrome and its translations.
+    limit = blocks // weight
+    images = {0: 0}
+    for flag, syndrome, _ in flagged:
+        exceptions = int(syndrome not in light)
+        for _round in range(blocks):
+            block = flag & mask
+            flag >>= width
+            if block not in images:
+                if len(images) >= _MAX_BLOCK_IMAGES:
+                    return False
+                value = block
+                translation = 0
+                while value:
+                    row, image = basis[value.bit_length()]
+                    value ^= row
+                    translation ^= image
+                images[block] = translation
+            translated = syndrome ^ images[block]
+            if translated not in light:
+                exceptions += 1
+                if exceptions > limit:
+                    return False
+    return True
 
 
 def _check_unflagged(
@@ -375,13 +591,17 @@ def _check_fault(
 
 
 class FaultLister:
-    """Lists each irreducible accepted fault of given primitive faults that has a start member.
+    """List irreducible accepted faults with a start member, subject to optional pair exclusions.
+
+    By default the listing is complete.  A search for the smallest violation in order of increasing
+    weight can enable pair exclusions (``fault_propagation.md#sec-pairs``).  This preserves every
+    smallest violation and the order of surviving faults, not every inclusion-minimal violation.
 
     The lister refers to each primitive fault by its position in the arguments.  Every primitive
     fault must have nonzero flags, and the first ``num_starts`` are the start members.  The search
     passes its heavy primitive faults first, as the start members.
     ``fault_propagation.md#sec-listing-once`` defines flag classes, start classes, and class
-    codewords, and proves that each such fault is listed once.  The classes are numbered in the
+    codewords, and proves completeness without exclusions.  The classes are numbered in the
     order of their first members.  A class tuple is a row of classes from which the lister expands
     faults: a start class twice for fault weight two, and a class codeword that starts with a start
     class for larger fault weights.
@@ -459,6 +679,7 @@ class FaultLister:
         self._class_rows = np.hstack([_hash_words(flag_words)[:, None], flag_words])
         self._bit_index = _get_bit_index(flag_words)
         self._class_map = _get_class_map(self._class_rows[:, 0])
+        self._exclusions = np.empty((len(class_flags), 0), dtype=np.int64)
 
         # Build the rows of the primitive faults.  The syndromes, and the X and Z parts of the
         # representatives, take a word for every 64 output qubits, as the batches of
@@ -585,6 +806,41 @@ class FaultLister:
         self._check_listed_faults(fault_weight, check_batch)
         return violations
 
+    def _exclude_pairs(self, flags: list[int], syndromes: list[int], light: set[int]) -> None:
+        """For a smallest violation only, forbid some pairs (``fault_propagation.md#sec-pairs``)."""
+        # Look for triangles through one set bit per class.  Of the other two classes in a
+        # triangle exactly one has this bit.  Limit probes, member products, and marks per class.
+        groups: dict[int, list[int]] = {}
+        for flag, syndrome in zip(flags, syndromes, strict=True):
+            groups.setdefault(flag, []).append(syndrome)
+        indices = {flag: i for i, flag in enumerate(groups)}
+        classes = list(groups)
+        offsets, entries = self._bit_index
+        self._exclusions = np.full((len(classes), 8), -1, dtype=np.int64)
+        for i, p in enumerate(classes):
+            bit = (p & -p).bit_length() - 1
+            start, end = offsets[bit : bit + 2]
+            count = 0
+            for j in entries[start : min(end, start + 32)]:
+                q = classes[j]
+                r = p ^ q
+                if r not in groups or len(groups[p]) * len(groups[q]) * len(groups[r]) > 64:
+                    continue
+
+                # Require a replacement for every member pair, not one common replacement.
+                for other, replacement in ((q, r), (r, q)):
+                    if all(
+                        any(x ^ y ^ z in light for z in groups[replacement])
+                        for x in groups[p]
+                        for y in groups[other]
+                    ):
+                        self._exclusions[i, count] = indices[other]
+                        count += 1
+                        if count == self._exclusions.shape[1]:
+                            break
+                if count == self._exclusions.shape[1]:
+                    break
+
     def _check_listed_faults(
         self,
         fault_weight: int,
@@ -670,8 +926,8 @@ class FaultLister:
         """Yield the class tuples of a fault weight in batches, one class tuple per row.
 
         For fault weight two, each class tuple is ``(c, c)`` for a start class ``c`` with at least
-        two members.  For larger fault weights, the class tuples are the class codewords that start
-        with a start class, in the serial order.  Each batch is a view of an array that a later
+        two members.  For larger weights they are the class codewords that start with a start class
+        and survive pair exclusions, in serial order.  Each batch is a view of an array that a later
         batch can overwrite.  On several threads, closing the iterator stops its threads.
         """
         if fault_weight == 2:
@@ -683,7 +939,9 @@ class FaultLister:
         # every root with one walk.
         def make_walk() -> _SharedFlagWalk:
             """A walk of the roots by shared flags."""
-            return _SharedFlagWalk(self._class_rows, self._bit_index, self._class_map, fault_weight)
+            return _SharedFlagWalk(
+                self._class_rows, self._bit_index, self._class_map, fault_weight, self._exclusions
+            )
 
         walk = make_walk()
         num_roots = self._num_start_classes
@@ -777,10 +1035,12 @@ class _SharedFlagWalk:
         bit_index: tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]],
         class_map: tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64], npt.NDArray[np.int64]],
         fault_weight: int,
+        exclusions: npt.NDArray[np.int64],
     ) -> None:
         self._class_rows = class_rows
         self._bit_index = bit_index
         self._class_map = class_map
+        self._exclusions = exclusions
 
         # Make the arrays of ``_list_by_shared_flags``, of which ``levels``, ``chosen_row_sums``,
         # ``basis``, and ``pivots`` have a column, row, or entry for each class of a state, at most
@@ -829,6 +1089,7 @@ class _SharedFlagWalk:
                 map_keys,
                 map_classes,
                 map_slots,
+                self._exclusions,
                 _PROBES_PER_REDUCTION,
                 _CODEWORD_BATCH_SIZE,
                 self._levels,
@@ -1015,6 +1276,7 @@ def _list_by_shared_flags(
     map_keys: npt.NDArray[np.uint64],
     map_classes: npt.NDArray[np.int64],
     map_slots: npt.NDArray[np.int64],
+    exclusions: npt.NDArray[np.int64],
     reduction_cost: int,
     batch_size: int,
     levels: npt.NDArray[np.int64],
@@ -1053,6 +1315,8 @@ def _list_by_shared_flags(
     of the class chosen at depth ``d``, as in ``_reduce_flags``.  ``marks`` lists, in the order in
     which they were forbidden, the classes of ``Φ(A)`` and, if ``|A| < m - 2``, the candidates of
     ``A`` that the listing has tried, which are forbidden in the states of later candidates.
+    The marks also include the classes forbidden by ``exclusions`` for each chosen class, up to
+    the first -1 in its row (``fault_propagation.md#sec-pairs``).
     ``unavailable`` is true for the classes of ``marks`` and of ``A``.  ``bounds`` holds the floor,
     the last class codeword released by an earlier pass over the root, and the ceiling, the least
     class codeword that this pass has dropped.  ``walk_state`` holds (0) the root, (1) the end of
@@ -1102,6 +1366,7 @@ def _list_by_shared_flags(
             depth, num_marks = 0, 0
             unavailable[root] = True
             levels[0, 0], levels[3, 0] = root, 0
+            num_marks = _mark_exclusions(exclusions[root], unavailable, marks, num_marks)
             levels[1, 0], levels[2, 0], num_bits = _choose_bit(
                 class_rows[root, 1:], root, bit_offsets, bit_classes
             )
@@ -1211,6 +1476,7 @@ def _list_by_shared_flags(
         depth += 1
         unavailable[candidate] = True
         levels[0, depth], levels[3, depth] = candidate, num_marks
+        num_marks = _mark_exclusions(exclusions[candidate], unavailable, marks, num_marks)
         basis[depth] = reduced
         pivots[depth] = pivot
         for word in range(num_words):
@@ -1230,6 +1496,24 @@ def _list_by_shared_flags(
         has_ceiling,
     )
     return num_ready
+
+
+@always_compiled
+def _mark_exclusions(
+    exclusions: npt.NDArray[np.int64],
+    unavailable: npt.NDArray[np.bool_],
+    marks: npt.NDArray[np.int64],
+    num_marks: int,
+) -> int:
+    """Mark only newly forbidden classes, so backtracking leaves earlier marks intact."""
+    for other in exclusions:
+        if other < 0:
+            break
+        if not unavailable[other]:
+            unavailable[other] = True
+            marks[num_marks] = other
+            num_marks += 1
+    return num_marks
 
 
 @always_compiled

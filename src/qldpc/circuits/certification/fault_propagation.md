@@ -79,13 +79,92 @@ With `W_X` and `W_Z` the X and Z parts of `g_1, ..., g_n`, these two kinds of st
 <a name="sec-search"></a>
 ## The search
 
+<a name="sec-syndrome-radius"></a>
+### An upper bound on all residual weights
+
+Let `U` consist of zero and any known light syndromes, and let `n` be the number of output qubits.
+Every Pauli weighs at most `n`.
+If every syndrome has a representative of weight at most `r`, a violation must have fault weight at most `r - 1`.
+The search can therefore use the smaller of this limit and the [rank bound](#sec-fault-weight-bound) when trying to certify many faults at once.
+The same limit applies to the listing even if that attempt fails.
+
+To improve the bound, optionally work modulo a nonzero `v` for which `U + v = U`.
+Keep the smaller packed integer of each pair `u, u + v`.
+This clears the highest bit of `v` and is a linear projection with kernel spanned by `v`.
+Every nonempty sum of projected labels from `U` lifts to either syndrome at the same cost: add `v` to one summand if needed.
+The empty sum lifts at cost at most one, since `v` itself belongs to `U`.
+
+Choose a basis from the projected labels, or directly from `U` without a projection.
+If its size `d` is less than the dimension required to span all syndromes (`n - 1` with the projection, `n` without it), keep the bound `n`.
+Otherwise every syndrome in this space is a sum of at most `d` basis labels.
+Suppose one more known light label is the sum of `m` basis labels.
+Instead of using `j` of those labels, one may use that extra label and the remaining `m - j`.
+The cheaper expression uses at most `floor((m + 1) / 2)` labels from this relation.
+Counting also the `d - m` other basis labels gives the bound `max(1, d - floor(m / 2))`, including the cost of lifting the empty sum.
+Use the longest such relation found by reducing the labels in order, with `m = 0` if none is found.
+
+<a name="sec-flag-blocks"></a>
+### Certifying many faults by blocks of flags
+
+After checking the unflagged primitive faults separately, the search can sometimes rule out every remaining irreducible violation at once.
+When the rank and user limits permit weight three, write `k` for the largest fault weight left to check after the [residual bound](#sec-syndrome-radius).
+If `k < 2`, only the singletons needed checking.
+Otherwise try splitting the flags into `B ≥ k` consecutive blocks of equal width, ignoring unused high bits.
+For example, a preparation can measure the same checks in `B` rounds.
+The argument does not require this circuit structure.
+
+Take a binary linear map `L` from one block to output syndromes.
+For each flagged primitive fault with syndrome `s` and blocks `p₁, …, p_B`, consider the list
+
+```
+s, s + L p₁, …, s + L p_B.
+```
+
+Mark each position whose entry is not known to have residual weight at most one.
+Suppose each primitive fault marks at most `floor(B / k)` positions, counting equal entries in different positions separately.
+For any accepted fault of at most `k` such primitives, at most `k floor(B / k) ≤ B` of the `B + 1` positions have a mark in any of its lists.
+In a remaining position the sum of the entries is the output syndrome: each block sums to zero by acceptance, and `L` is linear.
+By subadditivity the residual weight is at most the fault weight.
+Thus the search can omit the entire listing, whether it seeks one violation or all of them.
+
+When `B < 2k`, a heavy primitive already has its one allowed mark in the first position, so none of its blocks may be zero.
+The search tries only block counts up to the fewest flags flipped by any heavy primitive fault, even for `B ≥ 2k` where this heuristic can miss a proof.
+To choose `L`, take a basis of block values from primitive faults with identical blocks, in order, assigning each basis value the syndrome of the fault that supplied it.
+These faults then have zero translated syndrome in every block.
+The search reduces block values and syndromes together by binary elimination, and checks the lists of **all** flagged primitives, counting only zero and syndromes already known to be light as safe.
+If no split succeeds, the search can try other maps.
+
+<a name="sec-layers"></a>
+### Changing the map without splitting the flags
+
+The same argument works with any `k + 1` linear maps from all flags to syndromes.
+For each primitive fault with signature `(p, s)`, the entry for map `L` is `s + L p`.
+Call the faults whose entries are not known light the exceptions of that map.
+Every accepted violation made of flagged primitives must contain an exception of each map.
+Indeed, the flags sum to zero by acceptance, so the translated entries sum to the original syndrome, which cannot be a sum of one light entry per primitive.
+So `k + 1` disjoint sets of exceptions suffice, and a single empty set suffices at any weight.
+
+Start with the zero map.
+Keep a basis of flag vectors with assigned images, using a different pivot bit for each vector and clearing each pivot from every other vector.
+Give the nonpivot coordinate vectors image zero, so that the image of any flag is the sum of the assigned images at its pivot bits.
+To construct the next map, extend the assignment to include all the current exceptions.
+For each exception `(p, s)`, try to assign image `s` to `p`, reducing the flags and syndrome together.
+An independent flag adds a basis vector, preferably with a pivot bit that occurs in few flags.
+For a dependent flag the image is already fixed, and the attempt fails unless the reduced syndrome is known light.
+These steps preserve the assignment on the old span, though the map can change elsewhere.
+Thus each completed extension makes the previous exceptions light permanently.
+After `k` extensions, the resulting map's exceptions are disjoint from all `k` earlier sets, without having to compute this last set.
+
+The search limits the work and storage used to find these proofs.
+If no proof succeeds, the search falls back to listing up to the reduced limit.
+
 <a name="sec-checking-one-fault"></a>
 ### Checking one fault
 
 The search decides exactly whether `μ(S F) ≤ |F|`, and whether a primitive fault is heavy, with the minimum-weight oracle `qldpc.codes.distance.CosetLeaderSearch`.
 The method and tuning of the oracle can change the error that it returns and its lower bound, but never whether it finds an error of weight at most the threshold (see the docstring of `qldpc.codes.distance.MinWeightBound`), and only that decides the verdict and the faults that the certifier reports as counterexamples.
 
-The search skips the oracle for a fault `F` in two cases, neither of which can hide a violation.
+Two tests let the search for a first violation skip the oracle for a listed fault `F`.
 
 1. It keeps a Pauli error with syndrome `s_j`, a **representative**, for each primitive fault `j`, and `F` satisfies the bound if the product of the representatives of its primitive faults has Pauli weight at most `|F|`.
 2. When the search looks for the first violation, it also remembers the syndrome of each fault that it lists, in a table that grows within the memory limit.
@@ -106,7 +185,7 @@ Since only a fault that [contains a heavy primitive fault](#sec-heavy-primitive-
 So the classes that contain a heavy primitive fault, the **start classes**, come first, and their heavy members, which the code calls the **start members**, come first in them.
 The search lists only the class codewords that start with a start class, chooses one member of each of their classes in turn, and skips the rest of a class as soon as every member chosen so far is light and every member that it could still choose, in this class or a later one, is light.
 For fault weight two, it chooses two members of a start class in order, the first of them heavy.
-This lists each irreducible accepted fault that contains a heavy primitive fault once, and nothing else.
+Without [pair exclusions](#sec-pairs), this lists each irreducible accepted fault that contains a heavy primitive fault once, and nothing else.
 The class codewords come from the [walk by shared flags](#sec-shared-flags).
 
 <a name="sec-shared-flags"></a>
@@ -122,6 +201,7 @@ So a single class is independent, and at most one class has given flags.
 A class `z` **closes** a set `B` of classes if `z` is not in `B` and `f(z) = σ(B)`; `z` need not come after the classes of `B`.
 The **root** of a class codeword is its first class, and the walk lists the class codewords of fault weight `m ≥ 3` whose root is a given start class `r`.
 It visits **states**, each an independent set `A` of classes that contains `r`, with a set `Φ(A)` of **forbidden** classes.
+The following description and proof concern the walk without [pair exclusions](#sec-pairs).
 It starts at `A = {r}` with no class forbidden, and adds classes only to states with `|A| ≤ m - 3`, so every state has at most `m - 2` classes.
 A class is **available** at a state if it comes after `r` and is neither in `A` nor in `Φ(A)`.
 At each state, the walk chooses a bit `b` of `σ(A)`, which is nonzero since `A` is independent.
@@ -179,12 +259,50 @@ The search skips only while the table has had room for every syndrome.
 The table then holds, by induction on the listing order, the syndrome of every earlier fault, whether looked up or skipped, so skipping changes neither the faults that the search checks nor the table.
 Exactness needs less: the first fault with a given syndrome is never skipped, and the first violation is such a fault.
 
+<a name="sec-sparse-flags"></a>
+### Taking differences of flags
+
+In the search for one smallest violation, the first heavy primitive sometimes repeats a short block of flags.
+For block width `b`, replace every flag vector `p` by `p XOR (p << b)`, truncating to the original number of bits.
+This linear map is triangular with unit diagonal.
+It preserves equalities, dependencies, and the order of the classes, hence also the sorted class codewords.
+The [walk](#sec-shared-flags) can take a different path to them.
+Use this change only when it at least halves the number of incidences between classes and flag bits.
+
+<a name="sec-pairs"></a>
+### Forbidding replaceable pairs
+
+When taking differences, the search for one smallest violation also rules out some pairs of distinct classes.
+For flags `p` and `q`, require that **every** choice of one member each can be replaced by one primitive with flags `p XOR q` so that the change in syndrome has residual weight at most one.
+The replacement can depend on both members.
+It suffices to recognize zero and the syndromes of known light primitives.
+To find such triples of classes, take one set bit of `p`: exactly one of the other two classes has this bit.
+Limiting probes, member choices, and exclusions may leave replaceable pairs undiscovered.
+
+If an accepted violation contains such a pair, remove it and toggle its replacement.
+The result is accepted and lighter by one or three, depending on whether the replacement was absent or present.
+By [subadditivity](#sec-subadditive-weight), its residual weight drops by at most one, so it still violates the bound.
+No smallest violation contains the pair.
+This does not hold for inclusion-minimal violations, since the replacement may be new.
+
+Only the search for one smallest violation, in increasing order of fault weight, uses this rule.
+Each chosen class, including the root, forbids its recorded partners until it is removed.
+The walk marks only newly forbidden classes, so backtracking preserves earlier marks.
+For a codeword without a recorded pair, these additional marks on its path never forbid a class in the codeword.
+The [completeness argument](#sec-shared-flags) still applies: at every state on its path the first remaining candidate in that codeword is available.
+Skipping a marked sibling does not change the path, since that sibling remains forbidden throughout the subtree.
+Every omitted codeword contains a replaceable pair, though not every such codeword need be omitted.
+For example, the last candidate and its closer need not be checked against one another.
+Sorting each pass preserves the order of surviving codewords.
+
 <a name="sec-first-violation"></a>
 ### The first violation has the smallest fault weight
 
-The search checks the kept primitive faults with zero flags, then the [listed faults](#sec-listing-once) of fault weight 2, 3, and so on, up to `min(K, rank(P) + 1)`, and reports the first violation, which is accepted.
+The search checks the kept primitive faults with zero flags.
+The [residual bound](#sec-syndrome-radius), [flag blocks](#sec-flag-blocks), or [successive maps](#sec-layers) may prove that no flagged irreducible violation remains.
+Otherwise the search checks the [listed faults](#sec-listing-once) of fault weight 2, 3, and so on, up to `min(K, rank(P) + 1)` or the lower limit given by the residual bound, and reports the first violation, which is accepted.
 A violating accepted fault of the smallest fault weight is [irreducible](#sec-irreducible-faults), stays such a fault when each primitive fault is replaced by the [kept primitive fault](#sec-dropped-signatures) of its signature, and is a primitive fault with zero flags or [contains a heavy one](#sec-heavy-primitive-fault), with [fault weight at most `rank(P) + 1`](#sec-fault-weight-bound).
-So the search checks it, and no violation of a smaller fault weight exists for it to report first.
+It survives the [pair exclusions](#sec-pairs), so the search checks it, and no violation of a smaller fault weight exists for it to report first.
 If the search finds no violation, no violating accepted fault of fault weight at most `K` exists, so fault propagation is bounded up to fault weight `K`.
 
 <a name="sec-all-violations"></a>
@@ -201,7 +319,9 @@ The replacement thus maps the minimal violations onto those made of kept primiti
 
 **The search reports each minimal violation made of kept primitive faults once.**
 As in [the first violation](#sec-first-violation), each such minimal violation of fault weight at most `K` is either a kept primitive fault with zero flags, or contains a heavy one and has fault weight at most `min(K, rank(P) + 1)`.
-The search checks each fault of the first kind by itself, and [lists each fault](#sec-listing-once) of the second kind once.
+The search checks each fault of the first kind by itself.
+As in the first search, the [residual bound](#sec-syndrome-radius), [flag blocks](#sec-flag-blocks), or [successive maps](#sec-layers) may rule out the second kind altogether.
+Otherwise the search [lists each fault of the second kind](#sec-listing-once) once, without excluding replaceable pairs.
 It passes each listed fault to the oracle unless the fault satisfies the bound because the product of the representatives of its primitive faults has Pauli weight at most its fault weight ([Checking one fault](#sec-checking-one-fault), case 1), or because its syndrome is zero.
 Unlike the search for the first violation, it skips no other fault by its syndrome, since a fault with the syndrome of an earlier violation can violate the bound too.
 It reports each fault that the oracle finds violating, and nothing else, so it reports exactly the minimal violations made of kept primitive faults, each once, by increasing fault weight.
@@ -234,11 +354,11 @@ The tests that cite this section check them only on small instances.
 - **Expand class codewords only on the calling thread, in the serial order.**
   The table of syndromes, the choices of members that the expansion remembers, and the batches of faults depend on the order of the faults, and [skipping faults](#sec-skipping-listed-syndromes) relies on the table holding the syndrome of each earlier fault.
   On any number of threads, the search must check the same faults, in the same order, as on one thread, unless an exception on a thread ends the listing.
-- **Split the listing only between roots, and start each pass over a root with only the root chosen and no class forbidden.**
+- **Split the listing only between roots, and start each pass over a root with only the root chosen and only its [pair exclusions](#sec-pairs) forbidden.**
   The passes over a root must stay a function of the root, also when a thread pauses within a root.
   So the ranges of roots list the class codewords in the serial order, as [Listing class codewords on threads](#sec-listing-on-threads) shows.
 - **Keep each thread's walk by shared flags writing only to its own arrays, and the expansion into faults only to the arrays of the calling thread,** since both run in compiled code without the global interpreter lock while threads list.
-  The threads read the rows of the classes, the index of their flag bits, and the map of classes by hash, which the lister builds once and never changes.
+  The threads read the rows of the classes, their pair exclusions, the index of their flag bits, and the map of classes by hash, which the lister prepares before the listing and never changes during it.
   The docstring of each function of this package compiled with `nogil=True` says which arrays it writes and cites this section; a test checks the citation.
 - **Stop the threads and wait for them whenever a listing ends, also by an exception, and keep the buffered class codewords bounded.**
   The search closes the listing of class codewords of a fault weight whenever it stops taking class codewords from it: at the fault that ends the search, at the end of the listing, or at an exception.
