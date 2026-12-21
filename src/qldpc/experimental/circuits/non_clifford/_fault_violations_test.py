@@ -397,8 +397,8 @@ def test_violations_in_two_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
     list_faults = FaultEnumerator.list_faults
     taken: list[list[list[int]]] = []
 
-    def record(chunks: Iterator[npt.NDArray[np.int64]]) -> Iterator[npt.NDArray[np.int64]]:
-        for chunk in chunks:
+    def record(listing: Iterator[npt.NDArray[np.int64]]) -> Iterator[npt.NDArray[np.int64]]:
+        for chunk in listing:
             taken.append(chunk.tolist())
             yield chunk
 

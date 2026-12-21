@@ -43,7 +43,7 @@ docstring of ``_fault_enumeration``), so analyzing its first members decides whe
 violate.  As ``w <= T``, which is at most the analyzer's ``max_weight``, the residual weights that
 the analyzer reports decide each verdict.  So if the search returns, it finds ``w`` if some fault
 of fault weight at most ``T`` violates.  Exhausting the listing at weight ``w`` therefore finds
-every violating class set at that weight.
+every violating set of classes at that weight.
 """
 
 from __future__ import annotations
@@ -109,9 +109,9 @@ def find_violations(
     The search checks the fault weights 1 to ``max_fault_weight`` in turn, with the post-selected
     detectors, data qubits, and physical or CSS weight of the analyzer.  At the first fault weight
     with a violation, it returns each set of classes that violates once, up to ``max_count`` of
-    them.  If both searches return, a search with ``max_count`` returns a prefix of the violations
-    of the search with ``max_count=None``.  Errors of the analyzer and the enumerator propagate,
-    even after smaller fault weights have passed.
+    them.  A limited search returns a prefix of the violations found with ``max_count=None``,
+    provided both searches return.  Errors of the analyzer and the enumerator propagate, even after
+    smaller fault weights have passed.
 
     Args:
         analyzer: The analyzer of the circuit, whose ``max_weight`` bounds the residual weights that
