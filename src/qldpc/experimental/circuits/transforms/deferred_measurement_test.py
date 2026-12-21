@@ -535,9 +535,10 @@ def test_channel_sources() -> None:
 
     The sources skip ``I_ERROR`` and ``II_ERROR`` and the group that ``R 3`` erases, but include
     channels without circuit errors.  The ``REPEAT`` blocks fuse groups from several iterations into
-    one instruction, and include bodies without sources.  The X errors of readout errors come after
-    all other noise, in the order of the records, though ``DEPOLARIZE1`` follows ``M``.  The rewrite
-    copies the records that ``M`` and ``MR`` make of qubits 0 and 5 onto fresh ancilla qubits.
+    one instruction, and include bodies without sources.  The X errors that replace readout errors
+    come after all other noise, in the order of the records, though ``DEPOLARIZE1`` follows ``M``.
+    The rewrite copies the records that ``M`` and ``MR`` make of qubits 0 and 5 onto fresh ancilla
+    qubits.
     """
     circuit = stim.Circuit("""
         I_ERROR(0.2) 0
@@ -603,7 +604,6 @@ def test_channel_sources_of_deep_blocks() -> None:
         deferred_measurement.defer_measurements,
         deferred_measurement.simplify_measurements,
         deferred_measurement.to_deferred_measurement_form,
-        deferred_measurement._to_deferred_measurement_form_with_sources,
     ],
 )
 @pytest.mark.parametrize(

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import collections
 import dataclasses
 import functools
 import itertools
@@ -103,9 +104,17 @@ def test_columns_of_detectors_and_observables() -> None:
 
 
 def test_circuit_errors() -> None:
-    """The table records the location, channel, probability, and Pauli string of circuit errors."""
+    """The table records the location, channel, probability, and Pauli string of circuit errors.
+
+    The last channel, whose product is the identity, has a source but no circuit errors.
+    """
     table = get_circuit_error_propagation_table(
-        stim.Circuit("E(0.1) Z1 Y0 Y1\nI_ERROR(0.2) 0\nPAULI_CHANNEL_1(0, 0.3, 0) 0 1")
+        stim.Circuit("""
+            E(0.1) Z1 Y0 Y1
+            I_ERROR(0.2) 0
+            PAULI_CHANNEL_1(0, 0.3, 0) 0 1
+            E(0.1) X0 X0
+        """)
     )
     instructions = table.circuit.flattened()
     assert [instructions[location].name for location in table.error_locations] == [
@@ -114,6 +123,7 @@ def test_circuit_errors() -> None:
         "PAULI_CHANNEL_1",
     ]
     np.testing.assert_array_equal(table.error_channels, [0, 1, 2])
+    assert table.channel_sources == (((0,), 0), ((2,), 0), ((2,), 1), ((3,), 0))
     np.testing.assert_array_equal(table.error_probabilities, [0.1, 0.3, 0.3])
     paulis = [table.get_error_pauli(index) for index in range(table.num_circuit_errors)]
     assert paulis == [stim.PauliString("YX"), stim.PauliString("Y_"), stim.PauliString("_Y")]
@@ -125,10 +135,9 @@ def test_circuit_errors() -> None:
 def test_channel_sources_against_stim() -> None:
     """Circuit errors come from the input locations at which stim explains a Clifford circuit.
 
-    Each circuit error that flips detectors is compared with stim's explanations of the input
-    circuit, by its detectors, its source, and its Pauli string or flip of a record.  The first
-    channel has no circuit errors, a reset erases the first group of the second, and the readout
-    errors of ``MR`` move after the noise of both iterations of the ``REPEAT`` block.
+    The first channel has no circuit errors, a reset erases the first group of the second, and the
+    readout errors of ``MR`` move after both noise instructions of both iterations of the ``REPEAT``
+    block.
     """
     circuit = stim.Circuit("""
         X_ERROR(0) 2
@@ -137,6 +146,7 @@ def test_channel_sources_against_stim() -> None:
         REPEAT 2 {
             DEPOLARIZE1(0.1) 0 2
             CX 0 1 2 1
+            X_ERROR(0.1) 1
             MR(0.05) 1
             DETECTOR rec[-1]
         }
@@ -147,24 +157,22 @@ def test_channel_sources_against_stim() -> None:
     table = get_circuit_error_propagation_table(circuit)
     assert "channel_sources" not in repr(table)
 
-    def get_effect(instruction: stim.CircuitInstruction, pauli: stim.PauliString) -> str:
-        """A flip of a record for a measurement, or else a Pauli string on the input qubits."""
-        if stim.gate_data(instruction.name).produces_measurements:
-            return "flip"
-        return str(pauli[: circuit.num_qubits])
-
-    # the detectors, source, and effect of each circuit error that flips detectors
-    found = set()
+    # the detectors, source, and effect of each circuit error that flips detectors: a flip of a
+    # record, or a Pauli string on the input qubits
+    found = []
     for index, channel in enumerate(table.error_channels):
         detectors = tuple(np.flatnonzero(table.error_bits[index, : table.num_detectors]).tolist())
         if detectors:
             path, group = table.channel_sources[channel]
-            effect = get_effect(_get_instruction(circuit, path), table.get_error_pauli(index))
-            found.add((detectors, path, group, effect))
+            if stim.gate_data(_get_instruction(circuit, path).name).produces_measurements:
+                effect = "flip"
+            else:
+                effect = str(table.get_error_pauli(index)[: circuit.num_qubits])
+            found.append((detectors, path, group, effect))
 
-    # the same, from stim's stack frames and the offsets of target groups among the targets, which
-    # include no combiners in this circuit
-    expected = set()
+    # the same from stim's explanations, in which the index of a group is that of its first target,
+    # since each group of this circuit has one target
+    expected = []
     for explained in circuit.explain_detector_error_model_errors(
         reduce_to_one_representative_error=False
     ):
@@ -176,16 +184,16 @@ def test_channel_sources_against_stim() -> None:
                 for frame in frames[1:]
                 for index in (frame.iteration_index, frame.instruction_offset)
             )
-            instruction = _get_instruction(circuit, path)
-            offsets = itertools.accumulate(
-                (len(group) for group in instruction.target_groups()), initial=0
-            )
-            group = list(offsets).index(location.instruction_targets.target_range_start)
-            pauli = stim.PauliString(circuit.num_qubits)
-            for target in location.flipped_pauli_product:
-                pauli[target.gate_target.value] = target.gate_target.pauli_type
-            expected.add((detectors, path, group, get_effect(instruction, pauli)))
-    assert found == expected
+            if location.flipped_measurement is not None:
+                effect = "flip"
+            else:
+                pauli = stim.PauliString(circuit.num_qubits)
+                for target in location.flipped_pauli_product:
+                    pauli[target.gate_target.value] = target.gate_target.pauli_type
+                effect = str(pauli)
+            group = location.instruction_targets.target_range_start
+            expected.append((detectors, path, group, effect))
+    assert collections.Counter(found) == collections.Counter(expected)
 
 
 def test_clifford_circuit_against_stim_simulation() -> None:

@@ -87,6 +87,8 @@ from .._circuit_errors import _IDENTITY_CHANNELS
 _ChannelSource = tuple[tuple[int, ...], int]
 # Paths of instructions relative to a circuit, with their numbers of target groups.
 _Occurrences = list[tuple[tuple[int, ...], int]]
+# The items of a circuit, with their indices.
+_IndexedItem = tuple[int, stim.CircuitInstruction | stim.CircuitRepeatBlock]
 # The Pauli basis of each single-qubit measurement, measure-reset, or reset.
 _MEASUREMENT_BASES = {"M": "Z", "MZ": "Z", "MX": "X", "MY": "Y"}
 _MEASURE_RESETS = {"MR": ("M", "R"), "MRZ": ("MZ", "RZ"), "MRX": ("MX", "RX"), "MRY": ("MY", "RY")}
@@ -198,8 +200,9 @@ def _to_deferred_measurement_form_with_sources(
     instructions = _get_deferred_measurement_instructions(circuit, sources)
 
     # The rewritten circuit has the kept noise channels in their flattened order, followed by the X
-    # errors of readout errors, which simplify_measurements adds in the order of the records.  Check
-    # that the sources line up with the channels.
+    # errors that replace readout errors, which simplify_measurements adds in the order of the
+    # records.  Check that there are as many sources as channels; this checks counts, not which
+    # source each channel gets.
     sources += readout_sources
     num_channels = sum(
         len(instruction.groups)
@@ -213,7 +216,7 @@ def _to_deferred_measurement_form_with_sources(
 def _get_deferred_measurement_instructions(
     circuit: stim.Circuit, noise_sources: list[_ChannelSource] | None = None
 ) -> list[_CircuitInstruction]:
-    """The instructions of the circuit of ``to_deferred_measurement_form``.
+    """Rewrite a circuit into deferred-measurement form, as a list of instructions.
 
     If ``noise_sources`` is given, it holds the sources of the noise channels of the flattened
     circuit, in order, and is reduced in place to those of the channels that resets do not erase.
@@ -351,7 +354,8 @@ def _defer_resets(
 
     # Remove the noise that resets erase: drop each group of targets of a noise channel whose qubits
     # are all reset next, and drop noise channels that have no groups left.  Keep the sources of the
-    # kept channels, and check that every source belongs to a channel.
+    # kept channels, and check that the channels consume all sources; this checks counts, not which
+    # source each channel gets.
     dead = _get_noise_before_resets(instructions)
     kept = []
     kept_sources: list[_ChannelSource] = []
@@ -797,25 +801,22 @@ def _get_channel_sources(
     walk finds the sources of each ``REPEAT`` body once, and repeats them for each iteration, so
     that the cost of a body without sources does not grow with its repeat count.  It keeps a stack
     of bodies rather than recursing, since stim nests ``REPEAT`` blocks deeper than Python's
-    recursion limit.
+    recursion limit.  The stack holds only the unvisited items of each body, not a copy of the
+    whole body: such a copy would hold the block that the walk is in, so the memory of the walk
+    would grow with the square of the depth of nesting.
     """
-    # Each frame walks one circuit: the input circuit, or the body of a REPEAT block, with the index
-    # and repeat count of the block.  It collects the paths, relative to its circuit, of the
-    # instructions with noise channels and with readout errors, with their numbers of groups.
-    frames: list[
-        tuple[
-            Iterator[tuple[int, stim.CircuitInstruction | stim.CircuitRepeatBlock]],
-            int,
-            int,
-            _Occurrences,
-            _Occurrences,
-        ]
-    ] = [(enumerate(circuit), 0, 1, [], [])]
-    while frames:
-        items, block_index, repeat_count, noise, readouts = frames[-1]
+    # Each level of the walk visits one circuit: the input circuit, or the body of a REPEAT block,
+    # with the index and repeat count of the block.  It collects the paths, relative to its circuit,
+    # of the instructions with noise channels and with readout errors, with their numbers of groups.
+    levels: list[tuple[Iterator[_IndexedItem], int, int, _Occurrences, _Occurrences]] = [
+        (enumerate(circuit), 0, 1, [], [])
+    ]
+    while levels:
+        items, block_index, repeat_count, noise, readouts = levels[-1]
         for index, item in items:
             if isinstance(item, stim.CircuitRepeatBlock):
-                frames.append((enumerate(item.body_copy()), index, item.repeat_count, [], []))
+                unvisited = list(enumerate(item.body_copy()))[::-1]
+                levels.append((_pop_all(unvisited), index, item.repeat_count, [], []))
                 break
             if _is_noise(item.name) and item.name not in _IDENTITY_CHANNELS:
                 occurrences = noise
@@ -829,14 +830,15 @@ def _get_channel_sources(
         else:
             # The circuit is done.  Repeat the occurrences of a body for each iteration of its
             # block, prefixing their paths with the index of the block and the iteration.
-            frames.pop()
-            if frames:
-                for body_occurrences, parent in zip((noise, readouts), frames[-1][3:]):
-                    if body_occurrences:
+            levels.pop()
+            if levels:
+                *_, parent_noise, parent_readouts = levels[-1]
+                for occurrences, parent in ((noise, parent_noise), (readouts, parent_readouts)):
+                    if occurrences:
                         parent += [
                             ((block_index, iteration, *path), num_groups)
                             for iteration in range(repeat_count)
-                            for path, num_groups in body_occurrences
+                            for path, num_groups in occurrences
                         ]
 
     # list the sources of the groups of each occurrence in the input circuit
@@ -844,6 +846,12 @@ def _get_channel_sources(
         [(path, group) for path, num_groups in noise for group in range(num_groups)],
         [(path, group) for path, num_groups in readouts for group in range(num_groups)],
     )
+
+
+def _pop_all(stack: list[_IndexedItem]) -> Iterator[_IndexedItem]:
+    """Pop the items of a stack from its top, one at a time, as they are needed."""
+    while stack:
+        yield stack.pop()
 
 
 def _get_circuit(instructions: list[_CircuitInstruction]) -> stim.Circuit:
