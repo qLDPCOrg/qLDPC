@@ -33,6 +33,7 @@ import numpy.typing as npt
 import scipy.sparse
 
 from qldpc._binary import (
+    count_shared_bits,
     get_kernel,
     multiply_binary,
     pack_bits,
@@ -1248,9 +1249,9 @@ def _search_supports(
     for check in range(len(check_starts) - 1):
         max_branches = max(max_branches, check_starts[check + 1] - check_starts[check])
 
-    # Loops over the words of a syndrome run num_words times, which a version for a fixed number of
-    # words knows when it is compiled.  Too many words would read past the rows of symbol_masks,
-    # and too few would silently skip unsatisfied checks.
+    # Each loop over a syndrome must process exactly num_words words.  This width is constant in
+    # each fixed-width version.  Too many words would read past the rows of symbol_masks, and too
+    # few would silently skip unsatisfied checks.
     num_words = len(fixed_words) if len(fixed_words) else symbol_masks.shape[1]
     if num_words != symbol_masks.shape[1]:
         raise ValueError("fixed_words must have an entry for each word of a syndrome, or none")
@@ -2039,8 +2040,18 @@ def _get_overlap(
     ``syndromes`` has ``num_words`` words.
     """
     count = 0
-    for word in range(num_words):
-        count += int(popcount_word(syndromes[depth, word] & symbol_masks[symbol, word]))
+    for word in range(0, num_words - 1, 2):
+        count += int(
+            count_shared_bits(
+                syndromes[depth, word],
+                syndromes[depth, word + 1],
+                symbol_masks[symbol, word],
+                symbol_masks[symbol, word + 1],
+            )
+        )
+    if num_words % 2:
+        last = num_words - 1
+        count += int(popcount_word(syndromes[depth, last] & symbol_masks[symbol, last]))
     return count
 
 

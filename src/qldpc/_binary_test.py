@@ -234,6 +234,25 @@ def test_popcount_word() -> None:
     np.testing.assert_array_equal(_popcounts.py_func(values), expected)
 
 
+@njit
+def _shared_counts(values: npt.NDArray[np.uint64]) -> npt.NDArray[np.int64]:
+    counts = np.empty(len(values), dtype=np.int64)
+    for index, row in enumerate(values):
+        counts[index] = binary.count_shared_bits(row[0], row[1], row[2], row[3])
+    return counts
+
+
+def test_count_shared_bits() -> None:
+    """The high bit of each intersected word counts, and the sum fits when all 128 bits are set."""
+    words = np.array([0, 1, 2**63, 2**64 - 1], dtype=np.uint64)
+    values = np.array(np.meshgrid(words, words, words, words)).reshape(4, -1).T.copy()
+    expected = [int(x & u).bit_count() + int(y & v).bit_count() for x, y, u, v in values]
+    np.testing.assert_array_equal(_shared_counts(values), expected)
+    np.testing.assert_array_equal(_shared_counts.py_func(values), expected)
+    typer = binary._type_count_shared_bits(cpu_target.typing_context)
+    assert typer(types.uint64, types.uint64, types.uint64, types.int64) is None
+
+
 def test_trailing_zeros_word() -> None:
     """Shift odd words by every amount, so the shift is the number of trailing zeros."""
     shifts = np.arange(64, dtype=np.uint64)

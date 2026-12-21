@@ -345,6 +345,11 @@ def popcount_word(value: np.uint64) -> np.int64:
     return np.int64(int(value).bit_count())
 
 
+def count_shared_bits(a0: np.uint64, a1: np.uint64, b0: np.uint64, b1: np.uint64) -> np.int64:
+    """Count the set bits common to two pairs of words, comparing corresponding words."""
+    return popcount_word(a0 & b0) + popcount_word(a1 & b1)
+
+
 def trailing_zeros_word(value: np.uint64 | int) -> np.int64:
     """Count the trailing zero bits of one nonzero 64-bit word.
 
@@ -377,6 +382,36 @@ def _lower_popcount_word(
     The count is at most 64, so the 64-bit result is the same as a signed integer.
     """
     return builder.ctpop(arguments[0])
+
+
+@type_callable(count_shared_bits)
+def _type_count_shared_bits(
+    context: TypingContext,
+) -> Callable[[types.Type, types.Type, types.Type, types.Type], types.Type | None]:
+    """Declare that compiled code may call ``count_shared_bits`` on four uint64 words."""
+
+    def typer(a0: types.Type, a1: types.Type, b0: types.Type, b1: types.Type) -> types.Type | None:
+        return types.int64 if a0 == a1 == b0 == b1 == types.uint64 else None
+
+    return typer
+
+
+@lower_builtin(count_shared_bits, types.uint64, types.uint64, types.uint64, types.uint64)
+def _lower_count_shared_bits(
+    context: BaseContext, builder: ir.IRBuilder, signature: Signature, arguments: list[ir.Value]
+) -> ir.Value:
+    """Give LLVM a vector AND followed by one population count, without changing compiler flags."""
+
+    def pair(x: ir.Value, y: ir.Value) -> ir.Value:
+        empty = ir.Constant(ir.VectorType(ir.IntType(64), 2), None)
+        first = builder.insert_element(empty, x, ir.Constant(ir.IntType(32), 0))
+        return builder.insert_element(first, y, ir.Constant(ir.IntType(32), 1))
+
+    a0, a1, b0, b1 = arguments
+    shared = builder.and_(pair(a0, a1), pair(b0, b1))
+    # The bitcast preserves every bit regardless of byte order.  The count is at most 128.
+    count = builder.ctpop(builder.bitcast(shared, ir.IntType(128)))
+    return builder.trunc(count, ir.IntType(64))
 
 
 @type_callable(trailing_zeros_word)

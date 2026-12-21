@@ -923,6 +923,16 @@ def test_the_restriction_to_viable_symbols_can_be_switched_off() -> None:
     assert num_states[False] == num_states[True] + 1
 
 
+def test_overlap_across_word_boundaries(pytestconfig: pytest.Config) -> None:
+    """Count common bits once each, including those in an unpaired final word."""
+    rng = np.random.default_rng(pytestconfig.getoption("randomly_seed"))
+    for width in (1, 2, 3, 4, 9):
+        rows = rng.integers(0, 2**64, (3, width), dtype=np.uint64)
+        masks = rng.integers(0, 2**64, (4, width), dtype=np.uint64)
+        expected = np.count_nonzero(np.unpackbits((rows[1] & masks[2]).view(np.uint8)))
+        assert cs._get_overlap(rows, width, 1, masks, 2) == expected
+
+
 def test_taking_the_overlaps_of_all_symbols_at_once_changes_no_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
