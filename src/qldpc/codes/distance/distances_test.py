@@ -857,7 +857,7 @@ def test_coset_weights_of_vectors(
 
 
 def test_max_weight() -> None:
-    """A weight limit returns the smaller of the distance and max_weight + 1, on every route.
+    """With cutoff=0, a search returns the smaller of the distance and max_weight + 1.
 
     It checks "Preserve the return contract" of ``brouwer_zimmermann_code.md#sec-requirements``.
     """
@@ -905,6 +905,18 @@ def test_max_weight_caps_cutoff() -> None:
         basis, cutoff=6, max_weight=3, method="brouwer_zimmermann"
     )
     assert distance == 3
+
+
+def test_max_weight_still_allows_an_early_exit() -> None:
+    """Even with a weight limit, an early exit can return a weight above the distance."""
+    # The first three bits must agree and the last two must agree.  The connected-cluster search
+    # can stop at 11100 before reaching 00011.
+    checks = [[1, 1, 0, 0, 0], [0, 1, 1, 0, 0], [0, 0, 0, 1, 1]]
+    search = functools.partial(
+        distances.get_distance_from_checks, checks, method="connected_cluster", max_weight=3
+    )
+    assert search(cutoff=0) == 2
+    assert search(cutoff=3) == 3
 
 
 def test_max_weight_conventions_and_validation() -> None:
