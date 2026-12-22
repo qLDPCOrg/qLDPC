@@ -51,7 +51,7 @@ def match_four(
     Each pass may write at most ``_MAX_PASS_ROWS`` matches, even if ``out`` has more room.
     A result of None means the join exceeded a limit on pair indices, table storage (``budget``
     bytes), chain visits, or output.  Discard all rows in that case.  For the pass partition and
-    table bound, see ``circuits/certification/fault_propagation.md#sec-pair-join``.
+    table bound, see ``fault_propagation.md#sec-pair-join``.
     """
     n = len(rows)
     if not pair_indices_fit(n):

@@ -97,7 +97,6 @@ from typing import TypeVar
 import numpy as np
 import numpy.typing as npt
 
-from qldpc import _xor_join
 from qldpc._binary import (
     get_rank_packed,
     int_to_words,
@@ -108,6 +107,7 @@ from qldpc._binary import (
     unpack_bits,
 )
 from qldpc._compilation import always_compiled
+from qldpc.circuits.certification import _xor_join
 
 from ._fault_analysis import FaultAnalyzer, _get_affine_space
 from .fault_analysis import FaultEnumerationLimitError

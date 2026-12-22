@@ -28,11 +28,12 @@ from qldpc._binary import (
     words_to_int,
 )
 from qldpc._compilation import always_compiled
-from qldpc._xor_join import hash_words as _hash_words
-from qldpc._xor_join import match_four
 from qldpc.codes.distance import CosetLeaderSearch, CosetMethod, MinWeightBound
 from qldpc.codes.distance._threads import get_num_threads, iterate_in_order
 from qldpc.codes.distance._tuning import get_tuning
+
+from ._xor_join import hash_words as _hash_words
+from ._xor_join import match_four
 
 # Each kept (flags, syndrome) maps to an original DEM index.
 _Signatures = dict[tuple[int, int], int]

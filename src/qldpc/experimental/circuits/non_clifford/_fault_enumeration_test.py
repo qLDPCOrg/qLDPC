@@ -17,8 +17,8 @@ import numpy.typing as npt
 import pytest
 import stim
 
-from qldpc import _xor_join
 from qldpc.circuits import get_encoding_circuit
+from qldpc.circuits.certification import _xor_join
 from qldpc.codes import GolayCode, QuantumGolayCode
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,

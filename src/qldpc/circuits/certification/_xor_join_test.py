@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from qldpc import _xor_join
+from . import _xor_join
 
 
 def test_hash_words() -> None:
