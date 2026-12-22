@@ -14,12 +14,14 @@ for benchmarks, and for users of very costly searches who have found that anothe
 
 What tuning can and cannot change:
 
-- Tuning never changes an exact distance, a distance limited by ``max_weight``, or a count of
-  logical operators.
-- A distance search with an early exit (``cutoff`` of two or more) stops once it finds a nontrivial
-  word at or below ``cutoff``.  Which word depends on tuning, and, for a Brouwer-Zimmermann (BZ)
-  search on several threads, on the timing of the threads.  Its weight still lies between the
-  distance and ``cutoff`` (see :func:`~qldpc.codes.distance.get_distance_from_generators`).
+- Tuning never changes a count of logical operators.
+- In a distance search, the effective cutoff is ``cutoff`` or, if a weight limit is given,
+  ``min(cutoff, max_weight)``.  If the effective cutoff is at most one, tuning changes neither
+  the exact distance nor the distance capped at ``max_weight + 1``.
+- With a larger effective cutoff, a search can stop early and return the weight of a nontrivial
+  word, between the distance and the effective cutoff.  Which word it finds can depend on tuning
+  and, for a Brouwer-Zimmermann (BZ) search on several threads, on the timing of the threads
+  (see :func:`~qldpc.codes.distance.get_distance_from_generators`).
 - Every tuning gives a query of :class:`~qldpc.codes.distance.CosetLeaderSearch` the same answer to
   whether a coset has a word within the query's maximum weight.  With the connected-cluster method,
   it also gives the same lower bound on the weight of every word of the coset.  The returned word,

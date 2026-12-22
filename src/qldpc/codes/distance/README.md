@@ -20,7 +20,7 @@ The package solves a few problems, each by several methods, on one thread or sev
 The `method` argument of its functions and classes names the method.
 Each cell of the table below says whether a problem supports a method, and if so, how the method runs:
 
-- **threads:** the costly work runs on the `num_threads` threads that `SearchTuning` in `_tuning.py` sets; for coset leaders, only batch queries use threads, and a single query runs on one thread;
+- **threads:** costly work can run on several threads, up to the limit set by `num_threads` of `SearchTuning` in `_tuning.py`; for coset leaders, only batch queries can use several threads;
 - **one thread:** runs on one thread regardless of `num_threads`, except where the notes below say otherwise;
 - **not yet:** not supported, but it could be;
 - **not by design:** not supported, for the reason below the table.
@@ -46,7 +46,8 @@ Notes on the cells marked "not by design" or "one thread":
 
 - Coset leaders by brute force: tests check the coset searches against minima that `conftest.py` finds by exhaustive search, and a library method would be practical only for states of about a dozen qubits.
 - Counts by `connected_cluster`: for each weight limit, the search finds one word and prunes the rest, and a count above the distance would also need words whose supports are not connected through the checks.
-- `macwilliams` for distances and coset problems: it needs a CSS stabilizer code whose X and Z checks have rank at most 63, and has no version for cosets; counts already give the distance that it would find.
+- `macwilliams` for distances and coset problems: the method applies only to CSS stabilizer codes and has no version for cosets.
+  For a supported code that encodes qubits, a count at the default weight already gives the distance (see `LogicalCountMethod` for restrictions).
 - Brute force on one thread: it serves small codes and tests, and `auto` chooses it only when brute force would examine at most `auto_brute_force_max_words` packed 64-bit integers.
 - Counts and single coset queries on threads: not yet.
 
@@ -92,7 +93,9 @@ For the kinds of change below, the file to start in is less obvious:
 | How numba code is compiled and cached | `src/qldpc/_compilation.py` |
 
 Code elsewhere in qLDPC, such as `src/qldpc/codes/common.py`, branches on the names of methods and uses private names of this package.
-So grep `src/qldpc` for a problem's method type and its method names before you add a method or change how names are checked, and for a private name before you rename or move it.
+Before adding a method or changing how names are checked, search `src/qldpc` for the problem's method type and method names.
+Before renaming or moving a private name, search the whole repository for it with `git grep`.
+Include strings: the [distance tuning experiment](../../../../experiments/distance_tuning/trace.py) looks up functions by name.
 
 ## Search settings
 

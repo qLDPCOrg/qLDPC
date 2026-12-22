@@ -857,7 +857,7 @@ def test_coset_weights_of_vectors(
 
 
 def test_max_weight() -> None:
-    """A weight limit returns the smaller of the distance and max_weight + 1, on every route.
+    """With cutoff=0, a search returns the smaller of the distance and max_weight + 1.
 
     It checks "Preserve the return contract" of ``brouwer_zimmermann_code.md#sec-requirements``.
     """

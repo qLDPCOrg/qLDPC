@@ -2,9 +2,18 @@
 
 """Exact distances of binary codes, counts of their logical operators, and coset-leader searches.
 
-The functions and classes of this package take plain binary arrays rather than code objects.  Most
-users instead call the ``get_distance`` method of a code in ``qldpc.codes``, which calls these
-functions for binary codes.
+For the distance of a binary code in ``qldpc.codes``, call its ``get_distance`` method.  For the
+distance of a vector from a binary classical code, call ``code.get_distance_exact(vector=...)``.
+To work directly with binary matrices:
+
+- For the distance of a classical code, use ``get_distance_from_checks`` with a parity-check
+  matrix or ``get_distance_from_generators`` with a generator matrix.
+- For the distance of a quantum code, use ``get_distance_css`` with separate X and Z checks or
+  ``get_distance_pauli`` with Pauli checks.
+- To find a lightest Pauli error with a given syndrome on a stabilizer state, use
+  ``CosetLeaderSearch``.
+- To count logical operators of a CSS code, use ``count_logical_ops_css`` for one count or
+  ``CSSLogicalCounter`` for repeated counts.
 
 Matrices are binary: NumPy arrays, nested lists, ``galois`` arrays over GF(2), or SciPy sparse
 matrices.  A single vector is treated as one row.  A Pauli string on ``n`` qubits is a row
@@ -13,10 +22,11 @@ a ``DistanceMethod`` for distance searches, a ``CosetMethod`` for the coset-lead
 ``LogicalCountMethod`` for counts.  Each type lists only the methods that its problem supports, and
 its ``"auto"`` value chooses among them.
 
-Distance searches other than brute force, and the batch queries of ``CosetLeaderSearch``, run their
-costly parts on several threads.  qLDPC caches the compiled code of its searches on disk.  For
-both, see ``help(qldpc)``.  Programs that count the logical operators of very many similar codes
-can call ``compile_search_setup`` first, so that each count runs faster.
+Batch queries of ``CosetLeaderSearch`` and distance searches other than brute force can use several
+threads.  This includes distance searches that a count runs to find its default weight.  qLDPC
+caches the compiled code of its searches on disk.  For threading and caching, see ``help(qldpc)``.
+Calling ``compile_search_setup`` can speed up Brouwer-Zimmermann counts of logical operators on
+many similar codes.
 
 Contributors: see https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/codes/distance/README.md,
 which maps the package's modules.
