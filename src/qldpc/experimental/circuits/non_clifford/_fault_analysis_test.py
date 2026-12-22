@@ -632,8 +632,10 @@ def test_fixed_faults(
 def test_representative_clears_logical_bits() -> None:
     """A representative without the flipped T gate, and so without logical bits, at ``w = 0``.
 
-    ``X`` stabilizes ``|+>``, so the error leaves the noiseless state ``T†|+>``.  It flips the T
-    gate and anticommutes with logical operators of the output, but its representative is ``I``.
+    The skeleton Pauli string ``P_F = X`` of the error is the skeleton stabilizer ``S`` of ``|+>``,
+    so the error leaves the noiseless state ``T†|+>``.  It flips the T gate and anticommutes with
+    logical operators of the output.  Its representative has ``P_F S = I`` and no flipped T gate,
+    so the logical bits of ``S`` cancel those of ``P_F``, and its residual weight is 0.
     """
     table = get_circuit_error_propagation_table(stim.Circuit("H 0\nX_ERROR(0.1) 0\nS_DAG[T] 0"))
     analyzer = FaultAnalyzer(table, 0)

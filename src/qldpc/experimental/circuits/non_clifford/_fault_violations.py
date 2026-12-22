@@ -47,8 +47,10 @@ every violating set of classes at that weight.
 
 **Representatives.**  The search analyzes the sum of the representatives of the first members from
 ``FaultAnalyzer._get_representatives``, not their aggregate.  This sum describes the same state, so
-it has the same analysis and errors.  Faults whose flip sets differ by a sum of the sets ``A(S)``
-there get the same flip set, so they share the analyzer's cached affine spaces.
+it has the same analysis and errors.  For a skeleton stabilizer ``S``, let ``A(S)`` be the set of
+T gates whose end-frame axes anticommute with ``S``.  Faults whose flip sets differ by a sum of
+sets ``A(S)`` get the same flip set, so they can reuse the keys of the analyzer's cache.  An entry
+can still have been evicted before such a fault reuses it.
 """
 
 from __future__ import annotations
