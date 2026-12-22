@@ -127,8 +127,9 @@ def to_deferred_measurement_form(circuit: stim.Circuit) -> stim.Circuit:
     erase.
 
     Raises:
-        ValueError: If the circuit has an unsupported instruction or a measurement of a Pauli
-            product that repeats a qubit, or would need a fresh ancilla qubit beyond stim's largest
+        ValueError: If the circuit has an unsupported instruction, a measurement of a Pauli product
+            that repeats a qubit, or a detector or observable that refers to a record that no
+            earlier measurement produced, or would need a fresh ancilla qubit beyond stim's largest
             qubit index, ``2**24 - 1``.
     """
     return _get_circuit(_get_deferred_measurement_instructions(circuit))
@@ -283,8 +284,9 @@ def defer_measurements(circuit: stim.Circuit) -> stim.Circuit:
     the Pauli targets of observables stay in place.
 
     Raises:
-        ValueError: If the circuit has a reset, an unsupported instruction, or a measurement of a
-            Pauli product that repeats a qubit, or would need a fresh ancilla qubit beyond stim's
+        ValueError: If the circuit has a reset, an unsupported instruction, a measurement of a Pauli
+            product that repeats a qubit, or a detector or observable that refers to a record that
+            no earlier measurement produced, or would need a fresh ancilla qubit beyond stim's
             largest qubit index, ``2**24 - 1``.
     """
     return _get_circuit(_defer_measurements(_get_instructions(circuit), circuit.num_qubits))
@@ -309,9 +311,10 @@ def simplify_measurements(circuit: stim.Circuit) -> stim.Circuit:
     result is therefore in deferred-measurement form if the circuit has no resets.
 
     Raises:
-        ValueError: If a measurement is not terminal, the circuit has an unsupported instruction or
-            a measurement of a Pauli product that repeats a qubit, or a fresh ancilla qubit would be
-            beyond stim's largest qubit index, ``2**24 - 1``.
+        ValueError: If a measurement is not terminal, the circuit has an unsupported instruction, a
+            measurement of a Pauli product that repeats a qubit, or a detector or observable that
+            refers to a record that no earlier measurement produced, or a fresh ancilla qubit would
+            be beyond stim's largest qubit index, ``2**24 - 1``.
     """
     return _get_circuit(_simplify_measurements(_get_instructions(circuit), circuit.num_qubits))
 
@@ -501,7 +504,8 @@ def _move_measurements_to_end(
     A measurement whose qubits are used later is copied onto a fresh ancilla qubit, which is
     measured at the end instead.  The instructions must not have annotations, and must measure at
     most one Pauli product each, and ``num_qubits`` must be at least the number of qubits that they
-    address.
+    address.  Raise a ValueError if a detector or observable refers to a record that no earlier
+    measurement produced.
     """
     # Collect the records that detectors and observables refer to, as absolute indices, since moving
     # measurements changes the offsets of records from each detector or observable.  The records of
@@ -514,12 +518,9 @@ def _move_measurements_to_end(
         if _get_gate_data(instruction.name).produces_measurements:
             num_records += 1
         elif instruction.name == "DETECTOR":
-            records = [num_records + target.value for target in instruction.targets]
-            detectors.append((instruction, records))
+            detectors.append((instruction, _get_records(instruction, num_records)))
         elif instruction.name == "OBSERVABLE_INCLUDE":
-            records = [
-                num_records + target.value for target in instruction.targets if target.is_record
-            ]
+            records = _get_records(instruction, num_records)
             if records or not instruction.targets:
                 key = (instruction.tag, instruction.arguments)
                 observables.setdefault(key, []).extend(records)
@@ -562,6 +563,19 @@ def _move_measurements_to_end(
         targets = tuple(_GateTarget(record - num_records, "rec") for record in records)
         result.append(_CircuitInstruction("OBSERVABLE_INCLUDE", tag, arguments, (targets,)))
     return result
+
+
+def _get_records(instruction: _CircuitInstruction, num_records: int) -> list[int]:
+    """The absolute indices of the records that the record targets of an instruction refer to.
+
+    ``num_records`` is the number of records before the instruction.  Raise a ValueError if a
+    target refers to a record that no earlier measurement produced, such as ``rec[-0]``, which Stim
+    accepts.
+    """
+    records = [num_records + target.value for target in instruction.targets if target.is_record]
+    if not all(0 <= record < num_records for record in records):
+        raise ValueError(f"{instruction} refers to a record that no earlier measurement produced")
+    return records
 
 
 def _check_ancilla(qubit: int) -> None:
@@ -674,9 +688,9 @@ class _GateTarget(NamedTuple):
 
     A target is a qubit, a Pauli on a qubit, a measurement record, or a sweep bit.  The kind is ""
     for a qubit, "X", "Y", or "Z" for a Pauli, and "rec" or "sweep" otherwise.  The value is the
-    index of the qubit or sweep bit, or the (negative) offset of the record.  Unlike
-    ``stim.GateTarget``, there are no combiners: the targets of a Pauli product form a group of a
-    ``_CircuitInstruction``.
+    index of the qubit or sweep bit, or the nonpositive offset of the record, which is 0 for
+    ``rec[-0]``.  Unlike ``stim.GateTarget``, there are no combiners: the targets of a Pauli product
+    form a group of a ``_CircuitInstruction``.
     """
 
     value: int
@@ -694,6 +708,9 @@ class _GateTarget(NamedTuple):
         return self.kind not in ("rec", "sweep")
 
     def __str__(self) -> str:
+        if self.is_record:
+            # as Stim writes it, including rec[-0], which Stim accepts
+            return f"rec[-{-self.value}]"
         if not self.is_qubit:
             return f"{self.kind}[{self.value}]"
         return f"{'!' if self.inverted else ''}{self.kind}{self.value}"

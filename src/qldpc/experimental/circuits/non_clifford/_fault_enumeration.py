@@ -104,6 +104,7 @@ from qldpc._binary import (
 from qldpc._compilation import always_compiled
 
 from ._fault_analysis import FaultAnalyzer, _get_affine_space
+from .fault_analysis import FaultEnumerationLimitError
 
 _Value = TypeVar("_Value")
 
@@ -275,8 +276,8 @@ class FaultEnumerator:
         num_bytes = 8 * num_halves * (half_length + bins.rhos.shape[1])
         if num_bytes > _MAX_HALF_BYTES:
             raise FaultEnumerationLimitError(
-                f"The half table of fault weight {fault_weight} would take more than the"
-                f" {_MAX_HALF_BYTES} bytes that the enumerator allows"
+                f"Listing the faults of fault weight {fault_weight} would take more than the"
+                f" {_MAX_HALF_BYTES} bytes that a listing may use for an intermediate table"
             )
         return self._list_faults(fault_weight, bins, half_length, num_halves)
 
@@ -456,10 +457,6 @@ class FaultEnumerator:
             self._num_detectors,
             self._gamma_pivots,
         )
-
-
-class FaultEnumerationLimitError(RuntimeError):
-    """A listing of ``FaultEnumerator`` would allocate more memory than it allows."""
 
 
 @dataclasses.dataclass(frozen=True)

@@ -359,21 +359,24 @@ class DetectorRecord(Record):
 
 
 def get_unaddressed_measurements(circuit: stim.Circuit) -> list[int]:
-    """Identify measurements, by index, that are not addressed by detectors or observables."""
-    measurements: list[int] = []
+    """Identify measurements, by index, that are not addressed by detectors or observables.
+
+    Raises:
+        ValueError: If a detector or observable refers to a record that no earlier measurement
+            produced.
+    """
+    num_measurements = 0
     addressed_measurements = set()
     for instruction in circuit.flattened():
-        new_measurements = range(
-            len(measurements),
-            len(measurements) + instruction.num_measurements,
-        )
-        measurements.extend(new_measurements)
+        num_measurements += instruction.num_measurements
         if instruction.name in ("DETECTOR", "OBSERVABLE_INCLUDE"):
-            addressed_measurements |= {
-                measurements[
-                    target.value if target.value >= 0 else len(measurements) + target.value
-                ]
-                for target in instruction.targets_copy()
-                if target.is_measurement_record_target
-            }
-    return sorted(set(measurements) - addressed_measurements)
+            for target in instruction.targets_copy():
+                if target.is_measurement_record_target:
+                    # a record target rec[-k] has the value -k, and Stim accepts rec[-0]
+                    measurement = num_measurements + target.value
+                    if not 0 <= measurement < num_measurements:
+                        raise ValueError(
+                            f"{instruction} refers to a record that no earlier measurement produced"
+                        )
+                    addressed_measurements.add(measurement)
+    return sorted(set(range(num_measurements)) - addressed_measurements)

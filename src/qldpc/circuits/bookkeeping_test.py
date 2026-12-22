@@ -155,3 +155,13 @@ def test_finding_unaddressed_measurements() -> None:
     assert circuits.get_unaddressed_measurements(pauli_observable) == [0, 1]
     out_of_range_pauli = stim.Circuit("M 0\nOBSERVABLE_INCLUDE(0) X5")
     assert circuits.get_unaddressed_measurements(out_of_range_pauli) == [0]
+
+    # a record that no earlier measurement produced is an error, whether it is before the first
+    # measurement, where it would wrap around to a later measurement or find none, or is rec[-0]
+    for text in (
+        "M 0\nDETECTOR rec[-2]",
+        "OBSERVABLE_INCLUDE(0) rec[-1]",
+        "M 0\nDETECTOR rec[-0]\nM 0",
+    ):
+        with pytest.raises(ValueError, match="no earlier measurement"):
+            circuits.get_unaddressed_measurements(stim.Circuit(text))

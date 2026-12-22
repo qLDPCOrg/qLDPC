@@ -633,7 +633,6 @@ def test_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     A listing whose half table is exactly at the cap succeeds, and its join resumes correctly
     between batches of one bin sequence.
     """
-    assert issubclass(FaultEnumerationLimitError, RuntimeError)
     circuit, expected, _ = _FIXED_CIRCUITS["F10"]
     enumerator, _ = get_enumerator(circuit)
     for boolean in (True, np.True_, np.False_):

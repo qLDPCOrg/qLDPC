@@ -467,8 +467,8 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
 
     Raises:
         ValueError: If rewriting would need more qubits than stim allows, or if the circuit has an
-            observable with qubit targets, a detector or observable that refers to a measurement
-            before the first, ``ELSE_CORRELATED_ERROR``, heralded noise, an instruction
+            observable with qubit targets, a detector or observable that refers to a record that no
+            earlier measurement produced, ``ELSE_CORRELATED_ERROR``, heralded noise, an instruction
             that ``transforms.to_deferred_measurement_form`` does not support, or a unitary
             instruction that ``qldpc.experimental.objects.RotatedPauliString.after`` does not
             support, such as a T-tagged instruction that is not a π/4 rotation.
@@ -630,25 +630,25 @@ def _get_measured_qubits(
 ) -> tuple[set[int], list[list[int]], list[list[int]]]:
     """The measured qubits of a flat circuit, and those of each of its detectors and observables.
 
-    The circuit measures with ``M`` instructions only, as circuits in deferred-measurement form do.
+    The circuit measures with ``M`` instructions only, and every record target refers to an earlier
+    measurement, as in the output of ``transforms.to_deferred_measurement_form``.
 
     Returns:
         The set of measured qubits, and the measured qubits of the records of each detector and of
         each observable, by index.
 
     Raises:
-        ValueError: If an observable has qubit targets, or a detector or observable refers to a
-            measurement before the first.
+        ValueError: If an observable has qubit targets.
     """
     record_qubits: list[int] = []
     detectors: list[list[int]] = []
     observables: dict[int, list[int]] = {}
 
     def get_record_qubits(instruction: stim.CircuitInstruction) -> list[int]:
-        lookbacks = [target.value for target in instruction.targets_copy()]
-        if any(-lookback > len(record_qubits) for lookback in lookbacks):
-            raise ValueError(f"A record refers to a measurement before the first: {instruction}")
-        return [record_qubits[len(record_qubits) + lookback] for lookback in lookbacks]
+        return [
+            record_qubits[len(record_qubits) + target.value]
+            for target in instruction.targets_copy()
+        ]
 
     for instruction in circuit:
         name = instruction.name

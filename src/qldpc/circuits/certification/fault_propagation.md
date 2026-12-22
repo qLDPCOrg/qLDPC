@@ -6,8 +6,8 @@
 This guide proves that qLDPC's certifier decides exactly whether a state-preparation circuit has bounded fault propagation.
 It also proves that the certifier, when asked for more than one counterexample, reports one minimal violation of each set of equivalent ones, by increasing fault weight.
 It explains how the certifier searches, and states what a change to its listing on threads must keep.
+It also notes some differences between bounded fault propagation and fault-tolerant preparation.
 It is for contributors who change the certifier.
-It does not discuss why bounded fault propagation matters for fault tolerance.
 
 <a name="sec-definitions"></a>
 ## Definitions
@@ -29,7 +29,16 @@ Entry `i` of the **syndrome** of a Pauli error is 1 if the error anticommutes wi
 Column `j` of the **fault syndrome matrix** `S` is the syndrome `s_j` of the error that primitive fault `j` leaves on the output qubits, so a fault `F` leaves an error of syndrome `S F`.
 The **Pauli weight** of an error is its **physical weight**, the number of qubits that it acts on, or its **CSS weight** `max(|x|, |z|)`, for its X and Z supports `x` and `z`.
 Let `μ(s)` be the smallest Pauli weight of an error with syndrome `s`, so that the **residual weight** of `F` is `μ(S F)`.
-`F` **violates** the bound if `μ(S F) > |F|`, and fault propagation is **bounded** up to fault weight `K`, a positive integer or ∞, if no nonzero accepted fault of fault weight at most `K` violates it (Definition 3 in Section 4.2 of [arXiv:0904.2557](https://arxiv.org/abs/0904.2557)).
+`F` **violates** the bound if `μ(S F) > |F|`, and fault propagation is **bounded** up to fault weight `K`, a positive integer or ∞, if no nonzero accepted fault of fault weight at most `K` violates it.
+
+<a name="sec-fault-tolerant-preparation"></a>
+### Relation to fault-tolerant preparation
+
+Definition 3 in Section 4.2 of Daniel Gottesman, "An Introduction to Quantum Error Correction and Fault-Tolerant Quantum Computation", [arXiv:0904.2557](https://arxiv.org/abs/0904.2557) (2009), defines fault-tolerant preparation for a code that corrects `t` errors.
+It asks that a preparation with `s ≤ t` faults output a state within `s` errors of a properly encoded state, and that an ideal decoder decode this state to the intended one.
+Bounded fault propagation is a different property: it bounds, by the fault weight of each accepted fault of the circuit's noise model, the residual weight of the error that the fault leaves relative to the circuit's noiseless output.
+So a certificate does not show that the noiseless output is the intended logical state, or relate `K` to the distance of a code.
+Also, an error of CSS weight `s` can act on up to `2 s` qubits, so a residual CSS weight of at most `s` bounds the residual physical weight only by `2 s`.
 
 <a name="sec-facts"></a>
 ## Facts that the certifier relies on

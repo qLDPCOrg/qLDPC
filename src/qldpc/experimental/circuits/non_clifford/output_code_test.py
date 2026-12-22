@@ -114,7 +114,7 @@ def get_rank(matrix: npt.NDArray[np.int64]) -> int:
 def check_logical_basis(code: OutputCode) -> None:
     """Check the logical operators against the stabilizers of a code.
 
-    The logical operators have sign +1, the logical Z operators have Z type, the logical operators
+    The logical operators have sign +1, the logical Z operators are pure Z, the logical operators
     commute with the stabilizers and pair up symplectically, and the stabilizers and logical
     operators are independent.
     """
@@ -148,8 +148,8 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
     ``i ≠ j``: with only the case ``i = j``, the construction would wrongly return ``+YYX``.
 
     The circuit ``cx_t`` prepares its qubits in the ``X`` and ``Z`` bases, then applies only CX
-    gates and T gates and their inverses, so its end-frame axes commute: conjugation by CX gates
-    keeps Z-type axes of Z type.  Its output has the stabilizer ``XX``, which steps 2 to 4 find.
+    gates and T gates and their inverses.  The end-frame axes commute because they remain pure Z
+    under conjugation by CX gates.  The output has the stabilizer ``XX``, which steps 2 to 4 find.
 
     The circuit ``many_conditions`` has more conditions in step 2 than twice its axes.
     """
@@ -202,7 +202,7 @@ def test_steane_h_xy_preparation() -> None:
         assert np.isclose(get_expectation(state, embed(stabilizer, code.data_qubits, 8)), 1)
     assert count_stabilizers(state) == 2 ** (num_qubits - 1)
 
-    # the code is the Steane code, with generators of X type first, then of Z type
+    # the Steane code, with the pure-X generators first, then the pure-Z generators
     steane = np.asarray(SteaneCode().matrix, dtype=np.int64)
     bits = get_bits(code.stabilizers, 7)
     assert get_rank(bits) == get_rank(np.concatenate([bits, steane])) == 6

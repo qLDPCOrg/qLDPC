@@ -93,8 +93,10 @@ def get_state_prep_diagnostic_circuit(
             logical state of the code, including if the sign of a stabilizer on the data qubits
             depends on detectors whose combined outcome is random, as ``get_state_stabilizers``
             describes; if ``observables`` is None and the sign of a logical stabilizer depends on
-            such detectors; or if an observable is the identity, has a symplectic row that is not
-            binary, or is not a Pauli operator on ``len(code)`` qubits.
+            such detectors; if an observable is the identity, has a symplectic row that is not
+            binary, or is not a Pauli operator on ``len(code)`` qubits; or if ``add_flags`` is True
+            and a detector or observable of the circuit refers to a record that no earlier
+            measurement produced.
     """
     qubit_ids = QubitIDs.validated(qubit_ids or QubitIDs.from_code(code), code)
     if not skip_validation:
@@ -265,9 +267,10 @@ def get_state_prep_diagnostic_tasks(
             depends on detectors whose combined outcome is random, as ``get_state_stabilizers``
             describes; if ``observables`` is None and the sign of a logical stabilizer depends on
             such detectors; if an observable is the identity, has a symplectic row that is not
-            binary, or is not a Pauli operator on ``len(code)`` qubits; if ``post_select`` has an
-            index outside the selectable detectors; or if ``post_select_observables`` has an index
-            outside the observables.
+            binary, or is not a Pauli operator on ``len(code)`` qubits; if ``add_flags`` is True and
+            a detector or observable of the circuit refers to a record that no earlier measurement
+            produced; if ``post_select`` has an index outside the selectable detectors; or if
+            ``post_select_observables`` has an index outside the observables.
     """
     diagnostic_circuit, detector_record = get_state_prep_diagnostic_circuit(
         code,

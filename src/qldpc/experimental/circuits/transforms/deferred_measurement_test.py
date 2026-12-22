@@ -393,6 +393,16 @@ def test_observables() -> None:
     assert rewritten[-3:] == circuit[-3:]
 
 
+def test_records_must_come_from_earlier_measurements() -> None:
+    """A detector or observable may refer only to the records of earlier measurements.
+
+    Stim accepts ``rec[-0]``, which would refer to the record of the next measurement.
+    """
+    for text in ("M 0\nDETECTOR rec[-2]", "M 0\nOBSERVABLE_INCLUDE(0) rec[-0]\nM 1"):
+        with pytest.raises(ValueError, match="no earlier measurement"):
+            deferred_measurement.to_deferred_measurement_form(stim.Circuit(text))
+
+
 def test_non_finite_arguments() -> None:
     """Infinite and NaN coordinates, which stim cannot parse, are kept."""
     circuit = stim.Circuit("CX sweep[0] 1\nM !0\nMPP !X0*Z1")
