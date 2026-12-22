@@ -228,7 +228,7 @@ def test_printout_locates_errors_in_the_input() -> None:
 
     Readouts are named by their records, noise by its target groups, and errors inside REPEAT blocks
     by their iterations.  A correlated error keeps its factors, though two of them act on qubit 2.
-    Post-selecting on only the first detector, the fault is accepted; the second detector would
+    The reported fault passes the first detector, the only one selected, though the second would
     reject it.
     """
     circuit = stim.Circuit("""

@@ -58,9 +58,10 @@ def certify_bounded_fault_propagation(
     algorithm, with its verification and flag measurements.  The certificate concerns the quantum
     state of the output qubits at that point, not a later computation or its readout.  A pass does
     not show which logical state the circuit prepares.  It says nothing about faults of more than
-    ``max_weight`` circuit errors, or noise that the circuit does not model.  If the code of the
-    prepared state has logical qubits, the certifier computes its distance to check a requirement
-    below, but it does not relate ``max_weight`` to the distance of any other code.
+    ``max_weight`` circuit errors, or noise that the circuit does not model.  If the prepared state
+    is not a stabilizer state, the certifier requires the distance of the code defined by its Pauli
+    stabilizer group to exceed twice ``max_weight`` (see Requirements).  Otherwise, as for a logical
+    stabilizer state, it compares ``max_weight`` with no code distance.
 
     **Faults.**  Circuit errors and channels are those of ``get_circuit_error_propagation_table``.
     A fault of fault weight ``w`` is a set of ``w`` circuit errors on distinct channels.  It applies
@@ -101,8 +102,9 @@ def certify_bounded_fault_propagation(
       a ``Z`` eigenstate.  These qubits include those that hold measurement records, so every
       measurement must have a deterministic outcome, not only every detector.  They also include
       the qubits that resets discard, so every reset must act on a qubit in a ``Z`` eigenstate.
-    - If the code of the prepared state has logical qubits, its distance, which the certifier
-      computes, exceeds twice ``max_weight``.
+    - If the prepared state is not a stabilizer state, the code defined by its Pauli stabilizer
+      group, which then has logical qubits, has a distance, which the certifier computes, greater
+      than twice ``max_weight``.
 
     The time of the search can grow exponentially with ``max_weight``.  The certifier raises an
     error, rather than returning a partial result, if an accepted fault that the search analyzes

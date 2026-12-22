@@ -688,9 +688,9 @@ class _GateTarget(NamedTuple):
 
     A target is a qubit, a Pauli on a qubit, a measurement record, or a sweep bit.  The kind is ""
     for a qubit, "X", "Y", or "Z" for a Pauli, and "rec" or "sweep" otherwise.  The value is the
-    index of the qubit or sweep bit, or the (negative) offset of the record.  Unlike
-    ``stim.GateTarget``, there are no combiners: the targets of a Pauli product form a group of a
-    ``_CircuitInstruction``.
+    index of the qubit or sweep bit, or the nonpositive offset of the record, which is 0 for
+    ``rec[-0]``.  Unlike ``stim.GateTarget``, there are no combiners: the targets of a Pauli product
+    form a group of a ``_CircuitInstruction``.
     """
 
     value: int

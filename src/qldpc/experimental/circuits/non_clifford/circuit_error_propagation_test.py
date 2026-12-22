@@ -397,7 +397,7 @@ def test_invalid_records() -> None:
     """Observables must be parities of measurement records, and records must follow measurements."""
     with pytest.raises(ValueError, match="qubit targets"):
         get_circuit_error_propagation_table(stim.Circuit("H 0\nOBSERVABLE_INCLUDE(0) X0"))
-    for text in ("M 0 1\nDETECTOR rec[-3]", "M 0\nOBSERVABLE_INCLUDE(0) rec[-2]"):
+    for text in ("DETECTOR rec[-0]\nM 0", "M 0\nOBSERVABLE_INCLUDE(0) rec[-2]"):
         with pytest.raises(ValueError, match="no earlier measurement"):
             get_circuit_error_propagation_table(stim.Circuit(text))
 

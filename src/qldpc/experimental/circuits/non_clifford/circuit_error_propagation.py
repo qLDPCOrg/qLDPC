@@ -630,9 +630,8 @@ def _get_measured_qubits(
 ) -> tuple[set[int], list[list[int]], list[list[int]]]:
     """The measured qubits of a flat circuit, and those of each of its detectors and observables.
 
-    The circuit measures with ``M`` instructions only, and its detectors and observables refer only
-    to records of earlier measurements, as in the output of
-    ``transforms.to_deferred_measurement_form``.
+    The circuit measures with ``M`` instructions only, and every record target refers to an earlier
+    measurement, as in the output of ``transforms.to_deferred_measurement_form``.
 
     Returns:
         The set of measured qubits, and the measured qubits of the records of each detector and of
