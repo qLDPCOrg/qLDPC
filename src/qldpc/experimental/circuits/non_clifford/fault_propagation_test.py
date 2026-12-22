@@ -128,7 +128,7 @@ def test_default_outputs_leave_out_measured_qubits() -> None:
     default = certify_bounded_fault_propagation(
         idle, max_weight=2, post_select=True, css_weight=False
     )
-    assert default.output_qubits == (1, 2) and default.certified
+    assert default.output_qubits == (1, 2) and default.certified and default.checked_weight == 2
     explicit = certify_bounded_fault_propagation(
         idle, max_weight=2, post_select=True, css_weight=False, output_qubits=(0, 1, 2)
     )
@@ -161,6 +161,7 @@ def test_automatic_weight_of_a_magic_state() -> None:
     assert len(automatic.state_stabilizers) == 6
     physical = certify_bounded_fault_propagation(circuit, max_weight=1, css_weight=False)
     assert not physical.css_weight and not physical.certified
+    assert "(physical weight, no post-selection)" in str(physical).splitlines()[0]
     for certificate in (automatic, physical):
         clifford = circuits.certify_bounded_fault_propagation(
             circuit, max_weight=1, css_weight=certificate.css_weight
@@ -227,6 +228,8 @@ def test_printout_locates_errors_in_the_input() -> None:
 
     Readouts are named by their records, noise by its target groups, and errors inside REPEAT blocks
     by their iterations.  A correlated error keeps its factors, though two of them act on qubit 2.
+    Post-selecting on only the first detector, the fault is accepted; the second detector would
+    reject it.
     """
     circuit = stim.Circuit("""
         E(0.1) X0 X1 X2 Z2
@@ -237,11 +240,16 @@ def test_printout_locates_errors_in_the_input() -> None:
             MR(0.1) 4 3
         }
         DETECTOR rec[-1]
+        DETECTOR rec[-4]
     """)
-    certificate = certify_bounded_fault_propagation(circuit, max_weight=2, post_select=True)
+    certificate = certify_bounded_fault_propagation(circuit, max_weight=2, post_select=[0])
     printout = str(certificate)
     circuit.clear()
     assert str(certificate) == printout
+    assert printout.splitlines()[0] == (
+        "Bounded fault propagation violated at fault weight 2"
+        " (CSS weight, post-selecting on 1 detector)"
+    )
     assert printout.splitlines()[3:] == [
         "    X0 X1 X2 Z2 from target group 0 of CORRELATED_ERROR at instruction 0",
         (

@@ -398,7 +398,7 @@ def test_invalid_records() -> None:
     with pytest.raises(ValueError, match="qubit targets"):
         get_circuit_error_propagation_table(stim.Circuit("H 0\nOBSERVABLE_INCLUDE(0) X0"))
     for text in ("M 0 1\nDETECTOR rec[-3]", "M 0\nOBSERVABLE_INCLUDE(0) rec[-2]"):
-        with pytest.raises(ValueError, match="before the first"):
+        with pytest.raises(ValueError, match="no earlier measurement"):
             get_circuit_error_propagation_table(stim.Circuit(text))
 
 

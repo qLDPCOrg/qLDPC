@@ -6,8 +6,8 @@
 This guide proves that qLDPC's certifier decides exactly whether a state-preparation circuit has bounded fault propagation.
 It also proves that the certifier, when asked for more than one counterexample, reports one minimal violation of each set of equivalent ones, by increasing fault weight.
 It explains how the certifier searches, and states what a change to its listing on threads must keep.
+It also notes some differences between bounded fault propagation and fault-tolerant preparation.
 It is for contributors who change the certifier.
-It also states how bounded fault propagation differs from fault-tolerant preparation.
 
 <a name="sec-definitions"></a>
 ## Definitions
