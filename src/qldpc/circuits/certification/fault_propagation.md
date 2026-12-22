@@ -138,20 +138,24 @@ Forbid its earlier alternatives on the rest of the path, but allow further copie
 This enforces exactly the smallest-index choices above, so each matching multiset has one path, even when different indices have equal keys.
 At the requested weight, keep only zero sums, sort each match, and order the matches lexicographically.
 
+The Clifford search tries to sort all matches in one block of at most 2¹⁶ rows.
+It tries at most 2²² indices.
+If the matcher exceeds any limit, the search discards all matches and runs the [walk by shared flags](#sec-shared-flags) from the first root.
+The experimental Clifford+T search uses the same limits when it can fall back to its table of half-length bin sequences.
+
+When that table would exceed its storage limit, the Clifford+T search instead allows several blocks of at most 2¹⁶ matches each.
 The first index on a path is the smallest index of its match, even if it occurs again.
 The walk finishes each such index before trying the next, so the first column of the matches is already in order.
-When an ordinary half table would exceed the byte budget, split the matches between distinct first indices into blocks of at most 2¹⁶ rows.
-Every row of one block precedes every row of the next in lexicographic order, so sorting within each block suffices.
-If one first index alone gives more than 2¹⁶ matches, the listing fails.
+Split only between distinct first indices.
+Every row of one block then precedes every row of the next in lexicographic order, so sorting within each block suffices.
+If one first index alone gives more matches than fit in a block, or any other limit prevents completion, the Clifford+T search raises a resource error before returning any rows.
 
 The byte budget covers any new capacities and bit index, the stack, all matches, and temporary arrays for indexing and sorting.
 After setup, reserve `3w + 4` eight-byte words per match of weight `w` for the original row, the ordered result, a row in the current block, and sorting scratch.
 The same space covers sorting one path at a time during the walk.
 To bound the work per visit, the number of 64-bit words per key plus the fault weight must be at most 256.
-With an ordinary search to fall back on, try at most 2²² indices and sort at most one block.
-Otherwise allow the larger of 2²² visits and one visit per eight-byte word available after setup.
+In the multiple-block mode allow the larger of 2²² visits and one visit per eight-byte word available after setup.
 The walk uses one bit index and one visit limit across all depths and blocks.
-If any limit prevents completion, discard all matches before starting the ordinary search or, if it cannot fit, reporting failure.
 
 For classes, the keys are full flags, the first class must be a start class, and each class can occur only once.
 Of the matches of weight `w`, keep those whose first `w − 1` classes are independent.

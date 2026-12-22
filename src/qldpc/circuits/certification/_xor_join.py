@@ -130,7 +130,10 @@ def _walk(
     rows: npt.NDArray[np.int64],
     visits: int,
 ) -> int:
-    """Write matches in traversal order, or return -1 to discard them and try another listing."""
+    """Write matches in traversal order or return -1 to discard them.
+
+    See ``fault_propagation.md#sec-sparse-matching`` for why each match has one path.
+    """
     # At each depth, try the keys with the lowest set bit of the sum so far.  When the sum is
     # zero, try every key (only the roots at depth zero).
     weight = rows.shape[1]

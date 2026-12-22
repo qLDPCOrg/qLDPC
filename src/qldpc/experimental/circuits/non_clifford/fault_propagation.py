@@ -171,7 +171,8 @@ def certify_bounded_fault_propagation(
             weight would exceed its storage limit.  From weight four on, the search raises this
             error only if an alternative listing also exceeds a limit on storage, matching work,
             or the number of matches.  Above weight four, the alternative also requires that
-            the fault weight plus the number of 64-bit words per remainder be at most 256.
+            the fault weight plus the number of words for the post-selected detectors be at
+            most 256.  Count one word per 64 detectors, rounded up, with at least one word.
     """
     # Check the arguments before the costly analysis of the circuit.
     max_weight = _get_positive_integer(max_weight, "max_weight")

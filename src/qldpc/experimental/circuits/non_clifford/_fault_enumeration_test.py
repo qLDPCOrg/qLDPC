@@ -432,20 +432,22 @@ def test_partitioned_listing(monkeypatch: pytest.MonkeyPatch) -> None:
     # Each correlated error cancels with five single faults.  The last two cancellations
     # share the same first fault, on qubit 5.
     circuit = stim.Circuit()
-    circuit.append("X_ERROR", [0, 5], 0.1)
+    # Put the last two single faults in reverse order so the second block needs sorting.
+    circuit.append("X_ERROR", [0, 5, 10, 9], 0.1)
     for support in (range(5), range(5, 10), [5, 6, 7, 8, 10]):
         circuit.append("E", [stim.target_x(q) for q in support], 0.1)
-    circuit.append("M", [1, 2, 3, 4, 6, 7, 8, 9, 10], 0.1)
-    circuit.append("M", [0, 5])
+    circuit.append("M", [1, 2, 3, 4, 6, 7, 8], 0.1)
+    circuit.append("M", [9, 10, 0, 5])
     for rec in range(-11, 0):
         circuit.append("DETECTOR", [stim.target_rec(rec)])
     enumerator, analyzer = get_enumerator(circuit)
-    expected = check_listing(enumerator, analyzer, 6)
+    expected = get_candidates(analyzer, 6)
     assert len(expected) == 3
 
     # Two rows per sort suffice only with partitioning.  The ordinary table of triples
     # would take four words for each of the triples of fourteen bins, allowing repeats.
     monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 2)
+    monkeypatch.setattr(enumeration, "_BATCH", 2)
     monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 32 * math.comb(16, 3) - 1)
     assert get_rows(enumerator, 6) == expected
     monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 1)

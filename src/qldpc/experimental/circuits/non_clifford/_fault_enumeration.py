@@ -314,8 +314,8 @@ class FaultEnumerator:
             batches = _join_four_bins(bins.rhos, bins.value_starts, _MAX_HALF_BYTES)
         else:
             raise FaultEnumerationLimitError(
-                f"Listing the faults of fault weight {fault_weight} would take more than the"
-                f" {_MAX_HALF_BYTES} bytes that a listing may use for an intermediate table"
+                f"The half table for fault weight {fault_weight} exceeds the limit of"
+                f" {_MAX_HALF_BYTES} bytes and no alternative completed within its limits"
             )
         return self._list_faults(fault_weight, bins, batches)
 
