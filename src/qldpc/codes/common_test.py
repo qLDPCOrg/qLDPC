@@ -1758,6 +1758,19 @@ def test_qudit_ops(pytestconfig: pytest.Config) -> None:
         assert np.array_equal(code.get_logical_ops(Pauli.X), logical_ops_x[order])
 
 
+def test_destabilizers_of_a_qutrit_state() -> None:
+    """Adding the second stabilizer to the first dual makes the duals commute over GF(3)."""
+    code = codes.CSSCode([[1, 1]], [[1, 2]], field=3)
+    destabilizers = code.get_destabilizer_ops()
+    stabilizers = code.get_stabilizer_ops()
+    assert type(destabilizers) is code.field
+    assert destabilizers.tolist() == [[0, 0, 0, 2], [1, 0, 0, 0]]
+    assert np.array_equal(
+        destabilizers @ math.symplectic_conjugate(stabilizers).T, code.field.Identity(2)
+    )
+    assert not np.any(destabilizers @ math.symplectic_conjugate(destabilizers).T)
+
+
 def test_qudit_subsystem_logical_ops() -> None:
     """Non-CSS subsystem codes get a valid symplectic basis of logical operators.
 
