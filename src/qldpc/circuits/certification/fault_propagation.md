@@ -125,6 +125,8 @@ The class codewords come from the [walk by shared flags](#sec-shared-flags) or, 
 Four distinct classes with flags that sum to zero form a class codeword.
 No singleton or pair sums to zero, since the flags are nonzero and distinct, and a zero triple would leave a zero singleton.
 For classes `i < j < k < l`, the sum is zero exactly when the flags of `i, j` sum to those of `k, l`.
+The pair matcher in `_xor_join` checks just this equality on packed keys.
+The Clifford search supplies the flags as keys and restricts the first index to a start class.
 
 The first class of a codeword is its **root**.
 After the walk lists the codewords of the first few roots, drop those classes: every remaining codeword starts later.
@@ -147,7 +149,7 @@ For `n` classes left, try the join when the remaining work per thread reaches bo
 The latter allows one insertion and one lookup per pair.
 The pair table has a separate byte budget, `SearchTuning.max_fault_pair_bytes`; zero disables it.
 It covers the chains of pairs and their heads, not the class index, output, or sort.
-The join reserves at most 2 MiB of output and allows four chain visits per possible pair `k, l` on average.
+Across all passes the Clifford search reserves at most 2 MiB of output and allows four chain visits per possible pair `k, l` on average.
 The join releases no rows until it finishes.
 If the table would exceed the budget or index range, the chains cost too many visits, or the output buffer fills before the last match, the walk handles all remaining roots instead.
 

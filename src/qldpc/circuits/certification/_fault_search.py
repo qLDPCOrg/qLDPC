@@ -11,7 +11,6 @@ terms of their implementation.
 from __future__ import annotations
 
 import contextlib
-import functools
 import itertools
 import math
 import threading
@@ -29,6 +28,8 @@ from qldpc._binary import (
     words_to_int,
 )
 from qldpc._compilation import always_compiled
+from qldpc._xor_join import hash_words as _hash_words
+from qldpc._xor_join import match_four
 from qldpc.codes.distance import CosetLeaderSearch, CosetMethod, MinWeightBound
 from qldpc.codes.distance._threads import get_num_threads, iterate_in_order
 from qldpc.codes.distance._tuning import get_tuning
@@ -39,10 +40,6 @@ _Signatures = dict[tuple[int, int], int]
 # Limit the primitive faults visited in products of matching originals, including rejected
 # combinations.  If the products are too large, finish listing with the original signatures.
 _MAX_LIFT_WORK = 2**20
-
-# Pairs that flip the same flags must meet in the same pass.  Use six bits of the
-# hash of those flags to split the pairs among 64 passes and reuse one small table.
-_PAIR_BITS = 6
 
 # Keep at most 2 MiB of four-column output before sorting.  Restart the unfinished
 # suffix by the walk if the join would need more rows.
@@ -1190,32 +1187,6 @@ def _get_zero_syndrome_table(
     return rows, slots
 
 
-def _hash_words(words: npt.NDArray[np.uint64]) -> npt.NDArray[np.uint64]:
-    """Hash each row of words to 64 bits with a fixed random linear map.
-
-    The hash of a sum of rows is the sum of their hashes.  Rows that differ can share a hash.
-    """
-    return _hash_bytes(np.ascontiguousarray(words), _get_byte_hash_tables(words.shape[1]))
-
-
-# Each certification hashes rows of a few widths, and building their tables can take longer than
-# hashing the rows of a small circuit, so keep the tables of the widths used last.
-@functools.lru_cache(maxsize=8)
-def _get_byte_hash_tables(num_words: int) -> npt.NDArray[np.uint64]:
-    """The read-only tables of ``_hash_words`` for rows of this many words (see ``_hash_bytes``)."""
-    # Bit ``b`` of word ``c`` adds ``images[c, b]`` to the hash.  Tabulate the hash of each value of
-    # each byte of each word, so that a row takes one lookup per byte rather than steps per bit.
-    images = np.random.default_rng(0).integers(2**64, size=(num_words, 64), dtype=np.uint64)
-    byte_images = images.reshape(num_words, 8, 8)
-    byte_values = np.arange(256)
-    tables = np.zeros((num_words, 8, 256), dtype=np.uint64)
-    for bit in range(8):
-        has_bit = ((byte_values >> bit) & 1).astype(np.uint64)
-        tables ^= byte_images[:, :, bit, None] * has_bit
-    tables.flags.writeable = False
-    return tables
-
-
 def _get_num_words_for_values(values: Collection[int]) -> int:
     """The number of 64-bit words that hold each of these integers, at least one."""
     return max(1, get_num_words(max((value.bit_length() for value in values), default=0)))
@@ -1232,28 +1203,6 @@ def _hashed_rows(values: Sequence[int], num_words: int) -> npt.NDArray[np.uint64
     """For each integer, a row of its linear hash and then its words, as in a table of syndromes."""
     words = _to_words(values, num_words)
     return np.hstack([_hash_words(words)[:, None], words])
-
-
-@always_compiled
-def _hash_bytes(
-    words: npt.NDArray[np.uint64], tables: npt.NDArray[np.uint64]
-) -> npt.NDArray[np.uint64]:
-    """Hash each row of words with tables of the hashes of bytes.
-
-    A row hashes to the XOR, over each byte ``k`` of each word ``c``, of ``tables[c, k, v]`` for the
-    value ``v`` of that byte.
-    """
-    hashes = np.zeros(len(words), dtype=np.uint64)
-    byte_mask = np.uint64(0xFF)
-    for row in range(len(words)):
-        hashed = np.uint64(0)
-        for column in range(words.shape[1]):
-            word = words[row, column]
-            for byte in range(8):
-                value = np.int64((word >> np.uint64(8 * byte)) & byte_mask)
-                hashed ^= tables[column, byte, value]
-        hashes[row] = hashed
-    return hashes
 
 
 ####################################################################################################
@@ -1528,11 +1477,6 @@ def _sort_rows(rows: npt.NDArray[np.int64]) -> None:
         rows[:] = rows[order]
 
 
-def _pair_indices_fit(n: int) -> bool:
-    """Whether all pairs of n class indices fit as signed 32-bit indices into an n by n array."""
-    return n * n <= 2**31
-
-
 def _join_four(
     rows: npt.NDArray[np.uint64], roots: int, budget: int
 ) -> npt.NDArray[np.int64] | None:
@@ -1547,130 +1491,14 @@ def _join_four(
     would exceed ``budget`` bytes or the join hits an index, chain visit, or output limit.
     """
     n = len(rows)
-    if not _pair_indices_fit(n):
-        return None
-
-    # Each row starts with a linear hash of the flags, followed by the flags themselves.
-    # Group classes by the low hash bits.  The XOR of two class groups gives the pass
-    # for their pair, so pairs with equal flag XORs always land in the same pass.
-    num_groups = 1 << _PAIR_BITS
-    class_groups = (rows[:, 0] & np.uint64(num_groups - 1)).astype(np.int64)
-
-    # Half the sum of squared group sizes bounds the number of pairs in any pass.
-    # Reserve four bytes per chain head and eight per pair (encoded indices and link).
-    group_sizes = np.bincount(class_groups, minlength=num_groups)
-    capacity = int(group_sizes @ group_sizes) // 2
-    num_slots = 1 << (capacity - 1).bit_length()
-    if 4 * num_slots + 8 * capacity > budget:
-        return None
-
-    # Keep class indices increasing within each group so we can stop at the first
-    # index on the wrong side of the split between the two pairs.
-    group_members = np.argsort(class_groups, kind="stable")
-    group_offsets = np.cumsum([0, *group_sizes], dtype=np.int64)
-
-    # Reuse the table across passes.  Limit chain visits to four per possible right
-    # pair on average, so even collisions of all hashes cannot cause a quartic search.
-    chain_heads = np.empty(num_slots, dtype=np.int32)
-    right_pairs = np.empty((capacity, 2), dtype=np.int32)
     out = np.empty((min(_MAX_JOIN_ROWS, math.comb(n, 4)), 4), dtype=np.int64)
-    visits_left = 4 * math.comb(n - 2, 2)
-    count = 0
-    for pair_group in range(num_groups):
-        added, visits_left = _join_pass(
-            rows,
-            roots,
-            class_groups,
-            group_members,
-            group_offsets,
-            pair_group,
-            chain_heads,
-            right_pairs,
-            visits_left,
-            out[count:],
-        )
-        if added < 0:
-            return None
-        count += added
+    count = match_four(rows, roots, budget, out)
+    if count is None:
+        return None
 
     # Restore the walk's order only after every pass has finished.
     _sort_rows(out[:count])
     return out[:count]
-
-
-@always_compiled
-def _join_pass(
-    rows: npt.NDArray[np.uint64],
-    roots: int,
-    class_groups: npt.NDArray[np.int64],
-    group_members: npt.NDArray[np.int64],
-    group_offsets: npt.NDArray[np.int64],
-    pair_group: int,
-    chain_heads: npt.NDArray[np.int32],
-    right_pairs: npt.NDArray[np.int32],
-    visits_left: int,
-    out: npt.NDArray[np.int64],
-) -> tuple[int, int]:
-    """Match each left pair of classes with later pairs that flip exactly the same flags.
-
-    For a left pair ``(i, j)`` with ``i < roots``, look up right pairs ``(k, last)`` with
-    ``i < j < k < last``.  This pass handles only pairs whose flag hash ends in ``pair_group``.
-    Given one class, XOR its group with ``pair_group`` to find the group of its partners.
-    See ``fault_propagation.md#sec-pair-join``.
-
-    Return the number of quadruples written to ``out`` and the number of chain visits left.
-    Report -1 rows if a needed visit or output row would exceed its limit.
-    """
-    n = len(rows)
-    chain_heads.fill(-1)
-    num_pairs = count = 0
-    slot_mask = np.uint64(len(chain_heads) - 1)
-
-    # Moving j backwards lets us keep all earlier insertions.  At each step only the
-    # right pairs starting at k = j + 1 become eligible for the first time.
-    for j in range(n - 3, 0, -1):
-        # Insert those pairs.  The low hash bits chose the pass; the next bits choose
-        # the slot.  Each entry stores the two indices and a link to the previous entry.
-        k = j + 1
-        group = class_groups[k] ^ pair_group
-        for pos in range(group_offsets[group + 1] - 1, group_offsets[group] - 1, -1):
-            last = group_members[pos]
-            if last <= k:
-                break
-            slot = ((rows[k, 0] ^ rows[last, 0]) >> np.uint64(_PAIR_BITS)) & slot_mask
-            right_pairs[num_pairs, 0], right_pairs[num_pairs, 1] = k * n + last, chain_heads[slot]
-            chain_heads[slot] = num_pairs
-            num_pairs += 1
-
-        # The table now holds exactly the right pairs of this pass starting after j.
-        # Probe it with the left pairs ending at j that begin with a start class.
-        group = class_groups[j] ^ pair_group
-        for pos in range(group_offsets[group], group_offsets[group + 1]):
-            i = group_members[pos]
-            if i >= min(j, roots):
-                break
-            slot = ((rows[i, 0] ^ rows[j, 0]) >> np.uint64(_PAIR_BITS)) & slot_mask
-            link = chain_heads[slot]
-
-            # A slot can hold unrelated pairs.  Check the hash and every word of the
-            # flags before recording a match, not just the bits that chose the slot.
-            while link >= 0:
-                if not visits_left:
-                    return -1, visits_left
-                visits_left -= 1
-                code = int(right_pairs[link, 0])
-                k, last = code // n, code % n
-                for col in range(rows.shape[1]):
-                    if rows[i, col] ^ rows[j, col] ^ rows[k, col] ^ rows[last, col]:
-                        break
-                else:
-                    if count == len(out):
-                        return -1, visits_left
-                    out[count, 0], out[count, 1] = i, j
-                    out[count, 2], out[count, 3] = k, last
-                    count += 1
-                link = right_pairs[link, 1]
-    return count, visits_left
 
 
 @always_compiled(nogil=True)

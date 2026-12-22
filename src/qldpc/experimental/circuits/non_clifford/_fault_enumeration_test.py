@@ -8,7 +8,7 @@ import dataclasses
 import itertools
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from functools import reduce
 from typing import Any
 
@@ -17,6 +17,7 @@ import numpy.typing as npt
 import pytest
 import stim
 
+from qldpc import _xor_join
 from qldpc.circuits import get_encoding_circuit
 from qldpc.codes import GolayCode, QuantumGolayCode
 from qldpc.experimental.circuits.non_clifford import (
@@ -625,6 +626,76 @@ def test_get_circuit_errors() -> None:
         "DEPOLARIZE2(0.1) 2 0\nDEPOLARIZE2(0.1) 2 0\nM 0\nDETECTOR rec[-1]"
     )
     assert enumerator.get_circuit_errors([2, 0]) == (0, 15 + 4)
+
+
+def test_four_bins(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Expand exact keys in bin order, including double pairs and repetitions across the split."""
+    keys = [0, 1, 2**127, 1, 2**127 + 1, 0, 1, 0, 0]
+    capacities = [1, 1, 1, 2, 2, 2, 3, 3, 4]
+    rhos = np.array([[key % 2**64, key >> 64] for key in keys], dtype=np.uint64)
+    starts = np.cumsum([0, *capacities])
+    expected = [
+        list(ids)
+        for ids in itertools.combinations_with_replacement(range(len(keys)), 4)
+        if not reduce(int.__xor__, (keys[i] for i in ids))
+        and all(ids.count(i) <= capacities[i] for i in ids)
+    ]
+    for size in (1, 7, len(expected)):
+        monkeypatch.setattr(enumeration, "_BATCH", size)
+        batches = enumeration._join_four_bins(rhos, starts, 2**20)
+        assert [row for batch in batches for row in batch.tolist()] == expected
+
+
+def test_four_bin_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuse before iteration even when only the last sorting buffer exceeds the limit."""
+    monkeypatch.setattr(enumeration, "_BATCH", 1)
+    # Four bins with one value each, all in one group: six pairs and up to 4 * 6 suffixes.
+    rhos = np.zeros((4, 1), dtype=np.uint64)
+    starts = np.arange(5)
+    base = 128 * 4 + 2048 + 32
+    limit = base + 8 * (6 + 4 * 6)
+    batches = enumeration._join_four_bins(rhos, starts, limit)
+    assert [batch.tolist() for batch in batches] == [[[0, 1, 2, 3]]]
+    for budget in (base - 1, base + 32, base + 8 * 6 - 1, limit - 1):
+        with pytest.raises(FaultEnumerationLimitError):
+            enumeration._join_four_bins(rhos, starts, budget)
+
+    # Four distinct keys need hashing.  Even when those fit, the pair table might not.
+    rhos[:, 0] = np.arange(4)
+    with pytest.raises(FaultEnumerationLimitError):
+        enumeration._join_four_bins(rhos, starts, limit)
+    with pytest.raises(FaultEnumerationLimitError):
+        enumeration._join_four_bins(rhos, starts, base + 8 + 64 + _xor_join.hash_table_bytes(1))
+
+
+def test_weight_four_listings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Independent listings keep their order when the half table no longer fits."""
+    # Add readout faults that cannot cancel to enlarge the table without changing the candidates.
+    source, expected, _ = _FIXED_CIRCUITS["F8"]
+    circuit = stim.Circuit(source)
+    circuit.append("M", range(3, 93), 0.1)
+    for rec in range(-90, 0):
+        circuit.append("DETECTOR", [stim.target_rec(rec)])
+    enumerator, _ = get_enumerator(circuit)
+    monkeypatch.setattr(enumeration, "_BATCH", 2)
+    monkeypatch.setattr(enumeration, "_CHUNK_ROWS", 1)
+    reference = get_rows(enumerator, 4)
+    assert sorted(reference) == expected[4]
+
+    # Refuse weight five at the same limit, and refuse weight four eagerly at a smaller one.
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", math.comb(95, 2) * 32 - 1)
+    with pytest.raises(FaultEnumerationLimitError):
+        enumerator.list_faults(5)
+    listing = enumerator.list_faults(4)
+    first = next(listing)
+    other = enumerator.list_faults(4)
+    assert np.array_equal(next(other), first)
+    assert isinstance(other, Generator)
+    other.close()
+    assert [tuple(row) for batch in (first, *listing) for row in batch] == reference
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 80)
+    with pytest.raises(FaultEnumerationLimitError):
+        enumerator.list_faults(4)
 
 
 def test_errors(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -18,6 +18,7 @@ from qldpc.experimental.circuits.non_clifford import (
     SyndromeSector,
     certify_bounded_fault_propagation,
 )
+from qldpc.experimental.circuits.non_clifford import _fault_enumeration as enumeration
 
 # Data wires 0 to 2 and a check wire 3.  The π/4 rotations about X0*X1*X2 cancel without noise, so
 # the data wires end in |000>.  A Z error on wire 0 or 1 between them leaves |000> or |111>, with
@@ -36,6 +37,42 @@ _FOUR_WIRES = """
     MR(0.02) 3
     DETECTOR rec[-1]
 """
+
+
+def test_weight_four_reports(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Matching distinct keys preserves both the complete report and its first witness.
+
+    Each damaging error flips three private detectors.  Only the three corresponding readout
+    faults can hide it at weight four.  Other detectors enlarge the half table without adding
+    candidates.
+    """
+    circuit = stim.Circuit("""
+        E(0.1) X0 X1 X2 X3 X4 X6 X7 X8
+        E(0.1) X1 X2 X3 X4 X5 X9 X10 X11
+    """)
+    circuit.append("M", range(6, 100), 0.1)
+    for rec in range(-94, 0):
+        circuit.append("DETECTOR", [stim.target_rec(rec)])
+
+    # The 96 bins take 96 * 97 / 2 * 32 bytes in the weight-four half table.
+    monkeypatch.setattr(enumeration, "_BATCH", 1)
+    monkeypatch.setattr(enumeration, "_CHUNK_ROWS", 1)
+    for cap in (None, 1):
+        reports = []
+        for budget in (148992, 148991):
+            monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", budget)
+            reports.append(
+                certify_bounded_fault_propagation(
+                    circuit, max_weight=4, post_select=True, max_counterexamples=cap
+                )
+            )
+        expected, actual = reports
+        assert expected.checked_weight == 4 and expected.complete == (cap is None)
+        assert len(expected.counterexamples) == (2 if cap is None else 1)
+        assert actual.checked_weight == expected.checked_weight
+        assert actual.complete == expected.complete
+        assert actual.counterexamples == expected.counterexamples
+        assert str(actual) == str(expected)
 
 
 def test_four_wire_preparation_fails_with_a_hidden_error() -> None:

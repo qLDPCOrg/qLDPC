@@ -55,7 +55,9 @@ four steps:
    sequence splits in one way into its first ``w - s`` bins and its last ``s``.  Keys add by XOR,
    so ``Σ ρ = 0`` exactly if the two parts have the same key.  For odd ``w >= 3``, the table holds
    the shorter part.  It then has fewer rows than a table of the longer part if there is more than
-   one bin.
+   one bin.  If the table is too large at weight four, ``_join_four_bins`` instead matches
+   distinct remainders and restores the bins in the same order.  It omits sequences that would
+   repeat a value, since those cannot pass step 3.
 2. The sum of the flip sets of the bins is ``L``.  ``_get_coset`` gives ``γ(o_L)`` and a reduced
    basis of ``γ(B_L)``, by which a *closing index* reduces ``γ(f)`` for each value of the last bin.
 3. Each choice of values of the first ``w - 1`` bins, increasing within each bin, probes the closing
@@ -92,6 +94,7 @@ from typing import TypeVar
 import numpy as np
 import numpy.typing as npt
 
+from qldpc import _xor_join
 from qldpc._binary import (
     get_rank_packed,
     int_to_words,
@@ -119,7 +122,7 @@ _ProbeData = tuple[
     npt.NDArray[np.int64],
 ]
 
-# The largest half table that a listing allocates, in bytes.
+# The byte limit for the half table or the alternative weight-four join.
 _MAX_HALF_BYTES = 2**28
 
 # The number of bin sequences that a listing joins and probes at once.
@@ -257,9 +260,10 @@ class FaultEnumerator:
         Raises:
             TypeError: If ``fault_weight`` is not an integer or is a bool.
             ValueError: If ``fault_weight`` is not positive.
-            FaultEnumerationLimitError: If the half table of the listing, which holds
-                ``max(1, fault_weight // 2)`` bins and the sum of their ``ρ`` per entry, would
-                exceed ``_MAX_HALF_BYTES``.  It is raised before the half table is allocated.
+            FaultEnumerationLimitError: If the half table exceeds ``_MAX_HALF_BYTES`` and no
+                alternative fits.  At weight four the listing first tries to index matching
+                remainders within the same byte limit and limits on indices, visits, and matches.
+                The error is raised before returning an iterator.
         """
         if isinstance(fault_weight, (bool, np.bool_)):
             raise TypeError("fault_weight must be an integer, not a bool")
@@ -274,12 +278,16 @@ class FaultEnumerator:
         half_length = max(1, fault_weight // 2)
         num_halves = math.comb(len(bins.rhos) + half_length - 1, half_length)
         num_bytes = 8 * num_halves * (half_length + bins.rhos.shape[1])
-        if num_bytes > _MAX_HALF_BYTES:
+        if num_bytes <= _MAX_HALF_BYTES:
+            batches = _join_bins(bins.rhos, fault_weight, half_length, num_halves)
+        elif fault_weight == 4:
+            batches = _join_four_bins(bins.rhos, bins.value_starts, _MAX_HALF_BYTES)
+        else:
             raise FaultEnumerationLimitError(
                 f"Listing the faults of fault weight {fault_weight} would take more than the"
                 f" {_MAX_HALF_BYTES} bytes that a listing may use for an intermediate table"
             )
-        return self._list_faults(fault_weight, bins, half_length, num_halves)
+        return self._list_faults(fault_weight, bins, batches)
 
     def get_circuit_errors(self, classes: Iterable[int]) -> tuple[int, ...]:
         """One circuit error of each of some classes, from pairwise distinct channels.
@@ -321,15 +329,9 @@ class FaultEnumerator:
         )
 
     def _list_faults(
-        self, fault_weight: int, bins: _Bins, half_length: int, num_halves: int
+        self, fault_weight: int, bins: _Bins, batches: Iterator[npt.NDArray[np.int64]]
     ) -> Iterator[npt.NDArray[np.int64]]:
         """List the candidate faults of a fault weight, as ``list_faults`` describes."""
-        # the half table, sorted by the sums of ρ, then by first bins
-        halves, keys = _get_half_table(bins.rhos, half_length, num_halves)
-        order = np.lexsort([halves[:, 0], *keys.T[::-1]])
-        halves, keys = halves[order], keys[order]
-        del order  # which the generator would otherwise keep
-
         # the w smallest channels of each class, padded with -1
         starts = self._channel_starts
         counts = np.diff(starts)
@@ -343,18 +345,14 @@ class FaultEnumerator:
         indices: OrderedDict[bytes, tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]] = (
             OrderedDict()
         )
-        batch = np.empty((_BATCH, fault_weight), dtype=np.int64)
         hits = np.empty((_CHUNK_ROWS, fault_weight), dtype=np.int64)
         rows = np.empty((_CHUNK_ROWS, fault_weight), dtype=np.int64)
         num_rows = 0
-        join_state = np.zeros(2 + fault_weight - half_length, dtype=np.int64)
-        while join_state[0] != _DONE:
-            num_tuples = _join_halves(halves, keys, bins.rhos, join_state, batch)
-            tuples = batch[:num_tuples]
+        for tuples in batches:
             probe_data = self._get_probe_data(tuples, bins, cosets, indices)
             hit_state = np.zeros(2 + fault_weight - 1, dtype=np.int64)
             hit_state[1] = -1
-            while hit_state[0] < num_tuples:
+            while hit_state[0] < len(tuples):
                 num_hits = _find_hits(
                     tuples,
                     *probe_data,
@@ -633,6 +631,256 @@ def _reduce(vector: npt.NDArray[np.uint64], basis: npt.NDArray[np.uint64]) -> No
                 vector[index] ^= basis[row, index]
 
 
+####################################################################################################
+# ordered weight-four join
+
+
+def _join_four_bins(
+    rhos: npt.NDArray[np.uint64], value_starts: npt.NDArray[np.int64], budget: int
+) -> Iterator[npt.NDArray[np.int64]]:
+    """Index the zero sums of four remainders before returning batches in bin order.
+
+    A zero sum either has four distinct remainders or cancels in two equal pairs.  At weight
+    four a bin can occur at most once per value.  Apply only that bound here: the values, flip
+    sets, and channels still have to pass the same tests as for the half table.
+
+    Charge the join's array storage, not Python objects, array headers, or sort internals.  The
+    pair table and the index for expansion need not coexist.  No limit can interrupt expansion.
+    """
+    # Reserve sixteen words per bin for grouping, hashing, and indexing, plus fixed-size group
+    # offsets and one batch.  The pair index bound also lets us pack three bin ranks in 48 bits.
+    n = len(rhos)
+    base = 128 * n + 2048 + 32 * _BATCH
+    if not _xor_join.pair_indices_fit(n) or base + rhos.nbytes > budget:
+        raise FaultEnumerationLimitError("Too many bins for the weight-four join")
+
+    # Group by all words of ρ, retaining every bin even if its remainder occurs many times.
+    by_key: dict[bytes, int] = {}
+    labels = np.empty(n, dtype=np.int64)
+    first: list[int] = []
+    for i, row in enumerate(rhos):
+        label = by_key.setdefault(row.tobytes(), len(by_key))
+        if label == len(first):
+            first.append(i)
+        labels[i] = label
+    del by_key
+
+    # Reserve up to 16 MiB for matches, leaving at least three quarters of a smaller budget
+    # for other tables.  The matcher writes directly into this index, one pass at a time.
+    m = len(first)
+    slots = min(math.comb(m, 4), 2**21, budget // 32)
+    fixed = base + 8 * slots
+    # Charge a cold hash cache and both the plain and the hash-prefixed keys.
+    width = rhos.shape[1]
+    if m >= 4:
+        fixed += _xor_join.hash_table_bytes(width)
+    table_budget = budget - fixed - 16 * m * width
+    if table_budget < 0:
+        raise FaultEnumerationLimitError("Not enough space for the weight-four keys")
+    storage = np.empty((slots, 4), dtype=np.uint16)
+    count = 0
+    if m >= 4:
+        keys = rhos[first]
+        rows = np.column_stack((_xor_join.hash_words(keys), keys))
+        matched = _xor_join.match_four(rows, m, table_budget, storage)
+        if matched is None:
+            raise FaultEnumerationLimitError(
+                "Matching four distinct remainders exceeded its limits"
+            )
+        count = matched
+        del keys, rows
+
+    # Each match needs four 32-bit links, one for each possible first remainder.  Each pair
+    # of bins with equal remainder needs two 32-bit indices.  Include a self-pair only if
+    # the bin has at least two values.
+    capacities = np.diff(value_starts)
+    sizes = np.bincount(labels, minlength=m)
+    pair_count = int(sizes @ sizes - n) // 2 + int(np.count_nonzero(capacities >= 2))
+    fixed += 16 * count + 8 * pair_count
+    if fixed > budget:
+        raise FaultEnumerationLimitError("Too many links or equal pairs for the weight-four join")
+
+    # For a fixed first bin, each match contributes at most the product of the other three
+    # group sizes.  In the paired case each possible mate can join at most every equal pair.
+    matches = storage[:count]
+    starts, links, bounds = _index_matches(matches, sizes)
+    limit = int(np.max(bounds + sizes * pair_count, initial=0))
+    if fixed + 8 * limit > budget:
+        raise FaultEnumerationLimitError("Not enough space to sort one bin's weight-four matches")
+    members = np.argsort(labels, kind="stable")
+    offsets = np.cumsum([0, *sizes], dtype=np.int64)
+    pairs = _equal_pairs(members, offsets, capacities, pair_count)
+    suffixes = np.empty(limit, dtype=np.int64)
+    batch = np.empty((_BATCH, 4), dtype=np.int64)
+
+    def batches() -> Iterator[npt.NDArray[np.int64]]:
+        """Sort the suffixes of each first bin and yield views valid until the next batch."""
+        used = 0
+        for i in range(n):
+            size = _expand_first_bin(
+                i, labels, capacities, members, offsets, matches, starts, links, pairs, suffixes
+            )
+            suffixes[:size].sort()
+            pos = 0
+            while pos < size:
+                take = min(size - pos, len(batch) - used)
+                _unpack_suffixes(i, suffixes[pos : pos + take], batch[used:])
+                used += take
+                pos += take
+                if used == len(batch):
+                    yield batch
+                    used = 0
+        if used:
+            yield batch[:used]
+
+    return batches()
+
+
+@always_compiled
+def _index_matches(
+    matches: npt.NDArray[np.uint16], sizes: npt.NDArray[np.int64]
+) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int32], npt.NDArray[np.int64]]:
+    """Index matches by each of their four remainders and bound each first bin's expansion."""
+    counts = np.zeros(len(sizes), dtype=np.int64)
+    bounds = np.zeros(len(sizes), dtype=np.int64)
+    for row in matches:
+        product = np.int64(1)
+        for label in row:
+            product *= sizes[label]
+        for label in row:
+            counts[label] += 1
+            bounds[label] += product // sizes[label]
+
+    # Fill one contiguous list of match indices per remainder.
+    starts = np.empty(len(sizes) + 1, dtype=np.int64)
+    starts[0] = 0
+    starts[1:] = np.cumsum(counts)
+    positions = starts[:-1].copy()
+    links = np.empty(4 * len(matches), dtype=np.int32)
+    for index, row in enumerate(matches):
+        for label in row:
+            links[positions[label]] = index
+            positions[label] += 1
+    return starts, links, bounds
+
+
+@always_compiled
+def _equal_pairs(
+    members: npt.NDArray[np.int64],
+    offsets: npt.NDArray[np.int64],
+    capacities: npt.NDArray[np.int64],
+    count: int,
+) -> npt.NDArray[np.int32]:
+    """List nondecreasing pairs of bins with equal remainders and enough values."""
+    pairs = np.empty((count, 2), dtype=np.int32)
+    pos = 0
+    for label in range(len(offsets) - 1):
+        for u in range(offsets[label], offsets[label + 1]):
+            a = members[u]
+            for v in range(u + int(capacities[a] < 2), offsets[label + 1]):
+                pairs[pos, 0], pairs[pos, 1] = a, members[v]
+                pos += 1
+    return pairs
+
+
+@always_compiled
+def _expand_first_bin(
+    i: int,
+    labels: npt.NDArray[np.int64],
+    capacities: npt.NDArray[np.int64],
+    members: npt.NDArray[np.int64],
+    offsets: npt.NDArray[np.int64],
+    matches: npt.NDArray[np.uint16],
+    starts: npt.NDArray[np.int64],
+    links: npt.NDArray[np.int32],
+    pairs: npt.NDArray[np.int32],
+    suffixes: npt.NDArray[np.int64],
+) -> int:
+    """Write the packed suffixes of all sequences starting with bin ``i`` and return their count."""
+    # Distinct remainders: the ranks of the bins need not follow the order of their remainders.
+    x = labels[i]
+    used = 0
+    for link in range(starts[x], starts[x + 1]):
+        row = matches[links[link]]
+        pos = 0
+        while row[pos] != x:
+            pos += 1
+        y, z, t = row[(pos + 1) % 4], row[(pos + 2) % 4], row[(pos + 3) % 4]
+        for u in range(offsets[y], offsets[y + 1]):
+            a = members[u]
+            if a <= i:
+                continue
+            for v in range(offsets[z], offsets[z + 1]):
+                b = members[v]
+                if b <= i:
+                    continue
+                for w in range(offsets[t], offsets[t + 1]):
+                    c = members[w]
+                    if c > i:
+                        suffixes[used] = _pack_suffix(a, b, c)
+                        used += 1
+
+    # Equal pairs: choose i's mate a and a second pair b, c.  If all remainders agree,
+    # only the second bin in sorted order can be the mate.  Then only a = b can repeat a
+    # bin across the split, and we must count its occurrences on both sides.
+    for u in range(offsets[x], offsets[x + 1]):
+        a = members[u]
+        if a < i or (a == i and capacities[i] < 2):
+            continue
+        for b, c in pairs:
+            if b < i:
+                continue
+            if labels[b] == x:
+                if a > b:
+                    continue
+                if a == b and 2 + int(i == a) + int(b == c) > capacities[a]:
+                    continue
+            suffixes[used] = _pack_suffix(a, b, c)
+            used += 1
+    return used
+
+
+@always_compiled(inline=True)
+def _pack_suffix(a: int, b: int, c: int) -> int:
+    """Pack three sorted 16-bit bin ranks so integer order is lexicographic order."""
+    if b < a:
+        a, b = b, a
+    if c < b:
+        b, c = c, b
+    if b < a:
+        a, b = b, a
+    return int((np.int64(a) << 32) | (np.int64(b) << 16) | np.int64(c))
+
+
+@always_compiled
+def _unpack_suffixes(i: int, suffixes: npt.NDArray[np.int64], out: npt.NDArray[np.int64]) -> None:
+    """Write bin sequences starting at ``i`` into the batch."""
+    for pos, code in enumerate(suffixes):
+        out[pos, 0] = i
+        out[pos, 1] = code >> 32
+        out[pos, 2] = (code >> 16) & 65535
+        out[pos, 3] = code & 65535
+
+
+####################################################################################################
+# joining halves
+
+
+def _join_bins(
+    rhos: npt.NDArray[np.uint64], weight: int, half_length: int, num_halves: int
+) -> Iterator[npt.NDArray[np.int64]]:
+    """Join batches of bin sequences with a half table sorted by sums of ρ, then first bins."""
+    halves, keys = _get_half_table(rhos, half_length, num_halves)
+    order = np.lexsort([halves[:, 0], *keys.T[::-1]])
+    halves, keys = halves[order], keys[order]
+    del order  # which the generator would otherwise keep
+    batch = np.empty((_BATCH, weight), dtype=np.int64)
+    state = np.zeros(2 + weight - half_length, dtype=np.int64)
+    while state[0] != _DONE:
+        count = _join_halves(halves, keys, rhos, state, batch)
+        yield batch[:count]
+
+
 @always_compiled
 def _get_half_table(
     rhos: npt.NDArray[np.uint64], length: int, count: int
@@ -728,6 +976,10 @@ def _find_half(
         else:
             high = middle
     return low
+
+
+####################################################################################################
+# probing and expanding bin sequences
 
 
 @always_compiled
