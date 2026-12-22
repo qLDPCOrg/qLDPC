@@ -847,7 +847,7 @@ def _expand_first_bin(
 
 @always_compiled(inline=True)
 def _pack_suffix(a: int, b: int, c: int) -> int:
-    """Pack three sorted 16-bit bin ranks so integer order is lexicographic order."""
+    """Sort and pack three 16-bit bin ranks so integer order is lexicographic order."""
     if b < a:
         a, b = b, a
     if c < b:

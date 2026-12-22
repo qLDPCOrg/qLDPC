@@ -167,11 +167,10 @@ def certify_bounded_fault_propagation(
         FaultAnalysisError: If the acceptance probability of an accepted fault that the search
             analyzes is too small for a float.  It is also the base class of the three errors
             above.
-        FaultEnumerationLimitError: If listing a fault weight exceeds the intermediate table
-            limit and no alternative fits.  At weight four the search can instead find four
-            distinct remainders that sum to zero or combine two pairs of equal remainders.
-            It limits storage and chain visits.  For four distinct remainders it also limits
-            the number of matches per pass and in total.
+        FaultEnumerationLimitError: If listing a fault weight would exceed the storage limit
+            for the intermediate table.  At weight four, the search then tries an alternative.
+            It raises this error only if the alternative also exceeds a limit on storage,
+            matching work, or the number of matches.
     """
     # Check the arguments before the costly analysis of the circuit.
     max_weight = _get_positive_integer(max_weight, "max_weight")

@@ -17,7 +17,9 @@ def test_hash_words() -> None:
     """The linear map stays fixed across widths and cache misses."""
     keys = np.array([[1, 2**63], [5, 2], [4, 2**63 + 2], [0, 0]], dtype=np.uint64)
     hashes = _xor_join.hash_words(keys)
-    assert _xor_join.hash_table_bytes(2) >= _xor_join._get_byte_hash_tables(2).nbytes
+    # Building the table needs a temporary array as large as the table we keep.
+    table = _xor_join._get_byte_hash_tables(2)
+    assert _xor_join.hash_table_bytes(2) >= 2 * table.nbytes
     assert hashes[0] ^ hashes[1] == hashes[2] and hashes[3] == 0
     _xor_join._get_byte_hash_tables.cache_clear()
     assert np.array_equal(_xor_join.hash_words(np.pad(keys, ((0, 0), (0, 1)))), hashes)
