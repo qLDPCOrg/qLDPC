@@ -2014,11 +2014,12 @@ class QuditCode(AbstractCode):
                 overlaps = destab_ops @ math.symplectic_conjugate(ops).T
                 destab_ops += overlaps @ math.symplectic_conjugate(ops.T).T
 
-        # enforce that destabilizers commute with each other by removing stabilizer factors
-        for dd in range(len(destab_ops)):
-            for ss in range(dd, len(destab_ops)):
-                if overlap := destab_ops[dd] @ math.symplectic_conjugate(destab_ops[ss]):
-                    destab_ops[dd] += overlap * stab_ops[ss]
+        # Make the destabilizers D_i commute using their paired stabilizers S_i.  For i < j,
+        # adding <D_i, D_j> S_j to D_i cancels their pairing since <S_j, D_j> = -1.  It changes
+        # no other pairing: S_j commutes with every other destabilizer and every stabilizer.
+        # So apply all corrections at once.
+        pairings = destab_ops @ math.symplectic_conjugate(destab_ops).T
+        destab_ops += np.triu(pairings, k=1).view(self.field) @ stab_ops
         return destab_ops
 
     def dual(self) -> QuditCode:
