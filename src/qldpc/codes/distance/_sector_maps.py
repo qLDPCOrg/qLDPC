@@ -13,7 +13,7 @@ import math
 import numpy as np
 import numpy.typing as npt
 
-from qldpc._binary import get_rank, multiply_binary
+from qldpc._binary import get_independent_rows, get_rank, multiply_binary
 from qldpc.external import _bliss
 
 # How many random words of a row space _may_hold tests.
@@ -21,24 +21,22 @@ _NUM_RANDOM_WORDS = 16
 
 
 def get_sector_map(
-    gauge_x: npt.NDArray[np.uint8],
-    gauge_z: npt.NDArray[np.uint8],
-    basis_x: npt.NDArray[np.uint8],
+    gauge_x: npt.NDArray[np.uint8], gauge_z: npt.NDArray[np.uint8]
 ) -> npt.NDArray[np.int_] | None:
     """A qubit permutation that swaps the row spaces of two binary matrices, or None.
 
     The permutation maps the row space of ``gauge_x`` onto that of ``gauge_z``, and that of
     ``gauge_z`` onto that of ``gauge_x``.  Entry ``j`` of the result is the image of qubit ``j``.
-    ``basis_x`` is the basis of the row space of ``gauge_x`` that ``get_independent_rows`` gives, in
-    reduced row echelon form.  The result is the identity if the row spaces are equal.  Otherwise,
-    if the optional pybliss package is installed, the result is a permutation that swaps the
-    multisets of nonzero rows of ``gauge_x`` and ``gauge_z``, if such a permutation exists.  In
-    every other case it is None, even if some permutation swaps the row spaces
+    The result is the identity if the row spaces are equal.  Otherwise, if the optional pybliss
+    package is installed, the result is a permutation that swaps the multisets of nonzero rows of
+    ``gauge_x`` and ``gauge_z``, if such a permutation exists.  In every other case it is None,
+    even if some permutation swaps the row spaces
     (``problems.md#sec-one-sector``).  Every result passes ``maps_sectors``.
     """
     # Swapped row spaces have equal ranks.  Row spaces of equal ranks are equal if one holds the
     # other, which a few random words of the row space of gauge_z test cheaply before the exact
     # test, a rank of the rows of both.
+    basis_x = get_independent_rows(gauge_x)
     rank_x = len(basis_x)
     if get_rank(gauge_z) != rank_x:
         return None

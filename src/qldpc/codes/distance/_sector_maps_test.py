@@ -12,10 +12,10 @@ import pytest
 import sympy
 
 from qldpc import codes
-from qldpc._binary import get_independent_rows
 from qldpc.external import _bliss
 
 from . import _sector_maps
+from ._sector_maps import get_sector_map
 from .conftest import get_span
 
 
@@ -26,13 +26,13 @@ def test_sector_maps_swap_the_row_spaces(monkeypatch: pytest.MonkeyPatch) -> Non
     codes, have no map.  Without bliss, only the identity is found.
     """
     steane_x, steane_z = _get_checks(codes.SteaneCode())
-    assert np.array_equal(np.asarray(_find(steane_x, steane_z)), np.arange(7))
-    assert _find(*_get_checks(codes.SurfaceCode(3, 4))) is None
-    assert _find(*_get_checks(codes.BaconShorCode(3, 4))) is None
+    assert np.array_equal(np.asarray(get_sector_map(steane_x, steane_z)), np.arange(7))
+    assert get_sector_map(*_get_checks(codes.SurfaceCode(3, 4))) is None
+    assert get_sector_map(*_get_checks(codes.BaconShorCode(3, 4))) is None
 
     monkeypatch.setattr(_bliss, "is_installed", lambda: False)
-    assert np.array_equal(np.asarray(_find(steane_x, steane_z)), np.arange(7))
-    assert _find(*_get_checks(codes.SurfaceCode(3))) is None
+    assert np.array_equal(np.asarray(get_sector_map(steane_x, steane_z)), np.arange(7))
+    assert get_sector_map(*_get_checks(codes.SurfaceCode(3))) is None
 
 
 @pytest.mark.skipif(not _bliss.is_installed(), reason="requires pybliss")
@@ -57,7 +57,7 @@ def test_bliss_finds_sector_maps(monkeypatch: pytest.MonkeyPatch) -> None:
         (codes.BaconShorCode(3), relabeling),
     ]:
         checks_x, checks_z = (checks[:, qubits] for checks in _get_checks(code))
-        permutation = _find(checks_x, checks_z)
+        permutation = get_sector_map(checks_x, checks_z)
         assert permutation is not None
         assert _swaps_row_spaces(checks_x, checks_z, permutation)
     assert len(calls) == 3
@@ -71,11 +71,13 @@ def test_equal_row_spaces_are_tested_exactly(monkeypatch: pytest.MonkeyPatch) ->
     """
     monkeypatch.setattr(_bliss, "is_installed", lambda: False)
     monkeypatch.setattr(_sector_maps, "_NUM_RANDOM_WORDS", 0)
-    assert np.array_equal(np.asarray(_find(*_get_checks(codes.SteaneCode()))), np.arange(7))
-    assert _find(*_get_checks(codes.SurfaceCode(3))) is None
+    assert np.array_equal(
+        np.asarray(get_sector_map(*_get_checks(codes.SteaneCode()))), np.arange(7)
+    )
+    assert get_sector_map(*_get_checks(codes.SurfaceCode(3))) is None
     gauge_x = np.array([[0, 0, 0, 1, 1, 0], [1, 0, 0, 1, 1, 1], [1, 1, 1, 0, 0, 1]], dtype=np.uint8)
     gauge_z = np.array([[1, 0, 0, 1, 1, 1]], dtype=np.uint8)
-    assert _find(gauge_x, gauge_z) is None
+    assert get_sector_map(gauge_x, gauge_z) is None
 
 
 def test_cheap_tests_reject_before_bliss(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -96,7 +98,7 @@ def test_cheap_tests_reject_before_bliss(monkeypatch: pytest.MonkeyPatch) -> Non
     ]
     for checks_x, checks_z in pairs:
         gauge_x, gauge_z = np.array(checks_x, dtype=np.uint8), np.array(checks_z, dtype=np.uint8)
-        assert _find(gauge_x, gauge_z) is None
+        assert get_sector_map(gauge_x, gauge_z) is None
         assert not any(
             _swaps_row_spaces(gauge_x, gauge_z, np.array(perm))
             for perm in itertools.permutations(range(4))
@@ -139,22 +141,22 @@ def test_candidates_are_verified(monkeypatch: pytest.MonkeyPatch) -> None:
     num_rows = len(checks_x) + len(checks_z)
     monkeypatch.setattr(_bliss, "is_installed", lambda: True)
     monkeypatch.setattr(_bliss, "get_matrix_isomorphism", lambda *_: None)
-    assert _find(checks_x, checks_z) is None
+    assert get_sector_map(checks_x, checks_z) is None
 
     # The quarter turn of a 3 x 3 grid maps these X-type checks onto the Z-type checks, and the
     # degrees of the qubits match, but it does not map the Z-type checks onto the X-type checks, nor
     # the row spaces onto each other, so the fixed candidates leave the decision to bliss.
     gauge_x = np.array([[0, 0, 1, 1, 0, 0, 1, 0, 0], [0, 0, 0, 0, 0, 1, 0, 0, 0]], dtype=np.uint8)
     gauge_z = np.array([[1, 1, 0, 0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 0, 0, 1, 0]], dtype=np.uint8)
-    assert _find(gauge_x, gauge_z) is None
+    assert get_sector_map(gauge_x, gauge_z) is None
     monkeypatch.setattr(_bliss, "get_matrix_isomorphism", lambda *_: list(range(num_rows + 9)))
-    assert _find(checks_x, checks_z) is None
+    assert get_sector_map(checks_x, checks_z) is None
     monkeypatch.setattr(
         _bliss,
         "get_matrix_isomorphism",
         lambda *_: list(range(num_rows)) + [num_rows + int(qubit) for qubit in turn],
     )
-    assert np.array_equal(np.asarray(_find(checks_x, checks_z)), turn)
+    assert np.array_equal(np.asarray(get_sector_map(checks_x, checks_z)), turn)
 
 
 def test_fixed_candidates_map_the_checks_of_common_codes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -186,7 +188,7 @@ def test_fixed_candidates_map_the_checks_of_common_codes(monkeypatch: pytest.Mon
         codes.SurfaceCode(3),
     ]:
         checks_x, checks_z = _get_checks(code)
-        permutation = _find(checks_x, checks_z)
+        permutation = get_sector_map(checks_x, checks_z)
         assert permutation is not None
         assert _swaps_row_spaces(checks_x, checks_z, permutation)
     assert not calls
@@ -200,15 +202,8 @@ def test_fixed_candidates_map_the_checks_of_common_codes(monkeypatch: pytest.Mon
     gauge_z = np.array(
         [[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 1, 1], [0, 0, 1, 0], [0, 0, 1, 0]], dtype=np.uint8
     )
-    assert _find(gauge_x, gauge_z) is None
+    assert get_sector_map(gauge_x, gauge_z) is None
     assert not calls
-
-
-def _find(
-    gauge_x: npt.NDArray[np.uint8], gauge_z: npt.NDArray[np.uint8]
-) -> npt.NDArray[np.int_] | None:
-    """The result of get_sector_map, given the basis that _search_css passes it."""
-    return _sector_maps.get_sector_map(gauge_x, gauge_z, get_independent_rows(gauge_x))
 
 
 def _get_checks(code: codes.CSSCode) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]:

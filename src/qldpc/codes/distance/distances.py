@@ -530,8 +530,7 @@ def _search_css(
     # A qubit permutation that maps the X sector onto the Z sector leaves only the X sector to
     # search (``problems.md#sec-one-sector``).
     def has_sector_map() -> bool:
-        basis_x = get_independent_rows(gauge_x)
-        return get_sector_map(gauge_x, gauge_z, basis_x) is not None
+        return get_sector_map(gauge_x, gauge_z) is not None
 
     return _search(
         sectors,
@@ -575,8 +574,8 @@ def _search(
     connected-cluster search takes.  By default, a connected-cluster search takes the sectors
     themselves.
 
-    ``has_sector_map``, if given, tells whether a qubit permutation maps the first of two sectors
-    onto the second.  Then only the first is searched.
+    ``has_sector_map``, if given, reports whether it found a qubit permutation that maps the first
+    of two sectors onto the second.  If it found one, only the first sector is searched.
 
     ``symplectic`` is as for ``get_distance_from_checks``, and the other arguments are as for
     ``_search_css``.  For ``method="auto"``, this chooses the method of each search
@@ -584,12 +583,11 @@ def _search(
     """
     width = sectors[0][1].shape[1]
 
-    # Return NO_DISTANCE if the first sector has no nontrivial word.  The nontrivial words of the
-    # sectors of one code, modulo trivial ones, span spaces of one dimension (the number of logical
-    # qubits of a CSS code), so the first sector shows whether any has one.  A connected-cluster
-    # search builds no nested basis.  The words that satisfy the checks span a space of dimension
-    # width - rank(checks), which holds the row space of the excluded rows, so equal dimensions
-    # leave no nontrivial word.
+    # Return NO_DISTANCE if the first sector has no nontrivial word.  The sectors of one code
+    # have the same quotient dimension (the number of logical qubits for a CSS code), so it
+    # suffices to check the first.  With method="connected_cluster", no nested basis is needed.
+    # The words that satisfy the checks span a space of dimension width - rank(checks), which
+    # contains the row space of the excluded rows, so equal dimensions leave no nontrivial word.
     first_basis = None
     if method == "connected_cluster":
         checks, excluded = sectors[0]
