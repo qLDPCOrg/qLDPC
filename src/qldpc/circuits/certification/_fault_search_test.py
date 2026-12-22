@@ -268,6 +268,21 @@ def test_join_four_checks_collisions(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _fault_search._join_four(rows[:7], 5, 2**16) is None
 
 
+def test_join_four_output_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With 37 classes, reserving a row per quadruple would exceed the 2 MiB limit."""
+    sizes: set[int] = set()
+    match_four = _fault_search.match_four
+
+    def measure(*args: Any) -> int | None:
+        sizes.add(args[-1].nbytes)
+        return match_four(*args)
+
+    monkeypatch.setattr(_fault_search, "match_four", measure)
+    rows = np.array([[x, x] for x in range(1, 38)], dtype=np.uint64)
+    assert _fault_search._join_four(rows, 1, 2**16) is not None
+    assert sizes == {2**21}
+
+
 def test_join_four_total_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two matches in different passes still have to fit together before sorting."""
     flags = [1, 2, 4, 7, 8, 16, 31]

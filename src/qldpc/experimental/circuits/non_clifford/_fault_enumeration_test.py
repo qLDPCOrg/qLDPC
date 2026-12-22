@@ -630,8 +630,9 @@ def test_get_circuit_errors() -> None:
 
 def test_four_bins(monkeypatch: pytest.MonkeyPatch) -> None:
     """Expand exact keys in bin order, including double pairs and repetitions across the split."""
-    keys = [0, 1, 2**127, 1, 2**127 + 1, 0, 1, 0, 0]
-    capacities = [1, 1, 1, 2, 2, 2, 3, 3, 4]
+    # The pair 0, 1 can cancel with either of two other pairs of distinct keys.
+    keys = [0, 1, 2**127, 1, 2**127 + 1, 0, 1, 0, 0, 2, 3]
+    capacities = [1, 1, 1, 2, 2, 2, 3, 3, 4, 1, 1]
     rhos = np.array([[key % 2**64, key >> 64] for key in keys], dtype=np.uint64)
     starts = np.cumsum([0, *capacities])
     expected = [
@@ -666,6 +667,19 @@ def test_four_bin_limits(monkeypatch: pytest.MonkeyPatch) -> None:
         enumeration._join_four_bins(rhos, starts, limit)
     with pytest.raises(FaultEnumerationLimitError):
         enumeration._join_four_bins(rhos, starts, base + 8 + 64 + _xor_join.hash_table_bytes(1))
+
+
+def test_weight_four_half_table_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the half table fits at the exact byte limit for the four bins of F8."""
+    circuit, expected, _ = _FIXED_CIRCUITS["F8"]
+    enumerator, _ = get_enumerator(circuit)
+    # Ten nondecreasing pairs each take two bin indices and a one-word key.
+    size = 10 * 3 * 8
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", size)
+    assert sorted(get_rows(enumerator, 4)) == expected[4]
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", size - 1)
+    with pytest.raises(FaultEnumerationLimitError):
+        enumerator.list_faults(4)
 
 
 def test_weight_four_listings(monkeypatch: pytest.MonkeyPatch) -> None:

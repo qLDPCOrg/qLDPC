@@ -48,9 +48,10 @@ def match_four(
 
     Each row starts with the linear hash of its key, followed by the key itself.  Only the first
     ``roots`` indices may start a quadruple.  The rows of ``out`` are in pass order, not sorted.
-    Discard them all if the result is None: the pair indices, the table of ``budget`` bytes, the
-    chain visits, or the output did not suffice.  For the pass partition and table bound, see
-    ``circuits/certification/fault_propagation.md#sec-pair-join``.
+    Each pass may write at most ``_MAX_PASS_ROWS`` matches, even if ``out`` has more room.
+    A result of None means the join exceeded a limit on pair indices, table storage (``budget``
+    bytes), chain visits, or output.  Discard all rows in that case.  For the pass partition and
+    table bound, see ``circuits/certification/fault_propagation.md#sec-pair-join``.
     """
     n = len(rows)
     if not pair_indices_fit(n):

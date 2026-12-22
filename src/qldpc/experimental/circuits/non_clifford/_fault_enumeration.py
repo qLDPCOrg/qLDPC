@@ -55,9 +55,12 @@ four steps:
    sequence splits in one way into its first ``w - s`` bins and its last ``s``.  Keys add by XOR,
    so ``Σ ρ = 0`` exactly if the two parts have the same key.  For odd ``w >= 3``, the table holds
    the shorter part.  It then has fewer rows than a table of the longer part if there is more than
-   one bin.  If the table is too large at weight four, ``_join_four_bins`` instead matches
-   distinct remainders and restores the bins in the same order.  It omits sequences that would
-   repeat a value, since those cannot pass step 3.
+   one bin.
+
+   If the table is too large at weight four, ``_join_four_bins`` handles two cases instead.
+   It finds four distinct remainders whose XOR is zero and also combines two pairs of equal
+   remainders, including four copies of one remainder.  It lists the bins in the same order,
+   skipping sequences that would force a repeated value in step 3.
 2. The sum of the flip sets of the bins is ``L``.  ``_get_coset`` gives ``γ(o_L)`` and a reduced
    basis of ``γ(B_L)``, by which a *closing index* reduces ``γ(f)`` for each value of the last bin.
 3. Each choice of values of the first ``w - 1`` bins, increasing within each bin, probes the closing
@@ -164,10 +167,12 @@ class FaultEnumerator:
     candidate has ``w <= rank Φ + 1`` for the matrix ``Φ`` of the ``ε_c`` of all classes, and
     ``w`` is at most the number ``C`` of channels that the members of classes use.
 
-    The module docstring describes the listing.  The listing stores all nondecreasing sequences of
-    ``s = max(1, floor(w / 2))`` bins and streams those of ``w - s`` bins.  Its cost grows with the
-    numbers of both, and with the number of probes, one for each choice of values of the first
-    ``w - 1`` bins of each sequence of ``w`` bins that it joins.
+    When the half table fits, the listing stores all nondecreasing sequences of
+    ``s = max(1, floor(w / 2))`` bins and streams those of ``w - s`` bins.  The cost of joining
+    them grows with both counts.  At weight four, if the table is too large, the listing instead
+    indexes combinations of remainders as described in the module docstring.  Either way, each
+    resulting sequence of ``w`` bins requires one probe of the closing index for each choice of
+    values of its first ``w - 1`` bins.
 
     Args:
         analyzer: The analyzer whose propagation table, post-selected detectors, and acceptance

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import itertools
+from typing import Any
 
 import numpy as np
 import pytest
@@ -48,10 +49,30 @@ def test_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _xor_join.match_four(rows, 1, 1024, out) is None
     assert _xor_join.match_four(rows[:3], 1, 0, out) == 0
 
-    # Seven keys in one group need 24 pairs and 32 heads.  Nine need 126 visits, more than 84.
+    # For seven keys in one group the join reserves 24 pair slots and 32 heads.
+    sizes: set[int] = set()
+    join_pass = _xor_join._join_pass
+
+    def measure(*args: Any) -> tuple[int, int]:
+        heads, pairs = args[6:8]
+        sizes.add(heads.nbytes + pairs.nbytes)
+        return join_pass(*args)
+
+    monkeypatch.setattr(_xor_join, "_join_pass", measure)
     size = 24 * 8 + 32 * 4
     assert _xor_join.match_four(rows[:7], 7, size - 1, out) is None
     assert _xor_join.match_four(rows[:7], 7, size, out) == 35
+    assert sizes == {size}
+
+    # Nine equal keys need 126 visits, more than the limit of 84.
     assert _xor_join.match_four(rows[:9], 9, 1024, out) is None
     monkeypatch.setattr(_xor_join, "_MAX_PASS_ROWS", 34)
     assert _xor_join.match_four(rows[:7], 7, size, out) is None
+
+
+def test_visit_limit_across_passes() -> None:
+    """The two passes need 50 and 120 visits, each within the shared limit of 144."""
+    keys = np.arange(11, dtype=np.uint64) % 2
+    rows = np.column_stack((keys, keys))
+    out = np.empty((170, 4), dtype=np.int64)
+    assert _xor_join.match_four(rows, 11, 1024, out) is None
