@@ -286,8 +286,13 @@ class FaultEnumerator:
         if fault_weight > self._max_fault_weight:
             return iter(())
 
-        # Charge one capacity per bin before allocating the differences of the value offsets.
+        # Allow separate sorts by first bin only if the ordinary half table cannot fit.
         bins = self._bins[fault_weight > 1]
+        half_length = max(1, fault_weight // 2)
+        num_halves = math.comb(len(bins.rhos) + half_length - 1, half_length)
+        num_bytes = 8 * num_halves * (half_length + bins.rhos.shape[1])
+
+        # Charge one capacity per bin before allocating the differences of the value offsets.
         capacity_bytes = 8 * len(bins.rhos)
         if fault_weight > 4 and capacity_bytes <= _MAX_HALF_BYTES:
             matches = _xor_join.match_sparse(
@@ -296,15 +301,13 @@ class FaultEnumerator:
                 len(bins.rhos),
                 np.diff(bins.value_starts),
                 _MAX_HALF_BYTES - capacity_bytes,
+                partition=num_bytes > _MAX_HALF_BYTES,
             )
             if matches is not None:
                 chunks = (matches[i : i + _BATCH] for i in range(0, len(matches), _BATCH))
                 return self._list_faults(fault_weight, bins, chunks)
 
-        # Check the size of the half table.
-        half_length = max(1, fault_weight // 2)
-        num_halves = math.comb(len(bins.rhos) + half_length - 1, half_length)
-        num_bytes = 8 * num_halves * (half_length + bins.rhos.shape[1])
+        # Fall back before returning any rows.
         if num_bytes <= _MAX_HALF_BYTES:
             batches = _join_bins(bins.rhos, fault_weight, half_length, num_halves)
         elif fault_weight == 4:

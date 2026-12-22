@@ -366,8 +366,8 @@ def test_sparse_listing(weight: int, monkeypatch: pytest.MonkeyPatch) -> None:
     match = _xor_join.match_sparse
     completed = []
 
-    def observe(*args: Any) -> npt.NDArray[np.int64] | None:
-        result = match(*args)
+    def observe(*args: Any, **kwargs: Any) -> npt.NDArray[np.int64] | None:
+        result = match(*args, **kwargs)
         completed.append(result is not None)
         return result
 
@@ -401,8 +401,8 @@ def test_repeated_sparse_bins(weight: int, monkeypatch: pytest.MonkeyPatch) -> N
     match = _xor_join.match_sparse
     results: list[npt.NDArray[np.int64] | None] = []
 
-    def observe(*args: Any) -> npt.NDArray[np.int64] | None:
-        result = match(*args)
+    def observe(*args: Any, **kwargs: Any) -> npt.NDArray[np.int64] | None:
+        result = match(*args, **kwargs)
         results.append(result)
         return result
 
@@ -425,6 +425,32 @@ def test_repeated_sparse_bins(weight: int, monkeypatch: pytest.MonkeyPatch) -> N
     with pytest.raises(FaultEnumerationLimitError):
         enumerator.list_faults(weight)
     assert not results
+
+
+def test_partitioned_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A later first bin that cannot fit invalidates the entire listing before iteration."""
+    # Each correlated error cancels with five single faults.  The last two cancellations
+    # share the same first fault, on qubit 5.
+    circuit = stim.Circuit()
+    circuit.append("X_ERROR", [0, 5], 0.1)
+    for support in (range(5), range(5, 10), [5, 6, 7, 8, 10]):
+        circuit.append("E", [stim.target_x(q) for q in support], 0.1)
+    circuit.append("M", [1, 2, 3, 4, 6, 7, 8, 9, 10], 0.1)
+    circuit.append("M", [0, 5])
+    for rec in range(-11, 0):
+        circuit.append("DETECTOR", [stim.target_rec(rec)])
+    enumerator, analyzer = get_enumerator(circuit)
+    expected = check_listing(enumerator, analyzer, 6)
+    assert len(expected) == 3
+
+    # Two rows per sort suffice only with partitioning.  The ordinary table of triples
+    # would take four words for each of the triples of fourteen bins, allowing repeats.
+    monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 2)
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 32 * math.comb(16, 3) - 1)
+    assert get_rows(enumerator, 6) == expected
+    monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 1)
+    with pytest.raises(FaultEnumerationLimitError):
+        enumerator.list_faults(6)
 
 
 def test_random_circuits(rng: np.random.Generator) -> None:
@@ -787,7 +813,7 @@ def test_weight_four_listings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", math.comb(95, 2) * 32 - 1)
     assert get_rows(enumerator, 5) == []
     with monkeypatch.context() as limited:
-        limited.setattr(_xor_join, "_MAX_VISITS", 0)
+        limited.setattr(_xor_join, "_MAX_MATCHES", 0)
         with pytest.raises(FaultEnumerationLimitError):
             enumerator.list_faults(5)
     listing = enumerator.list_faults(4)

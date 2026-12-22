@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import functools
 import math
+from bisect import bisect_left
 
 import numpy as np
 import numpy.typing as npt
@@ -13,7 +14,7 @@ import numpy.typing as npt
 from qldpc._binary import trailing_zeros_word
 from qldpc._compilation import always_compiled
 
-# Bound the work and the rows to sort before a sparse listing can return its first match.
+# Bound the walk before falling back, and the number of rows in one sort.
 _MAX_VISITS = 2**22
 _MAX_MATCHES = 2**16
 
@@ -35,6 +36,8 @@ def match_sparse(
     capacities: npt.NDArray[np.int64] | None,
     budget: int,
     bit_index: tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]] | None = None,
+    *,
+    partition: bool = False,
 ) -> npt.NDArray[np.int64] | None:
     """List the nondecreasing rows of ``weight`` indices whose keys sum to zero.
 
@@ -43,9 +46,9 @@ def match_sparse(
     is None).  Reuse ``bit_index`` from ``get_bit_index(keys)`` if supplied.  The byte budget
     covers new array storage, not these inputs.
 
-    Return the rows in lexicographic order, or None without a prefix if the arrays would exceed
-    ``budget``, the words per key plus the weight exceed 256, or the walk needs more than
-    ``_MAX_VISITS`` visits or ``_MAX_MATCHES`` matches.  See
+    Return the rows in lexicographic order, or None without a prefix if a space or work limit
+    prevents completion.  When the ordinary listing cannot fit, ``partition`` allows separate
+    sorts by smallest index and a walk budget proportional to the available storage.  See
     ``fault_propagation.md#sec-sparse-matching``.
     """
     # Bound the stack and the work per visit, which scans at most one key and one path.
@@ -59,15 +62,31 @@ def match_sparse(
         return None
     offsets, indices = get_bit_index(keys) if bit_index is None else bit_index
 
-    # Reserve the rows, a sorted copy, and sorting work including the permutation.  The spare
-    # row per match also covers sorting one path at a time during the walk.
-    limit = min(_MAX_MATCHES, (budget // 8 - setup) // (3 * weight + 4))
+    # Reserve the rows, the ordered result, a sorted block, and sorting scratch including
+    # the permutation.  During the walk the spare rows cover sorting one path at a time.
+    available = budget // 8 - setup
+    limit = min(available // (3 * weight + 4), _MAX_MATCHES * (roots if partition else 1))
+    visits = max(_MAX_VISITS, available) if partition else _MAX_VISITS
     rows = np.empty((limit, weight), dtype=np.int64)
-    count = _walk(keys, offsets, indices, roots, capacities, rows, _MAX_VISITS)
+    count = _walk(keys, offsets, indices, roots, capacities, rows, visits)
     if count < 0:
         return None
+
+    # The first column is already ordered.  End each sort before the first root that
+    # would not fit in it, and refuse if that root cannot fit even on its own.
     matches = rows[:count]
-    return matches[np.lexsort(matches.T[::-1])]
+    ordered = np.empty_like(matches)
+    start = 0
+    while start < count:
+        end = start + _MAX_MATCHES
+        if end < count:
+            end = bisect_left(matches[:, 0], matches[end, 0], start, end)
+            if end == start:
+                return None
+        block = matches[start:end]
+        ordered[start:end] = block[np.lexsort(block.T[::-1])]
+        start = end
+    return ordered
 
 
 @always_compiled

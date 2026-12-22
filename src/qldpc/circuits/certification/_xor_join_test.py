@@ -61,6 +61,32 @@ def test_sparse_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _xor_join.match_sparse(keys, 5, 2, capacities, 2**16) is None
 
 
+def test_partition_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both roots fit separately, but the complete listing must fit one space and work budget."""
+    keys = np.zeros((6, 0), dtype=np.uint64)
+    expected = list(itertools.combinations(range(6), 5))
+    # Five rows start at 0 and one at 1.  Reserve one offset, the stack, and six matches.
+    monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 5)
+    setup = 1 + 5 * 4
+    size = 8 * (setup + 6 * 19)
+    hits = _xor_join.match_sparse(keys, 5, 2, None, size, partition=True)
+    assert hits is not None and np.array_equal(hits, expected)
+    assert _xor_join.match_sparse(keys, 5, 2, None, size - 1, partition=True) is None
+
+    # Four rows per sort leave room for six rows overall but not for the first root.
+    with monkeypatch.context() as limited:
+        limited.setattr(_xor_join, "_MAX_MATCHES", 4)
+        assert _xor_join.match_sparse(keys, 5, 2, None, size, partition=True) is None
+
+    # After each root the walk tries all six indices at every increasing prefix of length
+    # one through four.  There are 1+5+10+10 such prefixes for root 0 and 1+4+6+4 for root 1.
+    monkeypatch.setattr(_xor_join, "_MAX_VISITS", 0)
+    size = 8 * (setup + 2 + 6 * (26 + 15))
+    hits = _xor_join.match_sparse(keys, 5, 2, None, size, partition=True)
+    assert hits is not None and np.array_equal(hits, expected)
+    assert _xor_join.match_sparse(keys, 5, 2, None, size - 1, partition=True) is None
+
+
 def test_sparse_space() -> None:
     """Count the sentinel offset even without keys or bits, and allow reuse of an index."""
     for n, words in [(0, 1), (0, 0), (1, 0), (1, 1)]:
