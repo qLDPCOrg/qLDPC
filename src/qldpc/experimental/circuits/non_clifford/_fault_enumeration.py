@@ -274,8 +274,9 @@ class FaultEnumerator:
             ValueError: If ``fault_weight`` is not positive.
             FaultEnumerationLimitError: If the half table exceeds ``_MAX_HALF_BYTES`` and no
                 alternative fits.  From weight four on, alternative listings use the same byte
-                limit and have limits on work and matches.
-                The error is raised before returning an iterator.
+                limit and have limits on work and matches.  Above weight four, the sum of the
+                weight and the number of 64-bit words per remainder must also be at most 256
+                for the alternative.  The error is raised before returning an iterator.
         """
         if isinstance(fault_weight, (bool, np.bool_)):
             raise TypeError("fault_weight must be an integer, not a bool")
@@ -285,11 +286,16 @@ class FaultEnumerator:
         if fault_weight > self._max_fault_weight:
             return iter(())
 
-        # Match by set bits before building or refusing a half table.
+        # Charge one capacity per bin before allocating the differences of the value offsets.
         bins = self._bins[fault_weight > 1]
-        if fault_weight > 4:
+        capacity_bytes = 8 * len(bins.rhos)
+        if fault_weight > 4 and capacity_bytes <= _MAX_HALF_BYTES:
             matches = _xor_join.match_sparse(
-                bins.rhos, fault_weight, len(bins.rhos), np.diff(bins.value_starts), _MAX_HALF_BYTES
+                bins.rhos,
+                fault_weight,
+                len(bins.rhos),
+                np.diff(bins.value_starts),
+                _MAX_HALF_BYTES - capacity_bytes,
             )
             if matches is not None:
                 chunks = (matches[i : i + _BATCH] for i in range(0, len(matches), _BATCH))

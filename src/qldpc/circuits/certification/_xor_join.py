@@ -32,26 +32,35 @@ def match_sparse(
     keys: npt.NDArray[np.uint64],
     weight: int,
     roots: int,
-    capacities: npt.NDArray[np.int64],
+    capacities: npt.NDArray[np.int64] | None,
     budget: int,
+    bit_index: tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]] | None = None,
 ) -> npt.NDArray[np.int64] | None:
     """List the nondecreasing rows of ``weight`` indices whose keys sum to zero.
 
     For positive ``weight`` and ``0 <= roots <= len(keys)``, the first index must be below
-    ``roots``, and each index occurs at most as often as its capacity.  Return the rows in
-    lexicographic order, or None before returning any row if the
-    index, search stack, and sorting buffers would exceed ``budget`` bytes or the walk exceeds
-    its visit or match limit.  See ``fault_propagation.md#sec-sparse-matching``.
+    ``roots``, and each index occurs at most as often as its capacity (once if ``capacities``
+    is None).  Reuse ``bit_index`` from ``get_bit_index(keys)`` if supplied.  The byte budget
+    covers new array storage, not these inputs.
+
+    Return the rows in lexicographic order, or None without a prefix if the arrays would exceed
+    ``budget``, the words per key plus the weight exceed 256, or the walk needs more than
+    ``_MAX_VISITS`` visits or ``_MAX_MATCHES`` matches.  See
+    ``fault_propagation.md#sec-sparse-matching``.
     """
-    # Allow one index entry per bit, two arrays of offsets, and the stack.  Bound the work per
-    # visit too: it scans at most one key and one path.
+    # Bound the stack and the work per visit, which scans at most one key and one path.
     n, words = keys.shape
-    setup = (n + 2) * 64 * words + 1 + weight * (words + 4)
+    setup = weight * (words + 4)
+    if bit_index is None:
+        # At most n entries per bit, one more offset than bits, and one cursor per bit.
+        bits = 64 * words
+        setup += n * bits + (bits + 1) + bits
     if 8 * setup > budget or words + weight > 256:
         return None
-    offsets, indices = get_bit_index(keys)
+    offsets, indices = get_bit_index(keys) if bit_index is None else bit_index
 
-    # Reserve space for the matches, their permutation, sorting work, and a sorted copy.
+    # Reserve the rows, a sorted copy, and sorting work including the permutation.  The spare
+    # row per match also covers sorting one path at a time during the walk.
     limit = min(_MAX_MATCHES, (budget // 8 - setup) // (3 * weight + 4))
     rows = np.empty((limit, weight), dtype=np.int64)
     count = _walk(keys, offsets, indices, roots, capacities, rows, _MAX_VISITS)
@@ -98,7 +107,7 @@ def _walk(
     offsets: npt.NDArray[np.int64],
     indices: npt.NDArray[np.int64],
     roots: int,
-    capacities: npt.NDArray[np.int64],
+    capacities: npt.NDArray[np.int64] | None,
     rows: npt.NDArray[np.int64],
     visits: int,
 ) -> int:
@@ -126,7 +135,7 @@ def _walk(
 
         # A choice excludes its earlier siblings from the rest of the path, not other copies
         # of itself.  Count those against its capacity.
-        left = capacities[index]
+        left = 1 if capacities is None else capacities[index]
         for earlier in range(depth):
             if index == chosen[earlier]:
                 left -= 1

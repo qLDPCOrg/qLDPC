@@ -913,13 +913,15 @@ class FaultLister:
             return
 
         # With at most two classes per bit, an odd bit forces the other class.  Match on the
-        # flags alone, without their hash, then check independence before the closing class.
+        # flags alone, without their hash.  Reuse the walk's index and check its degrees without
+        # allocating differences or an array of unit capacities.
         num_roots = self._num_start_classes
-        if fault_weight > 4 and np.all(np.diff(self._bit_index[0]) <= 2):
+        if fault_weight > 4 and all(
+            end - start <= 2 for start, end in itertools.pairwise(self._bit_index[0])
+        ):
             flags = self._class_rows[:, 1:]
-            capacities = np.ones(len(flags), dtype=np.int64)
             matches = _xor_join.match_sparse(
-                flags, fault_weight, num_roots, capacities, _MAX_SPARSE_BYTES
+                flags, fault_weight, num_roots, None, _MAX_SPARSE_BYTES, self._bit_index
             )
             if matches is not None:
                 independent = [

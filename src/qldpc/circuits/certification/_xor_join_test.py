@@ -47,11 +47,45 @@ def test_sparse_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     """Refuse the whole listing on running out of space or visits, even after a match."""
     keys = np.zeros((2, 1), dtype=np.uint64)
     capacities = np.array([5, 1], dtype=np.int64)
-    assert _xor_join.match_sparse(keys, 5, 2, capacities, 0) is None
-    monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 1)
-    assert _xor_join.match_sparse(keys, 5, 2, capacities, 2**16) is None
+    with monkeypatch.context() as limited:
+        limited.setattr(_xor_join, "_MAX_MATCHES", 1)
+        assert _xor_join.match_sparse(keys, 5, 2, capacities, 2**16) is None
+    hits = _xor_join.match_sparse(keys, 5, 2, capacities, 2**16)
+    assert hits is not None and hits.tolist() == [[0, 0, 0, 0, 0], [0, 0, 0, 0, 1]]
+
+    # Five visits write the first row but leave the second untried, with space for both.
+    rows = np.full_like(hits, -1)
+    assert _xor_join._walk(keys, *_xor_join.get_bit_index(keys), 2, capacities, rows, 5) == -1
+    assert rows.tolist() == [hits[0].tolist(), [-1] * 5]
     monkeypatch.setattr(_xor_join, "_MAX_VISITS", 5)
     assert _xor_join.match_sparse(keys, 5, 2, capacities, 2**16) is None
+
+
+def test_sparse_space() -> None:
+    """Count the sentinel offset even without keys or bits, and allow reuse of an index."""
+    for n, words in [(0, 1), (0, 0), (1, 0), (1, 1)]:
+        keys = np.zeros((n, words), dtype=np.uint64)
+        capacities = np.array([5] * n, dtype=np.int64)
+        bits = 64 * words
+        index = n * bits + (bits + 1) + bits
+        stack = 5 * (words + 4)
+        # Three five-word rows and four words of sorting space for each match.
+        size = 8 * (index + stack + n * 19)
+        hits = _xor_join.match_sparse(keys, 5, n, capacities, size)
+        assert hits is not None and hits.tolist() == [[0] * 5] * n
+        assert _xor_join.match_sparse(keys, 5, n, capacities, size - 1) is None
+
+    # With a borrowed index only the stack and one match need space.
+    flags = np.array([[1], [2], [4], [8], [15]], dtype=np.uint64)
+    size = 8 * (25 + 19)
+    bit_index = _xor_join.get_bit_index(flags)
+    hits = _xor_join.match_sparse(flags, 5, 1, None, size, bit_index)
+    assert hits is not None and hits.tolist() == [[0, 1, 2, 3, 4]]
+    assert _xor_join.match_sparse(flags, 5, 1, None, size - 1, bit_index) is None
+
+    wide = np.zeros((0, 252), dtype=np.uint64)
+    assert _xor_join.match_sparse(wide, 4, 0, None, 2**20) is not None
+    assert _xor_join.match_sparse(wide, 5, 0, None, 2**20) is None
 
 
 def test_hash_words() -> None:

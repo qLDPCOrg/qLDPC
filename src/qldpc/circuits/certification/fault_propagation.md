@@ -126,17 +126,22 @@ Above weight four, if each flag bit occurs in at most two classes, a bit set in 
 The search then tries a matching rule that also works for keys other than full flags.
 Given a weight and an ordered list of binary keys, find all multisets of that many indices whose keys sum to zero, with a limit on the copies of each index and an upper bound on the smallest index.
 
-Start with the smallest index, subject to its bound.
+Consider how to construct a given match one index at a time.
+Start with its smallest index, subject to the bound, and remove one copy of that index from the match.
 When the sum so far is nonzero, take its lowest set bit.
-An odd number of remaining keys must have this bit, so choose the smallest remaining index with that bit.
-When the sum is zero but the weight has not been reached, choose the smallest remaining index without a bit restriction.
+Among the remaining copies in the match, an odd number must have this bit, so take one copy of the smallest index with that bit.
+When the sum is zero but the weight has not been reached, take one copy of the smallest index left in the match.
 Stopping at a zero sum would lose matches, for example when projecting keys makes the sum of a proper subset zero.
 
 At each step, try every eligible index in turn.
 Forbid its earlier alternatives on the rest of the path, but allow further copies of the chosen index up to its limit.
 This enforces exactly the smallest-index choices above, so each matching multiset has one path, even when different indices have equal keys.
 At the requested weight, keep only zero sums, sort each match, and order the matches lexicographically.
-If the index, search stack, or matches take too much space, or the search reaches its work limit before finishing, it returns no partial listing and the ordinary search starts at the first index.
+
+To bound the work per visit, the search requires that the number of 64-bit words per key plus the fault weight be at most 256.
+It tries at most 2²² indices across all depths and stores at most 2¹⁶ matches.
+The byte budget can lower this count: it covers any new capacities and bit index, the stack, the matches, and temporary arrays for indexing and sorting.
+If any limit prevents completion, the search returns no partial listing and the ordinary search starts at the first index.
 
 For classes, the keys are full flags, the first class must be a start class, and each class can occur only once.
 Of the matches of weight `w`, keep those whose first `w − 1` classes are independent.
