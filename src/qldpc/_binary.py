@@ -88,26 +88,24 @@ def row_reduce_binary(
 
 def get_independent_rows(matrix: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
     """Return a row-reduced basis for the row space of a binary matrix."""
-    reduced, _, pivots = row_reduce_binary(matrix)
-    return reduced[: len(pivots)]
+    rows, _ = _get_packed_basis(matrix)
+    return unpack_bits(rows, matrix.shape[1])
 
 
 def get_rank(matrix: npt.NDArray[np.uint8]) -> int:
     """Return the rank of a binary matrix without unpacking its reduced rows."""
-    # Use the same compiled specialization as row_reduce_binary, with no labels.
-    rows = pack_bits(np.ascontiguousarray(matrix))
-    labels = np.empty((len(rows), 0), dtype=np.uint64)
-    _, _, pivots = row_reduce_packed(rows, labels, np.arange(matrix.shape[1], dtype=np.int64))
+    _, pivots = _get_packed_basis(matrix)
     return len(pivots)
 
 
 def get_kernel(matrix: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
     """Return a basis of the null space of a binary matrix, from its reduced row echelon form."""
-    reduced, _, pivots = row_reduce_binary(matrix)
+    rows, pivots = _get_packed_basis(matrix)
+    reduced = unpack_bits(rows, matrix.shape[1])
     free = np.delete(np.arange(matrix.shape[1]), pivots)
     basis = np.zeros((len(free), matrix.shape[1]), dtype=np.uint8)
     basis[np.arange(len(free)), free] = 1
-    basis[:, pivots] = reduced[: len(pivots), free].T
+    basis[:, pivots] = reduced[:, free].T
     return basis
 
 
@@ -139,6 +137,17 @@ def multiply_binary(
     # than as floats.
     product = left.astype(np.float32) @ right.astype(np.float32)
     return (product.astype(np.int32) & 1).astype(np.uint8)
+
+
+def _get_packed_basis(
+    matrix: npt.NDArray[np.uint8],
+) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
+    """The nonzero rows of the reduced row echelon form, still packed, and their pivot columns."""
+    # Use the same compiled specialization as row_reduce_binary, with no labels.
+    rows = pack_bits(np.ascontiguousarray(matrix))
+    labels = np.empty((len(rows), 0), dtype=np.uint64)
+    reduced, _, pivots = row_reduce_packed(rows, labels, np.arange(matrix.shape[1], dtype=np.int64))
+    return reduced[: len(pivots)], pivots
 
 
 ####################################################################################################
