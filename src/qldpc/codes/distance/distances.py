@@ -13,7 +13,7 @@ from typing import Literal, SupportsIndex
 import numpy as np
 import numpy.typing as npt
 
-from qldpc._binary import get_independent_rows, get_kernel, multiply_binary
+from qldpc._binary import get_independent_rows, get_kernel, get_rank, multiply_binary
 from qldpc.objects import PAULIS_XZ, Pauli, PauliXZ, PauliXZLike
 
 from ._auto import (
@@ -460,8 +460,8 @@ def get_distance_pauli(
     # so exactly if their rank is that sum.  Then search the CSS code of the parts, whose two
     # sectors of n bits are much cheaper to search than one of 2n bits.
     gauge_x, gauge_z = gauge[:, :num_qubits], gauge[:, num_qubits:]
-    rank = len(get_independent_rows(gauge))
-    if rank == len(get_independent_rows(gauge_x)) + len(get_independent_rows(gauge_z)):
+    rank = get_rank(gauge)
+    if rank == get_rank(gauge_x) + get_rank(gauge_z):
         return _search_css(
             gauge_x,
             gauge_z,
@@ -593,7 +593,7 @@ def _search(
     first_basis = None
     if method == "connected_cluster":
         checks, excluded = sectors[0]
-        if width - len(get_independent_rows(checks)) == len(get_independent_rows(excluded)):
+        if width - get_rank(checks) == get_rank(excluded):
             return NO_DISTANCE
     else:
         first_basis = _get_sector_basis(
@@ -607,7 +607,7 @@ def _search(
     if method == "auto":
         assert first_basis is not None
         dimensions = [len(first_basis[0])]
-        dimensions += [width - len(get_independent_rows(checks)) for checks, _ in sectors[1:]]
+        dimensions += [width - get_rank(checks) for checks, _ in sectors[1:]]
         if is_cheap_to_enumerate(dimensions, width, tuning):
             method = "brute_force"
 

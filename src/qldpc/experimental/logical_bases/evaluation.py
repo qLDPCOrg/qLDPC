@@ -12,7 +12,7 @@ import numpy as np
 import numpy.typing as npt
 
 from qldpc import codes
-from qldpc._binary import get_independent_rows
+from qldpc._binary import get_rank
 from qldpc.codes.distance._code_matrices import _as_dense
 from qldpc.objects import Pauli, PauliXZLike
 
@@ -229,6 +229,6 @@ def _get_valid_classes(sector: Sector, ops: npt.NDArray[np.uint8]) -> npt.NDArra
     if np.any(sector.checks.astype(np.int64) @ ops.T.astype(np.int64) % 2):
         raise ValueError(f"Some {name} operators are not logical operators of the code")
     classes = sector.get_classes(ops)
-    if len(get_independent_rows(classes)) != sector.dimension:
+    if get_rank(classes) != sector.dimension:
         raise ValueError(f"The {name} operators do not have independent logical classes")
     return classes

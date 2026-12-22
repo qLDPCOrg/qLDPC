@@ -13,7 +13,7 @@ import math
 import numpy as np
 import numpy.typing as npt
 
-from qldpc._binary import get_independent_rows, multiply_binary
+from qldpc._binary import get_rank, multiply_binary
 from qldpc.external import _bliss
 
 # How many random words of a row space _may_hold tests.
@@ -40,12 +40,10 @@ def get_sector_map(
     # other, which a few random words of the row space of gauge_z test cheaply before the exact
     # test, a rank of the rows of both.
     rank_x = len(basis_x)
-    if len(get_independent_rows(gauge_z)) != rank_x:
+    if get_rank(gauge_z) != rank_x:
         return None
     identity = np.arange(gauge_x.shape[1])
-    if _may_hold(basis_x, gauge_z) and (
-        len(get_independent_rows(np.vstack([gauge_x, gauge_z]))) == rank_x
-    ):
+    if _may_hold(basis_x, gauge_z) and get_rank(np.vstack([gauge_x, gauge_z])) == rank_x:
         return identity
     if not _bliss.is_installed():
         return None
@@ -100,9 +98,9 @@ def maps_sectors(
     # the order of the inverse permutation.  A permutation keeps the rank of a matrix, and row
     # spaces of equal ranks are equal if stacking them keeps the rank.
     inverse = np.argsort(permutation)
-    rank = len(get_independent_rows(gauge_x))
-    return len(get_independent_rows(gauge_z)) == rank and all(
-        len(get_independent_rows(np.vstack([image, target]))) == rank
+    rank = get_rank(gauge_x)
+    return get_rank(gauge_z) == rank and all(
+        get_rank(np.vstack([image, target])) == rank
         for image, target in ((gauge_x[:, inverse], gauge_z), (gauge_z[:, inverse], gauge_x))
     )
 

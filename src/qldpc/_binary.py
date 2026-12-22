@@ -10,12 +10,12 @@ The packing functions, the functions on packed rows, and ``get_inverse``, which 
 matrix with one uint8 entry per bit, are compiled with ``always_compiled`` from
 ``qldpc._compilation``, so they can be called from Python and from other compiled code.  In compiled
 code, ``popcount_word`` and ``trailing_zeros_word`` become single LLVM instructions.  The functions
-``row_reduce_binary``, ``get_independent_rows``, ``get_kernel``, and ``multiply_binary`` are
-Python-level wrappers for binary matrices with one uint8 entry per bit, which pack and unpack around
-the compiled functions, though ``multiply_binary`` multiplies small matrices through BLAS instead.
-``row_ints`` packs the rows of a binary matrix into Python integers, and ``words_to_int`` and
-``int_to_words`` convert packed rows to and from them, with bit ``j`` of a row in bit ``j`` of its
-integer.  ``get_num_words`` counts the words of a packed row.
+``row_reduce_binary``, ``get_independent_rows``, ``get_rank``, ``get_kernel``, and
+``multiply_binary`` are Python-level wrappers for matrices with one uint8 entry per bit.  They pack
+the inputs and unpack any matrix results, though ``multiply_binary`` multiplies small matrices
+through BLAS instead.  ``row_ints`` packs the rows of a binary matrix into Python integers, and
+``words_to_int`` and ``int_to_words`` convert packed rows to and from them, with bit ``j`` of a row
+in bit ``j`` of its integer.  ``get_num_words`` counts the words of a packed row.
 
 NumPy has no linear algebra over GF(2), and ``galois`` provides it only for unpacked arrays at the
 Python level.  NumPy's ``packbits`` and ``bitwise_count`` resemble ``pack_bits`` and
@@ -90,6 +90,15 @@ def get_independent_rows(matrix: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]
     """Return a row-reduced basis for the row space of a binary matrix."""
     reduced, _, pivots = row_reduce_binary(matrix)
     return reduced[: len(pivots)]
+
+
+def get_rank(matrix: npt.NDArray[np.uint8]) -> int:
+    """Return the rank of a binary matrix without unpacking its reduced rows."""
+    # Use the same compiled specialization as row_reduce_binary, with no labels.
+    rows = pack_bits(np.ascontiguousarray(matrix))
+    labels = np.empty((len(rows), 0), dtype=np.uint64)
+    _, _, pivots = row_reduce_packed(rows, labels, np.arange(matrix.shape[1], dtype=np.int64))
+    return len(pivots)
 
 
 def get_kernel(matrix: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
