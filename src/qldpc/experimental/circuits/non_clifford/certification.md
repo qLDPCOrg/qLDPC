@@ -1,10 +1,12 @@
 # Certifying bounded fault propagation in Clifford+T preparations
 
-This guide proves that when `qldpc.experimental.circuits.non_clifford.certify_bounded_fault_propagation` returns, it reports a lightest violation if one exists within the requested fault weight.
+This guide proves the guarantee of `qldpc.experimental.circuits.non_clifford.certify_bounded_fault_propagation`.
+When the certifier returns, it certifies the circuit exactly when no accepted fault within the requested weight violates the bound.
+Otherwise it reports a lightest violation.
 It is for contributors who change how the certifier analyzes a fault or decides which faults to analyze.
 
 The proof has two parts.
-For [one fault](#sec-analysis), the certifier uses the [noiseless output code](#sec-output-code) to test the residual weight on every branch that passes verification.
+For [one fault](#sec-analysis), the certifier uses the [noiseless output code](#sec-output-code) to test the residual weight on every accepted branch.
 For [the search](#sec-lightest), it suffices to show that **every lightest violation** survives the restrictions on the listing.
 The search need not visit every accepted fault.
 
@@ -93,7 +95,10 @@ Write $a_\ell$ for the resulting **end-frame axis** and $W$ for the product of t
 The noiseless joint output is $|\Psi\rangle=W|s\rangle$, where $|s\rangle=D|0\cdots0\rangle$ has signed stabilizer generators $S_i=D Z_i D^\dagger$.
 
 For a circuit error $E$ at location $t$, its **skeleton Pauli string** is $P=D_{\gt t} E D_{\gt t}^\dagger$, where $D_{\gt t}$ is the part of the skeleton after $t$.
-In the product of end-frame rotations, insert $P$ at the position of the error.
+Let $W_{\gt t}$ contain just the rotations after $t$, in their original order.
+The noiseless unitary after $t$ is $W_{\gt t}D_{\gt t}$, so the error acts at the output as $W_{\gt t}P W_{\gt t}^\dagger$.
+For several errors multiply these operators in time order, with later errors on the left.
+Equivalently, in the product of end-frame rotations, insert each $P$ at the position of its error.
 Commuting a Pauli past a rotation negates the angle exactly when the Pauli anticommutes with the axis.
 The two directions of this operation give different useful descriptions.
 
@@ -113,6 +118,9 @@ The converse need not hold.
 ### Moving the Paulis toward the output
 
 The **flip set** of an error instead records the **later** T gates whose axes anticommute with $P$.
+For one error, moving $P$ to the left in $W_{\gt t}P W_{\gt t}^\dagger$ negates precisely those rotations.
+If just the later axes commute with each other, the unflipped rotations cancel against their inverses and each flipped rotation contributes a rotation by $-\pi/2$.
+
 Moving the Paulis to the left gives their product $P_F$ and negates the rotations in the sum $L$ of their flip sets.
 Assume from here on that all end-frame axes commute, as the certifier requires.
 For a set $N$ of occurrences put $R_N=\prod_{\ell\in N}R_{\pi/2}(a_\ell)$.
@@ -200,6 +208,7 @@ Every detector must have a definite noiseless sign, even if it is not selected.
 The same holds for Z on **each** qubit outside the data, including record qubits and qubits discarded by resets.
 Membership of the operator or its negative in the signed group tests each requirement.
 The outside qubits thus factor from the data in a known computational basis state.
+Each generator commutes with these Z operators, so it acts on the outside qubits only as I or Z.
 Multiply the generators by their signed outside Z factors to remove all outside support.
 The resulting strings generate exactly the stabilizers of $|\psi\rangle$, since every data stabilizer extended by identity also stabilizes $|\Psi\rangle$.
 
@@ -242,7 +251,7 @@ $$
 These fixed parities specify the coset, and every other parity is unbiased, giving the uniform distribution.
 Dropping the offset can change whether a fault is accepted.
 
-Let $\pi$ keep just the selected detector coordinates, and write $C_L=\pi(A_L)=o_L+B_L$, with $B_L$ a linear space.
+Let $\pi$ keep just the selected detector coordinates, and write $C_L=\pi(A_L)=o_L+B_L$, with $B_L$ a linear space of detector outcome vectors.
 The fault is accepted exactly when $\pi(f)\in C_L$.
 If so, the probability is $2^{-\dim B_L}$, since every point of $C_L$ has the same number of preimages.
 The accepted branches are precisely the $y\in A_L$ with $\pi(y)=\pi(f)$.
@@ -274,7 +283,7 @@ At most one extension has a light correction, by the same stabilizer argument.
 For CSS weight the pure-X parts of the logical X operators suffice: they still commute with the checks and retain their pairings with the pure-Z logical Z operators.
 
 If a light correction exists, let $m$ be its minimum possible weight and $E$ any such light correction.
-The sector has residual weight $m$ if every branch in it lies on the ray of $E|\psi\rangle$, and otherwise its weight exceeds $w_{\max}$.
+The sector has residual weight $m$ if every branch in it lies on the ray of $E|\psi\rangle$, and otherwise its residual weight exceeds $w_{\max}$.
 If no light correction exists, the weight also exceeds $w_{\max}$.
 The largest sector weight determines the fault's residual weight.
 
@@ -354,7 +363,7 @@ A **candidate** is an accepted set of distinct classes with nonzero output signa
 These conditions are necessary for a lightest violation, but the residual test still decides whether a candidate violates the bound.
 
 <a name="sec-remainders"></a>
-### A necessary additive condition
+### Remainders modulo the detector span
 
 Let $\Gamma$ be the span of the selected detector columns $\pi(g_\ell)$ over all rotation occurrences.
 Every point in $C_L$ lies in $\Gamma$: a parity orthogonal to all these columns has $B=\varnothing$ in the [parity formula](#sec-branches), so its outcome is zero.
@@ -371,7 +380,8 @@ Order bins by number of values, breaking ties by first class, and order values b
 This puts a bin with the most values last, where a lookup can replace a loop over its values.
 List nondecreasing sequences of $w$ bin indices, allowing repetitions.
 
-Store suffixes of length $\max(1,\lfloor w/2\rfloor)$ by the sum of their remainders and stream the remaining prefixes.
+The **half table** stores suffixes of length $\max(1,\lfloor w/2\rfloor)$ by the sum of their remainders.
+Stream the remaining prefixes in lexicographic order and retrieve matching suffixes in lexicographic order for each prefix.
 Match equal sums, requiring the first suffix index to be **at least** the last prefix index when the prefix is nonempty.
 Each sequence summing to zero has exactly one such split.
 At weight one the prefix is empty; at odd weights above one the shorter half is stored.
@@ -381,7 +391,7 @@ At weight one the prefix is empty; at odd weights above one the shorter half is 
 
 If the half table is too large at weight four, there are two disjoint cases.
 Either all four remainders are distinct or they cancel in equal pairs: once two agree, the other two must agree.
-For distinct remainders use the [four-key pair matcher](../../../circuits/certification/fault_propagation.md#sec-pair-join), checking equality on the full keys.
+For distinct remainders use the [four-key pair matcher](../../../circuits/certification/fault_propagation.md#sec-pair-join), comparing the remainders' pair sums, not just their hashes.
 Expand each match into every choice of one bin for each of its four keys.
 
 For equal pairs, fix the first bin and pair it with a bin of the same remainder.
@@ -429,4 +439,4 @@ If analyzing a fault or listing a weight exceeds a limit, the certifier raises r
 
 In the [readout example](#sec-example), `max_weight=2` suffices to prove a violation: `SyndromeSector.residual_weight` is `None`, meaning **above two**, so the counterexample's `residual_weight_lower_bound` is three.
 With `max_weight=3` the same sector has exact weight three, still from a pair of errors.
-In either case the witness identifies an original Z error inside the repeat and the original readout, not the extra wire used to hold its record.
+In either case the printed counterexample identifies an original Z error inside the repeat and the original readout, not the fresh ancilla qubit used to hold its record.

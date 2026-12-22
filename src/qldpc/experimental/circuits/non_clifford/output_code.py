@@ -33,19 +33,16 @@ for ``N = A(P)``.  The construction finds the following:
 
 * the products of skeleton stabilizers that commute with every axis, which commute with ``W`` and
   so stabilize ``|Ψ>`` with their signs on ``|s>``;
-* the sets ``N`` for which some Pauli string ``P`` has ``R_N|s> ∝ P|s>``, which form a linear space,
-  and such a ``P`` for each set of a basis of that space (see :guide:`Which sets of axes occur
+* the linear space of sets ``N`` for which some Pauli string ``P`` satisfies both ``A(P) = N`` and
+  ``R_N|s> ∝ P|s>``, and one such ``P`` per basis vector (see :guide:`Which sets of axes occur
   <experimental/circuits/non_clifford/certification.md#sec-stabilizer-sets>`);
 * the exact sign of each such ``P`` on ``|Ψ>``, as a power of ``exp(iπ/4)``, and the generators of
   the code on the data qubits (see :guide:`Recovering signs and restricting to data
   <experimental/circuits/non_clifford/certification.md#sec-stabilizer-signs>`).
 
 The signed products and Pauli strings generate the stabilizer group of ``|Ψ>``.  The detectors and
-the ``Z`` operators of the qubits outside the data qubits are decomposed into these generators, and
-an error is raised if one of them is not in the group up to sign.  Multiplying each generator by the
-signed ``Z`` operators of the qubits on which it acts as ``Z`` leaves a Pauli string on the data
-qubits.  These Pauli strings generate the stabilizer group of the code on the data qubits, and
-``QuditCode.get_logical_ops`` gives a logical basis of that code.
+the ``Z`` operators of the qubits outside the data qubits must belong to this group up to sign.
+``QuditCode.get_logical_ops`` gives a logical basis of the code on the data qubits.
 """
 
 from __future__ import annotations
@@ -151,7 +148,8 @@ def get_output_code(
 ) -> OutputCode:
     """Find the code of the noiseless output of a circuit whose end-frame axes commute.
 
-    The construction is described in the module docstring.
+    See :guide:`The noiseless output code
+    <experimental/circuits/non_clifford/certification.md#sec-output-code>` for the construction.
 
     Args:
         table: The propagation table of the circuit.

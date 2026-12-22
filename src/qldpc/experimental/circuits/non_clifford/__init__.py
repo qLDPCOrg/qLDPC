@@ -28,7 +28,8 @@ module ``fault_analysis`` defines the syndrome sectors of these counterexamples 
 the analysis of faults; the certifier also raises the errors of ``get_output_code``.
 
 Contributors: see
-https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/experimental/circuits/non_clifford/certification.md,
+https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/experimental/circuits/\
+non_clifford/certification.md,
 which proves that ``certify_bounded_fault_propagation`` is exact.
 """
 

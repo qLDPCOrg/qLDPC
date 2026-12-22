@@ -150,7 +150,7 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
     The circuit ``cx_t`` prepares its qubits in the ``X`` and ``Z`` bases, then applies only CX
     gates and T gates and their inverses.  The end-frame axes commute because they remain pure Z
     under conjugation by CX gates.  The output has the stabilizer ``XX``, which anticommutes with
-    both axes, so only a nonempty set ``N`` of ``certification.md#sec-stabilizer-sets`` finds it.
+    both axes, so it arises only from a nonempty ``N`` in ``certification.md#sec-stabilizer-sets``.
 
     The circuit ``many_conditions`` has more of these conditions on ``N`` than twice its axes.
     """
@@ -242,8 +242,8 @@ def test_qubits_outside_the_data() -> None:
     Qubit 1 is reset after a ``Z`` gate, so rewriting the reset moves its old state ``|0>`` onto the
     discarded qubit 3, which has ``Z = +1``.  The CX from qubit 2, which is in ``|1>``, to qubit 1
     makes ``Z_1 Z_2`` a skeleton stabilizer.  It commutes with the axis ``Z_0``, so it is a
-    generator of the output, and the only one that acts on both the data qubits and the qubits
-    outside them.  Restricting the generators to the data qubits, as
+    generator of the output's stabilizer group, and the only one that acts on both the data qubits
+    and the qubits outside them.  Restricting the generators to the data qubits, as
     ``certification.md#sec-stabilizer-signs`` describes, must clear its ``Z`` on the measured
     qubit 2, whose ``Z = -1`` flips its sign and leaves ``-Z_1``.  Qubits 2 and 3 have different
     signs, so the signs of the qubits outside the data qubits must be paired with their qubits.

@@ -3,10 +3,12 @@
 """Exact analysis of the faults of noisy Clifford+T circuits whose end-frame axes commute.
 
 The notation is that of ``circuit_error_propagation`` and ``output_code``: the noiseless output is
-``|Ψ> = W|s>``, with skeleton stabilizers ``S_i`` and end-frame axes ``a_l`` with signs ``χ_l``, and
-``R_N = ∏_{l ∈ N} R_{π/2}(a_l)``.  A fault with skeleton Pauli string ``P_F`` and flip set ``L``
-leaves ``P_F W σ_L`` up to phase, with ``σ_L = R_L†|s>``.  ``certification.md#sec-analysis`` proves
-that the analysis is exact.
+``|Ψ> = W|s>``, with skeleton stabilizers ``S_i``, end-frame axes ``a_l``, and
+``R_N = ∏_{l ∈ N} R_{π/2}(a_l)``.  The auxiliary signs ``χ_l`` give the signs of axis products
+that stabilize ``|s>`` up to sign (``certification.md#sec-stabilizer-sets``), not the signs of the
+rotations.  A fault with skeleton Pauli string ``P_F`` and flip set ``L`` leaves ``P_F W σ_L`` up
+to phase, with ``σ_L = R_L†|s>``.  ``certification.md#sec-analysis`` proves that the analysis is
+exact.
 
 **Acceptance and sectors.**  The *measured Paulis* are the detectors that the analyzer post-selects
 on, the ``Z`` of each qubit outside the data qubits, and the code stabilizers ``h_i``.  Each has a
@@ -18,8 +20,9 @@ outcomes ``y`` are uniform over an affine space ``A_L``, which ``_get_affine_spa
 equally likely *branches* of an accepted fault, and branches with equal syndromes ``z_h`` form a
 *syndrome sector*.
 
-**Residual weights.**  Let ``E(z_h)`` be a Pauli string of weight at most ``max_weight`` with the
-syndrome ``z_h``, if any, and ``m(z_h)`` the least weight of such Pauli strings.  A sector has
+**Residual weights.**  If the code has logical qubits and ``max_weight`` is positive, its distance
+must exceed twice ``max_weight``.  Let ``E(z_h)`` be a Pauli string of weight at most
+``max_weight`` with syndrome ``z_h``, if any, and ``m(z_h)`` the least such weight.  A sector has
 residual weight ``m(z_h)`` if ``E(z_h)`` exists and each of its branches ``y`` passes the test
 ``R R_{A(R)} Π_y σ_L ∝ |s>`` for ``R = P_F E(z_h) X_{z_o}``, and a residual weight above
 ``max_weight`` otherwise (``certification.md#sec-residual``).  Here ``z_o`` holds the bits of the
@@ -539,7 +542,7 @@ class _Corrections:
 
     Light Pauli strings have weight at most ``max_weight``.  ``certification.md#sec-residual`` shows
     that, if twice ``max_weight`` is below the distance or there are no logical qubits, those with a
-    syndrome lie in one logical class, which the search below finds.  ``stabilizers`` and
+    common syndrome lie in one logical class.  The search finds that class.  ``stabilizers`` and
     ``logical_ops`` are binary matrices in ``[X|Z]`` order.  ``logical_ops`` holds the logical X
     operators, then the logical Z operators, which must form a symplectic basis, and for CSS weight
     the logical Z operators must be pure Z.  A logical class holds the commutation with

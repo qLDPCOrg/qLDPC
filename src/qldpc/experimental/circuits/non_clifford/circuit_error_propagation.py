@@ -28,8 +28,8 @@ Following tsim, π/4 rotations about Pauli strings are encoded as ``S``, ``S_DAG
   and ``D_{>t}`` is the part of the skeleton after location ``t``.
 
 Each target group of a stochastic Pauli noise instruction, such as ``DEPOLARIZE1(p) 0 1``, is an
-independent noise channel, which applies one Pauli string, chosen at random.  A *circuit error* is
-one outcome of one channel whose Pauli string is not the identity.  A *fault* of the circuit is a
+independent noise channel, except that ``I_ERROR`` and ``II_ERROR`` contribute no channels.  A
+*circuit error* is a nonidentity outcome of positive probability.  A *fault* of the circuit is a
 set of its circuit errors that occur together, at most one of each channel, since the outcomes of a
 channel are mutually exclusive.  In ``qldpc.circuits.certify_bounded_fault_propagation``, a fault is
 instead a set of error mechanisms of a detector error model (see :guide:`Faults
@@ -43,13 +43,18 @@ end-frame axes of all T gates.  A circuit error that applies the Pauli string ``
 skeleton to the end.  Its *flip set* holds the T gates after ``t`` whose end-frame axes anticommute
 with ``P``.
 
-With a fault, the circuit applies the noiseless circuit followed by an operator, which the fault
-*leaves* at the end.  When all end-frame axes commute, this operator is
+The operator that a circuit error *leaves* at the end is ``W_{>t} P W_{>t}†``, where ``W_{>t}``
+applies the rotations of ``W`` after ``t`` in their original order.  A fault leaves the product of
+these operators in time order, with later errors on the left.  This holds even for noncommuting
+axes (see :guide:`Describing a fault at the output
+<experimental/circuits/non_clifford/certification.md#sec-propagation>`).
+
+When all end-frame axes commute, the operator of the fault is
 ``P_F · ∏_{l ∈ L} R_{π/2}(-a_l)`` up to a phase, where ``P_F`` is the product of the skeleton Pauli
 strings of the circuit errors of the fault and ``L`` is the symmetric difference of their flip sets.
 So the commutation bits of ``P_F`` and the flip set ``L`` are the sums modulo 2 of those of its
-circuit errors.  :guide:`Describing a fault at the output
-<experimental/circuits/non_clifford/certification.md#sec-propagation>` derives this operator.
+circuit errors (see :guide:`Moving the Paulis toward the output
+<experimental/circuits/non_clifford/certification.md#sec-flip-sets>`).
 Whether or not the end-frame axes commute, the output signatures of the circuit errors of a fault
 determine the state that it leaves (see ``CircuitErrorPropagationTable.output_signature_bits``).
 

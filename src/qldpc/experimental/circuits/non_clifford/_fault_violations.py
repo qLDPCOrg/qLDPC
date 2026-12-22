@@ -14,16 +14,9 @@ others.  Its acceptance probability is over the outcomes of measurements with on
 applied, not the probability of the fault under the noise model.  A fault counts even if some
 channel outside it always applies an error.
 
-**Exactness.**  Suppose that some fault of fault weight at most ``T`` violates, and let ``F`` be one
-of least fault weight ``w``.  Its classes are distinct and have nonzero output signatures, and no
-nonempty proper subset of them has extended flags that sum to 0 (``certification.md#sec-lightest``).
-So they form a candidate of ``FaultEnumerator``.  Every choice of members of the classes of a
-candidate has the same aggregate (see the module docstring of ``_fault_enumeration``), so analyzing
-its first members decides whether its classes violate.  As ``w <= T``, which is at most the
-analyzer's ``max_weight``, the residual weights that the analyzer reports decide each verdict.  So
-if the search returns, it finds ``w`` if some fault of fault weight at most ``T`` violates.
-Exhausting the listing at weight ``w`` therefore finds every violating set of classes at that weight
-(``certification.md#sec-certificate``).
+Every lightest violation is a candidate (``certification.md#sec-lightest``).  The search analyzes
+the first members of its classes but reports a realization on distinct channels.  See
+``certification.md#sec-certificate`` for what the result guarantees.
 """
 
 from __future__ import annotations
