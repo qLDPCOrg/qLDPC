@@ -18,6 +18,7 @@ import numpy.typing as npt
 from qldpc._binary import (
     get_kernel,
     get_num_words,
+    get_rank,
     int_to_words,
     multiply_binary,
     pack_bits,
@@ -492,7 +493,7 @@ def _as_state_stabilizers(stabilizers: npt.ArrayLike) -> npt.NDArray[np.uint8]:
     # Commuting stabilizers of rank ``n`` define a state, and of a lower rank a code.  With rank
     # ``n``, the most that commuting stabilizers can have, more than ``n`` stabilizers are
     # dependent.
-    rank = len(row_reduce_binary(matrix)[2])
+    rank = get_rank(matrix)
     if rank < num_qubits:
         raise ValueError(
             f"The stabilizers have rank {rank} on {num_qubits} qubits, so they define a code that"

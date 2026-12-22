@@ -28,8 +28,9 @@ def test_row_reduction_and_rank_match_galois(height: int, width: int) -> None:
     reduced, labels, _ = binary.row_reduce_binary(matrix)
     np.testing.assert_array_equal(reduced, expected)
     assert labels is None
-    rank = binary.get_rank_packed(binary.pack_bits(matrix))
-    assert rank == np.count_nonzero(expected.any(axis=1))
+    rank = np.count_nonzero(expected.any(axis=1))
+    assert binary.get_rank_packed(binary.pack_bits(matrix)) == rank
+    assert binary.get_rank(matrix[:, ::-1]) == rank
 
 
 @pytest.mark.parametrize("columns", ["subset", "repeated"])
