@@ -40,8 +40,8 @@ _Signatures = dict[tuple[int, int], int]
 # combinations.  If the products are too large, finish listing with the original signatures.
 _MAX_LIFT_WORK = 2**20
 
-# Use six bits of the linear hash to divide the pair table into 64 passes.  This keeps
-# the table small without scanning all the classes once per pair.
+# Pairs that flip the same flags must meet in the same pass.  Use six bits of the
+# hash of those flags to split the pairs among 64 passes and reuse one small table.
 _PAIR_BITS = 6
 
 # Keep at most 2 MiB of four-column output before sorting.  Restart the unfinished
@@ -938,7 +938,8 @@ class FaultLister:
         listed_weight = cumulative_weights[num_listed - 1] if num_listed else 0.0
         weight_left = cumulative_weights[-1] - listed_weight
 
-        # Compare one insertion and at most one lookup per pair with the projected walk
+        # At weight four we can finish by matching pairs that flip the same flags.
+        # Compare one insertion and at most one lookup per pair with the remaining walk
         # work per thread.  Both routes list the same rows in the same order
         # (``fault_propagation.md#sec-pair-join``).
         remaining = self._class_rows[num_listed:]
@@ -1535,43 +1536,64 @@ def _pair_indices_fit(n: int) -> bool:
 def _join_four(
     rows: npt.NDArray[np.uint64], roots: int, budget: int
 ) -> npt.NDArray[np.int64] | None:
-    """List weight-four class codewords starting in the first ``roots`` rows.
+    """Find four classes whose flags cancel by matching pairs that flip the same flags.
 
-    Indices are relative to ``rows``, the classes left after the walk.  Return them in
-    lexicographic order, or None to keep walking if the table would exceed ``budget`` bytes
-    or the index, chain visit, or output limits prevent the join from finishing.
-    See ``fault_propagation.md#sec-pair-join``.
+    For each ``i < j < k < last``, we want the XOR of the flags of ``i`` and ``j`` to equal
+    that of ``k`` and ``last``.  Split the pairs into passes so that only the right pairs
+    of one pass need to fit in memory at a time.  See ``fault_propagation.md#sec-pair-join``.
+
+    The indices refer to the classes left after the walk, in ``rows``.  Return all matches
+    with ``i < roots`` in lexicographic order.  Return None to resume the walk if the table
+    would exceed ``budget`` bytes or the join hits an index, chain visit, or output limit.
     """
     n = len(rows)
     if not _pair_indices_fit(n):
         return None
 
-    # Group classes by the low bits of their hashes.  In each group keep the classes
-    # in order so that a pass can stop at the boundary between the two pairs.
-    groups = 1 << _PAIR_BITS
-    addresses = (rows[:, 0] & np.uint64(groups - 1)).astype(np.int64)
-    sizes = np.bincount(addresses, minlength=groups)
-    capacity = int(sizes @ sizes) // 2
-    slots = 1 << (capacity - 1).bit_length()
-    if 4 * slots + 8 * capacity > budget:
-        return None
-    order = np.argsort(addresses, kind="stable")
-    offsets = np.cumsum([0, *sizes], dtype=np.int64)
+    # Each row starts with a linear hash of the flags, followed by the flags themselves.
+    # Group classes by the low hash bits.  The XOR of two class groups gives the pass
+    # for their pair, so pairs with equal flag XORs always land in the same pass.
+    num_groups = 1 << _PAIR_BITS
+    class_groups = (rows[:, 0] & np.uint64(num_groups - 1)).astype(np.int64)
 
-    # Reuse the table across passes.  Bound chain visits to four per suffix pair on
-    # average, so even collisions of all hashes cannot cause a quartic search.
-    heads = np.empty(slots, dtype=np.int32)
-    pairs = np.empty((capacity, 2), dtype=np.int32)
+    # Half the sum of squared group sizes bounds the number of pairs in any pass.
+    # Reserve four bytes per chain head and eight per pair (encoded indices and link).
+    group_sizes = np.bincount(class_groups, minlength=num_groups)
+    capacity = int(group_sizes @ group_sizes) // 2
+    num_slots = 1 << (capacity - 1).bit_length()
+    if 4 * num_slots + 8 * capacity > budget:
+        return None
+
+    # Keep class indices increasing within each group so we can stop at the first
+    # index on the wrong side of the split between the two pairs.
+    group_members = np.argsort(class_groups, kind="stable")
+    group_offsets = np.cumsum([0, *group_sizes], dtype=np.int64)
+
+    # Reuse the table across passes.  Limit chain visits to four per possible right
+    # pair on average, so even collisions of all hashes cannot cause a quartic search.
+    chain_heads = np.empty(num_slots, dtype=np.int32)
+    right_pairs = np.empty((capacity, 2), dtype=np.int32)
     out = np.empty((min(_MAX_JOIN_ROWS, math.comb(n, 4)), 4), dtype=np.int64)
-    left = 4 * math.comb(n - 2, 2)
+    visits_left = 4 * math.comb(n - 2, 2)
     count = 0
-    for address in range(groups):
-        added, left = _join_pass(
-            rows, roots, addresses, order, offsets, address, heads, pairs, left, out[count:]
+    for pair_group in range(num_groups):
+        added, visits_left = _join_pass(
+            rows,
+            roots,
+            class_groups,
+            group_members,
+            group_offsets,
+            pair_group,
+            chain_heads,
+            right_pairs,
+            visits_left,
+            out[count:],
         )
         if added < 0:
             return None
         count += added
+
+    # Restore the walk's order only after every pass has finished.
     _sort_rows(out[:count])
     return out[:count]
 
@@ -1580,62 +1602,75 @@ def _join_four(
 def _join_pass(
     rows: npt.NDArray[np.uint64],
     roots: int,
-    addresses: npt.NDArray[np.int64],
-    order: npt.NDArray[np.int64],
-    offsets: npt.NDArray[np.int64],
-    address: int,
-    heads: npt.NDArray[np.int32],
-    pairs: npt.NDArray[np.int32],
-    left: int,
+    class_groups: npt.NDArray[np.int64],
+    group_members: npt.NDArray[np.int64],
+    group_offsets: npt.NDArray[np.int64],
+    pair_group: int,
+    chain_heads: npt.NDArray[np.int32],
+    right_pairs: npt.NDArray[np.int32],
+    visits_left: int,
     out: npt.NDArray[np.int64],
 ) -> tuple[int, int]:
-    """Join pairs whose addresses sum to ``address`` (``fault_propagation.md#sec-pair-join``).
+    """Match each left pair of classes with later pairs that flip exactly the same flags.
 
-    Return the number of rows written and the number of chain visits left.  Report -1
-    rows if a needed visit or output row would exceed its limit.
+    For a left pair ``(i, j)`` with ``i < roots``, look up right pairs ``(k, last)`` with
+    ``i < j < k < last``.  This pass handles only pairs whose flag hash ends in ``pair_group``.
+    Given one class, XOR its group with ``pair_group`` to find the group of its partners.
+    See ``fault_propagation.md#sec-pair-join``.
+
+    Return the number of quadruples written to ``out`` and the number of chain visits left.
+    Report -1 rows if a needed visit or output row would exceed its limit.
     """
     n = len(rows)
-    heads.fill(-1)
-    used = count = 0
-    mask = np.uint64(len(heads) - 1)
+    chain_heads.fill(-1)
+    num_pairs = count = 0
+    slot_mask = np.uint64(len(chain_heads) - 1)
+
+    # Moving j backwards lets us keep all earlier insertions.  At each step only the
+    # right pairs starting at k = j + 1 become eligible for the first time.
     for j in range(n - 3, 0, -1):
-        # Add the pairs starting at j + 1 to the chains of pairs strictly after j.
+        # Insert those pairs.  The low hash bits chose the pass; the next bits choose
+        # the slot.  Each entry stores the two indices and a link to the previous entry.
         k = j + 1
-        group = addresses[k] ^ address
-        for pos in range(offsets[group + 1] - 1, offsets[group] - 1, -1):
-            last = order[pos]
+        group = class_groups[k] ^ pair_group
+        for pos in range(group_offsets[group + 1] - 1, group_offsets[group] - 1, -1):
+            last = group_members[pos]
             if last <= k:
                 break
-            slot = ((rows[k, 0] ^ rows[last, 0]) >> np.uint64(_PAIR_BITS)) & mask
-            pairs[used, 0], pairs[used, 1] = k * n + last, heads[slot]
-            heads[slot] = used
-            used += 1
+            slot = ((rows[k, 0] ^ rows[last, 0]) >> np.uint64(_PAIR_BITS)) & slot_mask
+            right_pairs[num_pairs, 0], right_pairs[num_pairs, 1] = k * n + last, chain_heads[slot]
+            chain_heads[slot] = num_pairs
+            num_pairs += 1
 
-        # Look up each pair ending at j whose first class is a start class.
-        group = addresses[j] ^ address
-        for pos in range(offsets[group], offsets[group + 1]):
-            i = order[pos]
+        # The table now holds exactly the right pairs of this pass starting after j.
+        # Probe it with the left pairs ending at j that begin with a start class.
+        group = class_groups[j] ^ pair_group
+        for pos in range(group_offsets[group], group_offsets[group + 1]):
+            i = group_members[pos]
             if i >= min(j, roots):
                 break
-            slot = ((rows[i, 0] ^ rows[j, 0]) >> np.uint64(_PAIR_BITS)) & mask
-            link = heads[slot]
+            slot = ((rows[i, 0] ^ rows[j, 0]) >> np.uint64(_PAIR_BITS)) & slot_mask
+            link = chain_heads[slot]
+
+            # A slot can hold unrelated pairs.  Check the hash and every word of the
+            # flags before recording a match, not just the bits that chose the slot.
             while link >= 0:
-                if not left:
-                    return -1, left
-                left -= 1
-                code = int(pairs[link, 0])
+                if not visits_left:
+                    return -1, visits_left
+                visits_left -= 1
+                code = int(right_pairs[link, 0])
                 k, last = code // n, code % n
                 for col in range(rows.shape[1]):
                     if rows[i, col] ^ rows[j, col] ^ rows[k, col] ^ rows[last, col]:
                         break
                 else:
                     if count == len(out):
-                        return -1, left
+                        return -1, visits_left
                     out[count, 0], out[count, 1] = i, j
                     out[count, 2], out[count, 3] = k, last
                     count += 1
-                link = pairs[link, 1]
-    return count, left
+                link = right_pairs[link, 1]
+    return count, visits_left
 
 
 @always_compiled(nogil=True)
