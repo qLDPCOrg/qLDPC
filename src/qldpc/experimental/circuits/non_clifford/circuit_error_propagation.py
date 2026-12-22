@@ -11,7 +11,7 @@ is, up to a phase, a product of rotations by -π/2, one about each of the end-fr
 anticommute with the Pauli string.  ``get_circuit_error_propagation_table`` computes these Pauli
 strings, and which end-frame axes they anticommute with, for all circuit errors of a circuit at
 once.  It returns them as a ``CircuitErrorPropagationTable``, from which the operators of faults
-follow.  The rest of this docstring defines these terms and derives the operators.
+follow.  The rest of this docstring defines these terms and states the operators.
 
 Following tsim, π/4 rotations about Pauli strings are encoded as ``S``, ``S_DAG``, ``SPP``, and
 ``SPP_DAG`` instructions with the tag ``T`` or ``T:<label>``, as described in the docstring of
@@ -35,39 +35,23 @@ channel are mutually exclusive.  In ``qldpc.circuits.certify_bounded_fault_propa
 instead a set of error mechanisms of a detector error model (see :guide:`Faults
 <circuits/certification/fault_propagation.md#sec-faults>`).
 
-Let T gate ``j`` at location ``τ_j`` rotate about the axis ``a_j``.  Its *end-frame axis* is
-``a'_j = D_{>τ_j} a_j D_{>τ_j}†``, so that ``D_{>τ_j} R_{π/4}(a_j) = R_{π/4}(a'_j) D_{>τ_j}``.  Let
-a circuit error apply the Pauli string ``E`` at location ``t``.  The operator ``E'`` that it leaves
-at the end of the noiseless circuit follows in three steps:
+T gate ``l`` at location ``τ_l`` rotates about an axis ``b``.  Its *end-frame axis* is
+``a_l = D_{>τ_l} b D_{>τ_l}†``, so that ``D_{>τ_l} R_{π/4}(b) = R_{π/4}(a_l) D_{>τ_l}``.  The
+noiseless circuit prepares ``W D|0>``, where ``W`` applies, in order, the π/4 rotations about the
+end-frame axes of all T gates.  A circuit error that applies the Pauli string ``E`` at location
+``t`` has the *skeleton Pauli string* ``P = D_{>t} E D_{>t}†``, which is ``E`` pushed through the
+skeleton to the end.  Its *flip set* holds the T gates after ``t`` whose end-frame axes anticommute
+with ``P``.
 
-1. Moving every T gate after ``t`` to the end in this way writes the noiseless unitary ``U_{>t}``
-   of the circuit after ``t`` as ``U_{>t} = W_{>t} D_{>t}``, where ``W_{>t}`` applies, in order,
-   the π/4 rotations about the end-frame axes of those T gates.  So
-   ``E' = U_{>t} E U_{>t}† = W_{>t} P W_{>t}†``, where ``P = D_{>t} E D_{>t}†`` is the *skeleton
-   Pauli string* of the circuit error: ``E`` pushed through the skeleton to the end.
-2. Moving ``P`` past a rotation negates the axis of the rotation if ``P`` anticommutes with the
-   axis, and leaves the rotation unchanged otherwise.  So ``E' = P W'_{>t} W_{>t}†``, where
-   ``W'_{>t}`` is ``W_{>t}`` with the axes that anticommute with ``P`` negated.  Hence ``E'`` is
-   ``P`` times an operator that depends only on the *flip set* ``L`` of the circuit error: the T
-   gates after ``t`` whose end-frame axes anticommute with ``P``.
-3. When the end-frame axes of the T gates after ``t`` commute with each other, the rotations about
-   the axes outside ``L`` cancel in ``W'_{>t} W_{>t}†``, and each T gate ``l`` in ``L`` contributes
-   ``R_{π/4}(-a'_l) R_{π/4}(a'_l)† = R_{π/2}(-a'_l)``.  So
-   ``E' ∝ P · ∏_{l ∈ L} R_{π/2}(-a'_l)``.
-
-A fault leaves the product of the operators of its circuit errors, with later circuit errors to the
-left.  When all end-frame axes commute, the operator of a fault follows in two more steps:
-
-4. Let two circuit errors of a fault, at locations ``t_1 ≤ t_2``, have skeleton Pauli strings
-   ``P_1`` and ``P_2`` and flip sets ``L_1`` and ``L_2``.  ``L_2`` holds only T gates after ``t_2``,
-   and so after ``t_1``, so an axis in ``L_2`` anticommutes with ``P_1`` exactly when it is in
-   ``L_1``.  Hence moving ``P_1`` to the left, past the π/2 rotations about the axes in ``L_2``,
-   negates exactly the axes in ``L_1 ∩ L_2``, and the two π/2 rotations about each such axis
-   cancel.
-5. So the fault leaves ``P_F · ∏_{l ∈ L_F} R_{π/2}(-a'_l)`` up to a phase, where ``P_F`` is the
-   product of the skeleton Pauli strings of its circuit errors and ``L_F`` is the symmetric
-   difference of their flip sets.  The commutation bits of ``P_F`` and the flip set ``L_F`` are
-   the sums modulo 2 of those of its circuit errors.
+With a fault, the circuit applies the noiseless circuit followed by an operator, which the fault
+*leaves* at the end.  When all end-frame axes commute, this operator is
+``P_F · ∏_{l ∈ L} R_{π/2}(-a_l)`` up to a phase, where ``P_F`` is the product of the skeleton Pauli
+strings of the circuit errors of the fault and ``L`` is the symmetric difference of their flip sets.
+So the commutation bits of ``P_F`` and the flip set ``L`` are the sums modulo 2 of those of its
+circuit errors.  :guide:`Describing a fault at the output
+<experimental/circuits/non_clifford/certification.md#sec-propagation>` derives this operator.
+Whether or not the end-frame axes commute, the output signatures of the circuit errors of a fault
+determine the state that it leaves (see ``CircuitErrorPropagationTable.output_signature_bits``).
 
 ``get_circuit_error_propagation_table`` computes the table with a forward pass over the skeleton and
 one backward sweep, like the one with which stim computes detector error models.  Stim's detector
@@ -109,13 +93,13 @@ class CircuitErrorPropagationTable:
     ``get_circuit_error_propagation_table`` rewrites its input.  The table's *columns* are Pauli
     operators at the end of the circuit, before its terminal measurements, in this order:
 
-    1. ``T0, T1, ...``: the end-frame axes ``a'_j`` of the T gates, in the order in which they act.
+    1. ``T0, T1, ...``: the end-frame axes ``a_l`` of the T gates, in the order in which they act.
     2. ``D0, D1, ...``: the detectors, each the product of ``Z`` on the qubits of its measurement
        records.
     3. ``L0, L1, ...``: the observables, in the same way.
     4. ``S0, S1, ...``: the stabilizers ``S_q = D Z_q D†`` of the output ``D|0>`` of the Clifford
        skeleton ``D``, for each qubit ``q``.  The noiseless circuit prepares ``W D|0>``, where
-       ``W = R_{π/4}(a'_{m-1}) ··· R_{π/4}(a'_0)`` applies the rotations about the end-frame axes
+       ``W = R_{π/4}(a_{m-1}) ··· R_{π/4}(a_0)`` applies the rotations about the end-frame axes
        of its ``m`` T gates, so its stabilizers are the operators ``W S_q W†``, which need not be
        Pauli strings.
 
@@ -126,7 +110,7 @@ class CircuitErrorPropagationTable:
     after ``t`` (see the module docstring).  Since a circuit error whose skeleton Pauli string
     anticommutes with the end-frame axis of a later T gate leaves ``P`` times rotations about
     end-frame axes, its bits with the detectors and observables need not
-    say whether it flips them.  The bit of T gate ``j`` and a column ``O`` is 1 if ``a'_j``
+    say whether it flips them.  The bit of T gate ``l`` and a column ``O`` is 1 if ``a_l``
     anticommutes with ``O``, so the bits of the T gates with the T columns form the commutation
     matrix of the end-frame axes.  Bits are stored in 64-bit words, with column ``c`` in bit
     ``c % 64`` of word ``c // 64`` of each row.
@@ -197,7 +181,7 @@ class CircuitErrorPropagationTable:
         packed_error_bits: The bits of the circuit errors with the columns, as an array of shape
             ``(num_circuit_errors, ceil(num_columns / 64))``.
         t_locations: For each T gate, the location of its instruction.
-        end_frame_t_axes: The end-frame axis ``a'_j`` of each T gate, with its sign.
+        end_frame_t_axes: The end-frame axis ``a_l`` of each T gate, with its sign.
         packed_t_gate_bits: The bits of the T gates with the columns, as an array of shape
             ``(num_t_gates, ceil(num_columns / 64))``.
         skeleton_stabilizers: The stabilizers ``S_q`` of the output of the skeleton, with their
@@ -295,32 +279,16 @@ class CircuitErrorPropagationTable:
 
         The state that a set of circuit errors leaves is the state of the qubits of ``circuit``
         before its terminal measurements when those circuit errors, and no others, occur.  Two sets
-        whose output signatures have equal sums modulo 2 leave the same state up to a global phase.
-        Unlike steps 3 to 5 of the module docstring, this holds whether or not the end-frame axes
-        commute.  In particular, removing a circuit error whose output signature is 0 from a fault
-        leaves its state unchanged up to a global phase, and so does replacing a circuit error by
-        another of equal output signature from a channel that the rest of the fault does not use.
-        The other members of its class in ``get_merged_circuit_errors`` have equal output
-        signatures.  The converse fails: in the circuit ``S[T] 0`` on ``|0>``, an ``X`` circuit
-        error just before the T gate and one just after it both leave ``|1>`` up to phase, though
-        their output signatures differ.
-
-        The claim follows in two steps, with the notation of the module and class docstrings.  Let
-        ``W_{(s, t]}`` apply, in order, the π/4 rotations about the end-frame axes of the T gates
-        after location ``s`` and up to location ``t``, and let ``W_{≤t}`` and ``W_{>t}`` apply
-        those up to ``t`` and after ``t``.
-
-        1. Let the circuit errors apply ``E_1, ..., E_k`` at locations ``t_1 ≤ ... ≤ t_k``, with
-           skeleton Pauli strings ``P_i = D_{>t_i} E_i D_{>t_i}†``.  As in step 1 of the module
-           docstring, ``D_{>t} U_{(s, t]} = W_{(s, t]} D_{>s}`` for the noiseless unitary
-           ``U_{(s, t]}`` of the circuit between ``s`` and ``t``, where ``D_{>s} = D`` for ``s``
-           before the circuit and ``D_{>t}`` is the identity for ``t`` at its end.  So the state
-           is ``W_{>t_k} P_k W_{(t_{k-1}, t_k]} ··· P_1 W_{≤t_1} D|0>``.
-        2. Moving each ``P_i`` to the right, past the rotations of the T gates before ``t_i``,
-           negates exactly the axes in the T part of circuit error ``i``.  So the state is
-           ``W' P_k ··· P_1 D|0>`` up to phase, where ``W'`` is ``W`` with the axes in the sum of
-           the T parts negated.  Since the ``S_q`` generate the stabilizers of ``D|0>``,
-           ``P_k ··· P_1 D|0>`` is determined up to phase by the sum of the S parts.
+        whose output signatures have equal sums modulo 2 leave the same state up to a global phase,
+        whether or not the end-frame axes commute (see :guide:`Moving the Paulis toward the input
+        <experimental/circuits/non_clifford/certification.md#sec-output-signatures>`).  In
+        particular, removing a circuit error whose output signature is 0 from a fault leaves its
+        state unchanged up to a global phase, and so does replacing a circuit error by another of
+        equal output signature from a channel that the rest of the fault does not use.  The other
+        members of its class in ``get_merged_circuit_errors`` have equal output signatures.  The
+        converse fails: in the circuit ``S[T] 0`` on ``|0>``, an ``X`` circuit error just before the
+        T gate and one just after it both leave ``|1>`` up to phase, though their output signatures
+        differ.
         """
         num_t_gates = self.num_t_gates
         earlier = np.arange(num_t_gates) < self.num_t_gates_before[:, None]
@@ -356,15 +324,13 @@ class CircuitErrorPropagationTable:
     ) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
         """Classes of interchangeable circuit errors: those with equal rows and equal signatures.
 
-        If two circuit errors have equal rows, the product of their skeleton Pauli strings commutes
-        with every column: with the S columns, so it stabilizes ``D|0>`` up to phase, and with the T
-        columns, so it commutes with ``W`` and stabilizes the noiseless output ``W D|0>`` up to
-        phase.  If they also have equal signatures, and so equal flip sets, the operators that they
-        leave at the end of the circuit, alone or in a fault, differ only by that stabilizer and a
-        global phase.  So replacing a circuit error of a fault by another member of its class leaves
-        the same output up to a phase, though the result is a fault only if its circuit errors still
-        come from distinct channels.  A fault made of two members of one class, from distinct
-        channels, leaves the noiseless output unchanged up to a phase.
+        Members of a class have equal flip sets and equal output signatures, and the product of
+        their skeleton Pauli strings stabilizes the noiseless output ``W D|0>`` up to phase.  So
+        replacing a circuit error of a fault by another member of its class leaves the same output
+        up to a phase, though the result is a fault only if its circuit errors still come from
+        distinct channels.  A fault made of two members of one class, from distinct channels,
+        leaves the noiseless output unchanged up to a phase (see :guide:`Interchangeable errors
+        <experimental/circuits/non_clifford/certification.md#sec-classes>`).
 
         In ``qldpc.circuits.certify_bounded_fault_propagation``, faults with equal signatures (flags
         and syndrome) are interchangeable, and faults with all-zero signatures can be dropped (see

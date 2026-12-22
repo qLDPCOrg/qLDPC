@@ -26,6 +26,10 @@ residual weight is at most the number of circuit errors in the fault.  It return
 ``BoundedFaultPropagationCertificate``, with counterexamples located in the input circuit.  The
 module ``fault_analysis`` defines the syndrome sectors of these counterexamples and the errors of
 the analysis of faults; the certifier also raises the errors of ``get_output_code``.
+
+Contributors: see
+https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/experimental/circuits/non_clifford/certification.md,
+which proves that ``certify_bounded_fault_propagation`` is exact.
 """
 
 from .circuit_error_propagation import (

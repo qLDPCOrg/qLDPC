@@ -67,8 +67,8 @@ def test_worked_example() -> None:
     assert str(table) == "error(0.125) T0\nerror(0.25)"
     # The X circuit error acts on |+>, so its output signature is 0, though its row is not.  The Z
     # circuit error keeps the bit of the earlier T gate T0.  The end-frame axes X and Z anticommute,
-    # so steps 3 to 5 of the module docstring do not apply, but the claim about output signatures
-    # still does.
+    # so the operator that the module docstring gives for faults does not apply, but the claim about
+    # output signatures still does.
     np.testing.assert_array_equal(table.output_signature_bits, [[0, 0, 0], [1, 0, 0]])
     fields = [field for field in dataclasses.fields(table) if not field.name.startswith("_")]
     arrays = [getattr(table, field.name) for field in fields]
@@ -520,7 +520,7 @@ def _check_end_operators(table: CircuitErrorPropagationTable, rng: np.random.Gen
 def _check_fault_operators(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> None:
     """Check that the operators of faults factor through skeleton Pauli strings and flip sets.
 
-    With commuting end-frame axes, a fault leaves ``V_F ∝ P_F · ∏_{l ∈ L_F} R_{π/2}(-a'_l)``, where
+    With commuting end-frame axes, a fault leaves ``V_F ∝ P_F · ∏_{l ∈ L_F} R_{π/2}(-a_l)``, where
     ``P_F`` is the product of the skeleton Pauli strings ``P`` of its circuit errors and ``L_F`` is
     the symmetric difference of their flip sets.  The flip set of a circuit error holds the later T
     gates whose bits with it are 1.  The faults have their circuit errors from distinct channels.

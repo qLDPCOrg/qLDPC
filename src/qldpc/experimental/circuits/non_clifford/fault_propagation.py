@@ -52,7 +52,8 @@ def certify_bounded_fault_propagation(
     whether every accepted fault of at most ``max_weight`` circuit errors leaves an error whose
     residual weight is at most the number of circuit errors in the fault.  It is the counterpart of
     ``qldpc.circuits.certify_bounded_fault_propagation`` for circuits with π/4 rotations, encoded
-    as described in ``circuit_error_propagation``.
+    as described in ``circuit_error_propagation``.  The :guide:`guide to the certifier
+    <experimental/circuits/non_clifford/certification.md>` proves that its search is exact.
 
     Supply the circuit up to the point where it hands the prepared state to the rest of an
     algorithm, with its verification and flag measurements.  The certificate concerns the quantum

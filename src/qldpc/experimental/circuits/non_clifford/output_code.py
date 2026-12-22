@@ -5,14 +5,14 @@
 The rewritten circuit of a ``CircuitErrorPropagationTable``, which ``circuit_error_propagation``
 defines, has the noiseless unitary ``U = W D``.  Here ``D`` is its Clifford skeleton, and
 ``W = R_{π/4}(a_{m-1}) ··· R_{π/4}(a_0)`` applies the π/4 rotations about the end-frame axes ``a_l``
-of its ``m`` T gates, which ``circuit_error_propagation`` writes ``a'_l``.  Rotations are
-``R_θ(P) = exp(-iθP/2)``.  The noiseless output is the state ``|Ψ> = W|s>`` of all ``n`` qubits of
-the rewritten circuit, where the skeleton state ``|s> = D|0>`` has the ``n`` independent skeleton
-stabilizers ``S_i = D Z_i D†``, with signs.  The *data qubits* are the qubits whose state, the
-*prepared state*, is the result of the circuit; the other qubits must be in ``Z`` eigenstates.  By
-default, the data qubits are the qubits of the rewritten circuit that are neither measured at its
-end nor discarded.  If the end-frame axes commute, ``get_output_code`` finds the following from the
-propagation table alone, with linear algebra over GF(2) on Pauli strings and no state vector:
+of its ``m`` T gates.  Rotations are ``R_θ(P) = exp(-iθP/2)``.  The noiseless output is the state
+``|Ψ> = W|s>`` of all ``n`` qubits of the rewritten circuit, where the skeleton state ``|s> = D|0>``
+has the ``n`` independent skeleton stabilizers ``S_i = D Z_i D†``, with signs.  The *data qubits*
+are the qubits whose state, the *prepared state*, is the result of the circuit; the other qubits
+must be in ``Z`` eigenstates.  By default, the data qubits are the qubits of the rewritten circuit
+that are neither measured at its end nor discarded.  If the end-frame axes commute,
+``get_output_code`` finds the following from the propagation table alone, with linear algebra over
+GF(2) on Pauli strings and no state vector:
 
 * the Pauli stabilizer group of ``|Ψ>``, with signs;
 * the detectors, signed by their noiseless values, and the ``Z`` eigenvalue of each qubit outside
@@ -25,66 +25,27 @@ It does not identify which logical state the prepared state is: ``|Ψ>`` is desc
 numbers of qubits and π/4 rotations.
 
 **Construction.**  Write ``A(P)`` for the set of end-frame axes that anticommute with a Pauli string
-``P``, ``a_M = ∏_{l ∈ M} a_l`` for a set ``M`` of end-frame axes, and
+``P``, ``a_B = ∏_{l ∈ B} a_l`` for a set ``B`` of end-frame axes, and
 ``R_N = ∏_{l ∈ N} R_{π/2}(a_l)``.  Sets of axes are identified with their indicator vectors over
 GF(2), so that they have sums ``⊕``, spans, and inner products.  The axes commute, so
 ``W† P W = P R_{A(P)}``, and ``P`` stabilizes ``|Ψ>`` up to sign if and only if ``R_N|s> ∝ P|s>``
-for ``N = A(P)``.
+for ``N = A(P)``.  The construction finds the following:
 
-1. Products of skeleton stabilizers that commute with every axis commute with ``W``, so they
-   stabilize ``|Ψ>`` with their signs on ``|s>``.
-2. Since ``P|s>`` has the stabilizers ``S_i`` up to signs, ``R_N|s> ∝ P|s>`` requires ``R_N|s>`` to
-   have them up to signs too.  Let ``C_li = 1`` if ``a_l`` anticommutes with ``S_i``, and
-   ``C_li = 0`` otherwise, so that column ``i`` of ``C`` is ``A(S_i)``.  Conjugation by ``R_N`` maps
-   ``S_i`` to ``i^{|h_i|} S_i a_{h_i}``, where ``h_i = N ∩ A(S_i)``.  So ``R_N|s>`` has the
-   stabilizers of ``|s>`` up to signs if and only if every ``a_{h_i}`` commutes with every ``S_j``,
-   which is the linear condition ``Σ_l N_l C_li C_lj = 0`` over GF(2) for all ``i`` and ``j``.  For
-   ``i = j``, it says that every ``|h_i|`` is even.
-3. The products ``a_M`` that commute with every ``S_i`` are stabilizers of ``|s>`` up to sign; their
-   sets ``M`` form a subspace ``K``.
-   Since the axes commute and square to the identity, ``a_M a_{M'} = a_{M ⊕ M'}``, so these signs
-   are multiplicative in ``M``, and they are ``∏_{l ∈ M} χ_l`` for some choice of signs
-   ``χ_l = ±1`` of the axes, which is found by solving a linear system.  Under the condition of
-   step 2, each ``a_{h_i}`` is such a product, with sign ``∏_{l ∈ h_i} χ_l`` on ``|s>``, so the sign
-   of ``S_i`` on ``R_N|s>`` is ``(-1)^{|h_i|/2} ∏_{l ∈ h_i} χ_l``.  The sign of ``S_i`` on ``P|s>``
-   is -1 exactly if ``P`` anticommutes with ``S_i``, so ``P|s> ∝ R_N|s>`` if and only if ``P``
-   anticommutes with exactly the ``S_i`` of sign -1 on ``R_N|s>``.  Let ``P_N`` be a Pauli string
-   with those commutation bits, so that ``P_N|s> ∝ R_N|s>``.  Each product ``a_M`` that stabilizes
-   ``|s>`` up to sign commutes with ``R_N``, so it has the same sign on ``P_N|s>`` as on ``|s>``,
-   and commutes with ``P_N``.  So ``A(P_N)`` is orthogonal to every such ``M``, which puts it in the
-   span of the ``A(S_i)``.  The Pauli strings with the commutation bits of ``P_N`` are the ``P_N g``
-   for products ``g`` of skeleton stabilizers, whose sets ``A(g)`` make up that span, and
-   ``A(P_N g) = N`` if and only if ``A(g) = N ⊕ A(P_N)``.  Since ``A(P_N)`` lies in the span, such a
-   ``g`` exists if and only if ``N`` lies in the span too.  So the sets ``A(P)`` of the stabilizers
-   ``P`` of ``|Ψ>`` are the sets ``N`` that satisfy the condition of step 2 and lie in the span of
-   the ``A(S_i)``.
-4. For such a ``P``, ``W† P W |s> = P R_N |s> = λ|s>`` for a sign ``λ = ±1``, and ``λ P``
-   stabilizes ``|Ψ>``.  Since ``<s|P R_N|s> ≠ 0`` and ``R_N`` is a linear combination of the
-   ``a_M`` with ``M ⊆ N``, there are sets ``M`` for which ``P a_M`` commutes with every ``S_i``;
-   take any of them, not necessarily a subset of ``N``.  Write ``P a_M = ν O``, where ``ν`` is a
-   phase and ``O`` is a Hermitian Pauli string that stabilizes ``|s>`` up to a sign ``e``.  The sign
-   is ``λ = ν e ∏_{l ∈ M} χ_l ∏_{l ∈ N} exp(-iπχ_l/4)``, computed exactly, in powers of
-   ``exp(iπ/4)``.
-   To see this, expand ``R_N = ∏_{l ∈ N} (1 - i a_l)/√2`` into terms ``a_{M'}`` with ``M' ⊆ N``,
-   and group them by the coset of ``M'`` modulo ``K``.  The terms of a coset map ``|s>`` to
-   multiples of one state, and these states are orthogonal for distinct cosets, so
-   ``P R_N|s> = λ|s>`` implies that the terms of every coset other than that of ``M`` together
-   annihilate ``|s>``, and that the terms of the coset of ``M`` map ``|s>`` to
-   ``λ ν^{-1} e a_M|s>``.  On the coset of a set ``M_c``, ``a_{M'}|s> = χ_{M'} χ_{M_c} a_{M_c}|s>``
-   with ``χ_{M'} = ∏_{l ∈ M'} χ_l``, so replacing each ``a_l`` by ``χ_l`` turns the sum of the terms
-   of the coset into ``χ_{M_c}`` times their coefficient on ``a_{M_c}|s>``: 0 for every coset other
-   than that of ``M``, and ``λ ν^{-1} e χ_M`` for the coset of ``M``.  Since
-   ``(1 - iχ_l)/√2 = exp(-iπχ_l/4)``, the formula follows.  The products of step 1, with one such
-   ``λ P`` for each set ``N`` of a basis of the sets ``N`` found in step 3, generate the stabilizer
-   group of ``|Ψ>``.
-5. The detectors and the ``Z`` operators of the qubits outside the data qubits are decomposed into
-   the signed generators of steps 1 to 4.  If neither one of them nor its negative is in the
-   stabilizer group of ``|Ψ>``, an error is raised.  Otherwise those ``Z`` operators are in the
-   stabilizer group up to sign, so each generator commutes with them and acts on those qubits only
-   as ``I`` or ``Z``.  Multiplying it by the signed ``Z`` operators of the qubits on which it acts
-   as ``Z`` leaves a Pauli string on the data qubits.  These Pauli strings generate the stabilizer
-   group of the code on the data qubits, and ``QuditCode.get_logical_ops`` gives a logical basis of
-   that code.
+* the products of skeleton stabilizers that commute with every axis, which commute with ``W`` and
+  so stabilize ``|Ψ>`` with their signs on ``|s>``;
+* the sets ``N`` for which some Pauli string ``P`` has ``R_N|s> ∝ P|s>``, which form a linear space,
+  and such a ``P`` for each set of a basis of that space (see :guide:`Which sets of axes occur
+  <experimental/circuits/non_clifford/certification.md#sec-stabilizer-sets>`);
+* the exact sign of each such ``P`` on ``|Ψ>``, as a power of ``exp(iπ/4)``, and the generators of
+  the code on the data qubits (see :guide:`Recovering signs and restricting to data
+  <experimental/circuits/non_clifford/certification.md#sec-stabilizer-signs>`).
+
+The signed products and Pauli strings generate the stabilizer group of ``|Ψ>``.  The detectors and
+the ``Z`` operators of the qubits outside the data qubits are decomposed into these generators, and
+an error is raised if one of them is not in the group up to sign.  Multiplying each generator by the
+signed ``Z`` operators of the qubits on which it acts as ``Z`` leaves a Pauli string on the data
+qubits.  These Pauli strings generate the stabilizer group of the code on the data qubits, and
+``QuditCode.get_logical_ops`` gives a logical basis of that code.
 """
 
 from __future__ import annotations
@@ -356,7 +317,8 @@ def _get_output_stabilizers(
 ) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
     """Signed generators of the stabilizer group of ``|Ψ>``.
 
-    They are found by steps 1 to 4 of the module docstring.
+    They are found as ``certification.md#sec-stabilizer-sets`` and
+    ``certification.md#sec-stabilizer-signs`` describe.
     """
     words, phases = packed.from_stim_strings(skeleton_stabilizers, num_qubits)
     axis_words, axis_phases = packed.from_stim_strings(axes, num_qubits)
@@ -364,15 +326,15 @@ def _get_output_stabilizers(
     num_axes = len(axes)
     commutation = _get_anticommutation(axis_words, words)  # C_li, shape (axes, stabilizers)
 
-    # step 1: products of skeleton stabilizers that commute with every axis
+    # products of skeleton stabilizers that commute with every axis
     kept = get_kernel(commutation)
     kept_words, kept_phases = _multiply_selected(words, phases, kept)
 
-    # step 3 (signs): signs χ_l of the axes
+    # signs χ_l of the axes
     flipped = _get_flipped_axes(axis_words, axis_phases, commutation, skeleton)
 
-    # step 2: the sets N of axes for which R_N|s> has the stabilizers of |s> up to signs; the
-    # condition is bilinear in the columns of C, so imposing it on pairs of basis columns suffices
+    # the sets N of axes for which R_N|s> has the stabilizers of |s> up to signs; the condition is
+    # bilinear in the columns of C, so imposing it on pairs of basis columns suffices
     _, _, basis_columns = row_reduce_binary(commutation)
     basis = commutation[:, basis_columns]
     conditions = np.zeros((0, num_axes), dtype=np.uint8)
@@ -382,13 +344,13 @@ def _get_output_stabilizers(
             conditions = get_independent_rows(conditions)
     candidates = get_kernel(conditions)
 
-    # step 3 (sets): the sets N of step 2 in the span of the A(S_i), which are the columns of C
+    # those of these sets N in the span of the A(S_i), which are the columns of C
     combinations = get_kernel(np.concatenate([candidates, commutation.T]).T)
     selections = combinations[:, : len(candidates)]
     _, _, independent = row_reduce_binary(selections.T)
     realized = multiply_binary(selections[independent], candidates)
 
-    # step 3 (strings): P = P_N g, where P_N anticommutes with exactly the S_i of sign -1 on R_N|s>,
+    # the Pauli strings P = P_N g, where P_N anticommutes with exactly the S_i of sign -1 on R_N|s>,
     # and A(g) = N ⊕ A(P_N); the commutation bit of a Pauli string p with S_i is p · c(S_i), where
     # c(S_i) is the symplectic conjugate of S_i, which over GF(2) swaps its X and Z bits
     bits = _unpack(words, num_qubits)
@@ -403,13 +365,14 @@ def _get_output_stabilizers(
     extra_words = p_n_words ^ factor_words
     assert np.array_equal(_get_anticommutation(extra_words, axis_words), realized)
 
-    # step 4: the signs λ = ν e ∏_{l ∈ M} χ_l ∏_{l ∈ N} exp(-iπχ_l/4) of the new generators, from
-    # P a_M = ν O, as powers of exp(iπ/4)
+    # the signs λ = η χ_B ∏_{l ∈ N} exp(-iπχ_l/4) of the new generators, as powers of exp(iπ/4),
+    # with χ_B = ∏_{l ∈ B} χ_l for a set B of axes with P a_B|s> = η|s>; here P a_B = ν O for a
+    # phase ν and a Hermitian Pauli string O with sign e on |s>, so that η = ν e
     extra_phases = np.array([packed.count_y(row) for row in extra_words], dtype=np.int64) % 4
     axis_sets, solved = _solve(commutation, _get_anticommutation(extra_words, words))
     assert np.all(solved)
     axis_products, axis_product_phases = _multiply_selected(axis_words, axis_phases, axis_sets)
-    proxy_words = axis_products.copy()  # P a_M, with P on the left
+    proxy_words = axis_products.copy()  # P a_B, with P on the left
     proxy_phases = _multiply_rows(proxy_words, axis_product_phases, extra_words, extra_phases)
     hermitian_phases = np.array([packed.count_y(row) for row in proxy_words], dtype=np.int64) % 4
     proxy_signs = skeleton.get_signs(proxy_words, hermitian_phases)
@@ -419,7 +382,7 @@ def _get_output_stabilizers(
     exponents = (
         2 * (proxy_phases - hermitian_phases)  # ν
         + 2 * (1 - proxy_signs)  # e
-        + 4 * multiply_binary(axis_sets, flipped[:, None])[:, 0]  # ∏_{l ∈ M} χ_l
+        + 4 * multiply_binary(axis_sets, flipped[:, None])[:, 0]  # χ_B
         - sizes
         + 2 * _multiply(realized, flipped[:, None])[:, 0]
     ) % 8
@@ -434,9 +397,10 @@ def _get_flipped_axes(
     commutation: npt.NDArray[np.uint8],
     skeleton: _PauliGroup,
 ) -> npt.NDArray[np.uint8]:
-    """The signs ``χ_l`` of step 3, as bits that are 1 for the axes with ``χ_l = -1``.
+    """The signs ``χ_l`` of the axes, as bits that are 1 for the axes with ``χ_l = -1``.
 
-    ``commutation`` is the matrix ``C`` of step 2.
+    The signs are those of ``certification.md#sec-stabilizer-sets``.  ``commutation`` is the matrix
+    ``C``, whose entry ``C_li`` is 1 if axis ``l`` anticommutes with skeleton stabilizer ``S_i``.
     """
     products = get_kernel(commutation.T)
     product_words, product_phases = _multiply_selected(axis_words, axis_phases, products)
@@ -449,10 +413,10 @@ def _get_flipped_axes(
 def _get_sign_bits(
     sets: npt.NDArray[np.uint8], commutation: npt.NDArray[np.uint8], flipped: npt.NDArray[np.uint8]
 ) -> npt.NDArray[np.uint8]:
-    """For each set ``N``, bits that mark the ``S_i`` of sign -1 on ``R_N|s>``, by step 3.
+    """For each set ``N``, bits that mark the ``S_i`` of sign -1 on ``R_N|s>``.
 
-    The sign is ``(-1)^{|h_i|/2} ∏_{l ∈ h_i} χ_l`` with ``h_i = N ∩ A(S_i)``, and ``flipped`` marks
-    the axes with ``χ_l = -1``.
+    By ``certification.md#sec-stabilizer-sets``, the sign is ``(-1)^{|B_i|/2} χ_{B_i}`` with
+    ``B_i = N ∩ A(S_i)``, and ``flipped`` marks the axes with ``χ_l = -1``.
     """
     sizes = _multiply(sets, commutation)
     assert np.all(sizes % 2 == 0)
@@ -467,12 +431,12 @@ def _get_data_code(
     others: list[int],
     other_signs: npt.NDArray[np.int64],
 ) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.int64]]:
-    """The bits and phases of independent generators of the code on the data qubits, by step 5.
+    """The bits and phases of independent generators of the code on the data qubits.
 
-    The lists ``data`` and ``others`` partition the qubits, and ``other_signs[i]`` is the eigenvalue
-    of ``Z`` on qubit ``others[i]``.  If the stabilizer group of the code is generated by pure-X and
-    pure-Z Pauli strings, each returned generator is pure X or pure Z, and the pure-X ones come
-    first.
+    They are found as ``certification.md#sec-stabilizer-signs`` describes.  The lists ``data`` and
+    ``others`` partition the qubits, and ``other_signs[i]`` is the eigenvalue of ``Z`` on qubit
+    ``others[i]``.  If the stabilizer group of the code is generated by pure-X and pure-Z Pauli
+    strings, each returned generator is pure X or pure Z, and the pure-X ones come first.
     """
     num_data, num_qubits = len(data), len(data) + len(others)
 
