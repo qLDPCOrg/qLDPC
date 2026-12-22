@@ -410,10 +410,11 @@ def estimate_residual_weight_histogram(
         ValueError: If an integer argument is out of range, if ``output_qubits`` or ``post_select``
             is invalid, if ``pauli`` does not identify X or Z, if the output qubits do not end in
             a definite stabilizer state, if component scoring is requested for a non-CSS state, if
-            the circuit has an error instruction with probability one, if Stim cannot convert the
-            circuit to a detector error model, if ``method`` is unknown, or if ``method`` is
-            ``"connected_cluster"`` and errors on a state that is not CSS are weighed by their CSS
-            weight.
+            the circuit has an error instruction with probability one, if ``add_flags`` is True
+            and a detector or observable refers to a record that no earlier measurement produced,
+            if Stim cannot convert the circuit to a detector error model, if ``method`` is unknown,
+            or if ``method`` is ``"connected_cluster"`` and errors on a state that is not CSS are
+            weighed by their CSS weight.
     """
     validate_method(method, CosetMethod, "coset")
     max_residual_weight = _check_integer(max_residual_weight, "max_residual_weight", 0)

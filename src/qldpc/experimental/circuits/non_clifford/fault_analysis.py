@@ -42,10 +42,11 @@ class NonCssCodeError(FaultAnalysisError):
 
 
 class MaxWeightTooLargeError(FaultAnalysisError):
-    """The code of the prepared state has logical qubits and distance at most twice ``max_weight``.
+    """The requested fault weight is too large for the prepared nonstabilizer state.
 
-    Pauli strings of weight at most ``max_weight`` with the same syndrome could then act differently
-    on its logical qubits.
+    The code defined by the state's Pauli stabilizer group has distance at most twice
+    ``max_weight``.  Pauli strings of weight at most ``max_weight`` with the same syndrome could
+    then act differently on its logical qubits.
     """
 
 
