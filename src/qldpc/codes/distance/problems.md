@@ -10,27 +10,34 @@ The `distance` package answers four problems exactly:
 - the lightest errors with a given syndrome;
 - the number of logical operators of a given weight.
 
-It reduces each to searches for light words, which [brouwer_zimmermann.md](brouwer_zimmermann.md) and [connected_cluster.md](connected_cluster.md) prove exact.
-This guide argues that each reduction keeps the answer exact, and that the automatic choice of a method keeps the guarantees that every method gives, including those of an early exit and a weight limit.
-It is for contributors who change how a problem is reduced to searches or which method solves it.
+This guide explains how qLDPC reduces these problems to searches for light words or, for some counts, to weight distributions.
+It shows why the reductions preserve the answers and why switching search methods preserves the guarantees for early exits and weight limits.
+For the correctness of the searches themselves, see [brouwer_zimmermann.md](brouwer_zimmermann.md) and [connected_cluster.md](connected_cluster.md).
 
 ## The distance of a code
 
 <a name="sec-choosing-a-method"></a>
 ### Choosing a method
 
-For each search of a distance function, `method="auto"` runs brute force, the Brouwer-Zimmermann (BZ) method, or a connected-cluster search that may probe with a BZ search and switch to one (`DistanceMethod` says when, and [`_auto.py`](_auto.py) how).
-The choice keeps the guarantees that every method gives, as `get_distance_from_generators` states them.
-An input without nontrivial words gives `NO_DISTANCE` before any choice.
-For any other input, let `d` be the distance, and let the cap `B` be `max_weight + 1`, or infinity if `max_weight` is not given.
-Every method returns `min(d, B)`, unless it exits early.
-An early exit returns the weight of a nontrivial word that the search found, which is at most `cutoff` but can exceed `d`.
-The probe is a BZ search with the same `cutoff` and cap `B`, whose tuning changes only its family of information sets, so if it finishes, its result meets the same guarantees.
-Otherwise, let `U` be the upper bound that the probe reports, which is at most `B`, and is either `B` or the weight of a nontrivial word that the probe found.
-The connected-cluster search takes the cap `U` in place of `B`.
-A BZ search that replaces it searches the same sectors with the cap `U`, and takes nothing else from the probe or the connected-cluster search.
-Since no nontrivial word weighs less than `d`, `min(d, U) = min(d, B)`, so both searches return `min(d, B)` unless they exit early.
-Since the probe did not exit early, and `max_weight` caps `cutoff`, `U` exceeds `cutoff`, so an early exit still returns the weight of a nontrivial word that the search found.
+The distance functions return `NO_DISTANCE` before choosing a method if there are no nontrivial words.
+Otherwise, let `d` be the distance and `B` the cap: `max_weight + 1` if a limit is given, and infinity otherwise.
+Every method returns `min(d, B)` unless it exits early (see `get_distance_from_generators`).
+An early exit returns the weight of a nontrivial word, which can exceed `d` but cannot exceed the cutoff.
+Here and below, the cutoff is `cutoff` capped at `max_weight` if given.
+
+With `method="auto"`, a search can use brute force, the Brouwer-Zimmermann (BZ) method, or the connected-cluster method.
+The last can run a short BZ search (a **probe**) and switch to BZ (`DistanceMethod` describes when, and [`_auto.py`](_auto.py) how).
+The probe uses the same cutoff and cap `B`.
+Its tuning changes only the choice of information sets, so a finished probe gives a valid answer.
+
+An unfinished probe supplies a new cap `U`: either `B` itself or the weight of a nontrivial word no heavier than `B`.
+The connected-cluster search continues with cap `U`.
+If the search switches to BZ, it restarts on the same sectors and carries over only `U`.
+Both searches preserve the original guarantees:
+
+- The cap gives the same result because `min(d, U) = min(d, B)`: no nontrivial word weighs less than `d`.
+- The cap cannot trigger an early exit by itself.
+  Both `B` and `U` exceed the cutoff, since `max_weight` caps the cutoff and the probe did not exit early.
 
 <a name="sec-one-sector"></a>
 ### Searching one sector of a CSS code
@@ -51,16 +58,25 @@ A distance search whose only generator is `v`, and whose excluded words are thos
 ## The lightest errors with a given syndrome
 
 `CosetLeaderSearch` weighs an error by its physical weight or by its CSS weight `max(|x|, |z|)`, for an error with X part `x` and Z part `z`.
-On a CSS state, whose pure-X and pure-Z stabilizers generate its stabilizer group (exactly when their dimensions add up to `n`, since they meet only in the identity), two classical searches on `n` columns answer a query by CSS weight:
+On a CSS state of `n` qubits, two classical searches on `n` columns suffice to minimize the CSS weight.
+A state is CSS if its pure-X and pure-Z stabilizers generate the stabilizer group.
+Since the two subgroups intersect only at the identity, this holds exactly when their dimensions sum to `n`.
 
-- Errors with the same syndrome differ by a stabilizer, which adds independent words of `C_X`, the X parts of the pure-X stabilizers, and `C_Z`, the Z parts of the pure-Z stabilizers, to `x` and `z`, so the smallest CSS weight with a given syndrome is the larger of the smallest weights in `x + C_X` and `z + C_Z`.
-- A pure-Z stabilizer is a product of some of the given stabilizers, and the syndrome bit of `x` for it is the sum of the bits of the given syndrome for those stabilizers; likewise for `z`.
-- `get_min_weights` searches the Z part of an error only if its X part is within `max_weight`, with the weight of the X part as the floor of that search, at or below which any word ends it, since a Z part no heavier than the X part leaves the CSS weight that of the X part, and an X part above `max_weight` already puts the error above it.
+Let `C_X` and `C_Z` be the X parts of the pure-X stabilizers and the Z parts of the pure-Z stabilizers, respectively.
+Errors with a given syndrome differ by a stabilizer, so their parts range independently over `x + C_X` and `z + C_Z`.
+The minimum CSS weight is therefore the larger of the two minimum weights.
+To obtain the syndrome of `x` for a pure-Z stabilizer, express the stabilizer as a product of the given generators and sum the corresponding syndrome bits modulo two.
+Exchange X and Z to obtain the syndrome of `z`.
+
+`get_min_weights` searches the X part first.
+If its minimum weight exceeds `max_weight`, so does the CSS weight.
+Otherwise, that minimum is a floor for the Z search.
+Any Z part at or below the floor ends the search: it attains the minimum CSS weight even if a lighter Z part exists.
 
 <a name="sec-macwilliams"></a>
 ## The number of logical operators of a given weight
 
-For a CSS code on `n` qubits with checks `H_X` and `H_Z`, let `r = rank(H_Z)`.
+For a CSS stabilizer code on `n` qubits with commuting checks `H_X` and `H_Z`, let `r = rank(H_Z)`.
 `method="macwilliams"` of [_counting/macwilliams.py](_counting/macwilliams.py) counts from the weight distributions `A_X` of `row(H_X)` and `A_Z` of `row(H_Z)`.
 The nontrivial X logicals are the words of `ker(H_Z)` outside `row(H_X)`.
 Since `ker(H_Z)` is the dual of `row(H_Z)`, the MacWilliams identity ([References](#sec-references)) gives their number of weight `w`:
