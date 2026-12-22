@@ -92,8 +92,13 @@ def test_four_wire_preparation_fails_with_a_hidden_error() -> None:
     resolved = certify_bounded_fault_propagation(
         circuit, max_weight=3, output_qubits=range(3), post_select=[0]
     )
+    assert resolved.max_weight == 3
     assert resolved.checked_weight == 2 and not resolved.complete
     assert resolved.counterexamples[0].sectors == (SyndromeSector(syndrome, 3),)
+    assert str(resolved).splitlines()[0] == (
+        "Bounded fault propagation violated at fault weight 2"
+        " (CSS weight, post-selecting on 1 detector)"
+    )
     assert "and residual weight 3, by" in str(resolved)
 
 
@@ -107,6 +112,7 @@ def test_added_flags_are_selected_by_default() -> None:
         circuit, max_weight=1, add_flags=True, output_qubits=range(3)
     )
     assert certificate.flag_detectors == certificate.post_selection_detectors == (1,)
+    assert certificate.diagnostic_circuit == circuit + stim.Circuit("DETECTOR rec[-1]")
     assert certificate.certified
     unselected = certify_bounded_fault_propagation(
         circuit, max_weight=1, add_flags=True, post_select=False, output_qubits=range(3)

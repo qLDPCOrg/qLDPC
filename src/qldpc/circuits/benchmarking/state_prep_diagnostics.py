@@ -95,7 +95,8 @@ def get_state_prep_diagnostic_circuit(
             describes; if ``observables`` is None and the sign of a logical stabilizer depends on
             such detectors; if an observable is the identity, has a symplectic row that is not
             binary, or is not a Pauli operator on ``len(code)`` qubits; or if ``add_flags`` is True
-            and a detector or observable of the circuit refers to a measurement before the first.
+            and a detector or observable of the circuit refers to a record before the first
+            measurement.
     """
     qubit_ids = QubitIDs.validated(qubit_ids or QubitIDs.from_code(code), code)
     if not skip_validation:
@@ -267,8 +268,8 @@ def get_state_prep_diagnostic_tasks(
             describes; if ``observables`` is None and the sign of a logical stabilizer depends on
             such detectors; if an observable is the identity, has a symplectic row that is not
             binary, or is not a Pauli operator on ``len(code)`` qubits; if ``add_flags`` is True and
-            a detector or observable of the circuit refers to a measurement before the first; if
-            ``post_select`` has an index outside the selectable detectors; or if
+            a detector or observable of the circuit refers to a record before the first measurement;
+            if ``post_select`` has an index outside the selectable detectors; or if
             ``post_select_observables`` has an index outside the observables.
     """
     diagnostic_circuit, detector_record = get_state_prep_diagnostic_circuit(

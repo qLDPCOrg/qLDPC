@@ -156,7 +156,8 @@ def test_finding_unaddressed_measurements() -> None:
     out_of_range_pauli = stim.Circuit("M 0\nOBSERVABLE_INCLUDE(0) X5")
     assert circuits.get_unaddressed_measurements(out_of_range_pauli) == [0]
 
-    # a record before the first measurement must not wrap around to a later one
+    # a record before the first measurement is an error, whether it would wrap around to a later
+    # measurement or no measurement comes before it
     for text in ("M 0\nDETECTOR rec[-2]", "OBSERVABLE_INCLUDE(0) rec[-1]"):
-        with pytest.raises(ValueError, match="before the first"):
+        with pytest.raises(ValueError, match="before the first measurement"):
             circuits.get_unaddressed_measurements(stim.Circuit(text))

@@ -362,7 +362,7 @@ def get_unaddressed_measurements(circuit: stim.Circuit) -> list[int]:
     """Identify measurements, by index, that are not addressed by detectors or observables.
 
     Raises:
-        ValueError: If a detector or observable refers to a measurement before the first.
+        ValueError: If a detector or observable refers to a record before the first measurement.
     """
     num_measurements = 0
     addressed_measurements = set()
@@ -375,7 +375,7 @@ def get_unaddressed_measurements(circuit: stim.Circuit) -> list[int]:
                     measurement = num_measurements + target.value
                     if measurement < 0:
                         raise ValueError(
-                            f"A record refers to a measurement before the first: {instruction}"
+                            f"{instruction} refers to a record before the first measurement"
                         )
                     addressed_measurements.add(measurement)
     return sorted(set(range(num_measurements)) - addressed_measurements)

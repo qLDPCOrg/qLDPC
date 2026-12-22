@@ -89,7 +89,7 @@ def certify_bounded_fault_propagation(
     are equivalent if their circuit errors pair up one to one, each with an interchangeable one.
     The search checks the fault weights 1 to ``max_weight`` in turn, and keeps one violation of each
     set of equivalent ones.  It stops as soon as it has kept ``max_counterexamples`` violations.
-    Otherwise, it checks every fault of the first fault weight with a violation, and stops there.
+    Otherwise, it finishes searching the first fault weight with a violation, and stops there.
     The certificate holds the violations that it kept.
 
     **Requirements.**  The circuit must meet these requirements:
@@ -149,8 +149,8 @@ def certify_bounded_fault_propagation(
             ``output_qubits`` is empty, repeats a qubit, has an index out of range, or has a qubit
             that holds a measurement record, if ``output_qubits`` is None and the circuit acts on no
             qubit that it never measures, if ``post_select`` has an index out of range, if
-            ``method`` is unknown, if a detector or observable refers to a measurement before the
-            first, or if ``get_circuit_error_propagation_table`` does not support the circuit
+            ``method`` is unknown, if a detector or observable refers to a record before the first
+            measurement, or if ``get_circuit_error_propagation_table`` does not support the circuit
             otherwise.
         OutputCodeError: If two end-frame axes anticommute, a detector is not deterministic, or a
             qubit outside the output qubits does not end in a ``Z`` eigenstate, as its subclasses

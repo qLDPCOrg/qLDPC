@@ -7,7 +7,7 @@ This guide proves that qLDPC's certifier decides exactly whether a state-prepara
 It also proves that the certifier, when asked for more than one counterexample, reports one minimal violation of each set of equivalent ones, by increasing fault weight.
 It explains how the certifier searches, and states what a change to its listing on threads must keep.
 It is for contributors who change the certifier.
-It does not discuss why bounded fault propagation matters for fault tolerance.
+It also states how bounded fault propagation differs from fault-tolerant preparation.
 
 <a name="sec-definitions"></a>
 ## Definitions
@@ -34,11 +34,11 @@ Let `μ(s)` be the smallest Pauli weight of an error with syndrome `s`, so that 
 <a name="sec-fault-tolerant-preparation"></a>
 ### Relation to fault-tolerant preparation
 
-Daniel Gottesman, "An Introduction to Quantum Error Correction and Fault-Tolerant Quantum Computation", [arXiv:0904.2557](https://arxiv.org/abs/0904.2557) (2009), defines fault-tolerant preparation for a code that corrects `t` errors in Definition 3 of Section 4.2.
-That definition asks that a preparation with `s ≤ t` faults output a state within `s` errors of a properly encoded state, and that an ideal decoder decode this state to the intended one.
-Bounded fault propagation is a different property: it compares the output of each accepted fault of the circuit's noise model with the circuit's noiseless output, by the chosen Pauli weight.
+Definition 3 in Section 4.2 of Daniel Gottesman, "An Introduction to Quantum Error Correction and Fault-Tolerant Quantum Computation", [arXiv:0904.2557](https://arxiv.org/abs/0904.2557) (2009), defines fault-tolerant preparation for a code that corrects `t` errors.
+It asks that a preparation with `s ≤ t` faults output a state within `s` errors of a properly encoded state, and that an ideal decoder decode this state to the intended one.
+Bounded fault propagation is a different property: it bounds, by the fault weight of each accepted fault of the circuit's noise model, the residual weight of the error that the fault leaves relative to the circuit's noiseless output.
 So a certificate does not show that the noiseless output is the intended logical state, or relate `K` to the distance of a code.
-Also, a residual weight of at most `s` by CSS weight bounds the residual physical weight only by `2 s`.
+Also, an error of CSS weight `s` can act on up to `2 s` qubits, so a residual CSS weight of at most `s` bounds the residual physical weight only by `2 s`.
 
 <a name="sec-facts"></a>
 ## Facts that the certifier relies on
