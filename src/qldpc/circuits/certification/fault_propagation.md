@@ -139,9 +139,9 @@ This enforces exactly the smallest-index choices above, so each matching multise
 At the requested weight, keep only zero sums, sort each match, and order the matches lexicographically.
 
 The Clifford search tries to sort all matches in one block of at most 2¹⁶ rows.
-It tries at most 2²² indices.
-If the matcher exceeds any limit, the search discards all matches and runs the [walk by shared flags](#sec-shared-flags) from the first root.
-The experimental Clifford+T search uses the same limits when it can fall back to its table of half-length bin sequences.
+It allows at most 2²² index visits.
+If the matcher exceeds any limit, the search discards all matches and runs the [walk by shared flags](#sec-shared-flags) from the first start class.
+The experimental Clifford+T search uses the same block and visit limits when it can build its ordinary fallback table.
 
 When that table would exceed its storage limit, the Clifford+T search instead allows several blocks of at most 2¹⁶ matches each.
 The first index on a path is the smallest index of its match, even if it occurs again.

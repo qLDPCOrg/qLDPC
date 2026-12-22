@@ -432,7 +432,7 @@ def test_partitioned_listing(monkeypatch: pytest.MonkeyPatch) -> None:
     # Each correlated error cancels with five single faults.  The last two cancellations
     # share the same first fault, on qubit 5.
     circuit = stim.Circuit()
-    # Put the last two single faults in reverse order so the second block needs sorting.
+    # Put X_ERROR on qubit 10 before qubit 9 so the second block needs sorting.
     circuit.append("X_ERROR", [0, 5, 10, 9], 0.1)
     for support in (range(5), range(5, 10), [5, 6, 7, 8, 10]):
         circuit.append("E", [stim.target_x(q) for q in support], 0.1)
