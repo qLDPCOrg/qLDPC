@@ -55,4 +55,4 @@ class TooManyBranchesError(FaultAnalysisError):
 
 
 class FaultEnumerationLimitError(RuntimeError):
-    """Listing the faults of a fault weight would take more memory than a listing may use."""
+    """Listing a fault weight exceeds the limits on table space or matching work."""
