@@ -11,11 +11,12 @@ to phase, with ``σ_L = R_L†|s>``.  ``certification.md#sec-analysis`` proves t
 exact.
 
 **Acceptance and sectors.**  The *measured Paulis* are the detectors that the analyzer post-selects
-on, the ``Z`` of each qubit outside the data qubits, and the code stabilizers ``h_i``.  Each has a
-*proxy*, a Pauli string with expectation +1 on ``|s>`` whose outcome on ``σ_L`` is that of the
-measured Pauli on ``W σ_L``.  So the outcome bits are ``f ⊕ y``, where ``f`` marks the measured
-Paulis that ``P_F`` anticommutes with, and ``y`` holds the outcomes of the proxies on ``σ_L``.  The
-outcomes ``y`` are uniform over an affine space ``A_L``, which ``_get_affine_space`` finds
+on, the ``Z`` of each qubit outside the data qubits, and the code stabilizers ``h_i``.  Outcomes
+are relative to their noiseless values.  Each measured Pauli has a *proxy*, a Pauli string with
+expectation +1 on ``|s>`` whose outcome on ``σ_L`` is that of the measured Pauli on ``W σ_L``.
+So the outcome bits are ``f ⊕ y``, where ``f`` marks the measured Paulis that ``P_F`` anticommutes
+with, and ``y`` holds the outcomes of the proxies on ``σ_L``.  The outcomes ``y`` are uniform over
+an affine space ``A_L``, which ``_get_affine_space`` finds
 (``certification.md#sec-branches``).  The points of ``A_L`` with the detector bits of ``f`` are the
 equally likely *branches* of an accepted fault, and branches with equal syndromes ``z_h`` form a
 *syndrome sector*.
@@ -739,8 +740,8 @@ def _get_affine_space(
                 sets[64 * word + int(trailing_zeros_word(remaining)), local // 64] |= bit
                 remaining &= remaining - one
 
-    # the set B of the basis vector u_c = e_c + Σ_{rows i with bit c} e_{pivot i} of U_L for each
-    # column c, from the columns of the g_l at c and at the pivots of the rows with bit c
+    # For each nonpivot column c, form the set B of the kernel basis vector
+    # u_c = e_c + Σ_{rows i with bit c} e_{pivot i}.  Pivot columns give zero.
     totals = sets.copy()
     is_pivot = np.zeros(num_measured, dtype=np.bool_)
     for index in range(rank):

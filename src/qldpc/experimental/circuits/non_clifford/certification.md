@@ -119,7 +119,7 @@ The converse need not hold.
 
 The **flip set** of an error instead records the **later** T gates whose axes anticommute with $P$.
 For one error, moving $P$ to the left in $W_{\gt t}P W_{\gt t}^\dagger$ negates precisely those rotations.
-If just the later axes commute with each other, the unflipped rotations cancel against their inverses and each flipped rotation contributes a rotation by $-\pi/2$.
+Even if only the later axes commute with each other, the unflipped rotations cancel against their inverses and each flipped rotation contributes a rotation by $-\pi/2$.
 
 Moving the Paulis to the left gives their product $P_F$ and negates the rotations in the sum $L$ of their flip sets.
 Assume from here on that all end-frame axes commute, as the certifier requires.
@@ -389,7 +389,7 @@ At weight one the prefix is empty; at odd weights above one the shorter half is 
 <a name="sec-four-bins"></a>
 ### A second route at weight four
 
-If the half table is too large at weight four, there are two disjoint cases.
+If the half table is too large at weight four, the search splits the zero sums of four remainders into two disjoint cases.
 Either all four remainders are distinct or they cancel in equal pairs: once two agree, the other two must agree.
 For distinct remainders use the [four-key pair matcher](../../../circuits/certification/fault_propagation.md#sec-pair-join), comparing the remainders' pair sums, not just their hashes.
 Expand each match into every choice of one bin for each of its four keys.
@@ -397,7 +397,7 @@ Expand each match into every choice of one bin for each of its four keys.
 For equal pairs, fix the first bin and pair it with a bin of the same remainder.
 If the two pair remainders differ this determines the pairing uniquely.
 If all four agree, pair the first bin with the second in sorted order to avoid counting the other pairings.
-Count occurrences of a bin across both pairs: at weight four a bin cannot occur more often than it has values, as shown [below](#sec-closing).
+Skip any sequence in which a bin, counted across both pairs, occurs more often than it has values: this would force a [repeated value](#sec-closing).
 Sorting the remaining three indices for each first bin and emitting their triples in lexicographic order recovers the half-table order after these exclusions.
 Neither route decides acceptance.
 

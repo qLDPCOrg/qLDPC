@@ -10,12 +10,12 @@ rejected set of classes is formed.  ``certification.md#sec-listing`` proves that
 exact.
 
 **Bits.**  Let ``S`` be the detectors that the analyzer post-selects on, its first ``|S|`` measured
-Paulis, and let ``π_S`` keep their coordinates.  A circuit error ``e`` has its flip set ``L_e`` and
-its *flags* ``f_e``, the bits of its ``FaultAggregate``: the flip set, and the low ``|S|`` measured
-bits.  A T gate ``l`` has ``g_l``, the bits of its end-frame axis in all measured Paulis.  The
-members of a class of ``get_merged_circuit_errors`` have equal aggregates
-(``certification.md#sec-classes``), so every choice of one member of each class of a fault has the
-aggregate of the first members.
+Paulis, and let ``π_S`` keep their coordinates.  For a circuit error ``e``, ``L_e`` is the flip
+set and the *flags* ``f_e`` are the low ``|S|`` measured bits of its ``FaultAggregate``.
+The guide writes these flags as ``π(f)``.  A T gate ``l`` has ``g_l``, the bits of its end-frame
+axis in all measured Paulis.  Members of a class of ``get_merged_circuit_errors`` have equal
+aggregates (``certification.md#sec-classes``), so every choice of one member of each class of a
+fault has the aggregate of the first members.
 
 **Acceptance.**  The *accepted coset* of a flip set ``L`` is ``C_L = π_S(A_L) = o_L + B_L``, with
 ``A_L = v_L + rowspace(M_L)`` from ``_get_affine_space``, ``o_L = π_S(v_L)``, and

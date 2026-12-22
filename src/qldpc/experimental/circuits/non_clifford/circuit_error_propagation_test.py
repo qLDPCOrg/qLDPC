@@ -67,8 +67,8 @@ def test_worked_example() -> None:
     assert str(table) == "error(0.125) T0\nerror(0.25)"
     # The X circuit error acts on |+>, so its output signature is 0, though its row is not.  The Z
     # circuit error keeps the bit of the earlier T gate T0.  The end-frame axes X and Z anticommute,
-    # so the operator that the module docstring gives for faults does not apply, but the claim about
-    # output signatures still does.
+    # so the commuting-axis factorization does not apply, but the claim about output signatures
+    # still does.
     np.testing.assert_array_equal(table.output_signature_bits, [[0, 0, 0], [1, 0, 0]])
     fields = [field for field in dataclasses.fields(table) if not field.name.startswith("_")]
     arrays = [getattr(table, field.name) for field in fields]
