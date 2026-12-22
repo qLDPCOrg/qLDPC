@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Error propagation through Clifford+T circuits, and the codes of their noiseless outputs.
+"""Error propagation, output codes, and bounded fault propagation in Clifford+T circuits.
 
 A Pauli error that occurs in a Clifford+T circuit propagates to the end of the circuit as a
 ``qldpc.experimental.objects.RotatedPauliString``: a Pauli string followed by π/2 and π/4 Pauli
