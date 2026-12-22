@@ -128,8 +128,7 @@ class CosetLeaderSearch:
         matrix = _as_state_stabilizers(stabilizers)
         self._num_qubits = len(matrix)
 
-        # Read the active tuning, set the thread options of the batch queries, and start with no
-        # searches.
+        # Set the thread options of batch queries from the tuning active at construction.
         tuning = get_tuning()
         # A batch query moves to threads once its queries on the calling thread have done the split
         # work (``brouwer_zimmermann_code.md#sec-cross-file-behavior``, "Coset batches on threads"),
@@ -138,23 +137,23 @@ class CosetLeaderSearch:
         num_threads = _threads.get_num_threads(tuning.num_threads)
         split_work = min(num_threads << tuning.search_chunk_exponent, _threads.NO_WORK_LIMIT)
         self._thread_options = {"num_threads": num_threads, "split_work": split_work}
-        # The code below fills exactly one of the BZ searches and the connected-cluster searches.
-        self._brouwer_zimmermann_searches: tuple[BrouwerZimmermannCosetSearch, ...] = ()
-        self._connected_cluster_searches: tuple[ConnectedClusterCosetSearch, ...] = ()
 
-        # Search the Pauli errors themselves, unless the CSS weight on a CSS state lets the X and Z
-        # parts of the errors be searched separately.
+        # Only CSS weight on a CSS state lets us search the X and Z parts separately
+        # (``problems.md#sec-coset-leader-search``).  Otherwise search whole errors.
+        self._searches: (
+            tuple[BrouwerZimmermannCosetSearch, ...] | tuple[ConnectedClusterCosetSearch, ...]
+        )
         combinations = _get_css_combinations(matrix) if css_weight else None
         if combinations is None:
             if coset_search_method == "brouwer_zimmermann":
-                self._brouwer_zimmermann_searches = (get_pauli_search(matrix, css_weight, tuning),)
+                self._searches = (get_pauli_search(matrix, css_weight, tuning),)
             elif css_weight:
                 raise ValueError(
                     "The connected-cluster method weighs errors by CSS weight only on CSS states;"
                     " use css_weight=False or the default method"
                 )
             else:
-                self._connected_cluster_searches = (_get_cluster_pauli_search(matrix, tuning),)
+                self._searches = (_get_cluster_pauli_search(matrix, tuning),)
             return
 
         # Search the X parts and the Z parts of the errors, and map each syndrome to the syndromes
@@ -164,9 +163,9 @@ class CosetLeaderSearch:
             matrix, *combinations
         )
         if coset_search_method == "connected_cluster":
-            self._connected_cluster_searches = _get_cluster_part_searches(x_rows, z_rows, tuning)
+            self._searches = _get_cluster_part_searches(x_rows, z_rows, tuning)
         else:
-            self._brouwer_zimmermann_searches = get_css_searches(x_rows, z_rows, tuning)
+            self._searches = get_css_searches(x_rows, z_rows, tuning)
         self._map_columns, self._num_x_syndrome_bits, self._joint_map_columns = _pack_syndrome_maps(
             x_syndrome_map, z_syndrome_map
         )
@@ -205,13 +204,13 @@ class CosetLeaderSearch:
         """
         packed_syndrome = self._pack_syndrome(syndrome)
         max_weight = self._as_max_weight(max_weight)
-        searches = self._connected_cluster_searches or self._brouwer_zimmermann_searches
-        if len(searches) == 1:
-            return searches[0].get_min_weight_bound(packed_syndrome, max_weight)
+        if len(self._searches) == 1:
+            return self._searches[0].get_min_weight_bound(packed_syndrome, max_weight)
+        x_search, z_search = self._searches
         x_syndrome, z_syndrome = self._split_syndrome(packed_syndrome)
         return self._join_part_bounds(
-            searches[0].get_min_weight_bound(x_syndrome, max_weight),
-            searches[1].get_min_weight_bound(z_syndrome, max_weight),
+            x_search.get_min_weight_bound(x_syndrome, max_weight),
+            z_search.get_min_weight_bound(z_syndrome, max_weight),
         )
 
     def find_coset_leader(
@@ -276,11 +275,8 @@ class CosetLeaderSearch:
         max_weight = self._as_max_weight(max_weight)
 
         # With one search, take its bound.
-        searches: tuple[ConnectedClusterCosetSearch | BrouwerZimmermannCosetSearch, ...] = (
-            self._connected_cluster_searches or self._brouwer_zimmermann_searches
-        )
-        if len(searches) == 1:
-            return searches[0].find_first_not_within_max_weight(
+        if len(self._searches) == 1:
+            return self._searches[0].find_first_not_within_max_weight(
                 syndromes, max_weight, **self._thread_options
             )
 
@@ -289,6 +285,9 @@ class CosetLeaderSearch:
         # the syndromes before the first whose X part has none, and ``get_min_weight_bound`` joins
         # the bounds of both parts.
         index = len(syndromes)
+        searches: tuple[ConnectedClusterCosetSearch | BrouwerZimmermannCosetSearch, ...] = (
+            self._searches
+        )
         for search, map_columns in zip(searches, self._map_columns):
             part_syndromes = _map_syndromes(syndromes[:index], map_columns)
             index, _ = search.find_first_not_within_max_weight(
@@ -330,16 +329,15 @@ class CosetLeaderSearch:
         floors = np.zeros(len(syndromes), dtype=np.int64)
 
         # With one search, take its weights.
-        searches = self._connected_cluster_searches or self._brouwer_zimmermann_searches
-        if len(searches) == 1:
-            return searches[0].get_min_weights(
+        if len(self._searches) == 1:
+            return self._searches[0].get_min_weights(
                 syndromes, max_weight, floors, **self._thread_options
             )
 
         # With two searches, search the Z parts only of the classes whose X parts are within
         # ``max_weight``, with the weight of the X part as the floor
         # (``problems.md#sec-coset-leader-search``).
-        x_search, z_search = searches
+        x_search, z_search = self._searches
         x_syndromes = _map_syndromes(syndromes, self._map_columns[0])
         weights = x_search.get_min_weights(x_syndromes, max_weight, floors, **self._thread_options)
         rows = np.flatnonzero(weights <= max_weight)
