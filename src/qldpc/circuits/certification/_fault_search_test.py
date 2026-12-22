@@ -208,6 +208,91 @@ def test_listing_matches_brute_force(
                     assert result == violation
 
 
+def test_join_four_after_a_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The join and the walk preserve listing order across root boundaries."""
+    flags = [v << 65 for v in range(8, 16)]
+    expected = _class_codewords(flags, 4, 3)
+    results: list[bool] = []
+    join = _fault_search._join_four
+    caller = threading.current_thread()
+
+    def record(*args: Any) -> npt.NDArray[np.int64] | None:
+        assert threading.current_thread() is caller
+        result = join(*args)
+        results.append(result is not None)
+        return result
+
+    monkeypatch.setattr(_fault_search, "_join_four", record)
+    monkeypatch.setattr(_fault_search, "_SPLIT_PROBES_PER_THREAD", 1)
+    # The first root leaves seven classes.  Even if all hashes collide, at most 35
+    # quadruples need checking and the allowance is 40 visits.
+    for budget, minimum, attempts in (
+        (0, 0, []),
+        (1, 0, [False]),
+        (2**16, 0, [True]),
+        (2**16, 2**30, []),
+    ):
+        results.clear()
+        with _tuning.use_tuning(max_fault_pair_bytes=budget, min_fault_pair_probes=minimum):
+            assert _list_class_tuples(flags, 3, 4, len(expected) + 1) == expected
+        assert results == attempts
+
+    # With workers available, the calling thread can still finish the listing by joining.
+    results.clear()
+    with _tuning.use_tuning(min_fault_pair_probes=0):
+        lister = _fault_search.FaultLister(flags, [0] * 8, [0] * 8, 1, False, 3, 0, 3)
+        assert _take_class_tuples(lister, 4, len(expected) + 1) == expected
+    assert results == [True]
+    results.clear()
+
+    # Many classes but few incident on any one bit: the quadratic join costs more.
+    sparse = [1 << j for j in range(31)] + [7]
+    with _tuning.use_tuning(min_fault_pair_probes=0):
+        assert _list_class_tuples(sparse, 3, 4, 2) == [(0, 1, 2, 31)]
+    assert not results
+
+
+def test_join_four_checks_collisions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Colliding hashes cannot turn a mismatch into a codeword or release partial output."""
+    flags = [1, 2, 4, 7, 8, 16, 31, 32, 7 | (1 << 64)]
+    rows = _fault_search._to_words(flags, 2)
+    rows = np.column_stack((np.zeros(len(flags), dtype=np.uint64), rows))
+    assert _fault_search._join_four(rows, 5, 2**16) is None
+    # The fifth class differs from the fourth only above bit 63.
+    result = _fault_search._join_four(rows[[0, 1, 2, 3, 8]], 1, 2**16)
+    assert result is not None and result.tolist() == [[0, 1, 2, 3]]
+    # The first seven classes have two class codewords and fewer candidates.
+    result = _fault_search._join_four(rows[:7], 5, 2**16)
+    assert result is not None and result.tolist() == [[0, 1, 2, 3], [3, 4, 5, 6]]
+    monkeypatch.setattr(_fault_search, "_MAX_JOIN_ROWS", 1)
+    assert _fault_search._join_four(rows[:7], 5, 2**16) is None
+
+
+def test_join_four_storage_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The table budget covers both the heads and the pairs, even for one crowded group."""
+    assert _fault_search._pair_indices_fit(46340)
+    assert not _fault_search._pair_indices_fit(46341)
+    assert _fault_search._join_four(np.zeros((46341, 1), dtype=np.uint64), 1, 1) is None
+    sizes: set[int] = set()
+    join_pass = _fault_search._join_pass
+
+    def measure(*args: Any) -> tuple[int, int]:
+        heads, pairs = args[6:8]
+        sizes.add(heads.nbytes + pairs.nbytes)
+        assert args[-1].nbytes <= 2**21
+        return join_pass(*args)
+
+    monkeypatch.setattr(_fault_search, "_join_pass", measure)
+    # With 37 classes the unrestricted output array would exceed 2 MiB.  One hash
+    # group also makes the number of pairs differ from the rounded number of heads.
+    rows = np.array([[0, x] for x in range(1, 38)], dtype=np.uint64)
+    _fault_search._join_four(rows, 1, 2**16)
+    (size,) = sizes
+    sizes.clear()
+    assert _fault_search._join_four(rows, 1, size - 1) is None
+    assert not sizes
+
+
 def test_the_walk_lists_each_class_codeword_once_in_lexicographic_order(
     pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1133,18 +1218,19 @@ def test_certifications_list_on_the_threads_of_the_search_tuning(
     # Record the number of threads of each fault lister and of each ordered iteration over faults.
     thread_counts: list[int] = []
     iterator_thread_counts: list[int] = []
-    fault_lister = _fault_search.FaultLister
+    get_threads = _fault_search.get_num_threads
     iterate_in_order = _fault_search.iterate_in_order
 
-    def record_lister(*args: Any, **kwargs: Any) -> _fault_search.FaultLister:
-        thread_counts.append(kwargs["num_threads"])
-        return fault_lister(*args, **kwargs)
+    def record_threads(num_threads: int | None) -> int:
+        count = get_threads(num_threads)
+        thread_counts.append(count)
+        return count
 
     def record_iterator_threads(*args: Any, **kwargs: Any) -> Iterator[npt.NDArray[np.int64]]:
         iterator_thread_counts.append(args[1])
         return iterate_in_order(*args, **kwargs)
 
-    monkeypatch.setattr(_fault_search, "FaultLister", record_lister)
+    monkeypatch.setattr(_fault_search, "get_num_threads", record_threads)
     monkeypatch.setattr(_fault_search, "iterate_in_order", record_iterator_threads)
 
     # Certify the circuit once under each tuned number of threads, where None takes the default.

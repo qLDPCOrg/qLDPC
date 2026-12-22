@@ -116,7 +116,10 @@ def certify_bounded_fault_propagation(
             the syndromes of the faults that it lists, a positive integer.  A smaller limit can make
             the search slower, but never changes the result.  Beyond this limit, each thread that
             lists faults can take up to about ``16 m + 16`` MiB at fault weight ``m``, and a few
-            bytes for each error mechanism.  Default: ``2**30`` (1 GiB).
+            bytes for each error mechanism.  At weight four the calling thread can also use
+            a table of pairs (up to 2 MiB by default, set by ``SearchTuning.max_fault_pair_bytes``)
+            and a buffer of up to 2 MiB for matches, plus space to sort them.
+            Default: ``2**30`` (1 GiB).
         max_counterexamples: The largest number of counterexamples to find, a positive integer, or
             None for no limit.  The number of minimal violations can grow exponentially with the
             fault weight.  Unless ``max_counterexamples`` is 1, ``memory_limit`` has no effect.

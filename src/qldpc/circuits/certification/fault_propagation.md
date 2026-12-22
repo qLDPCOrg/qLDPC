@@ -108,7 +108,39 @@ So the classes that contain a heavy primitive fault, the **start classes**, come
 The search lists only the class codewords that start with a start class, chooses one member of each of their classes in turn, and skips the rest of a class as soon as every member chosen so far is light and every member that it could still choose, in this class or a later one, is light.
 For fault weight two, it chooses two members of a start class in order, the first of them heavy.
 This lists each irreducible accepted fault that contains a heavy primitive fault once, and nothing else.
-The class codewords come from the [walk by shared flags](#sec-shared-flags).
+The class codewords come from the [walk by shared flags](#sec-shared-flags) or, at weight four, a [join of pairs](#sec-pair-join).
+
+<a name="sec-pair-join"></a>
+### Joining pairs at weight four
+
+Four distinct classes with flags that sum to zero form a class codeword.
+No singleton or pair sums to zero, since the flags are nonzero and distinct, and a zero triple would leave a zero singleton.
+For classes `i < j < k < l`, the sum is zero exactly when the flags of `i, j` sum to those of `k, l`.
+
+The first class of a codeword is its **root**.
+After the walk lists the codewords of the first few roots, drop those classes: every remaining codeword starts later.
+Divide the pairs into passes by the low six bits of the hash of their sum.
+The hash is linear, so if a class's hash ends in bits `b`, its partners in pass `a` are exactly the other classes whose hashes end in `a XOR b`.
+With `s[b]` classes in each group `b`, there are at most `sum_b s[b] s[a XOR b] / 2` unordered distinct pairs in the pass.
+This counts both orders before division and may include self-pairs.
+By Cauchy-Schwarz the sum before division is at most `sum_b s[b]^2`, since XOR permutes the groups.
+So one table sized by half the sum of squares, rounded down, suffices for every pass.
+
+Within a pass visit `j` in decreasing order, inserting all pairs of the pass with `k = j + 1` and `l > k`.
+The table now holds exactly the pairs of the pass with `j < k < l`.
+For each pair of the pass ending at `j` with start class `i < j`, look up the sum of its flags.
+Equal sums belong to the same pass and have the same hash, and the search checks all flag words on a match.
+Only the split between the second and third classes can list a given codeword, so sorting the rows gives exactly the walk's order.
+
+The search estimates the work left by multiplying the work of the completed roots by the ratio of remaining to completed root weights.
+Each root weighs as much as the number of ways to choose two later classes.
+For `n` classes left, try the join when the remaining work per thread reaches both `SearchTuning.min_fault_pair_probes` and `n` squared.
+The latter allows one insertion and one lookup per pair.
+The pair table has a separate byte budget, `SearchTuning.max_fault_pair_bytes`; zero disables it.
+It covers the chains of pairs and their heads, not the class index, output, or sort.
+The join reserves at most 2 MiB of output and allows four chain visits per possible pair `k, l` on average.
+The join releases no rows until it finishes.
+If the table would exceed the budget or index range, the chains cost too many visits, or the output buffer fills before the last match, the walk handles all remaining roots instead.
 
 <a name="sec-shared-flags"></a>
 ### Listing class codewords by shared flags
@@ -285,8 +317,10 @@ At higher weights an original minimal violation can shrink under projection, so 
 <a name="sec-listing-on-threads"></a>
 ### Listing class codewords on threads
 
-Only listing class codewords moves to threads, and only when the calling thread, listing the first roots alone, estimates that the listing is costly; that estimate decides only when the listing moves, never what it lists.
-A costly listing runs on `SearchTuning.num_threads` threads.
+Only the walk by shared flags moves to threads.
+The calling thread lists the first roots alone and estimates the work left.
+It uses this estimate to decide whether to [join pairs](#sec-pair-join) on the calling thread and, if the join does not finish the listing, whether to run the remaining walk on `SearchTuning.num_threads` threads.
+Neither choice changes the order or content of the listing.
 The calling thread expands the class codewords into faults in the order of a listing on one thread, the **serial order**, while the threads list later ones, so the search checks the same faults as on one thread, and its result does not depend on the number of threads.
 
 The search lists the class codewords [root by root](#sec-shared-flags), so its **work items** are the roots.

@@ -40,6 +40,14 @@ _Signatures = dict[tuple[int, int], int]
 # combinations.  If the products are too large, finish listing with the original signatures.
 _MAX_LIFT_WORK = 2**20
 
+# Pairs that flip the same flags must meet in the same pass.  Use six bits of the
+# hash of those flags to split the pairs among 64 passes and reuse one small table.
+_PAIR_BITS = 6
+
+# Keep at most 2 MiB of four-column output before sorting.  Restart the unfinished
+# suffix by the walk if the join would need more rows.
+_MAX_JOIN_ROWS = 2**16
+
 # The number of choices of members of a class tuple whose syndromes ``_expand_class_tuples``
 # remembers, to skip the faults that complete a later choice with a remembered syndrome.
 _MAX_REMEMBERED_CHOICES = 2**12
@@ -66,8 +74,8 @@ _PROBES_PER_CALL = 2**20
 # of the flags that it examines to choose a bit, and one for each class with the chosen bit that it
 # examines, chosen and forbidden classes included.  It counts this many probes for each reduction of
 # flags: that of the root at each pass, that of each candidate below the last depth, and, at the
-# last depth, that of the candidate for each closing class that a probe finds.  The work decides
-# only when a listing moves to threads and when a thread pauses, never what the walk lists.
+# last depth, that of the candidate for each closing class that a probe finds.  The work helps
+# decide when to join pairs, move to threads, or pause a thread, never what the search lists.
 _PROBES_PER_REDUCTION = 64
 
 # The number of rows of the array into which the walk by shared flags lists the class codewords of
@@ -538,9 +546,7 @@ def _get_fault_lister(
     primitives = heavy + light
 
     # The oracle needs only small tables, so the lister may use its whole share of the memory limit.
-    # It lists on as many threads as the oracle's searches use, a number read here, on the calling
-    # thread, since the threads of a listing must not read the tuning
-    # (``fault_propagation.md#sec-thread-requirements``).
+    # Use the active tuning for the walk's thread count and the pair join.
     lister = FaultLister(
         [flag for flag, _, _, _ in primitives],
         [syndrome for _, syndrome, _, _ in primitives],
@@ -549,7 +555,7 @@ def _get_fault_lister(
         oracle.css_weight,
         len(heavy),
         memory_limit,
-        num_threads=get_num_threads(get_tuning().num_threads),
+        num_threads=None,
     )
     return primitives, lister
 
@@ -607,7 +613,9 @@ class FaultLister:
     of primitive faults is the sum of their rows.
 
     For fault weights of three or more, the lister lists the class codewords of each start class,
-    the root, in the order of the roots, by the walk by shared flags (``_list_by_shared_flags``).
+    the root, in the order of the roots.  It starts with the walk by shared flags
+    (``_list_by_shared_flags``) and at weight four can finish by joining pairs
+    (``fault_propagation.md#sec-pair-join``).
     The walk adds only classes that share a flag bit with the sum of the flags of the classes chosen
     so far, and finds the class that completes each class codeword in the map of classes by hash:
     the classes sorted stably by the hash of their flags, with a hash map from each hash to its
@@ -616,7 +624,7 @@ class FaultLister:
     listed faults (see ``find_first``) grows within the memory limit, up to 2**31 syndromes, if the
     lister remembers syndromes.
 
-    On several threads, a costly listing of class codewords moves to threads, while the calling
+    Workers can list the later roots of a costly walk while the calling
     thread expands the class codewords into faults in the serial order, that of a listing on a
     single thread, so that the lister checks the same faults as on one thread
     (``fault_propagation.md#sec-threads``).  Each thread allocates arrays for its listing as large
@@ -630,9 +638,10 @@ class FaultLister:
         memory_limit: The approximate number of bytes for the table of syndromes, as ``find_first``
             needs, or None for a lister that remembers no syndromes, as ``find_all`` needs.  The map
             of classes by hash, the index of their flag bits, and the arrays into which each thread
-            lists class codewords are extra (see ``_MAX_ROOT_CODEWORDS``).
-        num_threads: The number of threads of a costly listing, counting the calling thread; with
-            fewer than two, the calling thread lists alone.
+            lists class codewords are extra (see ``_MAX_ROOT_CODEWORDS``), as is the pair
+            table (see ``SearchTuning.max_fault_pair_bytes``).
+        num_threads: The number of threads of a costly walk, counting the calling thread, or
+            None to use the active tuning.  The calling thread joins pairs alone.
 
     Raises:
         ValueError: If a primitive fault has zero flags.
@@ -647,7 +656,7 @@ class FaultLister:
         css_weight: bool,
         num_starts: int,
         memory_limit: int | None,
-        num_threads: int = 1,
+        num_threads: int | None = 1,
     ) -> None:
         # Group the primitive faults into classes by their flags, each with its members in order,
         # and order the classes by their first members, so that the start classes come first.  The
@@ -696,7 +705,10 @@ class FaultLister:
         # Keep the remaining arguments.
         self._css_weight = css_weight
         self._num_starts = num_starts
-        self._num_threads = num_threads
+        self._tuning = get_tuning()
+        self._num_threads = (
+            get_num_threads(self._tuning.num_threads) if num_threads is None else num_threads
+        )
 
         # Start with an empty table of syndromes, or, without remembered syndromes, a full one that
         # cannot grow, and so takes no other syndromes.  Each syndrome takes a row of its hash and
@@ -894,19 +906,19 @@ class FaultLister:
             yield np.repeat(np.flatnonzero(class_sizes > 1), 2).reshape(-1, 2)
             return
 
-        # List the class codewords of each root by the walk by shared flags.  On one thread, list
-        # every root with one walk.
+        # Begin with the walk by shared flags.
         def make_walk() -> _SharedFlagWalk:
             """A walk of the roots by shared flags."""
             return _SharedFlagWalk(self._class_rows, self._bit_index, self._class_map, fault_weight)
 
         walk = make_walk()
         num_roots = self._num_start_classes
-        if self._num_threads < 2:
+        try_pairs = fault_weight == 4 and self._tuning.max_fault_pair_bytes > 0
+        if self._num_threads < 2 and not try_pairs:
             yield from walk.list_range(0, num_roots)
             return
 
-        # On several threads, the work items are the roots.  List the first roots alone, in ranges
+        # The work items are the roots.  List the first roots alone, in ranges
         # of 1, 2, 4, and more roots, until their work reaches ``_SPLIT_PROBES_PER_THREAD`` for each
         # thread (see ``fault_propagation.md#sec-threads``).  If the work left, estimated in
         # proportion to the weights of the roots (see ``_get_root_weights``), is less than
@@ -914,17 +926,41 @@ class FaultLister:
         cumulative_weights = np.cumsum(
             _get_root_weights(len(self._class_rows), num_roots, fault_weight)
         )
-        split_work = self._num_threads * _SPLIT_PROBES_PER_THREAD
+        threads = max(1, self._num_threads)
+        split_work = threads * _SPLIT_PROBES_PER_THREAD
         num_listed, num_next = 0, 1
         while num_listed < num_roots and walk.work < split_work:
             end = min(num_roots, num_listed + num_next)
             yield from walk.list_range(num_listed, end)
             num_listed, num_next = end, 2 * num_next
+        if num_listed == num_roots:
+            return
         listed_weight = cumulative_weights[num_listed - 1] if num_listed else 0.0
-        weight_left = cumulative_weights[-1] - listed_weight if num_roots else 0.0
-        if num_listed < num_roots and walk.work * weight_left < split_work * listed_weight:
+        weight_left = cumulative_weights[-1] - listed_weight
+
+        # At weight four we can finish by matching pairs that flip the same flags.
+        # Compare one insertion and at most one lookup per pair with the remaining walk
+        # work per thread.  Both routes list the same rows in the same order
+        # (``fault_propagation.md#sec-pair-join``).
+        remaining = self._class_rows[num_listed:]
+        pair_work = max(self._tuning.min_fault_pair_probes, len(remaining) ** 2)
+        if (
+            try_pairs
+            and listed_weight > 0
+            and len(remaining) >= 4
+            and walk.work * weight_left >= threads * pair_work * listed_weight
+        ):
+            joined = _join_four(
+                remaining, num_roots - num_listed, self._tuning.max_fault_pair_bytes
+            )
+            if joined is not None:
+                joined += num_listed
+                yield joined
+                return
+
+        if threads == 1 or walk.work * weight_left < split_work * listed_weight:
             yield from walk.list_range(num_listed, num_roots)
-            num_listed = num_roots
+            return
 
         # List the other roots on threads, each with its own walk, and yield their class codewords
         # in the order of the roots, while the threads list later roots.
@@ -957,13 +993,12 @@ class FaultLister:
 
             return list_range
 
-        if num_listed < num_roots:
-            yield from iterate_in_order(
-                num_roots - num_listed,
-                self._num_threads,
-                start_walk,
-                cumulative_weights=cumulative_weights[num_listed:] - listed_weight,
-            )
+        yield from iterate_in_order(
+            num_roots - num_listed,
+            self._num_threads,
+            start_walk,
+            cumulative_weights=cumulative_weights[num_listed:] - listed_weight,
+        )
 
 
 def _get_fault(
@@ -1491,6 +1526,151 @@ def _sort_rows(rows: npt.NDArray[np.int64]) -> None:
     for column in range(rows.shape[1] - 1, -1, -1):
         order = np.argsort(rows[:, column].copy(), kind="mergesort")
         rows[:] = rows[order]
+
+
+def _pair_indices_fit(n: int) -> bool:
+    """Whether all pairs of n class indices fit as signed 32-bit indices into an n by n array."""
+    return n * n <= 2**31
+
+
+def _join_four(
+    rows: npt.NDArray[np.uint64], roots: int, budget: int
+) -> npt.NDArray[np.int64] | None:
+    """Find four classes whose flags cancel by matching pairs that flip the same flags.
+
+    For each ``i < j < k < last``, we want the XOR of the flags of ``i`` and ``j`` to equal
+    that of ``k`` and ``last``.  Split the pairs into passes so that only the right pairs
+    of one pass need to fit in memory at a time.  See ``fault_propagation.md#sec-pair-join``.
+
+    The indices refer to the classes left after the walk, in ``rows``.  Return all matches
+    with ``i < roots`` in lexicographic order.  Return None to resume the walk if the table
+    would exceed ``budget`` bytes or the join hits an index, chain visit, or output limit.
+    """
+    n = len(rows)
+    if not _pair_indices_fit(n):
+        return None
+
+    # Each row starts with a linear hash of the flags, followed by the flags themselves.
+    # Group classes by the low hash bits.  The XOR of two class groups gives the pass
+    # for their pair, so pairs with equal flag XORs always land in the same pass.
+    num_groups = 1 << _PAIR_BITS
+    class_groups = (rows[:, 0] & np.uint64(num_groups - 1)).astype(np.int64)
+
+    # Half the sum of squared group sizes bounds the number of pairs in any pass.
+    # Reserve four bytes per chain head and eight per pair (encoded indices and link).
+    group_sizes = np.bincount(class_groups, minlength=num_groups)
+    capacity = int(group_sizes @ group_sizes) // 2
+    num_slots = 1 << (capacity - 1).bit_length()
+    if 4 * num_slots + 8 * capacity > budget:
+        return None
+
+    # Keep class indices increasing within each group so we can stop at the first
+    # index on the wrong side of the split between the two pairs.
+    group_members = np.argsort(class_groups, kind="stable")
+    group_offsets = np.cumsum([0, *group_sizes], dtype=np.int64)
+
+    # Reuse the table across passes.  Limit chain visits to four per possible right
+    # pair on average, so even collisions of all hashes cannot cause a quartic search.
+    chain_heads = np.empty(num_slots, dtype=np.int32)
+    right_pairs = np.empty((capacity, 2), dtype=np.int32)
+    out = np.empty((min(_MAX_JOIN_ROWS, math.comb(n, 4)), 4), dtype=np.int64)
+    visits_left = 4 * math.comb(n - 2, 2)
+    count = 0
+    for pair_group in range(num_groups):
+        added, visits_left = _join_pass(
+            rows,
+            roots,
+            class_groups,
+            group_members,
+            group_offsets,
+            pair_group,
+            chain_heads,
+            right_pairs,
+            visits_left,
+            out[count:],
+        )
+        if added < 0:
+            return None
+        count += added
+
+    # Restore the walk's order only after every pass has finished.
+    _sort_rows(out[:count])
+    return out[:count]
+
+
+@always_compiled
+def _join_pass(
+    rows: npt.NDArray[np.uint64],
+    roots: int,
+    class_groups: npt.NDArray[np.int64],
+    group_members: npt.NDArray[np.int64],
+    group_offsets: npt.NDArray[np.int64],
+    pair_group: int,
+    chain_heads: npt.NDArray[np.int32],
+    right_pairs: npt.NDArray[np.int32],
+    visits_left: int,
+    out: npt.NDArray[np.int64],
+) -> tuple[int, int]:
+    """Match each left pair of classes with later pairs that flip exactly the same flags.
+
+    For a left pair ``(i, j)`` with ``i < roots``, look up right pairs ``(k, last)`` with
+    ``i < j < k < last``.  This pass handles only pairs whose flag hash ends in ``pair_group``.
+    Given one class, XOR its group with ``pair_group`` to find the group of its partners.
+    See ``fault_propagation.md#sec-pair-join``.
+
+    Return the number of quadruples written to ``out`` and the number of chain visits left.
+    Report -1 rows if a needed visit or output row would exceed its limit.
+    """
+    n = len(rows)
+    chain_heads.fill(-1)
+    num_pairs = count = 0
+    slot_mask = np.uint64(len(chain_heads) - 1)
+
+    # Moving j backwards lets us keep all earlier insertions.  At each step only the
+    # right pairs starting at k = j + 1 become eligible for the first time.
+    for j in range(n - 3, 0, -1):
+        # Insert those pairs.  The low hash bits chose the pass; the next bits choose
+        # the slot.  Each entry stores the two indices and a link to the previous entry.
+        k = j + 1
+        group = class_groups[k] ^ pair_group
+        for pos in range(group_offsets[group + 1] - 1, group_offsets[group] - 1, -1):
+            last = group_members[pos]
+            if last <= k:
+                break
+            slot = ((rows[k, 0] ^ rows[last, 0]) >> np.uint64(_PAIR_BITS)) & slot_mask
+            right_pairs[num_pairs, 0], right_pairs[num_pairs, 1] = k * n + last, chain_heads[slot]
+            chain_heads[slot] = num_pairs
+            num_pairs += 1
+
+        # The table now holds exactly the right pairs of this pass starting after j.
+        # Probe it with the left pairs ending at j that begin with a start class.
+        group = class_groups[j] ^ pair_group
+        for pos in range(group_offsets[group], group_offsets[group + 1]):
+            i = group_members[pos]
+            if i >= min(j, roots):
+                break
+            slot = ((rows[i, 0] ^ rows[j, 0]) >> np.uint64(_PAIR_BITS)) & slot_mask
+            link = chain_heads[slot]
+
+            # A slot can hold unrelated pairs.  Check the hash and every word of the
+            # flags before recording a match, not just the bits that chose the slot.
+            while link >= 0:
+                if not visits_left:
+                    return -1, visits_left
+                visits_left -= 1
+                code = int(right_pairs[link, 0])
+                k, last = code // n, code % n
+                for col in range(rows.shape[1]):
+                    if rows[i, col] ^ rows[j, col] ^ rows[k, col] ^ rows[last, col]:
+                        break
+                else:
+                    if count == len(out):
+                        return -1, visits_left
+                    out[count, 0], out[count, 1] = i, j
+                    out[count, 2], out[count, 3] = k, last
+                    count += 1
+                link = right_pairs[link, 1]
+    return count, visits_left
 
 
 @always_compiled(nogil=True)
