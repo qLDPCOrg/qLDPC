@@ -29,7 +29,7 @@ from qldpc.codes.distance import CosetLeaderSearch, CosetMethod, MinWeightBound,
 from qldpc.codes.distance import conftest as distance_conftest
 from qldpc.codes.distance.conftest import THREAD_TIMEOUT
 
-from . import _fault_search
+from . import _fault_search, _xor_join
 
 # The timeout of a test that runs the lister on a thread of its own, long enough to compile it on a
 # cold cache of compiled code, such as its versions for read-only arrays.
@@ -358,6 +358,31 @@ def _class_lister(flags: Sequence[int], num_starts: int) -> _fault_search.FaultL
     syndromes = [1 << jj for jj in range(len(flags))]
     errors = [0b111 << (3 * jj) for jj in range(len(flags))]
     return _fault_search.FaultLister(flags, syndromes, errors, 3 * len(flags), False, num_starts, 0)
+
+
+def test_sparse_matching(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Matching full flags and falling back both respect starts and exclude proper zero sums."""
+    match = _xor_join.match_sparse
+    completed = []
+
+    def observe(*args: Any) -> npt.NDArray[np.int64] | None:
+        result = match(*args)
+        completed.append(result is not None)
+        return result
+
+    monkeypatch.setattr(_xor_join, "match_sparse", observe)
+    for flags in ([1, 2, 4, 8, 15], [1, 2, 4, 8, 16, 31], [1, 2, 3, 4, 8, 12]):
+        weight = len(flags)
+        for high in ((), (0, weight - 1), (weight - 1,)):
+            values = [v ^ ((i in high) << 64) for i, v in enumerate(flags)]
+            for starts in (1, 2):
+                values_with_root = [32, *values]
+                expected = _irreducible_faults(values_with_root, weight, starts)
+                assert _list_class_tuples(values_with_root, starts, weight, 2) == expected
+    assert len(completed) == 18 and all(completed)
+    monkeypatch.setattr(_xor_join, "_MAX_VISITS", 0)
+    assert _list_class_tuples([1, 2, 4, 8, 15], 1, 5, 2) == [(0, 1, 2, 3, 4)]
+    assert not completed[-1]
 
 
 def _list_class_tuples(

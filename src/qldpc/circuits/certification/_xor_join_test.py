@@ -1,16 +1,57 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests of the packed four-key join against exhaustive search."""
+"""Tests of packed key matching against exhaustive search."""
 
 from __future__ import annotations
 
 import itertools
+import operator
+from functools import reduce
 from typing import Any
 
 import numpy as np
 import pytest
 
 from . import _xor_join
+
+
+def test_match_sparse() -> None:
+    """A zero sum can extend with equal keys from one index or two, or with a zero key."""
+    for weight, keys in [(5, [1, 2, 4, 3]), (6, [1, 2, 4, 8, 11])]:
+        for values, copies in [
+            (keys, 2),
+            (keys, 1),
+            ([*keys, 4], 1),
+            ([0, *keys, 4, 3], 3),
+        ]:
+            capacities = np.ones(len(values), dtype=np.int64)
+            capacities[2] = copies
+            for high in [(), (0, len(values) - 1), (len(values) - 1,)]:
+                flags = [v + ((i in high) << 64) for i, v in enumerate(values)]
+                words = np.array([[v, i in high] for i, v in enumerate(values)], dtype=np.uint64)
+                for roots in (1, len(values)):
+                    expected = [
+                        list(row)
+                        for row in itertools.combinations_with_replacement(
+                            range(len(values)), weight
+                        )
+                        if row[0] < roots
+                        and all(row.count(i) <= capacities[i] for i in row)
+                        and not reduce(operator.xor, (flags[i] for i in row))
+                    ]
+                    hits = _xor_join.match_sparse(words, weight, roots, capacities, 2**16)
+                    assert hits is not None and hits.tolist() == expected
+
+
+def test_sparse_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuse the whole listing on running out of space or visits, even after a match."""
+    keys = np.zeros((2, 1), dtype=np.uint64)
+    capacities = np.array([5, 1], dtype=np.int64)
+    assert _xor_join.match_sparse(keys, 5, 2, capacities, 0) is None
+    monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 1)
+    assert _xor_join.match_sparse(keys, 5, 2, capacities, 2**16) is None
+    monkeypatch.setattr(_xor_join, "_MAX_VISITS", 5)
+    assert _xor_join.match_sparse(keys, 5, 2, capacities, 2**16) is None
 
 
 def test_hash_words() -> None:

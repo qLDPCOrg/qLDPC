@@ -350,6 +350,39 @@ def test_fixed_circuits(name: str) -> None:
         assert sorted(rows) == expected.get(fault_weight, [])
 
 
+@pytest.mark.parametrize("weight", [5, 6])
+def test_sparse_listing(weight: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two independent listings and the half table give the same ordered candidates."""
+    # A correlated error flips all the detectors.  One of two errors per detector can hide it.
+    circuit = stim.Circuit()
+    checks = range(2, weight + 1)
+    circuit.append("E", [stim.target_x(i) for i in checks], 0.1)
+    for check in checks:
+        circuit.append("E", [stim.target_x(0), stim.target_x(check)], 0.1)
+    circuit.append("M", checks, 0.1)
+    for rec in range(1 - weight, 0):
+        circuit.append("DETECTOR", [stim.target_rec(rec)])
+    enumerator, analyzer = get_enumerator(circuit)
+    match = _xor_join.match_sparse
+    completed = []
+
+    def observe(*args: Any) -> npt.NDArray[np.int64] | None:
+        result = match(*args)
+        completed.append(result is not None)
+        return result
+
+    monkeypatch.setattr(_xor_join, "match_sparse", observe)
+    monkeypatch.setattr(enumeration, "_CHUNK_ROWS", 1)
+    listing = enumerator.list_faults(weight)
+    first = next(listing)
+    expected = check_listing(enumerator, analyzer, weight)
+    assert [tuple(row) for batch in (first, *listing) for row in batch] == expected
+    assert completed and all(completed)
+    monkeypatch.setattr(_xor_join, "_MAX_VISITS", 0)
+    assert get_rows(enumerator, weight) == expected
+    assert not completed[-1]
+
+
 def test_random_circuits(rng: np.random.Generator) -> None:
     """Random circuits with gadgets, with no, all, and random post-selected detectors."""
     for _ in range(3):
@@ -696,10 +729,12 @@ def test_weight_four_listings(monkeypatch: pytest.MonkeyPatch) -> None:
     reference = get_rows(enumerator, 4)
     assert sorted(reference) == expected[4]
 
-    # Refuse weight five at the same limit, and refuse weight four eagerly at a smaller one.
+    # Refuse weight five when neither listing fits, and weight four at a smaller limit.
     monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", math.comb(95, 2) * 32 - 1)
-    with pytest.raises(FaultEnumerationLimitError):
-        enumerator.list_faults(5)
+    with monkeypatch.context() as limited:
+        limited.setattr(_xor_join, "_MAX_VISITS", 0)
+        with pytest.raises(FaultEnumerationLimitError):
+            enumerator.list_faults(5)
     listing = enumerator.list_faults(4)
     first = next(listing)
     other = enumerator.list_faults(4)

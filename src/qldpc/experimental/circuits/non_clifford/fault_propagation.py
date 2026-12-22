@@ -168,10 +168,9 @@ def certify_bounded_fault_propagation(
             analyzes is too small for a float.  It is also the base class of the three errors
             above.
         FaultEnumerationLimitError: If an intermediate table for listing faults of a given
-            weight would exceed its storage limit.  At weight four, the search then tries an
-            alternative.
-            It raises this error only if the alternative also exceeds a limit on storage,
-            matching work, or the number of matches.
+            weight would exceed its storage limit.  From weight four on, the search raises this
+            error only if an alternative listing also exceeds a limit on storage, matching work,
+            or the number of matches.
     """
     # Check the arguments before the costly analysis of the circuit.
     max_weight = _get_positive_integer(max_weight, "max_weight")

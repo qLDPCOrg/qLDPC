@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Match four packed binary keys by joining pairs with equal sums."""
+"""Match packed binary keys by their set bits or, at weight four, by joining pairs."""
 
 from __future__ import annotations
 
@@ -10,13 +10,164 @@ import math
 import numpy as np
 import numpy.typing as npt
 
+from qldpc._binary import trailing_zeros_word
 from qldpc._compilation import always_compiled
+
+# Bound the work and the rows to sort before a sparse listing can return its first match.
+_MAX_VISITS = 2**22
+_MAX_MATCHES = 2**16
 
 # Split the pairs among 64 passes and reuse one table.
 _PAIR_BITS = 6
 
 # Refuse a single crowded pass even when the caller can store many passes of matches.
 _MAX_PASS_ROWS = 2**16
+
+
+####################################################################################################
+# Matching by set bits
+
+
+def match_sparse(
+    keys: npt.NDArray[np.uint64],
+    weight: int,
+    roots: int,
+    capacities: npt.NDArray[np.int64],
+    budget: int,
+) -> npt.NDArray[np.int64] | None:
+    """List the nondecreasing rows of ``weight`` indices whose keys sum to zero.
+
+    For positive ``weight`` and ``0 <= roots <= len(keys)``, the first index must be below
+    ``roots``, and each index occurs at most as often as its capacity.  Return the rows in
+    lexicographic order, or None before returning any row if the
+    index, search stack, and sorting buffers would exceed ``budget`` bytes or the walk exceeds
+    its visit or match limit.  See ``fault_propagation.md#sec-sparse-matching``.
+    """
+    # Allow one index entry per bit, two arrays of offsets, and the stack.  Bound the work per
+    # visit too: it scans at most one key and one path.
+    n, words = keys.shape
+    setup = (n + 2) * 64 * words + 1 + weight * (words + 4)
+    if 8 * setup > budget or words + weight > 256:
+        return None
+    offsets, indices = get_bit_index(keys)
+
+    # Reserve space for the matches, their permutation, sorting work, and a sorted copy.
+    limit = min(_MAX_MATCHES, (budget // 8 - setup) // (3 * weight + 4))
+    rows = np.empty((limit, weight), dtype=np.int64)
+    count = _walk(keys, offsets, indices, roots, capacities, rows, _MAX_VISITS)
+    if count < 0:
+        return None
+    matches = rows[:count]
+    return matches[np.lexsort(matches.T[::-1])]
+
+
+@always_compiled
+def get_bit_index(
+    keys: npt.NDArray[np.uint64],
+) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+    """Index keys by set bit, with ``indices[offsets[b]:offsets[b + 1]]`` in increasing order."""
+    # Count the keys of each bit, and sum the counts into offsets.
+    num_keys, num_words = keys.shape
+    offsets = np.zeros(64 * num_words + 1, dtype=np.int64)
+    for each in range(num_keys):
+        for word in range(num_words):
+            remaining = keys[each, word]
+            while remaining:
+                offsets[64 * word + trailing_zeros_word(remaining) + 1] += 1
+                remaining &= remaining - np.uint64(1)
+    for entry in range(64 * num_words):
+        offsets[entry + 1] += offsets[entry]
+
+    # List the keys of each bit, in increasing order.
+    indices = np.empty(offsets[-1], dtype=np.int64)
+    next_entries = offsets[:-1].copy()
+    for each in range(num_keys):
+        for word in range(num_words):
+            remaining = keys[each, word]
+            while remaining:
+                bit = 64 * word + trailing_zeros_word(remaining)
+                indices[next_entries[bit]] = each
+                next_entries[bit] += 1
+                remaining &= remaining - np.uint64(1)
+    return offsets, indices
+
+
+@always_compiled
+def _walk(
+    keys: npt.NDArray[np.uint64],
+    offsets: npt.NDArray[np.int64],
+    indices: npt.NDArray[np.int64],
+    roots: int,
+    capacities: npt.NDArray[np.int64],
+    rows: npt.NDArray[np.int64],
+    visits: int,
+) -> int:
+    """Write matches in traversal order, or return -1 to discard them and try another listing."""
+    # At each depth, try the keys with the lowest set bit of the sum so far.  When the sum is
+    # zero, try every key (only the roots at depth zero).
+    weight = rows.shape[1]
+    chosen = np.empty(weight, dtype=np.int64)
+    bits = np.empty(weight, dtype=np.int64)
+    starts = np.empty(weight, dtype=np.int64)
+    ends = np.empty(weight, dtype=np.int64)
+    sums = np.empty((weight, keys.shape[1]), dtype=np.uint64)
+    bits[0], starts[0], ends[0] = -1, 0, roots
+    depth = count = 0
+    while depth >= 0:
+        if starts[depth] == ends[depth]:
+            depth -= 1
+            continue
+        if visits == 0:
+            return -1
+        visits -= 1
+        entry = starts[depth]
+        starts[depth] += 1
+        index = entry if bits[depth] < 0 else indices[entry]
+
+        # A choice excludes its earlier siblings from the rest of the path, not other copies
+        # of itself.  Count those against its capacity.
+        left = capacities[index]
+        for earlier in range(depth):
+            if index == chosen[earlier]:
+                left -= 1
+            elif index < chosen[earlier]:
+                bit = bits[earlier]
+                if bit < 0 or keys[index, bit // 64] >> np.uint64(bit % 64) & np.uint64(1):
+                    left = 0
+                    break
+        if left == 0:
+            continue
+        chosen[depth] = index
+
+        # Find the next bit, testing the full sum even at the last depth.
+        bit = -1
+        for word in range(keys.shape[1]):
+            value = keys[index, word]
+            if depth:
+                value ^= sums[depth - 1, word]
+            sums[depth, word] = value
+            if bit < 0 and value:
+                bit = 64 * word + trailing_zeros_word(value)
+        if depth + 1 == weight:
+            if bit < 0:
+                if count == len(rows):
+                    return -1
+                rows[count] = np.sort(chosen)
+                count += 1
+            continue
+
+        # A proper zero sum need not be zero before projection.  Start another part of the match.
+        depth += 1
+        bits[depth] = bit
+        if bit < 0:
+            starts[depth], ends[depth] = 0, len(keys)
+        else:
+            starts[depth], ends[depth] = offsets[bit], offsets[bit + 1]
+    return count
+
+
+####################################################################################################
+# Joining pairs
 
 
 def hash_words(words: npt.NDArray[np.uint64]) -> npt.NDArray[np.uint64]:
