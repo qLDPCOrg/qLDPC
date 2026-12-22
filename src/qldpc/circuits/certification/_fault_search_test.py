@@ -268,29 +268,29 @@ def test_join_four_checks_collisions(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _fault_search._join_four(rows[:7], 5, 2**16) is None
 
 
-def test_join_four_storage_limits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The table budget covers both the heads and the pairs, even for one crowded group."""
-    assert _fault_search._pair_indices_fit(46340)
-    assert not _fault_search._pair_indices_fit(46341)
-    assert _fault_search._join_four(np.zeros((46341, 1), dtype=np.uint64), 1, 1) is None
+def test_join_four_output_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With 37 classes, reserving a row per quadruple would exceed the 2 MiB limit."""
     sizes: set[int] = set()
-    join_pass = _fault_search._join_pass
+    match_four = _fault_search.match_four
 
-    def measure(*args: Any) -> tuple[int, int]:
-        heads, pairs = args[6:8]
-        sizes.add(heads.nbytes + pairs.nbytes)
-        assert args[-1].nbytes <= 2**21
-        return join_pass(*args)
+    def measure(*args: Any) -> int | None:
+        sizes.add(args[-1].nbytes)
+        return match_four(*args)
 
-    monkeypatch.setattr(_fault_search, "_join_pass", measure)
-    # With 37 classes the unrestricted output array would exceed 2 MiB.  One hash
-    # group also makes the number of pairs differ from the rounded number of heads.
-    rows = np.array([[0, x] for x in range(1, 38)], dtype=np.uint64)
-    _fault_search._join_four(rows, 1, 2**16)
-    (size,) = sizes
-    sizes.clear()
-    assert _fault_search._join_four(rows, 1, size - 1) is None
-    assert not sizes
+    monkeypatch.setattr(_fault_search, "match_four", measure)
+    rows = np.array([[x, x] for x in range(1, 38)], dtype=np.uint64)
+    assert _fault_search._join_four(rows, 1, 2**16) is not None
+    assert sizes == {2**21}
+
+
+def test_join_four_total_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two matches in different passes still have to fit together before sorting."""
+    flags = [1, 2, 4, 7, 8, 16, 31]
+    rows = np.array([[x, x] for x in flags], dtype=np.uint64)
+    monkeypatch.setattr(_fault_search, "_MAX_JOIN_ROWS", 1)
+    assert _fault_search._join_four(rows, 5, 2**16) is None
+    result = _fault_search._join_four(rows, 3, 2**16)
+    assert result is not None and result.tolist() == [[0, 1, 2, 3]]
 
 
 def test_the_walk_lists_each_class_codeword_once_in_lexicographic_order(
@@ -493,7 +493,6 @@ def test_rows_hash_alike_whenever_they_are_hashed() -> None:
     heavy = _fault_search._hashed_rows([3], 1)
     for num_words in range(2, 10):
         _fault_search._hash_words(np.ones((1, num_words), dtype=np.uint64))
-    _fault_search._get_byte_hash_tables.cache_clear()
     light = _fault_search._hashed_rows([1, 2], 1)
     assert _fault_search._get_light_pairs(heavy, light).tolist() == [[0, 1]]
     assert _fault_search._hashed_rows([3], 1).tolist() == heavy.tolist()
