@@ -3,17 +3,18 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-This guide is for contributors about to change how qLDPC runs its Brouwer-Zimmermann searches, estimates their work, or uses heuristics to decide how much work they do.
-It describes how the searches run and estimate their work, maps their heuristics, and lists the correctness requirements that a change must meet.
-It takes as given the bounds of the algorithm, which [brouwer_zimmermann.md](brouwer_zimmermann.md) proves, and leaves the step-by-step procedures of the heuristics to the docstrings of their modules.
-It uses the [terms of the package README](README.md#sec-terms), and, like code comments, calls a search basis a **set** for short.
+This guide explains how qLDPC runs Brouwer-Zimmermann searches, estimates their cost, and uses those estimates to choose how to search.
+It maps the heuristics to their modules and lists the [correctness requirements](#sec-requirements) for changes to the code.
+For proofs of the bounds, see [brouwer_zimmermann.md](brouwer_zimmermann.md); for the steps of each heuristic, see its module's docstring.
+This guide uses the [terms of the package README](README.md#sec-terms) and, like code comments, calls a search basis a **set** for short.
 
 <a name="sec-coset-searches"></a>
 ## Coset searches
 
 `CosetLeaderSearch` of [coset_leaders.py](coset_leaders.py) applies the Brouwer-Zimmermann (BZ) search to cosets `u + V`, unless it is built with `method="connected_cluster"`.
-A query of `CosetLeaderSearch` asks whether the coset of a syndrome has a word within a maximum weight, and runs one or two **coset searches**.
-They are a search of Pauli errors or, for the CSS weight `max(|x|, |z|)` on a CSS state, searches of the X and Z parts of the errors, each in a coset of a classical code ([problems.md](problems.md#sec-coset-leader-search)).
+To decide whether a syndrome has an error within a weight limit, a query runs one or two **coset searches**.
+For CSS weight `max(|x|, |z|)` on a CSS state, it searches the X and Z parts separately, each in a coset of a classical code ([problems.md](problems.md#sec-coset-leader-search)).
+In all other cases it searches whole Pauli errors.
 
 In a coset search, each family of search bases is packed with its full rows, and with the certificate of its ranks and maximum coverage ([Families for coset searches](brouwer_zimmermann.md#sec-coset-families)).
 That certificate uses no weight divisor, even when the disjoint packing described in [Heuristics and cost models](#sec-heuristics) infers one for `V`, since the words of a coset need not share it ([Rounding the certificate to a proven weight multiple](brouwer_zimmermann.md#sec-weight-multiples)).
@@ -85,8 +86,9 @@ Here `r` is the dimension of `V`, which is the number of rows of each search bas
 - The estimate of a coset query at maximum weight `ω` sums from layer zero, the offset, to the first step whose bound exceeds `ω`, and, like the query, omits the rank-deficient bases that add nothing to that bound.
   If the coset has no word within `ω`, the query examines or skips exactly that many words besides the word of its syndrome ([Coset searches](#sec-coset-searches)), and otherwise at most that many.
 
-An estimate is pessimistic, since it assumes that no lighter witness turns up, and it is not a runtime guarantee, since runtime also depends on building the bases and on the width of packed words.
-These estimates come from the step plans in [_information_sets/certificates.py](_information_sets/certificates.py), which `estimate_automorphism_family_work` in [_information_sets/automorphism_families.py](_information_sets/automorphism_families.py) uses for an automorphism family.
+These estimates assume that the search finds no lighter witness.
+They do not bound runtime, which also depends on the cost of building the bases and the width of packed words.
+The estimates use the step plans in [_information_sets/certificates.py](_information_sets/certificates.py), including the estimate for an automorphism family in [_information_sets/automorphism_families.py](_information_sets/automorphism_families.py).
 A distance search on threads computes its estimates from `U` after whole layers, never from the measured counts of a layer split across threads ([Behavior that spans modules](#sec-cross-file-behavior)).
 This meets the requirement "Decide only from what a layer leaves the same on any number of threads" of [Correctness requirements](#sec-requirements).
 
@@ -125,9 +127,9 @@ The heuristics decide the following, and the docstrings of the named modules giv
   So a route depends only on the code, the maximum weight, and the tuning, as "Keep coset queries reproducible" of [Correctness requirements](#sec-requirements) requires.
 - **Completion tables** ([_information_sets/completion_bounds.py](_information_sets/completion_bounds.py)): whether a distance search or count uses tables on a layer of a search basis, as [When a search uses the tables](brouwer_zimmermann.md#sec-completion-gate) says.
 
-Two decisions rest on weak estimates, and are the known weak spots of the heuristics:
+Two decisions are particularly sensitive to errors in the cost estimates:
 
-- The gate of the partitioning stage charges `partition_work_ratio` evaluations for each unit of a rough formula for the cost of partitioning (`_PartitionPlan` in [_information_sets/basis_families.py](_information_sets/basis_families.py)).
+- To decide whether to partition, [_information_sets/basis_families.py](_information_sets/basis_families.py) charges `partition_work_ratio` candidate/set evaluations per unit of the rough cost formula given with that setting in [_tuning.py](_tuning.py).
   The actual cost of a unit varies widely, even between codes of the same size.
   The estimated work of a search can also far exceed the work that it does, so a search can pay for partitioning and then need little work.
 - The cost model of completion tables decides near break-even from rough coefficients, so its decisions there can go either way.
@@ -179,7 +181,8 @@ Two decisions rest on weak estimates, and are the known weak spots of the heuris
     The thread that brings `U` to the cutoff stops the others after their chunks.
     The witness, and so the result of an early exit, can then depend on the timing of the threads, though its weight still lies between the distance and the cutoff.
     An exception in any thread, such as a keyboard interrupt in the calling thread, also stops the others after their chunks, and is raised again once they have returned.
-    Only in narrow windows, which a comment in `run_work_items` of [_threads.py](_threads.py) describes, can a further interrupt end the search while threads still run.
+    Only in narrow windows can a further interrupt end the search while threads still run.
+    See the comment on a further interrupt in the work-item loop in [_threads.py](_threads.py).
 - **Coset batches on threads.**
   The batch queries of `CosetLeaderSearch` run each batch of a BZ coset search through [_threads.py](_threads.py).
   With more than one thread, the calling thread searches the batch alone until the queries of the batch have done a **split work** of `num_threads << search_chunk_exponent` units, as the comment on `search_chunk_exponent` in [_tuning.py](_tuning.py) defines them.
@@ -187,7 +190,9 @@ Two decisions rest on weak estimates, and are the known weak spots of the heuris
   A batch query takes its route before its threads start, so no thread builds tails or tables.
   The batch loops of its queries run without the global interpreter lock.
   The answer for a syndrome depends only on the code, the maximum weight, the tuning, and, in `get_min_weights`, its floor ([Correctness requirements](#sec-requirements)), so the weights of `get_min_weights` are those of one thread on any split.
-  `find_first_not_within_max_weight` returns the first syndrome in batch order without a word within the maximum weight, and its bound and lightest word, as one thread would, since every block before the first block that ends the batch runs (the docstrings of `run_blocks` and `run_items_until_first` in [_threads.py](_threads.py)).
+  `find_first_not_within_max_weight` returns the index of the first syndrome in batch order with no word within the limit, together with its `MinWeightBound`.
+  Workers finish every block that precedes the first block with such a syndrome, so the result is the same as on one thread.
+  See the docstrings on splitting batches and stopping at the first match in [_threads.py](_threads.py).
 
 <a name="sec-requirements"></a>
 ## Correctness requirements
@@ -203,7 +208,8 @@ A change may use other representations, certificates, and search strategies, but
   It relies on block ranks, coverage, and completed layers ([Search bases and rank-deficient blocks](brouwer_zimmermann.md#sec-search-bases), [The stopping certificate](brouwer_zimmermann.md#sec-stopping-certificate), and [Overlapping search bases](brouwer_zimmermann.md#sec-overlapping-bases)), and may overestimate coverage but never underestimate it; a coset search may use any family of its code, with that family's ranks and coverage.
   Rounding needs a congruence of every eligible weight: a common divisor, or, only in a coset search, where every word is eligible, the parity of a coset of an even code ([Rounding the certificate to a proven weight multiple](brouwer_zimmermann.md#sec-weight-multiples)).
   A certificate from another CSS sector needs a justification in the sector where it is applied.
-  A certificate from the images of an information set, as in an automorphism family, needs verified automorphisms, and needs every examined eligible word to lower `U` ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)).
+  A certificate from the images of an information set needs verified automorphisms.
+  Whenever the search examines an eligible word lighter than `U`, it must lower `U` to that weight ([Images of an information set under automorphisms](brouwer_zimmermann.md#sec-automorphisms)).
 - **Skip only words that a bound proves heavy enough:** at least `U` in a distance search ([Skipping completions by completion tables](brouwer_zimmermann.md#sec-completion-tables)).
   Coset tails must keep every column but the pivots ([Packed enumeration with pivot-column deletion](brouwer_zimmermann.md#sec-packed-enumeration)).
   A coset query of maximum weight `ω` skips at `h(ω)`, never `h(ω) - 1`, and reports `R` only if it skipped a word.
