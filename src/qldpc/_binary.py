@@ -95,7 +95,7 @@ def get_independent_rows(matrix: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]
 def get_kernel(matrix: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
     """Return a basis of the null space of a binary matrix, from its reduced row echelon form."""
     reduced, _, pivots = row_reduce_binary(matrix)
-    free = np.setdiff1d(np.arange(matrix.shape[1]), pivots)
+    free = np.delete(np.arange(matrix.shape[1]), pivots)
     basis = np.zeros((len(free), matrix.shape[1]), dtype=np.uint8)
     basis[np.arange(len(free)), free] = 1
     basis[:, pivots] = reduced[: len(pivots), free].T
