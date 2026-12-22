@@ -44,6 +44,11 @@ violate.  As ``w <= T``, which is at most the analyzer's ``max_weight``, the res
 the analyzer reports decide each verdict.  So if the search returns, it finds ``w`` if some fault
 of fault weight at most ``T`` violates.  Exhausting the listing at weight ``w`` therefore finds
 every violating set of classes at that weight.
+
+**Representatives.**  The search analyzes the sum of the representatives of the first members from
+``FaultAnalyzer._get_representatives``, not their aggregate.  This sum describes the same state, so
+it has the same analysis and errors.  Faults whose flip sets differ by a sum of the sets ``A(S)``
+there get the same flip set, so they share the analyzer's cached affine spaces.
 """
 
 from __future__ import annotations
@@ -53,7 +58,7 @@ import operator
 
 from qldpc.circuits._post_selection import is_integer
 
-from ._fault_analysis import FaultAnalyzer, SyndromeSector
+from ._fault_analysis import FaultAnalyzer, SyndromeSector, _add_error_bits
 from ._fault_enumeration import FaultEnumerator
 
 ####################################################################################################
@@ -140,13 +145,14 @@ def find_violations(
             f" {analyzer.max_weight}"
         )
 
+    # analyze representatives of the first circuit errors of the classes (see the module docstring)
     enumerator = FaultEnumerator(analyzer)
-    first_errors = enumerator.first_circuit_errors
+    representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
     for fault_weight in range(1, min(max_fault_weight, enumerator.max_fault_weight) + 1):
         violations = []
         for chunk in enumerator.list_faults(fault_weight):
             for classes in chunk:
-                analysis = analyzer.analyze(analyzer.aggregate(first_errors[classes]))
+                analysis = analyzer.analyze(_add_error_bits(representatives, classes))
                 if any(
                     sector.residual_weight is None or sector.residual_weight > fault_weight
                     for sector in analysis.sectors

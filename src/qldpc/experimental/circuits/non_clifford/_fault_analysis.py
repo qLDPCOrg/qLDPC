@@ -46,6 +46,7 @@ from qldpc._binary import (
     pack_bits,
     popcount_word,
     row_ints,
+    row_reduce_packed,
     trailing_zeros_word,
     words_to_int,
 )
@@ -201,10 +202,7 @@ class FaultAnalyzer:
             self._post_selection_detectors = tuple(sorted({int(index) for index in indices}))
 
         # check the code against the bound, and prepare the logical classes of light Pauli strings
-        num_data = len(code.data_qubits)
-        stabilizer_bits = _unpack(packed.from_stim_strings(code.stabilizers, num_data)[0], num_data)
-        logical_strings = (*code.logical_xs, *code.logical_zs)
-        logical_bits = _unpack(packed.from_stim_strings(logical_strings, num_data)[0], num_data)
+        stabilizer_bits, logical_bits = _get_data_bits(code)
         self._corrections = _Corrections(
             stabilizer_bits,
             logical_bits,
@@ -218,16 +216,8 @@ class FaultAnalyzer:
             code.skeleton_stabilizers, num_qubits
         )
         axis_words, axis_phases = packed.from_stim_strings(code.end_frame_t_axes, num_qubits)
-        selected = [code.detectors[index] for index in self._post_selection_detectors]
-        measured_words = np.concatenate(
-            [
-                packed.from_stim_strings(selected, num_qubits)[0],
-                _get_z_products([[qubit] for qubit in code.other_qubits], num_qubits),
-                _embed(stabilizer_bits, code.data_qubits, num_qubits),
-            ]
-        )
-        logical_words = _embed(logical_bits, code.data_qubits, num_qubits)
-        self._num_detectors = len(selected)
+        measured_words, logical_words = self._get_measured_and_logical_words()
+        self._num_detectors = len(self._post_selection_detectors)
         self._detector_mask = (1 << self._num_detectors) - 1
         self._num_measured = len(measured_words)
         self._syndrome_shift = self._num_detectors + len(code.other_qubits)
@@ -318,13 +308,7 @@ class FaultAnalyzer:
         Raises:
             IndexError: If an index is out of range.
         """
-        flip_set = measured_bits = logical_bits = 0
-        for index in circuit_errors:
-            error_flip_set, error_measured_bits, error_logical_bits = self._error_bits[index]
-            flip_set ^= error_flip_set
-            measured_bits ^= error_measured_bits
-            logical_bits ^= error_logical_bits
-        return FaultAggregate(flip_set, measured_bits, logical_bits)
+        return _add_error_bits(self._error_bits, circuit_errors)
 
     def get_acceptance_probability(self, aggregate: FaultAggregate) -> float:
         """The probability that the analyzer's post-selection accepts a fault.
@@ -472,6 +456,89 @@ class FaultAnalyzer:
                 correction,
             )
         )
+
+    def _get_representatives(
+        self, circuit_errors: Iterable[int]
+    ) -> tuple[tuple[int, int, int], ...]:
+        """Bits of circuit errors that ``analyze`` treats as theirs, with fewer flipped T gates.
+
+        Each representative holds a flip set, measured bits, and logical bits, as in
+        ``FaultAggregate``, and ``_add_error_bits`` adds them up.
+
+        **Identity.**  Let ``A(S)`` be the set of T gates whose end-frame axes anticommute with a
+        skeleton stabilizer ``S``.  Moving ``S`` through a rotation about an axis in ``A(S)``
+        negates its angle.  Negating the angles of the rotations of ``W R^-_(L ⊕ A(S))`` about the
+        axes in ``A(S)`` gives those of ``W R^-_L``, so ``S W R^-_(L ⊕ A(S)) = W R^-_L S``.  As
+        ``S|s> = ±|s>``, the Pauli string ``P_F S`` with the flip set ``L ⊕ A(S)`` leaves the state
+        ``P_F W σ_L`` of a fault, up to phase.  The bits of ``P_F S`` are those of ``P_F`` plus the
+        commutations of ``S`` with the measured Paulis and the logical operators.
+
+        Everything that ``analyze`` reports is a property of this state: the acceptance
+        probability, the outcomes of the measured Paulis and so the branches, and the syndromes
+        and residual weights of the sectors.  The errors that it raises depend only on the number
+        of branches and the acceptance probability.  So it returns or raises the same for both
+        aggregates.
+
+        **Reduction.**  A row reduction of the sets ``A(S)`` of the skeleton stabilizers, from the
+        last T gate down, carries the bits of each product ``S``.  The representative of a circuit
+        error adds to its bits the row of each pivot in its flip set, with the bits of that row.
+        These rows have no other pivots, so this clears the pivots, and the map from bits to
+        representatives is linear.  So the representatives of the circuit errors of a fault add up
+        to the bits of ``P_F S`` with the flip set ``L ⊕ A(S)``, for a product ``S`` of skeleton
+        stabilizers.  This flip set is ``L`` reduced by the span of the sets ``A(S)``, so it is
+        the same for flip sets that differ by an element of the span.
+
+        Raises:
+            IndexError: If an index is out of range.
+        """
+        # reduce the A(S) of the skeleton stabilizers, carrying their measured and logical bits
+        skeleton = self._skeleton_words
+        measured_words, logical_words = self._get_measured_and_logical_words()
+        labels = [
+            _get_anticommutation(skeleton, words) for words in (measured_words, logical_words)
+        ]
+        rows, row_labels, pivots = row_reduce_packed(
+            pack_bits(_get_anticommutation(skeleton, self._axis_words)),
+            pack_bits(np.concatenate(labels, axis=1)),
+            np.arange(len(self._axis_words) - 1, -1, -1, dtype=np.int64),
+        )
+        shifts = {
+            1 << int(pivot): (words_to_int(row), words_to_int(label))
+            for pivot, row, label in zip(pivots, rows, row_labels)
+        }
+        pivot_mask = sum(shifts)
+        measured_mask = (1 << self._num_measured) - 1
+
+        # clear the pivots of each flip set, with the bits of their rows
+        representatives = []
+        for index in circuit_errors:
+            flip_set, measured_bits, logical_bits = self._error_bits[index]
+            remaining = flip_set & pivot_mask
+            while remaining:
+                pivot_bit = remaining & -remaining
+                remaining ^= pivot_bit
+                row, label = shifts[pivot_bit]
+                flip_set ^= row
+                measured_bits ^= label & measured_mask
+                logical_bits ^= label >> self._num_measured
+            representatives.append((flip_set, measured_bits, logical_bits))
+        return tuple(representatives)
+
+    def _get_measured_and_logical_words(
+        self,
+    ) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.uint64]]:
+        """The measured Paulis and the logical operators on all qubits, in the order of the bits."""
+        code = self._code
+        stabilizer_bits, logical_bits = _get_data_bits(code)
+        selected = [code.detectors[index] for index in self._post_selection_detectors]
+        measured_words = np.concatenate(
+            [
+                packed.from_stim_strings(selected, code.num_qubits)[0],
+                _get_z_products([[qubit] for qubit in code.other_qubits], code.num_qubits),
+                _embed(stabilizer_bits, code.data_qubits, code.num_qubits),
+            ]
+        )
+        return measured_words, _embed(logical_bits, code.data_qubits, code.num_qubits)
 
 
 class FaultAnalysisCache:
@@ -627,6 +694,19 @@ class _Corrections:
         return logical_class, int(weights[light[0]])
 
 
+def _add_error_bits(
+    error_bits: Sequence[tuple[int, int, int]], circuit_errors: Iterable[int]
+) -> FaultAggregate:
+    """The aggregate of the bits of circuit errors, given by their indices in ``error_bits``."""
+    flip_set = measured_bits = logical_bits = 0
+    for index in circuit_errors:
+        error_flip_set, error_measured_bits, error_logical_bits = error_bits[index]
+        flip_set ^= error_flip_set
+        measured_bits ^= error_measured_bits
+        logical_bits ^= error_logical_bits
+    return FaultAggregate(flip_set, measured_bits, logical_bits)
+
+
 def _embed(
     bits: npt.NDArray[np.uint8], data_qubits: tuple[int, ...], num_qubits: int
 ) -> npt.NDArray[np.uint64]:
@@ -637,6 +717,15 @@ def _embed(
     xs[:, list(data_qubits)] = bits[:, :num_data]
     zs[:, list(data_qubits)] = bits[:, num_data:]
     return packed.pack(xs, zs)
+
+
+def _get_data_bits(code: OutputCode) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]:
+    """The stabilizers and the logical X then Z operators of a code, as bits on its data qubits."""
+    num_data = len(code.data_qubits)
+    stabilizer_bits = _unpack(packed.from_stim_strings(code.stabilizers, num_data)[0], num_data)
+    logical_strings = (*code.logical_xs, *code.logical_zs)
+    logical_bits = _unpack(packed.from_stim_strings(logical_strings, num_data)[0], num_data)
+    return stabilizer_bits, logical_bits
 
 
 def _get_dual_words(words: npt.NDArray[np.uint64], num_qubits: int) -> npt.NDArray[np.uint64]:
