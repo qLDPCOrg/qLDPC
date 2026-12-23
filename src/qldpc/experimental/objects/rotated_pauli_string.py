@@ -82,9 +82,9 @@ class RotatedPauliString:
     where ``P`` is its ``core``, the ``s_i`` are its ``s_axes``, and the ``t_i`` are its ``t_axes``,
     all Hermitian Pauli strings, and ``R_θ(a) = exp(-iθ a/2)`` is the rotation by ``θ`` about
     ``a``.  Axes are listed innermost (first applied) first.  "Rotated" means that the rotations are
-    applied after ``P``, not that they conjugate ``P``.  Such operators are exactly the Clifford+T
-    operators, and those without π/4 rotations (``k = 0``) are the Clifford operators.  Unlike a
-    ``stim.PauliString``, a ``RotatedPauliString`` has no sign.
+    applied after ``P``, not that they conjugate ``P``.  This form represents exactly the Clifford+T
+    operators.  The Clifford operators are precisely those that admit a representation without π/4
+    rotations (``k = 0``).  Unlike a ``stim.PauliString``, a ``RotatedPauliString`` has no sign.
 
     Objects are stored in a simplified form, which:
 
@@ -93,11 +93,13 @@ class RotatedPauliString:
       become a π/2 rotation about ``a``, and two about ``a`` and ``-a`` cancel;
     - puts the Clifford part ``R_{π/2}(s_j) ··· R_{π/2}(s_1) · P`` in a canonical form.
 
-    Equal objects represent operators that are equal up to a global phase.  The converse holds for
-    operators without π/4 rotations, whose simplified forms are canonical.  With π/4 rotations,
-    equal operators can be unequal objects: for example, the π/4 rotations about the 15 products of
-    ``Z`` operators on nonempty subsets of 4 qubits multiply to a global phase, but their simplified
-    form keeps all 15 rotations.
+    Equal objects represent operators that are equal up to a global phase.  The converse holds
+    when neither simplified representation contains π/4 rotations, since both are canonical.
+
+    ``has_no_rotations`` and ``has_no_t_rotations`` describe the simplified representation.
+    Both can be false even for the identity up to a global phase.  For example, the π/4 rotations
+    about the 15 products of ``Z`` operators on nonempty subsets of 4 qubits multiply to a global
+    phase, but simplification keeps all 15 rotations.
 
     Stim does not support T gates, so the circuits that ``after``, ``before``, and ``to_circuit``
     read and write are ``stim.Circuit`` objects in which, following tsim, T gates and other π/4
@@ -211,20 +213,21 @@ class RotatedPauliString:
         return list(packed.to_stim_strings(self._t_axes, self._t_phases, self._num_qubits))
 
     @property
-    def is_pauli(self) -> bool:
-        """Whether this operator has no rotations, so that it is a Pauli string.
+    def has_no_rotations(self) -> bool:
+        """Whether the simplified representation contains only the Pauli core.
 
-        An operator without π/4 rotations is a Pauli string, up to a global phase, if and only if it
-        has no rotations.  An operator with π/4 rotations can be a Pauli string too (see the class
-        docstring).
+        When ``has_no_t_rotations`` is true, ``has_no_rotations`` is true exactly when the operator
+        is a Pauli string up to a global phase.  A representation with π/4 rotations can also
+        represent a Pauli string.
         """
         return not len(self._s_axes) and not len(self._t_axes)
 
     @property
-    def is_clifford(self) -> bool:
-        """Whether this operator has no π/4 rotations, so that it is a Clifford operator.
+    def has_no_t_rotations(self) -> bool:
+        """Whether the simplified representation contains no π/4 rotations.
 
-        An operator with π/4 rotations can be a Clifford operator too (see the class docstring).
+        If true, the operator is Clifford.  A Clifford operator can also have a representation
+        with π/4 rotations (see the class docstring).
         """
         return not len(self._t_axes)
 
