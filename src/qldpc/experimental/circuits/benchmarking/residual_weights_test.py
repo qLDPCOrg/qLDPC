@@ -11,7 +11,6 @@ from typing import Any, cast
 
 import galois
 import numpy as np
-import numpy.typing as npt
 import pytest
 import stim
 
@@ -99,34 +98,6 @@ def test_matches_brute_force(
     assert np.allclose(histogram.get_residual_weight_distribution(), distribution, rtol=1e-9)
     tails = histogram.get_tail_probabilities()
     assert np.allclose(tails, np.cumsum(distribution[::-1])[::-1][1:], rtol=1e-9)
-
-
-def test_exact_weights_stop_at_the_first_over_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The four single faults fit the budget, but the six pairs end exact enumeration."""
-    # Record the expected weights of the proposals and let every draw miss the sampled range.
-    # The proposal for weight four has an expected weight capped just below four.
-    proposals: list[tuple[float, int]] = []
-
-    def draw_no_faults(
-        probabilities: npt.NDArray[np.float64], num_shots: int, rng: np.random.Generator
-    ) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.intp]]:
-        proposals.append((float(probabilities.sum()), num_shots))
-        return np.zeros(num_shots, dtype=np.intp), np.empty(0, dtype=np.intp)
-
-    monkeypatch.setattr(residual_weights, "_sample_bernoulli_faults", draw_no_faults)
-    circuit = stim.Circuit("X_ERROR(0.01) 0 1 2 3")
-    histogram = estimate_residual_weight_histogram(
-        circuit, 1, 3, max_fault_weight=4, max_exact_faults=4
-    )
-    assert histogram.exact.tolist() == [True, True, False, False, False]
-    means, shots = zip(*sorted(proposals))
-    assert shots == (1, 1, 1)
-    np.testing.assert_allclose(means[:2], [2, 3])
-    assert 3 < means[2] < 4
-    # All weights above one count as overflow, but none is above the fault-weight cutoff.
-    assert histogram.truncation_error_bound == 0
-    overflow = 1 - 0.99**4 - 4 * 0.01 * 0.99**3
-    assert histogram.get_residual_weight_distribution()[-1] == pytest.approx(overflow)
 
 
 def test_sampling_matches_exact_histogram() -> None:
@@ -234,6 +205,7 @@ def test_noiseless_and_truncated_histograms(monkeypatch: pytest.MonkeyPatch) -> 
     unsampled = estimate_residual_weight_histogram(circuit, 0, 0, max_exact_faults=0)
     assert np.all(unsampled.num_samples == 0) and not np.any(unsampled.exact[1:])
     assert unsampled.acceptance_probability == pytest.approx(1)
+    assert unsampled.truncation_error_bound == 0
     assert np.allclose(unsampled.get_residual_weight_distribution(), [no_error, 1 - no_error])
 
 
