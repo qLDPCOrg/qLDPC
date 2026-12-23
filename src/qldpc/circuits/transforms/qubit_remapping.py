@@ -25,7 +25,9 @@ def with_remapped_qubits(
 ) -> StimCircuitLike:
     """The same circuit, but with relabeled qubits.
 
-    Qubits not in qubit_map get mapped to themselves.
+    The supplied map must have distinct destinations.  After any inversion, unlisted qubits stay
+    in place.  To keep the circuit's qubits distinct, make sure that no destination coincides with
+    an unlisted qubit used by the circuit.
 
     Args:
         circuit: The circuit to remap.

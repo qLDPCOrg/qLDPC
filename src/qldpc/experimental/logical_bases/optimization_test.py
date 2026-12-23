@@ -314,65 +314,43 @@ def test_perturbation_stops_when_out_of_searches() -> None:
     assert unbudgeted > budget + 1  # without the budget, the perturbation runs further
 
 
-@pytest.mark.parametrize("swap", [False, True])
-def test_start(swap: bool) -> None:
-    """Of the three starts, the search takes the one with the smallest maximum weight.
-
-    The starts are the code's own basis and the lightest basis of either Pauli type, with the
-    classes that complete them.  Swapping the checks of the code swaps which lightest basis wins.
-    """
+@pytest.mark.parametrize(
+    "swap, objective", [(False, "max_weight"), (True, "max_weight"), (False, _z_weight)]
+)
+def test_start(swap: bool, objective: Literal["max_weight"] | Callable[..., int]) -> None:
+    """Even with no budget for moves, the search breaks ties in maximum weight by the objective."""
+    # The code's own basis has two weight-three classes.  Completing a lightest X-type basis
+    # leaves only one, but completing a lightest Z-type basis gives a smaller total Z-type weight.
+    # Swapping the checks and operators exchanges the roles of X and Z.
     code = codes.CSSCode(*(_PAIRED_CHECKS[::-1] if swap else _PAIRED_CHECKS))
-    weights_x = get_class_weights(code, Pauli.X, "dressed")
-    weights_z = get_class_weights(code, Pauli.Z, "dressed")
-    k = code.dimension
+    e = np.eye(len(code), dtype=int)
+    set_ops = code.set_logical_ops_x if swap else code.set_logical_ops_z
+    set_ops(np.array([e[4], e[5], e[1] + e[6]]))
+    lightest_x = get_lightest_logical_basis(code, Pauli.X)
+    lightest_z = get_lightest_logical_basis(code, Pauli.Z)
+    starts = _get_start_weights(code, lightest_x, lightest_z)
+    assert {max(x + z) for x, z in starts} == {3}
 
-    # the classes of the starts, with the classes that complete them
-    starts = [(np.eye(k, dtype=int), np.eye(k, dtype=int))]
-    paulis: list[PauliXZ] = [Pauli.X, Pauli.Z]
-    for pauli in paulis:
-        lightest = get_lightest_logical_basis(code, pauli).logical_ops.astype(int)
-        classes = lightest @ np.asarray(code.get_logical_ops(pauli.swap_xz()), dtype=int).T % 2
-        duals = np.asarray(np.linalg.inv(galois.GF2(classes)).T, dtype=int)
-        starts.append((classes, duals) if pauli is Pauli.X else (duals, classes))
-    values = [
-        _max_weight(
-            [weights_x[tuple(int(bit) for bit in c)] for c in classes_x],
-            [weights_z[tuple(int(bit) for bit in c)] for c in classes_z],
-        )
-        for classes_x, classes_z in starts
-    ]
-    assert values.index(min(values)) == (2 if swap else 1)
-
-    # the search finds this start even with a budget of zero searches, and then tries no move
-    result = optimize_logical_basis(code, max_searches=0)
+    result = optimize_logical_basis(code, objective=objective, max_searches=0)
     metrics = evaluate_logical_ops(code, result.logical_ops)
-    assert _max_weight(metrics.x.weights.tolist(), metrics.z.weights.tolist()) == min(values)
+    function = _max_weight if objective == "max_weight" else _z_weight
+    assert function(metrics.x.weights.tolist(), metrics.z.weights.tolist()) == min(
+        function(x, z) for x, z in starts
+    )
 
 
 def test_start_by_max_weight() -> None:
     """The start has the smallest maximum weight, even if another start has a better objective."""
-    # a [[6, 4]] code whose own basis has maximum weight 2 and total Z-type weight 8, while its
-    # Z-type lightest basis, completed by the classes that pair with it, has a larger maximum weight
-    # and a smaller total Z-type weight
-    code = codes.CSSCode([[0, 1, 1, 1, 1, 1]], [[1, 0, 1, 1, 1, 1]])
-    weights_x = get_class_weights(code, Pauli.X, "dressed")
-    weights_z = get_class_weights(code, Pauli.Z, "dressed")
-    k = code.dimension
-    own = [tuple(int(bit) for bit in row) for row in np.eye(k, dtype=int)]
-    assert [weights_x[c] for c in own] == [weights_z[c] for c in own] == [2] * k
-
-    # the Z-type lightest basis, completed by the X-type classes that pair with it
-    lightest_x, lightest_z = _get_lightest_bases(code)
-    dual_ops = np.asarray(code.get_logical_ops(Pauli.X), dtype=int)
-    classes = lightest_z.logical_ops.astype(int) @ dual_ops.T % 2
-    duals = np.asarray(np.linalg.inv(galois.GF2(classes)).T, dtype=int)
-    other_x = [weights_x[tuple(int(bit) for bit in row)] for row in duals]
-    other_z = [weights_z[tuple(int(bit) for bit in row)] for row in classes]
-    assert max(other_x + other_z) > 2 and sum(other_z) < 2 * k
+    code, lightest_x, lightest_z = _get_unique_start()
+    starts = _get_start_weights(code, lightest_x, lightest_z)
+    scores = [(max(x + z), sum(z)) for x, z in starts]
+    assert min(scores) == (2, 8)
+    assert (3, 7) in scores
 
     search = _ClassSearch(code, _z_weight, "dressed", None)
     classes_x, classes_z = search._get_start(lightest_x, lightest_z)
-    assert classes_x == classes_z == [1, 2, 4, 8]
+    metrics = evaluate_logical_ops(code, search.get_logical_ops(classes_x, classes_z))
+    assert (max(metrics.x.max_weight, metrics.z.max_weight), metrics.z.total_weight) == min(scores)
 
 
 def test_special_inputs() -> None:
@@ -390,13 +368,24 @@ def test_special_inputs() -> None:
     with pytest.raises(ValueError, match="nonnegative"):
         optimize_logical_basis(code, max_searches=-1)
 
-    # an objective whose values are None never reaches its lower bound, which is None for a
-    # function, so the basis is not reported optimal; only this [[6, 4]] code's own basis is within
-    # the first weight limit of the start search, and with no budget no move is tried, so no values
-    # compare
+    # A unique start and no budget for moves avoid comparing objective values.  A value of None
+    # does not prove optimality just because the lower bound is also None.
+    code, lightest_x, lightest_z = _get_unique_start()
+    search = _ClassSearch(code, lambda *weights: None, "dressed", 0)
+    _, _, reason = search.run(lightest_x, lightest_z, patience=0, rng=np.random.default_rng(0))
+    assert reason == "max_searches"
+
+
+def _get_unique_start() -> tuple[codes.CSSCode, LightestLogicalBasis, LightestLogicalBasis]:
+    """A code whose own basis has a smaller maximum weight than either completed start."""
+    # Each type has just one weight-one operator.  Choose three independent weight-two operators
+    # to complete each lightest basis so that its dual needs a weight-three operator.
     code = codes.CSSCode([[0, 1, 1, 1, 1, 1]], [[1, 0, 1, 1, 1, 1]])
-    result = optimize_logical_basis(code, objective=lambda *weights: None, max_searches=0)
-    assert result.stop_reason == "max_searches"
+    e = np.eye(len(code), dtype=np.uint8)
+    code.set_logical_ops_x((e[0] + e[2:]).astype(int))
+    lightest_x = LightestLogicalBasis(np.array([e[1], e[0] + e[2], e[3] + e[4], e[3] + e[5]]))
+    lightest_z = LightestLogicalBasis(np.array([e[0], e[1] + e[2], e[3] + e[4], e[3] + e[5]]))
+    return code, lightest_x, lightest_z
 
 
 def _record_descent(code: codes.CSSCode, budgeted: bool) -> list[bool]:
@@ -437,9 +426,26 @@ def _get_search_with_budget(code: codes.CSSCode, budgeted: bool) -> tuple[_Class
     return search, budget
 
 
-def _get_lightest_bases(code: codes.CSSCode) -> tuple[LightestLogicalBasis, LightestLogicalBasis]:
-    """The lightest bases of the two Pauli types."""
-    return get_lightest_logical_basis(code, Pauli.X), get_lightest_logical_basis(code, Pauli.Z)
+def _get_start_weights(
+    code: codes.CSSCode, lightest_x: LightestLogicalBasis, lightest_z: LightestLogicalBasis
+) -> list[tuple[list[int], list[int]]]:
+    """The weights of all three starts, by pairing classes and enumerating their operators."""
+    weights_x = get_class_weights(code, Pauli.X, "dressed")
+    weights_z = get_class_weights(code, Pauli.Z, "dressed")
+    own = np.eye(code.dimension, dtype=int)
+    starts = [(own, own)]
+    bases: list[tuple[PauliXZ, LightestLogicalBasis]] = [
+        (Pauli.X, lightest_x),
+        (Pauli.Z, lightest_z),
+    ]
+    for pauli, basis in bases:
+        classes = np.array([get_class(code, pauli, op) for op in basis.logical_ops])
+        duals = np.asarray(np.linalg.inv(galois.GF2(classes)).T, dtype=int)
+        starts.append((classes, duals) if pauli is Pauli.X else (duals, classes))
+    return [
+        ([weights_x[tuple(c)] for c in classes_x], [weights_z[tuple(c)] for c in classes_z])
+        for classes_x, classes_z in starts
+    ]
 
 
 def _get_lower_bound(
