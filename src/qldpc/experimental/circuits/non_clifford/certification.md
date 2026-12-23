@@ -306,6 +306,42 @@ Multiplying by $P_F$ adds $f$ again, leaving the corresponding bits of $y$ as th
 Two such strings with the same commutations with the logical operators differ only by outside Z factors and data stabilizers, up to phase.
 These preserve the noiseless output ray, so the test depends only on $L$, $y$, and those logical bits.
 
+<a name="sec-single-label"></a>
+### When the branch determines a single logical label
+
+For a code with one logical qubit, the certifier first tries to decide [whether the correction restores the branch](#sec-restoration) using only commutation bits.
+This shortcut applies **after** the [signed acceptance test](#sec-branches) has established that the branch has nonzero probability.
+It does not replace the branch limit or the search for a light correction.
+
+Form two binary matrices with one column for each occurrence $\ell$ in the flip set $L$.
+Column $\ell$ of $G$ is $g_\ell$, the commutations of $a_\ell$ with all measured Paulis, including Z on every outside qubit.
+Column $\ell$ of $Q$ records its commutations with the logical X and Z operators.
+The logical label of a Pauli string is this pair of commutation bits.
+
+Expand $\sigma_L=R_L^\dagger|s\rangle$ using $R_{\pi/2}(a)^\dagger=(I+\mathrm{i}a)/\sqrt{2}$.
+Each term is proportional to $a_t|s\rangle$ for a subset $t$ of $L$, identified with its indicator vector.
+The proxy outcomes of that term are $Gt$, since a proxy differs from its measured Pauli only by a phase and a product of axes that commute with $a_t$.
+Thus $\Pi_y\sigma_L$ is a sum over solutions of $Gt=y$.
+There is at least one solution, since this projection is nonzero.
+Solvability alone would not prove that the signed terms do not cancel.
+
+Suppose $\ker G\subseteq\ker Q$.
+Then all solutions have the same label $Qt$, since their differences lie in $\ker G$.
+For two solutions $t,t'$, the product $a_t a_{t'}$ therefore commutes with every measured Pauli and both logical operators.
+It acts by I or Z outside the data and by a stabilizer up to phase on the data.
+Thus it preserves the noiseless output ray, and since it commutes with $W$, it also preserves the ray of $|s\rangle$.
+All surviving terms are proportional to $a_t|s\rangle$, so their nonzero sum is too.
+
+The correction test now reduces to $R a_t|\Psi\rangle\propto|\Psi\rangle$.
+Both $R$ and $a_t$ have the commutations specified by $y$ with the outside Z operators and the data stabilizers.
+Their product therefore restores the state exactly when the logical label of $R$ equals $Qt$: a nontrivial logical Pauli cannot stabilize the data ray because the extracted stabilizers generate its full Pauli stabilizer group.
+
+The certifier reduces the columns of $G$ while carrying those of $Q$.
+Each dependent column gives a kernel relation involving that column and earlier independent ones.
+These relations form a basis of $\ker G$, so a single nonzero carried label on a relation rules out the shortcut.
+If the condition holds, reducing $y$ with the same columns gives $Qt$.
+If the shortcut does not apply or the reduction cannot express $y$, the certifier uses the general test, not a rejection.
+
 <a name="sec-representatives"></a>
 ### Reusing the analysis of equivalent flip sets
 
