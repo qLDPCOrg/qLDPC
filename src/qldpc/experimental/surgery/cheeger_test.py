@@ -49,9 +49,8 @@ def test_cheeger_constant_steane() -> None:
 def test_boost_gadget_distance_returns_a_commuting_layout() -> None:
     """The distance method returns a layout whose merged checks commute.
 
-    Every distance bound is at least 1, so a target of 1 is met by the bare gadget whatever the
-    BP+OSD screen samples.  Webster code 0 is used because Steane's merged code has k = 0, for which
-    the decoder search for logical operators does not terminate.
+    The merged code of the bare Webster gadget still encodes logical qubits, so its distance
+    bounds are at least 1 whatever the BP+OSD screen samples.
     """
     from qldpc.experimental.surgery.cheeger import boost_gadget
 
@@ -348,8 +347,8 @@ def _stub_distance_bound(
 def test_boost_distance_raises_when_target_unreachable_in_budget() -> None:
     """_boost_gadget_distance raises RuntimeError when nothing clears the BP+OSD screen.
 
-    A returned gadget has always met target_distance, so exhausting the budget is an error rather
-    than a result.  Webster0 cannot reach target_distance=999.
+    Both decoder upper bounds must meet the target.  The merged code is too short for either
+    bound to reach 999.
     """
     from qldpc.experimental.surgery.cheeger import _boost_gadget_distance
 
@@ -428,25 +427,28 @@ def test_boost_distance_moves_past_an_empty_sample(monkeypatch: pytest.MonkeyPat
     assert boosted.incidence.shape[0] > g.incidence.shape[0]
 
 
-def test_boost_distance_returns_the_first_passing_augmentation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """When the bare gadget fails the screen and a sampled augmentation passes, it is returned.
+@pytest.mark.parametrize("basis", [Pauli.X, Pauli.Z])
+def test_boost_distance_measures_only_the_product(basis: PauliXZ) -> None:
+    """One edge suffices to measure a two-factor product but not a three-factor product."""
+    from qldpc.experimental.surgery import boost_gadget, build_gadget
 
-    The bound is scripted so that the bare gadget fails and the first candidate passes, which
-    reaches the accept path without paying for BP+OSD.  The gadget's F has two columns and no rows,
-    so the only pair that the augmentation can draw is new.
-    """
-    from qldpc.experimental.surgery import build_gadget
-    from qldpc.experimental.surgery.cheeger import _boost_gadget_distance
+    # The last qubit stays free, so even a gadget that measures all three factors passes the
+    # distance screen at target 1.
+    code = codes.CSSCode([[1, 1, 0, 0, 0, 0]], [[1, 1, 0, 0, 0, 0]])
+    triple = build_gadget(code, np.array([0, 0, 1, 1, 1, 0]), basis=basis)
+    with pytest.raises(RuntimeError):
+        boost_gadget(triple, method="distance", target=1, max_extra_qubits=1, seed=0)
 
-    code = codes.CSSCode([[1, 1, 0, 0]], [[1, 1, 0, 0]])
-    g = build_gadget(code, np.array([0, 0, 1, 1], dtype=np.uint8), basis=Pauli.X)
-    _stub_distance_bound(monkeypatch, [0, 999])
-    boosted = _boost_gadget_distance(
-        g, target_distance=5, max_extra_qubits=1, num_trials_per_step=1, seed=0
-    )
-    assert boosted.incidence.tolist() == [[1, 1]]
+    # With two factors the only possible edge connects them, whatever the sampler draws.
+    product = np.array([0, 0, 1, 1, 0, 0])
+    gadget = build_gadget(code, product, basis=basis)
+    boosted = boost_gadget(gadget, method="distance", target=1, max_extra_qubits=1, seed=0)
+    merged = CSSCode(boosted.HX_merged, boosted.HZ_merged)
+    assert merged.dimension == code.dimension - 1
+    checks = merged.get_matrix(basis)
+    measured = checks[:, len(code) :].left_null_space() @ checks[:, : len(code)]
+    expected = code.field(np.vstack([code.get_matrix(basis), product]))
+    assert np.array_equal(measured.row_space(), expected.row_space())
 
 
 def test_boost_combinatorial_single_column_incidence_is_a_no_op() -> None:
@@ -482,15 +484,14 @@ def test_boost_combinatorial_stops_when_every_cut_edge_is_already_a_row() -> Non
         _boost_gadget_cheeger_combinatorial(g, target_h=10.0, max_extra_qubits=50, seed=0)
 
 
-def test_boost_distance_screen_consults_the_z_bound(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A candidate clearing the X screen but failing the Z screen is rejected.
-
-    Answering by pauli rather than by call order pins which bound each verdict came from: a screen
-    that asked for the X bound twice would pass on the value scripted for X.
-    """
+@pytest.mark.parametrize("failing_basis", [Pauli.X, Pauli.Z])
+def test_boost_distance_requires_both_bounds(
+    monkeypatch: pytest.MonkeyPatch, failing_basis: PauliXZ
+) -> None:
+    """Reject a candidate when only one of the two distance bounds meets the target."""
     from qldpc.experimental.surgery.cheeger import _boost_gadget_distance
 
-    _stub_distance_bound(monkeypatch, {Pauli.X: 999, Pauli.Z: 0})
+    _stub_distance_bound(monkeypatch, {failing_basis: 0, failing_basis.swap_xz(): 999})
     with pytest.raises(RuntimeError, match="could not reach target_distance"):
         _boost_gadget_distance(
             _webster0_gadget(),
