@@ -59,8 +59,8 @@ def get_logical_error_and_discard_rate(
             tasks=[task],  # or more tasks
             decoders=["custom"],
             custom_decoders={"custom": decoder},
-            num_workers=1,
             max_shots=num_samples,
+            num_workers=1,  # or some other value
         )
 
     Wrap a qLDPC decoder such as ``decoders.bp_osd()`` in
