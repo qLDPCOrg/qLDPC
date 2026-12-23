@@ -54,7 +54,15 @@ def with_remapped_qubits(
     )
     destinations = set(qubit_map.values())
     if len(destinations) != len(qubit_map):
-        raise ValueError("qubit_map must be injective")
+        # Look up the conflicting sources only when the map is not injective.
+        sources: dict[int, int] = {}
+        for source, destination in qubit_map.items():
+            if destination in sources:
+                raise ValueError(
+                    f"Qubits {sources[destination]} and {source} both map to qubit {destination}."
+                    "  Give them distinct destinations."
+                )
+            sources[destination] = source
     if inverse:
         destinations = set(qubit_map)
         qubit_map = {val: key for key, val in qubit_map.items()}
@@ -140,8 +148,11 @@ def _remap_target_for_append(
     :func:`remap_qubit_target`, so that they give the same targets and errors.
     """
     if target.qubit_value in reserved:
+        source = next(q for q, dest in qubit_map.items() if dest == target.qubit_value)
         raise ValueError(
-            f"Cannot leave qubit {target.qubit_value} in place: it is another qubit's destination"
+            f"Qubit {target.qubit_value} is used by the circuit but is also the destination of"
+            f" qubit {source}.  Remap qubit {target.qubit_value} or choose a different destination"
+            f" for qubit {source}."
         )
     if target.is_qubit_target and not target.is_inverted_result_target:
         qubit = qubit_map.get(target.value, target.value)

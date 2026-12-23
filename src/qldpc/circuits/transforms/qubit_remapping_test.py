@@ -60,9 +60,9 @@ def test_partial_map_reserves_destinations() -> None:
     """Leaving a destination in place would send it to the wrong qubit on the return trip."""
     # Qubit 1 is reserved even if the circuit never uses qubit 0.
     for text in ("H 0 1", "H 1", "QUBIT_COORDS(2) 1", "REPEAT 2 {\n MPP X1*Z2\n}"):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"\b1\b.*\b0\b"):
             circuits.with_remapped_qubits(stim.Circuit(text), {0: 1})
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"\b0\b.*\b1\b"):
         circuits.with_remapped_qubits(stim.Circuit("H 0"), {0: 1}, inverse=True)
 
 
@@ -71,8 +71,8 @@ def test_qubit_remap_edge_cases() -> None:
 
     mpad = stim.Circuit("MPAD 1 0")
     assert circuits.with_remapped_qubits(mpad, [1, 0]) == mpad
-    with pytest.raises(ValueError, match="injective"):
-        circuits.with_remapped_qubits(stim.Circuit("H 0 1"), [0, 0])
+    with pytest.raises(ValueError, match=r"\b0\b.*\b2\b.*\b1\b"):
+        circuits.with_remapped_qubits(stim.Circuit("H 0 2"), {0: 1, 2: 1})
 
     # Stim keeps qubit indices in 24 bits.  Both entry points reject invalid indices.
     last = 2**24 - 1
