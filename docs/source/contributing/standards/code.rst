@@ -21,6 +21,7 @@ Public API and private code
 * ``qldpc/_utils.py`` holds Python-level plumbing only: warning stack levels and docstring formatting.
 * Public objects are defined in public modules; never re-export a private module's object as public API.
 * Everything under ``src/qldpc/experimental/`` is unstable, can change without a deprecation period, and is exempt from these private-name rules, as are the research scripts in ``experiments/``.
+  For a released experimental API, prefer a `deprecation <deprecations.rst>`__ to breaking callers when the old behavior is easy to preserve.
 
 .. _code-organization:
 
