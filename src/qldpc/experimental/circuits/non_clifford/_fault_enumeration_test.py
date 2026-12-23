@@ -350,6 +350,38 @@ def test_fixed_circuits(name: str) -> None:
         assert sorted(rows) == expected.get(fault_weight, [])
 
 
+@pytest.mark.parametrize("detectors", [[0, 1], [1], []])
+def test_representative_probes(detectors: list[int]) -> None:
+    """Equal representatives must not merge classes or replace the flags in the rank test.
+
+    The first two errors flip different pairs of rotations.  Clearing those flips also clears
+    their detector bits, leaving the same representative as the third error.  The first two
+    original extended flags are independent, so the pair must still be listed.
+    """
+    enumerator, analyzer = get_enumerator(
+        """
+        E(0.1) Z0 X2 X3
+        E(0.1) Z1 X2 X3
+        H 0 1
+        S[T] 0 1
+        S[T] 0 1
+        S_DAG 0 1
+        H 0 1
+        E(0.1) X2 X3
+        M 0 1
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+        """,
+        detectors,
+    )
+    representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
+    assert len(set(representatives)) == 1
+    expected = [[(0,), (1,), (2,)], [(0, 1)]]
+    assert [check_listing(enumerator, analyzer, w) for w in (1, 2)] == expected
+    enumerator._use_representatives(representatives)
+    assert [check_listing(enumerator, analyzer, w) for w in (1, 2)] == expected
+
+
 @pytest.mark.parametrize("weight", [5, 6])
 def test_sparse_listing(weight: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """Two independent listings and the half table give the same ordered candidates."""

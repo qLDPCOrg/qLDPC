@@ -369,7 +369,7 @@ Adding the rows whose pivots are set in $L$ clears those pivots, since each row 
 The result is the unique pivot-free flip set in the coset of $L$ modulo the row space: every nonzero vector in that space has a pivot bit set.
 This reduction is linear, so we may reduce each circuit error once and add its representative to those of the other errors in a fault.
 It need not decrease the number of flipped T gates.
-Only the analysis uses these representatives, not the listing of classes or the choice of channels for a counterexample.
+The violation search uses these representatives for analysis and for [acceptance probes](#sec-closing), not to group classes or choose channels for a counterexample.
 
 <a name="sec-lightest"></a>
 ## Restrictions on a lightest violation
@@ -485,12 +485,22 @@ This follows directly from $\pi(f)\in o_L+B_L$.
 All choices in the last bin already give the required total remainder, so the test can use coordinates in $\Gamma$ alone.
 Indexing the last bin by these reduced coordinates finds exactly the values that close the sequence.
 
+The violation search can reuse more accepted cosets by probing with the [representatives](#sec-representatives).
+Clearing the pivots of a flip set adds the same skeleton stabilizer to every class in a bin, so each bin still has a single flip set and each value a single detector shift.
+The shift lies in $\Gamma$: every detector product with parity in $\Gamma^\perp$ commutes with all the rotations and stabilizes the noiseless state.
+It therefore stabilizes the skeleton state and commutes with the added stabilizer.
+Thus the shift leaves the remainder unchanged, and the same bin sequences reach the probes.
+Use the representative flip sets to obtain the coset and the shifted coordinates both for the first $w-1$ values and for the last bin's index.
+This tests the same physical acceptance because the proxy outcomes and detector bits shift together.
+Keep the original bins, values, and their order even when their representatives agree.
+
 Within each repeated bin take values in increasing order.
 At $w\ge3$ a repeated value would give a proper zero subset of two classes, since their extended flags agree.
 At $w=2$ the pair is the entire fault, so equal values must be allowed, using two distinct classes in increasing order.
 At every weight above one exclude classes with zero extended flags, since a singleton would be a proper zero subset.
 At weight one keep them: $C_\varnothing=\lbrace 0\rbrace$.
-Apply the rank test to the **full extended flags** and expand each surviving choice into its classes.
+Apply the rank test to the **original full extended flags** and expand each surviving choice into its classes.
+Representative flags can vanish even when the original flags are independent.
 Sorting by bin, then value, then class gives every eligible class set exactly one sequence.
 
 Finally require a matching from the $w$ classes to distinct channels containing their members.

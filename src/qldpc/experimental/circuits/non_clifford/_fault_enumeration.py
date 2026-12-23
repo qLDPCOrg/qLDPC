@@ -335,6 +335,28 @@ class FaultEnumerator:
             )
         )
 
+    def _use_representatives(self, representatives: tuple[tuple[int, int, int], ...]) -> None:
+        """Use the representatives of ``first_circuit_errors`` for acceptance probes only.
+
+        The violation search already has these representatives.  Their flip sets can coincide
+        more often, so more probes can share a coset.  Keep the original bins, values, and flags
+        for ordering and the rank test (see ``certification.md#sec-closing``).
+        """
+        # A change of flip set also shifts the selected detector bits.  Use the shifted
+        # coordinates on both sides of the lookup, including the closing index.
+        mask = (1 << self._num_detectors) - 1
+        flips = _to_words([r[0] for r in representatives], self._num_t_gates)
+        flags = _to_words([r[1] & mask for r in representatives], self._num_detectors)
+        gammas = _pack(unpack_bits(flags, self._num_detectors)[:, self._gamma_pivots])
+
+        def for_probes(bins: _Bins) -> _Bins:
+            """Take each value's coordinates and each bin's flip set from its first class."""
+            values = bins.classes[bins.class_starts[:-1]]
+            firsts = values[bins.value_starts[:-1]]
+            return dataclasses.replace(bins, flips=flips[firsts], gammas=gammas[values])
+
+        self._bins = (for_probes(self._bins[0]), for_probes(self._bins[1]))
+
     def _list_faults(
         self, fault_weight: int, bins: _Bins, batches: Iterator[npt.NDArray[np.int64]]
     ) -> Iterator[npt.NDArray[np.int64]]:
@@ -473,7 +495,8 @@ class _Bins:
     ``value_starts[b + 1] - 1``, and the classes of value ``v``, in increasing order, are
     ``classes[class_starts[v] : class_starts[v + 1]]``.  ``rhos`` and ``flips`` hold ``ρ`` and the
     flip set of each bin, and ``gammas`` and ``extended_flags`` hold ``γ(f)`` and the extended flags
-    of each value, all as rows of words.
+    of each value, all as rows of words.  For probes with representatives, only ``flips`` and
+    ``gammas`` refer to the representatives.
     """
 
     value_starts: npt.NDArray[np.int64]

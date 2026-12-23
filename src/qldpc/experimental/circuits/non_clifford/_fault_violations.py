@@ -114,9 +114,10 @@ def find_violations(
             f" {analyzer.max_weight}"
         )
 
-    # analyze representatives of the first circuit errors of the classes (see the module docstring)
+    # Share representatives between acceptance probes and analysis, not witness selection.
     enumerator = FaultEnumerator(analyzer)
     representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
+    enumerator._use_representatives(representatives)
     for fault_weight in range(1, min(max_fault_weight, enumerator.max_fault_weight) + 1):
         violations = []
         for chunk in enumerator.list_faults(fault_weight):
