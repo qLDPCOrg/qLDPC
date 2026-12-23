@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 import stim
 
-from qldpc.circuits.bookkeeping import DetectorRecord, MeasurementRecord, QubitIDs
+from qldpc.circuits.bookkeeping import MeasurementRecord, QubitIDs
 from qldpc.circuits.memory.syndrome_measurement import EdgeColoring
 from qldpc.circuits.noise_model import NoiseModel
 from qldpc.codes.common import CSSCode
@@ -157,12 +157,12 @@ def build_single_ppm_circuit(
         bridge_ids,
         data_init=resolved_data_init,
     )
-    qec_cycle, measurement_record, _ = _surgery_qec_cycle(
-        gadget,
+    qec_cycle, measurement_record = _surgery_qec_cycle(
         merged_code,
         num_rounds=rounds,
         qubit_ids=qubit_ids,
-        data_init=resolved_data_init,
+        reliable_checks=_classify_reliable_round1_checks(gadget, qubit_ids, resolved_data_init),
+        lane_of=_check_lane_map(gadget, qubit_ids),
     )
     circuit += qec_cycle
     circuit += _surgery_detach_and_readout(
@@ -190,7 +190,6 @@ def build_single_ppm_circuit(
         meas_check_ids = tuple(qubit_ids.checks_z[m_Z : m_Z + n_V])
 
     circuit += _surgery_observable(
-        gadget,
         meas_check_ids=meas_check_ids,
         data_ids=data_ids,
         support_indices=gadget.support,
@@ -814,15 +813,14 @@ def _build_joint_ppm_circuit(
         bridge_ids,
         data_init=resolved_data_init,
     )
-    qec_cycle, measurement_record, _ = _surgery_qec_cycle_joint(
-        g_l,
-        g_r,
+    qec_cycle, measurement_record = _surgery_qec_cycle(
         joint_code,
-        bridge,
         num_rounds=rounds,
         qubit_ids=qubit_ids,
-        intercode=intercode,
-        data_init=resolved_data_init,
+        reliable_checks=_classify_reliable_round1_checks_joint(
+            g_l, g_r, qubit_ids, intercode=intercode, data_init=resolved_data_init
+        ),
+        lane_of=_check_lane_map(g_l, qubit_ids, joint=(g_r, bridge, intercode)),
     )
     circuit += qec_cycle
     circuit += _surgery_detach_and_readout(
@@ -861,7 +859,6 @@ def _build_joint_ppm_circuit(
     meas_check_ids = meas_l_ids + meas_r_ids  # χ rows of both gadgets; no adapter cycle checks
 
     circuit += _surgery_observable(
-        g_l,
         meas_check_ids=meas_check_ids,
         data_ids=data_ids,
         support_indices=support_combined,
@@ -934,79 +931,6 @@ def _classify_reliable_round1_checks_joint(
     return tuple(reliable_x) + tuple(reliable_z)
 
 
-def _surgery_qec_cycle_joint(
-    g_l: GadgetLayout,
-    g_r: GadgetLayout,
-    joint_code: CSSCode,
-    bridge: Bridge,
-    num_rounds: int,
-    qubit_ids: QubitIDs,
-    *,
-    intercode: bool,
-    data_init: str,
-) -> tuple[stim.Circuit, MeasurementRecord, DetectorRecord]:
-    """Joint-code variant of _surgery_qec_cycle.
-
-    Classifies reliable checks across both gadgets + the bridge's new cycle-checks.
-    """
-    strategy = EdgeColoring()
-    one_round, round_measurement_record = strategy.get_circuit(joint_code, qubit_ids)
-    reliable = set(
-        _classify_reliable_round1_checks_joint(
-            g_l,
-            g_r,
-            qubit_ids,
-            intercode=intercode,
-            data_init=data_init,
-        )
-    )
-    all_check_ids = qubit_ids.check
-    lane_of = _check_lane_map(
-        g_l,
-        qubit_ids,
-        joint=(g_r, bridge, intercode),
-    )
-
-    circuit = stim.Circuit()
-    measurement_record = MeasurementRecord()
-    detector_record = DetectorRecord()
-
-    # emit first-round detectors only for checks determined by the initial state
-    circuit += one_round
-    measurement_record.append(round_measurement_record)
-    for check_id in all_check_ids:
-        if check_id in reliable:
-            circuit.append(
-                "DETECTOR",
-                [measurement_record.get_target_rec(check_id)],
-                (0, lane_of[check_id], check_id),
-            )
-    reliable_in_order = [cid for cid in all_check_ids if cid in reliable]
-    detector_record.append({cid: dd for dd, cid in enumerate(reliable_in_order)})
-
-    if num_rounds > 1:
-        repeat_circuit = one_round.copy()
-        measurement_record.append(round_measurement_record)
-        repeat_circuit.append("SHIFT_COORDS", [], (1, 0, 0))
-        for check_id in all_check_ids:
-            repeat_circuit.append(
-                "DETECTOR",
-                [
-                    measurement_record.get_target_rec(check_id, -1),
-                    measurement_record.get_target_rec(check_id, -2),
-                ],
-                (0, lane_of[check_id], check_id),
-            )
-        circuit.append(stim.CircuitRepeatBlock(num_rounds - 1, repeat_circuit))
-        measurement_record.append(round_measurement_record, repeat=num_rounds - 2)
-        detector_record.append(
-            {cid: dd for dd, cid in enumerate(all_check_ids)},
-            repeat=num_rounds - 1,
-        )
-
-    return circuit, measurement_record, detector_record
-
-
 def _surgery_final_detectors_joint(
     g_l: GadgetLayout,
     g_r: GadgetLayout,
@@ -1019,9 +943,8 @@ def _surgery_final_detectors_joint(
 ) -> stim.Circuit:
     """Joint-code variant of _surgery_final_detectors.
 
-    Emits detectors for the same reliable stabilizers as the round-1 classifier: basis=X: data H_X
-    rows from both gadgets + G_aug + new cycle-Z rows.  basis=Z: data H_Z rows from both gadgets +
-    G_aug + new cycle-X rows.
+    The final measurements determine the data checks in the measured basis and the gauge and
+    cycle checks in the complementary basis, regardless of the initial state.
     """
     m_X_l = g_l.code.matrix_x.shape[0]
     m_X_r = g_r.code.matrix_x.shape[0] if intercode else 0
@@ -1149,25 +1072,21 @@ def _surgery_state_prep(
 
 
 def _surgery_qec_cycle(
-    gadget: GadgetLayout,
     merged_code: CSSCode,
+    *,
     num_rounds: int,
     qubit_ids: QubitIDs,
-    data_init: str,
-) -> tuple[stim.Circuit, MeasurementRecord, DetectorRecord]:
-    """num_rounds of merged-code SE; round-1 detectors only for reliable checks."""
-    strategy = EdgeColoring()
-    one_round, round_measurement_record = strategy.get_circuit(merged_code, qubit_ids)
-    reliable = set(_classify_reliable_round1_checks(gadget, qubit_ids, data_init))
+    reliable_checks: tuple[int, ...],
+    lane_of: dict[int, int],
+) -> tuple[stim.Circuit, MeasurementRecord]:
+    """Build the syndrome-extraction rounds and record their measurements."""
+    one_round, round_measurement_record = EdgeColoring().get_circuit(merged_code, qubit_ids)
     all_check_ids = qubit_ids.check
-    lane_of = _check_lane_map(gadget, qubit_ids)
 
-    circuit = stim.Circuit()
+    # In the first round, only checks determined by the initial state have detectors.
+    reliable = set(reliable_checks)
+    circuit = one_round.copy()
     measurement_record = MeasurementRecord()
-    detector_record = DetectorRecord()
-
-    # Round 1: emit DETECTORs only for reliable checks.
-    circuit += one_round
     measurement_record.append(round_measurement_record)
     for check_id in all_check_ids:
         if check_id in reliable:
@@ -1176,9 +1095,8 @@ def _surgery_qec_cycle(
                 [measurement_record.get_target_rec(check_id)],
                 (0, lane_of[check_id], check_id),
             )
-    reliable_in_order = [cid for cid in all_check_ids if cid in reliable]
-    detector_record.append({cid: dd for dd, cid in enumerate(reliable_in_order)})
 
+    # Each later round compares every check with its previous measurement.
     if num_rounds > 1:
         repeat_circuit = one_round.copy()
         measurement_record.append(round_measurement_record)
@@ -1194,16 +1112,11 @@ def _surgery_qec_cycle(
             )
         circuit.append(stim.CircuitRepeatBlock(num_rounds - 1, repeat_circuit))
         measurement_record.append(round_measurement_record, repeat=num_rounds - 2)
-        detector_record.append(
-            {cid: dd for dd, cid in enumerate(all_check_ids)},
-            repeat=num_rounds - 1,
-        )
 
-    return circuit, measurement_record, detector_record
+    return circuit, measurement_record
 
 
 def _surgery_observable(
-    gadget: GadgetLayout,
     *,
     meas_check_ids: tuple[int, ...],
     data_ids: tuple[int, ...],
