@@ -239,10 +239,10 @@ def build_joint_ppm_circuit(
     ``compile_sampler`` for raw measurements in that case, not ``detector_error_model``.
 
     Raises:
-        ValueError: rounds < 1; the bridge was built from different gadget layouts; the finalized
-            joint code fixes anything other than one logical degree of freedom; a tuple or list
-            supplied for a shared block or containing other than two entries; or a string with
-            an invalid length or character.
+        ValueError: If ``rounds`` is less than one, the bridge was built from different gadget
+            layouts, or the joint code does not fix exactly one logical degree of freedom.
+            Also raised for an invalid initialization string or for a tuple or list supplied
+            for a shared block or with a length other than two.
         TypeError: ``data_init`` is not a str, tuple, list, or None, or an entry is not a str.
     """
     return _build_joint_ppm_circuit(
@@ -305,9 +305,9 @@ def _surgery_qubit_coordinates(
       y=5  S'_comp ancillas (= G rows)  (basis=X: checks_z[m_Z:]; basis=Z: checks_x[m_X:])
       y=6  bridge data + bridge cycle ancillas (joint PPM only)
 
-    For basis=X, y is monotonic in qubit ID order, so QUBIT_COORDS lines appear in increasing y
-    order in the stringified circuit. basis=Z breaks that monotonicity because χ and G swap matrix
-    slots, but the lane numbers stay fixed: S'_meas always y=3, S'_comp always y=5.
+    In a single X measurement, lane numbers are nondecreasing in qubit ID order.  In a Z
+    measurement, χ and G swap matrix slots but keep their lanes: S'_meas on 3 and S'_comp on 5.
+    In a joint measurement, bridge data on lane 6 precede the check ancillas.
 
     `joint=None` → single PPM.  Otherwise pass (g_r, bridge, intercode).
     """
@@ -708,15 +708,10 @@ def _expand_joint_data_init(
     n_r: int,
     intercode: bool,
 ) -> str | None:
-    """Normalize ``data_init`` to a per-physical-qubit string.
+    """Expand a pair of block initializations into one string, or return a string or None as is.
 
-    Two accepted shapes:
-
-      * ``str`` (or ``None``) — passed through verbatim to ``_surgery_state_prep`` (length-1
-        broadcasts to all data qubits; length n_l + n_r is per-qubit).
-
-      * A tuple or list gives one physical initialization string per block, with one character
-        for the whole block or one per qubit.  This form requires disjoint data blocks.
+    A tuple or list gives one physical initialization string per block, with one character for
+    the whole block or one per qubit.  This form requires disjoint data blocks.
     """
     # Pass a string or None through.
     if data_init is None or isinstance(data_init, str):

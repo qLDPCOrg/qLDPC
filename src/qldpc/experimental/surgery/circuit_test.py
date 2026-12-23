@@ -124,7 +124,7 @@ def test_build_single_ppm_circuit_noiseless_no_detector_fires(basis: PauliXZ) ->
 
 
 @pytest.mark.parametrize("layout", ["single", "joint"])
-def test_ppm_logical_error_rate_grows_with_p(layout: str, pytestconfig: pytest.Config) -> None:
+def test_ppm_logical_error_rate_grows_with_p(layout: str) -> None:
     """Circuit noise flips the decoded PPM outcome far more often at p=3e-2 than at p=1e-3.
 
     Each cutoff asserted below lies between the logical error rates of a one-round Steane X̄ or X̄X̄
@@ -138,7 +138,6 @@ def test_ppm_logical_error_rate_grows_with_p(layout: str, pytestconfig: pytest.C
         build_single_ppm_circuit,
     )
 
-    seed = pytestconfig.getoption("randomly_seed")
     code = codes.SteaneCode()
     logical = np.asarray(code.get_logical_ops(Pauli.X)[0], dtype=np.uint8)
     g_l = build_gadget(code, logical, basis=Pauli.X)
@@ -154,7 +153,7 @@ def test_ppm_logical_error_rate_grows_with_p(layout: str, pytestconfig: pytest.C
             circuit, _ = build_joint_ppm_circuit(
                 g_l, g_r, bridge, rounds=1, noise_model=noise_model
             )
-        sampler = circuit.compile_detector_sampler(seed=seed)
+        sampler = circuit.compile_detector_sampler(seed=0)
         detectors, observables = sampler.sample(500, separate_observables=True)
         decoder = decoders.bp_osd().build_observable_decoder(circuit.detector_error_model())
         assert isinstance(decoder, decoders.BatchObservableDecoder)
@@ -167,7 +166,7 @@ def test_ppm_logical_error_rate_grows_with_p(layout: str, pytestconfig: pytest.C
     assert decoded_rates[1] > 0.2, f"decoded rates: {decoded_rates}"
 
 
-def test_single_ppm_decoding_corrects_errors(pytestconfig: pytest.Config) -> None:
+def test_single_ppm_decoding_corrects_errors() -> None:
     """With repeated rounds, decoding lowers the logical error rate of a single PPM.
 
     For a Steane X̄ measurement with three rounds at p=1e-3, the cutoff asserted below lies between
@@ -183,7 +182,7 @@ def test_single_ppm_decoding_corrects_errors(pytestconfig: pytest.Config) -> Non
     logical = np.asarray(code.get_logical_ops(Pauli.X)[0], dtype=np.uint8)
     gadget = build_gadget(code, logical, basis=Pauli.X)
     circuit = build_single_ppm_circuit(gadget, rounds=3, noise_model=DepolarizingNoiseModel(1e-3))
-    sampler = circuit.compile_detector_sampler(seed=pytestconfig.getoption("randomly_seed"))
+    sampler = circuit.compile_detector_sampler(seed=0)
     detectors, observables = sampler.sample(2000, separate_observables=True)
 
     # Compare the logical error rates with and without decoding.
@@ -1029,6 +1028,7 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
     coords = circuit.get_final_qubit_coordinates()
     last_check: dict[int, int] = {}
     last_data: dict[int, int] = {}
+    readouts: dict[int, list[int]] = collections.defaultdict(list)
     count = 0
     for op in circuit.flattened():
         if op.num_measurements:
@@ -1039,8 +1039,10 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
                     last_data[target.value] = count
                 count += 1
         elif op.name == "OBSERVABLE_INCLUDE":
-            expected = last_check if op.gate_args_copy() == [0] else last_data
-            assert sorted(count + t.value for t in op.targets_copy()) == sorted(expected.values())
+            index = int(op.gate_args_copy()[0])
+            readouts[index].extend(count + target.value for target in op.targets_copy())
+    assert sorted(readouts[0]) == sorted(last_check.values())
+    assert sorted(readouts[1]) == sorted(last_data.values())
 
 
 @pytest.mark.parametrize("error_qubit", list(range(7)))
