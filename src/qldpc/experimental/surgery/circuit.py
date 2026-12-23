@@ -221,9 +221,10 @@ def build_intrablock_ppm_circuit(
         The measurement circuit and the merged code.
 
     Raises:
-        ValueError: If the codes do not match, ``rounds`` is less than one, or the initialization
-            is invalid for a single block.  The product must be logically nontrivial.  The merged
-            code and both readouts must satisfy the same checks as for an interblock measurement.
+        ValueError: If the codes do not match, ``rounds`` is less than one, or ``data_init`` is
+            an invalid string, a tuple, or a list.  The product must be logically nontrivial.
+            The merged code and both readouts must satisfy the same checks as for an interblock
+            measurement.
         TypeError: If ``data_init`` is not a string, tuple, list, or None.
     """
     return _build_joint_ppm_circuit(
