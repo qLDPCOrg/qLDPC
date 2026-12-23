@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 import stim
 
-from qldpc.circuits.bookkeeping import DetectorRecord, MeasurementRecord, QubitIDs
+from qldpc.circuits.bookkeeping import MeasurementRecord, QubitIDs
 from qldpc.circuits.memory.syndrome_measurement import EdgeColoring
 from qldpc.circuits.noise_model import NoiseModel
 from qldpc.codes.common import CSSCode
@@ -27,14 +27,14 @@ from .gadget import GadgetLayout
 
 
 def keep_only_observable(circuit: stim.Circuit, keep_idx: int) -> stim.Circuit:
-    """Return a copy of ``circuit`` with all OBSERVABLE_INCLUDE entries dropped except one.
+    """Copy ``circuit``, keeping only contributions to observable ``keep_idx``.
 
-    Keeps only the observable whose first argument equals ``keep_idx``.  Recurses into REPEAT blocks
-    so observables inside loops are filtered the same way.
+    Keep every ``OBSERVABLE_INCLUDE`` with that ID, including those inside repeat blocks.  The ID
+    does not change: keeping only ID 2 gives ``num_observables == 3``.  If the ID is absent, the
+    copy has no ``OBSERVABLE_INCLUDE`` instructions.
 
-    For surgery PPM circuits pass ``keep_idx=0``: obs1 measures the data on V_0 directly and is not
-    part of any physical protocol, so an LER run that kept it would sample the wrong distribution.
-    sinter also expects exactly one observable per task.
+    For the logical error rate of a surgery measurement, keep ID 0 to score the protocol's readout
+    alone.  ID 1 is a diagnostic based on destructive data measurements.
     """
     out = stim.Circuit()
     for op in circuit:
@@ -43,6 +43,7 @@ def keep_only_observable(circuit: stim.Circuit, keep_idx: int) -> stim.Circuit:
                 stim.CircuitRepeatBlock(
                     op.repeat_count,
                     keep_only_observable(op.body_copy(), keep_idx),
+                    tag=op.tag,
                 )
             )
             continue
@@ -53,30 +54,32 @@ def keep_only_observable(circuit: stim.Circuit, keep_idx: int) -> stim.Circuit:
 
 
 def logical_state_init(code: CSSCode, state: str, *, log_idx: int) -> str:
-    """Per-qubit ``data_init`` string preparing a Pauli logical state on logical qubit ``log_idx``.
+    """Return a physical ``data_init`` string for ``state`` on logical qubit ``log_idx``.
 
-    ``state`` ∈ {"0", "1", "+", "-"}:
-      * "0" → ``"0" * n``  — ``|0⟩^n`` projects to ``|0⟩_L^{⊗k}`` for any CSS code
-      * "1" → "1" on supp(X̄_{log_idx}), "0" elsewhere — flips logical qubit
-        ``log_idx`` from ``|0⟩_L`` to ``|1⟩_L``; other logical qubits stay at ``|0⟩_L``
-      * "+" → ``"+" * n``  — ``|+⟩^n`` projects to ``|+⟩_L^{⊗k}`` for any CSS code
-      * "-" → "-" on supp(Z̄_{log_idx}), "+" elsewhere — flips logical qubit
-        ``log_idx`` from ``|+⟩_L`` to ``|-⟩_L``; other logical qubits stay at ``|+⟩_L``
+    The string has one character per data qubit.  Pass it to ``build_single_ppm_circuit`` or use
+    it for one data block in ``build_joint_ppm_circuit``.
 
-    X̄_{log_idx} and Z̄_{log_idx} come from ``code.get_logical_ops(Pauli.X)[log_idx]`` and
-    ``[Pauli.Z][log_idx]``, which qldpc guarantees anti-commute, so the prep is correct for any CSS
-    code whatever the parity of wt(X̄) / wt(Z̄) — which a naive ``"1" * n`` broadcast is not.
+    * ``"0"`` and ``"+"`` initialize every data qubit to ``|0⟩`` and ``|+⟩``, respectively.
+    * ``"1"`` starts from ``"0"`` and flips the qubits in the support of logical X at ``log_idx``.
+    * ``"-"`` starts from ``"+"`` and flips the signs on the support of logical Z at ``log_idx``.
 
-    For a meaningful PPM truth-table check, ``log_idx`` must match the logical qubit the gadget
-    measures — its seed operator should be ``code.get_logical_ops(Pauli.Z)[log_idx]`` (or
-    ``[Pauli.X]`` for basis=X).  This is not verified; if the indices disagree the prep targets a
-    logical qubit the gadget does not measure, and the obs0 outcome is silently random.
+    Each logical flip anticommutes with the paired logical operator and commutes with those of the
+    other logical qubits.  Broadcasting ``"1"`` to all physical qubits instead would leave an
+    even-weight logical Z unchanged.
 
-    The returned string has length ``code.num_qudits``; pass it as ``data_init`` to
-    ``build_single_ppm_circuit``, or inside a tuple to ``build_joint_ppm_circuit``.  Initializing in
-    the basis complementary to the measured logical is useful for raw-sampler truth tables, but
-    makes the logical observable intentionally random; such a circuit has deterministic detectors
-    but cannot define a detector error model for LER decoding.
+    For a noiseless truth table, measure ``code.get_logical_ops(basis)[log_idx]``.  The expected
+    parity bit is 0 for ``"0"`` and 1 for ``"1"`` in the Z basis, or 0 for ``"+"`` and 1 for
+    ``"-"`` in the X basis.  No check enforces that the gadget measures the intended logical
+    qubit.  A mismatch need not give a random result: with ``state="1"`` and ``log_idx=1``, the
+    Z readout of logical qubit 0 is still 0.
+
+    To read the truth table, use ``compile_sampler`` and XOR the measurement records named by
+    ``OBSERVABLE_INCLUDE(0)`` on each shot.  ``compile_detector_sampler`` reports observable flips
+    relative to a noiseless reference, so a deterministic parity of 1 gives no flip.
+
+    Preparing the measured qubit in the complementary basis makes the readout random even without
+    noise.  The detectors can still be deterministic, but Stim cannot build a detector error model
+    for a random observable.
 
     Raises:
         ValueError: ``state`` is not one of "0", "1", "+", "-".
@@ -105,23 +108,24 @@ def build_single_ppm_circuit(
     noise_model: NoiseModel | None = None,
     data_init: str | None = None,
 ) -> stim.Circuit:
-    """Single-PPM measurement circuit for `gadget`, assembled per Cain et al. arXiv:2603.28627.
+    """Build a circuit measuring the logical X or Z specified by ``gadget``.
 
-    Emits two OBSERVABLE_INCLUDE entries (see ``_surgery_observable`` for full semantics):
+    Observable 0 is the physical surgery readout: the parity of the gadget's measurement checks
+    in the last QEC round (Webster, Smith, and Cohen, arXiv:2511.15989, §II A).  We have not
+    verified that decoding this readout is equivalent to decoding the first-cycle readout of
+    Cain et al. (arXiv:2603.28627, Appendix D).
 
-      * obs0 — Single-round Z̄ = ∏_{v ∈ support} A_v readout, or X̄ for basis=X (Webster, Smith,
-        Cohen arXiv:2511.15989 §II A, gadget Eqs. (1)-(4)): the XOR of the **last** QEC round's
-        meas-check outcomes, argued but not tested to be decoding-equivalent to Cain et al.'s
-        first-cycle readout (arXiv:2603.28627 App. D).
-      * obs1 — Direct destructive M on ``support`` qubits; noiseless cross-check, not a physical
-        protocol.
+    Observable 1 is the parity of the final destructive data measurements on ``gadget.support``
+    in the gadget's basis.  It should agree with observable 0 on each noiseless shot.  To estimate
+    the logical error rate of the surgery readout, exclude this diagnostic with
+    ``keep_only_observable(circuit, keep_idx=0)``.
 
-    For LER / noisy runs, use ``keep_only_observable(circuit, keep_idx=0)``.
-
-    ``data_init`` (optional): per-data-qubit init override; see ``_surgery_state_prep`` for the
-    character-to-state mapping.  A state complementary to the measured logical basis makes obs0/obs1
-    intentionally random; use ``compile_sampler`` for that truth-table experiment, not
-    ``detector_error_model`` or Sinter.
+    ``data_init`` specifies physical states: ``"0"``, ``"1"``, ``"+"``, and ``"-"`` denote
+    ``|0⟩``, ``|1⟩``, ``|+⟩``, and ``|-⟩``.  Supply one character per data qubit or one for all
+    of them.  The default is ``"0"`` for Z and ``"+"`` for X.  Use ``logical_state_init`` to
+    target one logical qubit.
+    Preparing the measured qubit in the complementary basis makes the readout random.  Use
+    ``compile_sampler`` for raw measurements in that case, not ``detector_error_model``.
 
     Raises:
         ValueError: rounds < 1; the finalized gadget fixes anything other than one logical degree of
@@ -153,12 +157,12 @@ def build_single_ppm_circuit(
         bridge_ids,
         data_init=resolved_data_init,
     )
-    qec_cycle, measurement_record, _ = _surgery_qec_cycle(
-        gadget,
+    qec_cycle, measurement_record = _surgery_qec_cycle(
         merged_code,
         num_rounds=rounds,
         qubit_ids=qubit_ids,
-        data_init=resolved_data_init,
+        reliable_checks=_classify_reliable_round1_checks(gadget, qubit_ids, resolved_data_init),
+        lane_of=_check_lane_map(gadget, qubit_ids),
     )
     circuit += qec_cycle
     circuit += _surgery_detach_and_readout(
@@ -186,7 +190,6 @@ def build_single_ppm_circuit(
         meas_check_ids = tuple(qubit_ids.checks_z[m_Z : m_Z + n_V])
 
     circuit += _surgery_observable(
-        gadget,
         meas_check_ids=meas_check_ids,
         data_ids=data_ids,
         support_indices=gadget.support,
@@ -214,36 +217,33 @@ def build_joint_ppm_circuit(
     disjoint data blocks.  Compiler callers with explicit logical block identities use the private
     structural entry point instead.
 
-    Emits two OBSERVABLE_INCLUDE entries (see ``_surgery_observable`` for full semantics):
+    Observable 0 is the physical joint readout: the parity of both gadgets' measurement checks
+    in the last QEC round (Webster, Smith, and Cohen, arXiv:2511.15989, §II B 2, crediting Cross
+    et al., arXiv:2407.18393).  We have not verified that decoding this readout is equivalent to
+    decoding the first-cycle readout of Cain et al. (arXiv:2603.28627, Appendix D).
 
-      * obs0 — Single-round joint readout via the bridged-product identity of Webster, Smith, Cohen
-        arXiv:2511.15989 §II B 2 (prose, crediting Cross et al. arXiv:2407.18393),
-        ∏_{v ∈ support_l ∪ support_r} A_v = X̄_l ⊗ X̄_r (or Z̄_l ⊗ Z̄_r for basis=Z): the XOR
-        of the **last** QEC round's meas-check outcomes on both patches, argued but not tested to be
-        decoding-equivalent to Cain et al.'s first-cycle readout (arXiv:2603.28627 App. D).
-      * obs1 — Direct destructive M on ``support_l ∪ support_r``; noiseless cross-check, not a
-        physical protocol.
+    Observable 1 is the XOR of the parities of the final destructive data measurements on the two
+    gadget supports in the measurement basis.  It should agree with observable 0 on each noiseless
+    shot.  To estimate the logical error rate of the joint readout, exclude this diagnostic with
+    ``keep_only_observable(circuit, keep_idx=0)``.
 
-    For LER / noisy runs, use ``keep_only_observable(circuit, keep_idx=0)``.
+    ``data_init`` specifies physical states as in ``build_single_ppm_circuit``.  The default is
+    ``"0"`` for Z and ``"+"`` for X.
 
-    ``data_init`` (optional): override the per-code data init.
+    * A string gives one character for all data qubits or one per qubit, left block first.
+    * For disjoint blocks, a tuple or list can give one such string per block.  For example,
+      ``("0", "+")`` prepares each left data qubit in ``|0⟩`` and each right one in ``|+⟩``.
+      Use ``logical_state_init`` to target a logical qubit within a block.
 
-      * ``str`` — per-physical-qubit (or len-1 broadcast).  For intercode, positions [0:n_l) are
-        left, [n_l:n_l+n_r) are right; for intracode, length is n_l.  See ``_surgery_state_prep``
-        for the char-to-state mapping.
-      * ``tuple[str, str]`` (intercode only) — per-code logical-init spec.
-        ``data_init=("0", "+")`` → c_l in ``|0⟩_L``, c_r in ``|+⟩_L``.
-
-    If either code is initialized in the basis complementary to the measured logical, the joint
-    observable is intentionally random.  Its detectors remain deterministic, but the circuit does
-    not define a detector error model; use ``compile_sampler`` for such truth-table experiments.
+    Preparing either block in the complementary basis makes the joint readout random.  Use
+    ``compile_sampler`` for raw measurements in that case, not ``detector_error_model``.
 
     Raises:
-        ValueError: rounds < 1; the bridge was built from different gadget layouts; the finalized
-            joint code fixes anything other than one logical degree of freedom; a tuple
-            ``data_init`` on an intracode pair, which has a single data set; a tuple of length != 2;
-            or a per-code spec whose length matches neither 1 nor that code's data-qubit count.
-        TypeError: ``data_init`` is not a str, tuple, list, or None, or a tuple entry is not a str.
+        ValueError: If ``rounds`` is less than one, the bridge was built from different gadget
+            layouts, or the joint code does not fix exactly one logical degree of freedom.
+            Also raised for an invalid initialization string or for a tuple or list supplied
+            for a shared block or with a length other than two.
+        TypeError: ``data_init`` is not a str, tuple, list, or None, or an entry is not a str.
     """
     return _build_joint_ppm_circuit(
         g_l,
@@ -305,9 +305,9 @@ def _surgery_qubit_coordinates(
       y=5  S'_comp ancillas (= G rows)  (basis=X: checks_z[m_Z:]; basis=Z: checks_x[m_X:])
       y=6  bridge data + bridge cycle ancillas (joint PPM only)
 
-    For basis=X, y is monotonic in qubit ID order, so QUBIT_COORDS lines appear in increasing y
-    order in the stringified circuit. basis=Z breaks that monotonicity because χ and G swap matrix
-    slots, but the lane numbers stay fixed: S'_meas always y=3, S'_comp always y=5.
+    In a single X measurement, lane numbers are nondecreasing in qubit ID order.  In a Z
+    measurement, χ and G swap matrix slots but keep their lanes: S'_meas on 3 and S'_comp on 5.
+    In a joint measurement, bridge data on lane 6 precede the check ancillas.
 
     `joint=None` → single PPM.  Otherwise pass (g_r, bridge, intercode).
     """
@@ -708,19 +708,10 @@ def _expand_joint_data_init(
     n_r: int,
     intercode: bool,
 ) -> str | None:
-    """Normalize ``data_init`` to a per-physical-qubit string.
+    """Expand a pair of block initializations into one string, or return a string or None as is.
 
-    Two accepted shapes:
-
-      * ``str`` (or ``None``) — passed through verbatim to ``_surgery_state_prep`` (length-1
-        broadcasts to all data qubits; length n_l + n_r is per-qubit).
-
-      * ``tuple[str, str]`` (or list) — per-code logical-init spec.  Each entry is a string that is
-        itself per-code broadcast (length 1) or per-qubit (length n_code).  Tuple form is only valid
-        for intercode joint PPM (intracode has a single data set; use a plain string instead).
-        Example: ``("0", "+")`` initializes c_l data to |0⟩^{n_l} and c_r data to |+⟩^{n_r} — which,
-        after the first round of merged-code SE projects into the codespace, equals logical
-        |0⟩_L ⊗ |+⟩_L for any CSS code.
+    A tuple or list gives one physical initialization string per block, with one character for
+    the whole block or one per qubit.  This form requires disjoint data blocks.
     """
     # Pass a string or None through.
     if data_init is None or isinstance(data_init, str):
@@ -817,15 +808,14 @@ def _build_joint_ppm_circuit(
         bridge_ids,
         data_init=resolved_data_init,
     )
-    qec_cycle, measurement_record, _ = _surgery_qec_cycle_joint(
-        g_l,
-        g_r,
+    qec_cycle, measurement_record = _surgery_qec_cycle(
         joint_code,
-        bridge,
         num_rounds=rounds,
         qubit_ids=qubit_ids,
-        intercode=intercode,
-        data_init=resolved_data_init,
+        reliable_checks=_classify_reliable_round1_checks_joint(
+            g_l, g_r, qubit_ids, intercode=intercode, data_init=resolved_data_init
+        ),
+        lane_of=_check_lane_map(g_l, qubit_ids, joint=(g_r, bridge, intercode)),
     )
     circuit += qec_cycle
     circuit += _surgery_detach_and_readout(
@@ -864,7 +854,6 @@ def _build_joint_ppm_circuit(
     meas_check_ids = meas_l_ids + meas_r_ids  # χ rows of both gadgets; no adapter cycle checks
 
     circuit += _surgery_observable(
-        g_l,
         meas_check_ids=meas_check_ids,
         data_ids=data_ids,
         support_indices=support_combined,
@@ -937,79 +926,6 @@ def _classify_reliable_round1_checks_joint(
     return tuple(reliable_x) + tuple(reliable_z)
 
 
-def _surgery_qec_cycle_joint(
-    g_l: GadgetLayout,
-    g_r: GadgetLayout,
-    joint_code: CSSCode,
-    bridge: Bridge,
-    num_rounds: int,
-    qubit_ids: QubitIDs,
-    *,
-    intercode: bool,
-    data_init: str,
-) -> tuple[stim.Circuit, MeasurementRecord, DetectorRecord]:
-    """Joint-code variant of _surgery_qec_cycle.
-
-    Classifies reliable checks across both gadgets + the bridge's new cycle-checks.
-    """
-    strategy = EdgeColoring()
-    one_round, round_measurement_record = strategy.get_circuit(joint_code, qubit_ids)
-    reliable = set(
-        _classify_reliable_round1_checks_joint(
-            g_l,
-            g_r,
-            qubit_ids,
-            intercode=intercode,
-            data_init=data_init,
-        )
-    )
-    all_check_ids = qubit_ids.check
-    lane_of = _check_lane_map(
-        g_l,
-        qubit_ids,
-        joint=(g_r, bridge, intercode),
-    )
-
-    circuit = stim.Circuit()
-    measurement_record = MeasurementRecord()
-    detector_record = DetectorRecord()
-
-    # emit first-round detectors only for checks determined by the initial state
-    circuit += one_round
-    measurement_record.append(round_measurement_record)
-    for check_id in all_check_ids:
-        if check_id in reliable:
-            circuit.append(
-                "DETECTOR",
-                [measurement_record.get_target_rec(check_id)],
-                (0, lane_of[check_id], check_id),
-            )
-    reliable_in_order = [cid for cid in all_check_ids if cid in reliable]
-    detector_record.append({cid: dd for dd, cid in enumerate(reliable_in_order)})
-
-    if num_rounds > 1:
-        repeat_circuit = one_round.copy()
-        measurement_record.append(round_measurement_record)
-        repeat_circuit.append("SHIFT_COORDS", [], (1, 0, 0))
-        for check_id in all_check_ids:
-            repeat_circuit.append(
-                "DETECTOR",
-                [
-                    measurement_record.get_target_rec(check_id, -1),
-                    measurement_record.get_target_rec(check_id, -2),
-                ],
-                (0, lane_of[check_id], check_id),
-            )
-        circuit.append(stim.CircuitRepeatBlock(num_rounds - 1, repeat_circuit))
-        measurement_record.append(round_measurement_record, repeat=num_rounds - 2)
-        detector_record.append(
-            {cid: dd for dd, cid in enumerate(all_check_ids)},
-            repeat=num_rounds - 1,
-        )
-
-    return circuit, measurement_record, detector_record
-
-
 def _surgery_final_detectors_joint(
     g_l: GadgetLayout,
     g_r: GadgetLayout,
@@ -1022,9 +938,8 @@ def _surgery_final_detectors_joint(
 ) -> stim.Circuit:
     """Joint-code variant of _surgery_final_detectors.
 
-    Emits detectors for the same reliable stabilizers as the round-1 classifier: basis=X: data H_X
-    rows from both gadgets + G_aug + new cycle-Z rows.  basis=Z: data H_Z rows from both gadgets +
-    G_aug + new cycle-X rows.
+    The final measurements determine the data checks in the measured basis and the gauge and
+    cycle checks in the complementary basis, regardless of the initial state.
     """
     m_X_l = g_l.code.matrix_x.shape[0]
     m_X_r = g_r.code.matrix_x.shape[0] if intercode else 0
@@ -1152,25 +1067,21 @@ def _surgery_state_prep(
 
 
 def _surgery_qec_cycle(
-    gadget: GadgetLayout,
     merged_code: CSSCode,
+    *,
     num_rounds: int,
     qubit_ids: QubitIDs,
-    data_init: str,
-) -> tuple[stim.Circuit, MeasurementRecord, DetectorRecord]:
-    """num_rounds of merged-code SE; round-1 detectors only for reliable checks."""
-    strategy = EdgeColoring()
-    one_round, round_measurement_record = strategy.get_circuit(merged_code, qubit_ids)
-    reliable = set(_classify_reliable_round1_checks(gadget, qubit_ids, data_init))
+    reliable_checks: tuple[int, ...],
+    lane_of: dict[int, int],
+) -> tuple[stim.Circuit, MeasurementRecord]:
+    """Build the syndrome-extraction rounds and record their measurements."""
+    one_round, round_measurement_record = EdgeColoring().get_circuit(merged_code, qubit_ids)
     all_check_ids = qubit_ids.check
-    lane_of = _check_lane_map(gadget, qubit_ids)
 
-    circuit = stim.Circuit()
+    # In the first round, only checks determined by the initial state have detectors.
+    reliable = set(reliable_checks)
+    circuit = one_round.copy()
     measurement_record = MeasurementRecord()
-    detector_record = DetectorRecord()
-
-    # Round 1: emit DETECTORs only for reliable checks.
-    circuit += one_round
     measurement_record.append(round_measurement_record)
     for check_id in all_check_ids:
         if check_id in reliable:
@@ -1179,9 +1090,8 @@ def _surgery_qec_cycle(
                 [measurement_record.get_target_rec(check_id)],
                 (0, lane_of[check_id], check_id),
             )
-    reliable_in_order = [cid for cid in all_check_ids if cid in reliable]
-    detector_record.append({cid: dd for dd, cid in enumerate(reliable_in_order)})
 
+    # Each later round compares every check with its previous measurement.
     if num_rounds > 1:
         repeat_circuit = one_round.copy()
         measurement_record.append(round_measurement_record)
@@ -1197,16 +1107,11 @@ def _surgery_qec_cycle(
             )
         circuit.append(stim.CircuitRepeatBlock(num_rounds - 1, repeat_circuit))
         measurement_record.append(round_measurement_record, repeat=num_rounds - 2)
-        detector_record.append(
-            {cid: dd for dd, cid in enumerate(all_check_ids)},
-            repeat=num_rounds - 1,
-        )
 
-    return circuit, measurement_record, detector_record
+    return circuit, measurement_record
 
 
 def _surgery_observable(
-    gadget: GadgetLayout,
     *,
     meas_check_ids: tuple[int, ...],
     data_ids: tuple[int, ...],
