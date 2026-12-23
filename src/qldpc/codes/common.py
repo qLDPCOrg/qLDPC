@@ -4341,7 +4341,12 @@ class CSSCode(QuditCode):
                 the original code, throwing an error if the original logical operators are invalid
                 for the deformed code.  Default: False.
         """
-        return super().deformed(circuit, preserve_logicals=preserve_logicals).maybe_to_css()
+        deformed = super().deformed(circuit, preserve_logicals=preserve_logicals)
+        code = deformed.maybe_to_css()
+        if preserve_logicals and isinstance(code, CSSCode):
+            # The original logicals are in CSS form and already validated against the new checks.
+            code._logical_ops = deformed._logical_ops
+        return code
 
     @staticmethod
     def stack(codes: Sequence[QuditCode], inherit_logicals: bool = True) -> CSSCode:
