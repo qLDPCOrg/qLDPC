@@ -402,10 +402,7 @@ def test_joint_xx_in_stabilizer_on_webster_intracode(code_index: int) -> None:
 
 
 def test_build_joint_ppm_circuit_intracode_noiseless_observables_zero() -> None:
-    """Intra-code Webster joint X̄_1·X̄_{k/2+1}: noiseless detectors + observables = 0.
-
-    Covers the intra-code path on a real Webster fixture.
-    """
+    """On |+⟩ data, both readouts of Webster X̄_1·X̄_{k/2+1} give 0 and no detector fires."""
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import (
@@ -421,12 +418,9 @@ def test_build_joint_ppm_circuit_intracode_noiseless_observables_zero() -> None:
     g_r = build_gadget(code, x2, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
 
-    # Without noise, the joint PPM circuit fires no detector and flips no observable.
     circuit, _ = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=2)
-    sampler = circuit.compile_detector_sampler()
-    dets, obs = sampler.sample(8, separate_observables=True)
-    assert dets.sum() == 0, "noiseless intra-code: detectors should not fire"
-    assert obs.sum() == 0, "noiseless intra-code: observables should be 0"
+    assert not circuit.compile_detector_sampler().sample(shots=8).any()
+    assert not _sample_ppm_parity(circuit, shots=8).any()
 
 
 def test_single_ppm_data_init_default_matches_pre_kwarg() -> None:
@@ -442,8 +436,8 @@ def test_single_ppm_data_init_default_matches_pre_kwarg() -> None:
     assert str(c_no_kwarg) == str(c_plus), "data_init='+' broadcast must match default for basis=X"
 
 
-def test_single_ppm_data_init_zero_random_outcome(pytestconfig: pytest.Config) -> None:
-    """data_init='0' on basis=X gadget → logical |0⟩, obs0 50% flip, obs0 ≡ obs1."""
+def test_single_ppm_data_init_zero_random_outcome() -> None:
+    """Both readouts of X̄ on |0⟩ are random but agree on each shot."""
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
@@ -454,15 +448,9 @@ def test_single_ppm_data_init_zero_random_outcome(pytestconfig: pytest.Config) -
     circuit = build_single_ppm_circuit(g, rounds=3, noise_model=None, data_init="0")
 
     # The observables are random but agree, and no detector fires.
-    sampler = circuit.compile_detector_sampler(seed=pytestconfig.getoption("randomly_seed"))
-    detectors, observables = sampler.sample(shots=4000, separate_observables=True)
-    obs0, obs1 = observables[:, 0], observables[:, 1]
-    rate0, rate1 = float(obs0.mean()), float(obs1.mean())
-    agree = float((obs0 == obs1).mean())
-    assert 0.40 < rate0 < 0.60, f"obs0 flip rate {rate0:.2%} not in (40%, 60%)"
-    assert 0.40 < rate1 < 0.60, f"obs1 flip rate {rate1:.2%} not in (40%, 60%)"
-    assert agree == 1.0, f"obs0 vs obs1 disagree on {int((1 - agree) * 4000)} of 4000 shots"
-    assert not detectors.any(), "complementary-basis init must not create random detectors"
+    parity = _sample_ppm_parity(circuit, shots=1000, seed=0)
+    assert 0.40 < parity.mean() < 0.60
+    assert not circuit.compile_detector_sampler(seed=0).sample(shots=64).any()
 
     # Stim builds no detector error model for a circuit with random observables.
     with pytest.raises(ValueError, match="non-deterministic observables"):
@@ -497,27 +485,16 @@ def test_joint_ppm_data_init_truth_table() -> None:
             noise_model=None,
             data_init=data_init,
         )
-        sampler = circuit.compile_sampler()
-        raw = sampler.sample(shots=200).astype(np.uint8)
-        n_meas = raw.shape[1]
-        obs_lines = [ln for ln in str(circuit).splitlines() if ln.startswith("OBSERVABLE_INCLUDE")]
-        offsets = [int(t.strip("rec[]")) for t in obs_lines[0].split() if t.startswith("rec[")]
-        meas_idx = [n_meas + off for off in offsets]
-        obs0 = np.bitwise_xor.reduce(raw[:, meas_idx], axis=1)
-        rate = float(obs0.mean())
-        assert rate == float(expected), (
-            f"data_init={data_init!r} gave obs0 rate {rate:.3f}, expected {expected}"
-        )
+        assert (_sample_ppm_parity(circuit, shots=16) == expected).all(), data_init
 
 
-def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
+def test_joint_ppm_data_init_superposition() -> None:
     """c1 |0⟩ × c2 |+⟩: Z̄_2 random → obs0 ~50%, obs0 ≡ obs1 every shot."""
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     # Measure Z̄ ⊗ Z̄ on |0⟩ of one Steane code and |+⟩ of another, without noise.
-    seed = pytestconfig.getoption("randomly_seed")
     c1, c2 = codes.SteaneCode(), codes.SteaneCode()
     z1 = np.asarray(c1.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     z2 = np.asarray(c2.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
@@ -535,37 +512,17 @@ def test_joint_ppm_data_init_superposition(pytestconfig: pytest.Config) -> None:
     )
 
     # No detector fires, and Stim rejects the random observables in a detector error model.
-    detectors, _ = circuit.compile_detector_sampler(seed=seed).sample(
-        shots=100,
-        separate_observables=True,
-    )
-    assert not detectors.any(), "superposition init must not create random detectors"
+    assert not circuit.compile_detector_sampler(seed=0).sample(shots=100).any()
     with pytest.raises(ValueError, match="non-deterministic observables"):
         circuit.detector_error_model()
 
-    # Read the observables from the measurement records.
-    sampler = circuit.compile_sampler(seed=seed)
-    raw = sampler.sample(shots=1000).astype(np.uint8)
-    n_meas = raw.shape[1]
-    obs_lines = [ln for ln in str(circuit).splitlines() if ln.startswith("OBSERVABLE_INCLUDE")]
-    cols = []
-    for line in obs_lines:
-        offsets = [int(t.strip("rec[]")) for t in line.split() if t.startswith("rec[")]
-        meas_idx = [n_meas + off for off in offsets]
-        cols.append(np.bitwise_xor.reduce(raw[:, meas_idx], axis=1))
-    obs = np.stack(cols, axis=1)
-
     # The observables are random and agree on every shot.
-    rate0 = float(obs[:, 0].mean())
-    rate1 = float(obs[:, 1].mean())
-    agree = float((obs[:, 0] == obs[:, 1]).mean())
-    assert 0.40 < rate0 < 0.60, f"obs0 rate {rate0:.2%} not random"
-    assert 0.40 < rate1 < 0.60, f"obs1 rate {rate1:.2%} not random"
-    assert agree == 1.0, f"obs0 vs obs1 disagree on {int((1 - agree) * 1000)} of 1000 shots"
+    parity = _sample_ppm_parity(circuit, shots=1000, seed=0)
+    assert 0.40 < parity.mean() < 0.60
 
 
-def test_joint_ppm_data_init_tuple_per_qubit_entry() -> None:
-    """Each tuple entry may be per-qubit (length n_code), not only len-1 broadcast."""
+def test_joint_ppm_data_init_per_qubit_entry() -> None:
+    """A tuple or list may mix per-qubit and broadcast specifications."""
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -579,26 +536,13 @@ def test_joint_ppm_data_init_tuple_per_qubit_entry() -> None:
     bridge = build_bridge(g1, g2)
     n = c1.num_qudits
 
-    # A tuple of a per-qubit and a broadcast specification matches the equivalent string.
+    # Both forms match the equivalent string.
     spec_l = "0011010"
     spec_r = "+"
-    c_tuple, _ = build_joint_ppm_circuit(
-        g1,
-        g2,
-        bridge,
-        rounds=3,
-        noise_model=None,
-        data_init=(spec_l, spec_r),
-    )
-    c_string, _ = build_joint_ppm_circuit(
-        g1,
-        g2,
-        bridge,
-        rounds=3,
-        noise_model=None,
-        data_init=spec_l + "+" * n,
-    )
-    assert str(c_tuple) == str(c_string)
+    c_string, _ = build_joint_ppm_circuit(g1, g2, bridge, rounds=3, data_init=spec_l + spec_r * n)
+    for pair in ((spec_l, spec_r), [spec_l, spec_r]):
+        circuit, _ = build_joint_ppm_circuit(g1, g2, bridge, rounds=3, data_init=pair)
+        assert circuit == c_string
 
 
 @pytest.mark.parametrize(
@@ -1045,19 +989,7 @@ def test_logical_state_init_end_to_end_bbcode_basis_z(state: str, expected_obs0:
         data_init=logical_state_init(code, state, log_idx=0),
     )
 
-    # Observable 0 reads the prepared state on every shot.
-    raw = circuit.compile_sampler().sample(shots=200).astype(np.uint8)
-    n_meas = raw.shape[1]
-    obs0_recs = []
-    for ln in str(circuit).splitlines():
-        if ln.startswith("OBSERVABLE_INCLUDE(0)"):
-            obs0_recs = [int(t.strip("rec[]")) for t in ln.split() if t.startswith("rec[")]
-            break
-    obs0 = np.bitwise_xor.reduce(raw[:, [n_meas + off for off in obs0_recs]], axis=1)
-    rate = float(obs0.mean())
-    assert rate == float(expected_obs0), (
-        f"state={state!r}: obs0 rate {rate:.3f} != expected {expected_obs0}"
-    )
+    assert (_sample_ppm_parity(circuit, shots=16) == expected_obs0).all()
 
 
 @pytest.mark.parametrize("rounds", [1, 3])
@@ -1070,10 +1002,8 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
     outcomes equals the eigenvalue bit of Z̄.  Therefore obs0 = int(state) for every R ≥ 1, since
     |0⟩_L gives Z̄ = +1 and |1⟩_L gives Z̄ = −1.
 
-    Any round-index drift in _surgery_qec_cycle, _surgery_observable, or
-    MeasurementRecord.get_target_rec would break that invariance for some R.  Reading the observable
-    as an XOR across all R rounds instead collapses to R·m_v mod 2, which is silently 0 for every
-    even R; test_single_ppm_even_rounds_truth_table covers even R.
+    Noiseless rounds agree, so the parity alone cannot distinguish the last round from the first.
+    Check the measurement records as well.
     """
     from qldpc.experimental.surgery.circuit import (
         build_single_ppm_circuit,
@@ -1092,21 +1022,25 @@ def test_multi_round_invariance_steane_basis_z(rounds: int, state: str) -> None:
         data_init=logical_state_init(code, state, log_idx=0),
     )
 
-    # Observable 0 reads the prepared state on every shot.
-    raw = circuit.compile_sampler().sample(shots=200).astype(np.uint8)
-    n_meas = raw.shape[1]
-    obs0_recs = []
-    for ln in str(circuit).splitlines():
-        if ln.startswith("OBSERVABLE_INCLUDE(0)"):
-            obs0_recs = [int(t.strip("rec[]")) for t in ln.split() if t.startswith("rec[")]
-            break
-    obs0 = np.bitwise_xor.reduce(raw[:, [n_meas + off for off in obs0_recs]], axis=1)
-    rate = float(obs0.mean())
-    expected_obs0 = int(state)
-    assert rate == float(expected_obs0), (
-        f"rounds={rounds}, state={state!r}: obs0 rate {rate:.3f} != "
-        f"expected {expected_obs0} (Webster Z̄=∏A_v should hold for any R)"
-    )
+    assert (_sample_ppm_parity(circuit, shots=16) == int(state)).all()
+
+    # Observable 0 uses the last measurement of each χ ancilla (lane 3), while observable 1
+    # uses the final data measurements on the logical support.
+    coords = circuit.get_final_qubit_coordinates()
+    last_check: dict[int, int] = {}
+    last_data: dict[int, int] = {}
+    count = 0
+    for op in circuit.flattened():
+        if op.num_measurements:
+            for target in op.targets_copy():
+                if coords[target.value][1] == 3:
+                    last_check[target.value] = count
+                if target.value in g.support:
+                    last_data[target.value] = count
+                count += 1
+        elif op.name == "OBSERVABLE_INCLUDE":
+            expected = last_check if op.gate_args_copy() == [0] else last_data
+            assert sorted(count + t.value for t in op.targets_copy()) == sorted(expected.values())
 
 
 @pytest.mark.parametrize("error_qubit", list(range(7)))
@@ -1233,18 +1167,7 @@ def test_joint_ppm_even_rounds_truth_table() -> None:
             noise_model=None,
             data_init=data_init,
         )
-        raw = circuit.compile_sampler().sample(shots=16).astype(np.uint8)
-        n_meas = raw.shape[1]
-        obs_lines = [ln for ln in str(circuit).splitlines() if ln.startswith("OBSERVABLE_INCLUDE")]
-        offs0 = [int(t.strip("rec[]")) for t in obs_lines[0].split() if t.startswith("rec[")]
-        offs1 = [int(t.strip("rec[]")) for t in obs_lines[1].split() if t.startswith("rec[")]
-        obs0 = np.bitwise_xor.reduce(raw[:, [n_meas + o for o in offs0]], axis=1)
-        obs1 = np.bitwise_xor.reduce(raw[:, [n_meas + o for o in offs1]], axis=1)
-        assert (obs0 == expected).all(), (
-            f"data_init={data_init!r}: obs0 has {(obs0 != expected).sum()}/"
-            f"16 shots disagreeing with expected parity bit {expected}"
-        )
-        assert (obs0 == obs1).all(), f"data_init={data_init!r}: obs0 != obs1 in noiseless run"
+        assert (_sample_ppm_parity(circuit, shots=16) == expected).all(), data_init
 
 
 def test_single_ppm_even_rounds_truth_table() -> None:
@@ -1278,53 +1201,42 @@ def test_single_ppm_even_rounds_truth_table() -> None:
                 noise_model=None,
                 data_init=data_init,
             )
-            raw = circuit.compile_sampler().sample(shots=16).astype(np.uint8)
-            n_meas = raw.shape[1]
-            obs_lines = [
-                ln for ln in str(circuit).splitlines() if ln.startswith("OBSERVABLE_INCLUDE")
-            ]
-            offs0 = [int(t.strip("rec[]")) for t in obs_lines[0].split() if t.startswith("rec[")]
-            offs1 = [int(t.strip("rec[]")) for t in obs_lines[1].split() if t.startswith("rec[")]
-            obs0 = np.bitwise_xor.reduce(raw[:, [n_meas + o for o in offs0]], axis=1)
-            obs1 = np.bitwise_xor.reduce(raw[:, [n_meas + o for o in offs1]], axis=1)
-            assert (obs0 == expected).all(), (
-                f"basis={basis!r} state={state!r}: obs0 has "
-                f"{(obs0 != expected).sum()}/16 shots disagreeing with "
-                f"expected parity bit {expected}"
-            )
-            assert (obs0 == obs1).all(), (
-                f"basis={basis!r} state={state!r}: obs0 != obs1 in noiseless run"
-            )
+            assert (_sample_ppm_parity(circuit, shots=16) == expected).all(), (basis, state)
 
 
-def test_keep_only_observable_drops_others_and_recurses_into_repeat() -> None:
-    """keep_only_observable retains the matching OBSERVABLE_INCLUDE observable.
-
-    Recurses into REPEAT blocks, dropping all other observable IDs.
-    """
+def test_keep_only_observable_preserves_tagged_repeats_and_observable_id() -> None:
+    """Keep every contribution to observable 2, including those inside nested repeats."""
     from qldpc.experimental.surgery.circuit import keep_only_observable
 
-    inner = stim.Circuit("""
-        TICK
+    circuit = stim.Circuit("""
+        M 0 1
         OBSERVABLE_INCLUDE(0) rec[-1]
-        OBSERVABLE_INCLUDE(1) rec[-2]
+        OBSERVABLE_INCLUDE(2) rec[-2]
+        REPEAT[batch] 2 {
+            REPEAT[cycle] 3 {
+                M 2 3
+                OBSERVABLE_INCLUDE(1) rec[-2]
+                OBSERVABLE_INCLUDE[parity](2) rec[-1] rec[-2]
+            }
+        }
     """)
-    outer = stim.Circuit()
-    outer.append("M", [0, 1])
-    outer.append("OBSERVABLE_INCLUDE", [stim.target_rec(-1)], 1)
-    outer.append(stim.CircuitRepeatBlock(2, inner))
-    outer.append("OBSERVABLE_INCLUDE", [stim.target_rec(-2)], 0)
-
-    kept = keep_only_observable(outer, keep_idx=0)
-    text = str(kept)
-    # obs(0) outside REPEAT preserved
-    assert "OBSERVABLE_INCLUDE(0)" in text
-    # obs(1) outside REPEAT removed
-    assert text.count("OBSERVABLE_INCLUDE(1)") == 0
-    # REPEAT block still present and filtered (only obs(0) inside)
-    assert "REPEAT 2" in text
-    repeat_body_lines = [ln.strip() for ln in text.splitlines() if "OBSERVABLE_INCLUDE" in ln]
-    assert all("OBSERVABLE_INCLUDE(0)" in ln for ln in repeat_body_lines)
+    kept = keep_only_observable(circuit, keep_idx=2)
+    assert kept.num_observables == 3
+    assert kept[:2] == stim.Circuit("""
+        M 0 1
+        OBSERVABLE_INCLUDE(2) rec[-2]
+    """)
+    (batch,) = kept[2:]
+    assert isinstance(batch, stim.CircuitRepeatBlock)
+    assert (batch.repeat_count, batch.tag) == (2, "batch")
+    (cycle,) = batch.body_copy()
+    assert isinstance(cycle, stim.CircuitRepeatBlock)
+    assert (cycle.repeat_count, cycle.tag) == (3, "cycle")
+    assert cycle.body_copy() == stim.Circuit("""
+        M 2 3
+        OBSERVABLE_INCLUDE[parity](2) rec[-1] rec[-2]
+    """)
+    assert keep_only_observable(circuit, keep_idx=3).num_observables == 0
 
 
 def test_expand_joint_data_init_rejects_non_str_non_seq_type() -> None:
@@ -1396,6 +1308,23 @@ def test_build_joint_ppm_circuit_rejects_non_positive_rounds() -> None:
     gadget = build_gadget(code, logical, basis=Pauli.X)
     with pytest.raises(ValueError, match="rounds must be >= 1"):
         build_joint_ppm_circuit(gadget, gadget, build_bridge(gadget, gadget), rounds=0)
+
+
+def _sample_ppm_parity(circuit: stim.Circuit, *, shots: int, seed: int | None = None) -> np.ndarray:
+    """Check that both noiseless readouts agree and return the raw parity on each shot."""
+    raw = circuit.compile_sampler(seed=seed).sample(shots=shots)
+    columns: dict[int, list[int]] = collections.defaultdict(list)
+    count = 0
+    for op in circuit.flattened():
+        count += op.num_measurements
+        if op.name == "OBSERVABLE_INCLUDE":
+            idx = int(op.gate_args_copy()[0])
+            columns[idx].extend(count + target.value for target in op.targets_copy())
+    assert columns[0] and columns[1]
+    obs0 = np.bitwise_xor.reduce(raw[:, columns[0]], axis=1)
+    obs1 = np.bitwise_xor.reduce(raw[:, columns[1]], axis=1)
+    np.testing.assert_array_equal(obs0, obs1)
+    return obs0
 
 
 def _lightest_undetectable_logical_fault(circuit: stim.Circuit) -> int | None:
