@@ -481,7 +481,8 @@ def test_build_bridge_skiptree_invariant_holds_after_boost() -> None:
     _assert_skiptree_identity(bridge)
 
     # a joint PPM built from the boosted gadgets has deterministic detectors
-    build_joint_ppm_circuit(g_l, g_r, bridge, rounds=1)[0].detector_error_model()
+    circuit, _ = build_joint_ppm_circuit(g_l, g_r, bridge, shared_data=False, rounds=1)
+    circuit.detector_error_model()
 
 
 def _bb_36_8() -> codes.BBCode:

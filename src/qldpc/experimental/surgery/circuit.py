@@ -207,15 +207,16 @@ def build_joint_ppm_circuit(
     g_r: GadgetLayout,
     bridge: Bridge,
     *,
+    shared_data: bool,
     rounds: int,
     noise_model: NoiseModel | None = None,
     data_init: str | tuple[str, ...] | list[str] | None = None,
 ) -> tuple[stim.Circuit, CSSCode]:
     """Build a joint-PPM circuit measuring a logical Pauli product across two gadgets.
 
-    Gadgets over the same code object share one data block; gadgets over distinct code objects use
-    disjoint data blocks.  Compiler callers with explicit logical block identities use the private
-    structural entry point instead.
+    Set ``shared_data=True`` to measure the product of two operators on one data block.  The codes
+    must have the same field and identical X and Z check matrices, including row and column order.
+    Set ``shared_data=False`` for disjoint blocks, even if both gadgets use the same code object.
 
     Observable 0 is the physical joint readout: the parity of both gadgets' measurement checks
     in the last QEC round (Webster, Smith, and Cohen, arXiv:2511.15989, §II B 2, crediting Cross
@@ -240,20 +241,120 @@ def build_joint_ppm_circuit(
 
     Raises:
         ValueError: If ``rounds`` is less than one, the bridge was built from different gadget
-            layouts, or the joint code does not fix exactly one logical degree of freedom.
+            layouts, the codes do not match when sharing data, or the joint code does not fix
+            exactly one logical degree of freedom.
             Also raised for an invalid initialization string or for a tuple or list supplied
             for a shared block or with a length other than two.
-        TypeError: ``data_init`` is not a str, tuple, list, or None, or an entry is not a str.
+        TypeError: If ``shared_data`` is not a bool, ``data_init`` is not a str, tuple, list, or
+            None, or an entry is not a str.
     """
-    return _build_joint_ppm_circuit(
+    # Check the layout before deciding how many blocks contribute to the joint code.
+    if not isinstance(shared_data, bool):
+        raise TypeError("shared_data must be a bool")
+    intercode = not shared_data
+    if rounds < 1:
+        raise ValueError(f"rounds must be >= 1, got {rounds}.")
+    _validate_bridge_gadget(g_l, bridge.g_l_aug, bridge.extra_ancilla_l, side="l")
+    _validate_bridge_gadget(g_r, bridge.g_r_aug, bridge.extra_ancilla_r, side="r")
+    joint_code = (
+        _stitch_intercode(g_l, g_r, bridge) if intercode else _stitch_intracode(g_l, g_r, bridge)
+    )
+    input_dimension = g_l.code.dimension + (g_r.code.dimension if intercode else 0)
+    _validate_logical_loss(
+        joint_code,
+        input_dimension=input_dimension,
+        expected_logical_loss=1,
+        operation="build_joint_ppm_circuit",
+    )
+    qubit_ids = QubitIDs.from_code(joint_code)
+
+    # The data block or blocks precede both gadgets' ancillas and the bridge.
+    g_l_aug, g_r_aug = bridge.g_l_aug, bridge.g_r_aug
+    n_l = g_l.code.num_qudits
+    n_r = g_r.code.num_qudits if intercode else 0
+    k_l = g_l_aug.incidence.shape[0]
+    k_r = g_r_aug.incidence.shape[0]
+    w = bridge.width
+
+    # Only disjoint blocks need an offset for the right gadget's support.
+    data_ids = qubit_ids.data[: n_l + n_r]
+    offset = n_l if intercode else 0
+    support_combined = g_l.support + tuple(offset + i for i in g_r.support)
+    ancilla_ids = qubit_ids.data[n_l + n_r : n_l + n_r + k_l + k_r]
+    bridge_ids = qubit_ids.data[n_l + n_r + k_l + k_r :]
+    assert len(bridge_ids) == w
+
+    # Prepare the blocks, extract the joint syndrome, and measure the data.
+    circuit = _surgery_qubit_coordinates(
+        g_l,
+        qubit_ids,
+        joint=(g_r, bridge, intercode),
+    )
+    expanded_data_init = _expand_joint_data_init(data_init, n_l, n_r, intercode)
+    resolved_data_init = _resolve_data_init(g_l, len(data_ids), expanded_data_init)
+    circuit += _surgery_state_prep(
+        g_l,
+        data_ids,
+        ancilla_ids,
+        bridge_ids,
+        data_init=resolved_data_init,
+    )
+    qec_cycle, measurement_record = _surgery_qec_cycle(
+        joint_code,
+        num_rounds=rounds,
+        qubit_ids=qubit_ids,
+        reliable_checks=_classify_reliable_round1_checks_joint(
+            g_l, g_r, qubit_ids, intercode=intercode, data_init=resolved_data_init
+        ),
+        lane_of=_check_lane_map(g_l, qubit_ids, joint=(g_r, bridge, intercode)),
+    )
+    circuit += qec_cycle
+    circuit += _surgery_detach_and_readout(
+        g_l,
+        data_ids=data_ids,
+        ancilla_ids=ancilla_ids,
+        bridge_ids=bridge_ids,
+        measurement_record=measurement_record,
+    )
+    circuit += _surgery_final_detectors_joint(
         g_l,
         g_r,
+        joint_code,
         bridge,
-        intercode=g_l.code is not g_r.code,
-        rounds=rounds,
-        noise_model=noise_model,
-        data_init=data_init,
+        qubit_ids,
+        measurement_record=measurement_record,
+        intercode=intercode,
     )
+
+    # In the measured basis, the data checks of the block or blocks precede the χ checks of
+    # the left gadget and then those of the right gadget.
+    if bridge.basis is Pauli.X:
+        check_ids = qubit_ids.checks_x
+        m_l = g_l.code.matrix_x.shape[0]
+        m_r = g_r.code.matrix_x.shape[0] if intercode else 0
+    else:
+        check_ids = qubit_ids.checks_z
+        m_l = g_l.code.matrix_z.shape[0]
+        m_r = g_r.code.matrix_z.shape[0] if intercode else 0
+    n_V_l = len(g_l.support)
+    n_V_r = len(g_r.support)
+    meas_l_offset = m_l + m_r
+    meas_r_offset = meas_l_offset + n_V_l
+    meas_l_ids = tuple(check_ids[meas_l_offset : meas_l_offset + n_V_l])
+    meas_r_ids = tuple(check_ids[meas_r_offset : meas_r_offset + n_V_r])
+    meas_check_ids = meas_l_ids + meas_r_ids  # χ rows of both gadgets; no adapter cycle checks
+
+    # Record the joint readout and the diagnostic parity of the two supports.
+    circuit += _surgery_observable(
+        meas_check_ids=meas_check_ids,
+        data_ids=data_ids,
+        support_indices=support_combined,
+        measurement_record=measurement_record,
+    )
+
+    if noise_model is not None:
+        circuit = noise_model.noisy_circuit(circuit)
+    return circuit, joint_code
 
 
 ####################################################################################################
@@ -748,121 +849,6 @@ def _expand_joint_data_init(
     if len(spec_r) != n_r:
         raise ValueError(f"data_init[1] length {len(spec_r)} does not match c_r data count {n_r}")
     return spec_l + spec_r
-
-
-def _build_joint_ppm_circuit(
-    g_l: GadgetLayout,
-    g_r: GadgetLayout,
-    bridge: Bridge,
-    *,
-    intercode: bool,
-    rounds: int,
-    noise_model: NoiseModel | None = None,
-    data_init: str | tuple[str, ...] | list[str] | None = None,
-) -> tuple[stim.Circuit, CSSCode]:
-    """Build a joint-PPM circuit with an explicit shared- versus disjoint-data choice."""
-    if rounds < 1:
-        raise ValueError(f"rounds must be >= 1, got {rounds}.")
-    _validate_bridge_gadget(g_l, bridge.g_l_aug, bridge.extra_ancilla_l, side="l")
-    _validate_bridge_gadget(g_r, bridge.g_r_aug, bridge.extra_ancilla_r, side="r")
-    joint_code = (
-        _stitch_intercode(g_l, g_r, bridge) if intercode else _stitch_intracode(g_l, g_r, bridge)
-    )
-    input_dimension = g_l.code.dimension + (g_r.code.dimension if intercode else 0)
-    _validate_logical_loss(
-        joint_code,
-        input_dimension=input_dimension,
-        expected_logical_loss=1,
-        operation="build_joint_ppm_circuit",
-    )
-    qubit_ids = QubitIDs.from_code(joint_code)
-
-    g_l_aug, g_r_aug = bridge.g_l_aug, bridge.g_r_aug
-    n_l = g_l.code.num_qudits
-    n_r = g_r.code.num_qudits if intercode else 0
-    k_l = g_l_aug.incidence.shape[0]
-    k_r = g_r_aug.incidence.shape[0]
-    w = bridge.width
-
-    if intercode:
-        data_ids = qubit_ids.data[: n_l + n_r]
-        support_combined = tuple(g_l.support) + tuple(n_l + i for i in g_r.support)
-    else:
-        data_ids = qubit_ids.data[:n_l]
-        support_combined = tuple(g_l.support) + tuple(g_r.support)
-    ancilla_ids = qubit_ids.data[n_l + n_r : n_l + n_r + k_l + k_r]
-    bridge_ids = qubit_ids.data[n_l + n_r + k_l + k_r :]
-    assert len(bridge_ids) == w
-
-    circuit = _surgery_qubit_coordinates(
-        g_l,
-        qubit_ids,
-        joint=(g_r, bridge, intercode),
-    )
-    expanded_data_init = _expand_joint_data_init(data_init, n_l, n_r, intercode)
-    resolved_data_init = _resolve_data_init(g_l, len(data_ids), expanded_data_init)
-    circuit += _surgery_state_prep(
-        g_l,
-        data_ids,
-        ancilla_ids,
-        bridge_ids,
-        data_init=resolved_data_init,
-    )
-    qec_cycle, measurement_record = _surgery_qec_cycle(
-        joint_code,
-        num_rounds=rounds,
-        qubit_ids=qubit_ids,
-        reliable_checks=_classify_reliable_round1_checks_joint(
-            g_l, g_r, qubit_ids, intercode=intercode, data_init=resolved_data_init
-        ),
-        lane_of=_check_lane_map(g_l, qubit_ids, joint=(g_r, bridge, intercode)),
-    )
-    circuit += qec_cycle
-    circuit += _surgery_detach_and_readout(
-        g_l,
-        data_ids=data_ids,
-        ancilla_ids=ancilla_ids,
-        bridge_ids=bridge_ids,
-        measurement_record=measurement_record,
-    )
-    circuit += _surgery_final_detectors_joint(
-        g_l,
-        g_r,
-        joint_code,
-        bridge,
-        qubit_ids,
-        measurement_record=measurement_record,
-        intercode=intercode,
-    )
-
-    # χ check IDs: data H_X^(l) rows occupy first mX_l indices in qubit_ids.checks_x, then m_X_r
-    # (inter-code), then χ^(l), then χ^(r).
-    if bridge.basis is Pauli.X:
-        check_ids = qubit_ids.checks_x
-        m_l = g_l.code.matrix_x.shape[0]
-        m_r = g_r.code.matrix_x.shape[0] if intercode else 0
-    else:
-        check_ids = qubit_ids.checks_z
-        m_l = g_l.code.matrix_z.shape[0]
-        m_r = g_r.code.matrix_z.shape[0] if intercode else 0
-    n_V_l = len(g_l.support)
-    n_V_r = len(g_r.support)
-    meas_l_offset = m_l + m_r
-    meas_r_offset = meas_l_offset + n_V_l
-    meas_l_ids = tuple(check_ids[meas_l_offset : meas_l_offset + n_V_l])
-    meas_r_ids = tuple(check_ids[meas_r_offset : meas_r_offset + n_V_r])
-    meas_check_ids = meas_l_ids + meas_r_ids  # χ rows of both gadgets; no adapter cycle checks
-
-    circuit += _surgery_observable(
-        meas_check_ids=meas_check_ids,
-        data_ids=data_ids,
-        support_indices=support_combined,
-        measurement_record=measurement_record,
-    )
-
-    if noise_model is not None:
-        circuit = noise_model.noisy_circuit(circuit)
-    return circuit, joint_code
 
 
 def _classify_reliable_round1_checks_joint(

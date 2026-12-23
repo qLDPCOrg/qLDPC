@@ -321,7 +321,12 @@ def get_steane_joint_experiments() -> list[Experiment]:
             "joint_surgery",
             rounds=9,
             get_circuit=lambda num_rounds, noise_model: build_joint_ppm_circuit(
-                gadget_l, gadget_r, bridge, rounds=num_rounds, noise_model=noise_model
+                gadget_l,
+                gadget_r,
+                bridge,
+                shared_data=False,
+                rounds=num_rounds,
+                noise_model=noise_model,
             )[0],
         ),
         get_memory_experiment("single_memory", codes.SteaneCode(), Pauli.Z, rounds=9),

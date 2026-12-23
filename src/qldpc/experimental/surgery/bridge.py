@@ -2,8 +2,8 @@
 
 """Standalone bridge adapter for two-PPM joint surgery.
 
-Swaroop et al. arXiv:2410.03628 §IV / §VII.  Handles both intra-code (g1.code is g2.code) and
-inter-code joints.
+Swaroop et al. arXiv:2410.03628 §IV / §VII.  The two gadgets can act on a shared data block
+or on two disjoint blocks.
 """
 
 from __future__ import annotations

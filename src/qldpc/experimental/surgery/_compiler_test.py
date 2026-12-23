@@ -145,6 +145,7 @@ def test_compile_interblock_pair_matches_existing_public_builder() -> None:
         gadget_l,
         gadget_r,
         build_bridge(gadget_l, gadget_r),
+        shared_data=False,
         rounds=1,
     )
 

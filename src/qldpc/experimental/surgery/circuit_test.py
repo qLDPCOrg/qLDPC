@@ -38,7 +38,7 @@ def test_single_ppm_uses_stored_merged_checks_as_source_of_truth() -> None:
 
 def test_explicit_intracode_structure_uses_code_equality_not_identity() -> None:
     """One shared data register may be described by equivalent code objects."""
-    from qldpc.experimental.surgery import build_bridge, build_gadget
+    from qldpc.experimental.surgery import build_bridge, build_gadget, build_joint_ppm_circuit
     from qldpc.experimental.surgery.circuit import _stitch_intracode
 
     code_l = codes.SteaneCode()
@@ -56,6 +56,7 @@ def test_explicit_intracode_structure_uses_code_equality_not_identity() -> None:
     assert np.array_equal(merged.matrix_x, shared_merged.matrix_x)
     assert np.array_equal(merged.matrix_z, shared_merged.matrix_z)
 
+    # The public builder must reject incompatible shared codes, not treat them as disjoint.
     permutation = np.array([1, 0, 2, 3, 4, 5, 6])
     permuted_code = codes.CSSCode(
         np.asarray(code_l.matrix_x)[:, permutation],
@@ -68,7 +69,13 @@ def test_explicit_intracode_structure_uses_code_equality_not_identity() -> None:
     assert permuted_code.num_qudits == code_l.num_qudits
     assert permuted_code != code_l
     with pytest.raises(ValueError, match="structurally identical"):
-        _stitch_intracode(gadget_l, permuted_gadget, build_bridge(gadget_l, permuted_gadget))
+        build_joint_ppm_circuit(
+            gadget_l,
+            permuted_gadget,
+            build_bridge(gadget_l, permuted_gadget),
+            shared_data=True,
+            rounds=1,
+        )
 
 
 def test_single_ppm_rejects_a_reducible_logical_until_boosted() -> None:
@@ -151,7 +158,7 @@ def test_ppm_logical_error_rate_grows_with_p(layout: str) -> None:
             circuit = build_single_ppm_circuit(g_l, rounds=1, noise_model=noise_model)
         else:
             circuit, _ = build_joint_ppm_circuit(
-                g_l, g_r, bridge, rounds=1, noise_model=noise_model
+                g_l, g_r, bridge, shared_data=False, rounds=1, noise_model=noise_model
             )
         sampler = circuit.compile_detector_sampler(seed=0)
         detectors, observables = sampler.sample(500, separate_observables=True)
@@ -259,7 +266,7 @@ def test_joint_ppm_of_different_codes() -> None:
     g_l = build_gadget(webster, z_webster, basis=Pauli.Z)
     g_r = build_gadget(steane, z_steane, basis=Pauli.Z)
     _, joint_code = build_joint_ppm_circuit(
-        g_l, g_r, build_bridge(g_l, g_r), rounds=1, noise_model=None
+        g_l, g_r, build_bridge(g_l, g_r), shared_data=False, rounds=1, noise_model=None
     )
     assert joint_code.dimension == webster.dimension + steane.dimension - 1
 
@@ -311,7 +318,7 @@ def test_build_joint_ppm_circuit_meas_check_ids_no_UB() -> None:
     g_l = build_gadget(code, x, basis=Pauli.X)
     g_r = build_gadget(codes.SteaneCode(), x, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
-    circuit, _merged = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=2)
+    circuit, _merged = build_joint_ppm_circuit(g_l, g_r, bridge, shared_data=False, rounds=2)
     sampler = circuit.compile_detector_sampler()
     dets, _ = sampler.sample(8, separate_observables=True)
     assert dets.sum() == 0
@@ -330,7 +337,7 @@ def test_joint_ppm_rejects_a_bridge_for_different_same_shape_gadgets() -> None:
     bridge = build_bridge(g_a, g_a)
 
     with pytest.raises(ValueError, match=r"bridge does not match supplied g_r"):
-        build_joint_ppm_circuit(g_a, g_b, bridge, rounds=1)
+        build_joint_ppm_circuit(g_a, g_b, bridge, shared_data=True, rounds=1)
 
 
 def test_joint_ppm_rejects_a_gadget_boosted_after_bridge_construction() -> None:
@@ -348,7 +355,7 @@ def test_joint_ppm_rejects_a_gadget_boosted_after_bridge_construction() -> None:
     boosted_l = boost_gadget(g_l, method="combinatorial", target=2.0, seed=0)
 
     with pytest.raises(ValueError, match=r"bridge does not match supplied g_l"):
-        build_joint_ppm_circuit(boosted_l, g_r, bridge, rounds=1)
+        build_joint_ppm_circuit(boosted_l, g_r, bridge, shared_data=True, rounds=1)
 
 
 def test_joint_ppm_rejects_an_identity_product() -> None:
@@ -362,7 +369,9 @@ def test_joint_ppm_rejects_an_identity_product() -> None:
     gadget = build_gadget(code, logical, basis=Pauli.X)
 
     with pytest.raises(ValueError, match=r"logical loss 0"):
-        build_joint_ppm_circuit(gadget, gadget, build_bridge(gadget, gadget), rounds=1)
+        build_joint_ppm_circuit(
+            gadget, gadget, build_bridge(gadget, gadget), shared_data=True, rounds=1
+        )
 
 
 @pytest.mark.parametrize("code_index", [0, 1, 2, 3])
@@ -408,16 +417,30 @@ def test_build_joint_ppm_circuit_intracode_noiseless_observables_zero() -> None:
         build_gadget,
     )
 
-    # Bridge two distinct X-logicals of a Webster code.
+    # Two copies of the same check matrices can describe one physical block.
     data = load_webster_seed_set(0)
     code = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
+    other = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
     x1 = _webster_x_bar_operator(data, "X_bar_1")
     x2 = _webster_x_bar_operator(data, "X_bar_k2p1")
     g_l = build_gadget(code, x1, basis=Pauli.X)
-    g_r = build_gadget(code, x2, basis=Pauli.X)
+    g_r = build_gadget(other, x2, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
 
-    circuit, _ = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=2)
+    # Both layouts are possible, so neither omission nor a truthy string can choose one.
+    with pytest.raises(TypeError):
+        build_joint_ppm_circuit(g_l, g_r, bridge, rounds=2)  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        build_joint_ppm_circuit(
+            g_l,
+            g_r,
+            bridge,
+            shared_data="False",  # type: ignore[arg-type]
+            rounds=2,
+        )
+
+    circuit, merged = build_joint_ppm_circuit(g_l, g_r, bridge, shared_data=True, rounds=2)
+    assert merged.dimension == code.dimension - 1
     assert not circuit.compile_detector_sampler().sample(shots=8).any()
     assert not _sample_ppm_parity(circuit, shots=8).any()
 
@@ -480,6 +503,7 @@ def test_joint_ppm_data_init_truth_table() -> None:
             g1,
             g2,
             bridge,
+            shared_data=False,
             rounds=3,
             noise_model=None,
             data_init=data_init,
@@ -505,6 +529,7 @@ def test_joint_ppm_data_init_superposition() -> None:
         g1,
         g2,
         bridge,
+        shared_data=False,
         rounds=3,
         noise_model=None,
         data_init="0" * n + "+" * n,
@@ -538,9 +563,13 @@ def test_joint_ppm_data_init_per_qubit_entry() -> None:
     # Both forms match the equivalent string.
     spec_l = "0011010"
     spec_r = "+"
-    c_string, _ = build_joint_ppm_circuit(g1, g2, bridge, rounds=3, data_init=spec_l + spec_r * n)
+    c_string, _ = build_joint_ppm_circuit(
+        g1, g2, bridge, shared_data=False, rounds=3, data_init=spec_l + spec_r * n
+    )
     for pair in ((spec_l, spec_r), [spec_l, spec_r]):
-        circuit, _ = build_joint_ppm_circuit(g1, g2, bridge, rounds=3, data_init=pair)
+        circuit, _ = build_joint_ppm_circuit(
+            g1, g2, bridge, shared_data=False, rounds=3, data_init=pair
+        )
         assert circuit == c_string
 
 
@@ -570,6 +599,7 @@ def test_joint_ppm_data_init_tuple_validation(bad_init: object, error_substr: st
             g1,
             g2,
             bridge,
+            shared_data=False,
             rounds=3,
             noise_model=None,
             data_init=bad_init,  # type: ignore[arg-type]
@@ -589,12 +619,12 @@ def test_joint_ppm_data_init_tuple_rejects_intracode() -> None:
     g_l = build_gadget(code, x1, basis=Pauli.X)
     g_r = build_gadget(code, x2, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
-    assert g_l.code is g_r.code, "intracode setup precondition"
     with pytest.raises(ValueError, match="intracode joint has a single data set"):
         build_joint_ppm_circuit(
             g_l,
             g_r,
             bridge,
+            shared_data=True,
             rounds=3,
             noise_model=None,
             data_init=("0", "0"),
@@ -735,7 +765,9 @@ def test_joint_ppm_round_0_detectors(basis: PauliXZ) -> None:
     g_l = build_gadget(code, logical, basis=basis)
     g_r = build_gadget(codes.SteaneCode(), logical, basis=basis)
     bridge = build_bridge(g_l, g_r)
-    circuit, _ = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=1, noise_model=None)
+    circuit, _ = build_joint_ppm_circuit(
+        g_l, g_r, bridge, shared_data=False, rounds=1, noise_model=None
+    )
 
     round_0_lanes = collections.Counter(
         int(coords[1]) for coords in circuit.get_detector_coordinates().values() if coords[0] == 0
@@ -798,7 +830,9 @@ def test_detector_round_coordinate_advances_once_per_round(joint: bool) -> None:
     g_l = build_gadget(code, x, basis=Pauli.X)
     if joint:
         g_r = build_gadget(codes.SteaneCode(), x, basis=Pauli.X)
-        circuit, _merged = build_joint_ppm_circuit(g_l, g_r, build_bridge(g_l, g_r), rounds=3)
+        circuit, _merged = build_joint_ppm_circuit(
+            g_l, g_r, build_bridge(g_l, g_r), shared_data=False, rounds=3
+        )
     else:
         circuit = build_single_ppm_circuit(g_l, rounds=3, noise_model=None)
 
@@ -858,6 +892,7 @@ def test_joint_ppm_qubit_coords_intercode_layout() -> None:
         g1,
         g2,
         bridge,
+        shared_data=False,
         rounds=1,
         noise_model=None,
     )
@@ -891,7 +926,7 @@ def test_joint_ppm_augmented_gauge_rows_stay_in_gauge_lane() -> None:
     augmented_gauge_count = bridge.g_l_aug.gauge.shape[0] + bridge.g_r_aug.gauge.shape[0]
     assert augmented_gauge_count > bare_gauge_count, "fixture must add a bridge gauge row"
 
-    circuit, _joint_code = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=1)
+    circuit, _joint_code = build_joint_ppm_circuit(g_l, g_r, bridge, shared_data=False, rounds=1)
     circuit.detector_error_model()  # raises if any detector is nondeterministic
     qubit_lane = {
         qid: int(coords[1]) for qid, coords in circuit.get_final_qubit_coordinates().items()
@@ -1165,6 +1200,7 @@ def test_joint_ppm_even_rounds_truth_table() -> None:
             g_l,
             g_r,
             bridge,
+            shared_data=False,
             rounds=2,
             noise_model=None,
             data_init=data_init,
@@ -1309,7 +1345,9 @@ def test_build_joint_ppm_circuit_rejects_non_positive_rounds() -> None:
     logical = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
     gadget = build_gadget(code, logical, basis=Pauli.X)
     with pytest.raises(ValueError, match="rounds must be >= 1"):
-        build_joint_ppm_circuit(gadget, gadget, build_bridge(gadget, gadget), rounds=0)
+        build_joint_ppm_circuit(
+            gadget, gadget, build_bridge(gadget, gadget), shared_data=True, rounds=0
+        )
 
 
 def _sample_ppm_parity(circuit: stim.Circuit, *, shots: int, seed: int | None = None) -> np.ndarray:
