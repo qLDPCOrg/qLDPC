@@ -351,9 +351,9 @@ class FaultEnumerator:
 
         def for_probes(bins: _Bins) -> _Bins:
             """Take each value's coordinates and each bin's flip set from its first class."""
-            values = bins.classes[bins.class_starts[:-1]]
-            firsts = values[bins.value_starts[:-1]]
-            return dataclasses.replace(bins, flips=flips[firsts], gammas=gammas[values])
+            value_firsts = bins.classes[bins.class_starts[:-1]]
+            bin_firsts = value_firsts[bins.value_starts[:-1]]
+            return dataclasses.replace(bins, flips=flips[bin_firsts], gammas=gammas[value_firsts])
 
         self._bins = (for_probes(self._bins[0]), for_probes(self._bins[1]))
 

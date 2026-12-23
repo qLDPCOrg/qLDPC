@@ -382,6 +382,32 @@ def test_representative_probes(detectors: list[int]) -> None:
     assert [check_listing(enumerator, analyzer, w) for w in (1, 2)] == expected
 
 
+def test_shifted_closing_coordinates() -> None:
+    """The shifted detector bit of the second error must match that of the third, not zero.
+
+    Both Z and Y flip the rotations.  Clearing those flips leaves Z with detector bit 0
+    and Y with bit 1.  Only Z is accepted alone, and only Y pairs with the final X.
+    """
+    enumerator, analyzer = get_enumerator(
+        """
+        E(0.1) Z0 X1
+        E(0.1) Y0 X1
+        H 0
+        S[T] 0
+        S[T] 0
+        S_DAG 0
+        H 0
+        X_ERROR(0.1) 0
+        M 0
+        DETECTOR rec[-1]
+        """
+    )
+    expected = [[(0,)], [(1, 2)]]
+    assert [check_listing(enumerator, analyzer, w) for w in (1, 2)] == expected
+    enumerator._use_representatives(analyzer._get_representatives(enumerator.first_circuit_errors))
+    assert [check_listing(enumerator, analyzer, w) for w in (1, 2)] == expected
+
+
 @pytest.mark.parametrize("weight", [5, 6])
 def test_sparse_listing(weight: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """Two independent listings and the half table give the same ordered candidates."""
