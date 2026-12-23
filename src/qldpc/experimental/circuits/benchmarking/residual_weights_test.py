@@ -205,6 +205,7 @@ def test_noiseless_and_truncated_histograms(monkeypatch: pytest.MonkeyPatch) -> 
     unsampled = estimate_residual_weight_histogram(circuit, 0, 0, max_exact_faults=0)
     assert np.all(unsampled.num_samples == 0) and not np.any(unsampled.exact[1:])
     assert unsampled.acceptance_probability == pytest.approx(1)
+    assert unsampled.truncation_error_bound == 0
     assert np.allclose(unsampled.get_residual_weight_distribution(), [no_error, 1 - no_error])
 
 
