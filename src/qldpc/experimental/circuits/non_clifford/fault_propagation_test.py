@@ -174,7 +174,7 @@ def test_certificate_keeps_error_rows_packed(monkeypatch: pytest.MonkeyPatch) ->
 
     # Each of the four Z errors anticommutes with both T axes, but only T0 precedes it.  Deferring
     # MR uses qubit 4 for the reset and qubit 5 for the record, so the readout error X5 sets only
-    # D0 and S5.  Output signatures omit D0 and keep only the earlier T bits.
+    # D0 and S5.  Output signatures retain S5 and the earlier T bits, but omit D0.
     expected_errors = np.zeros((5, 9), dtype=bool)
     expected_errors[:4, :2] = True
     expected_errors[4, [2, 8]] = True
