@@ -144,14 +144,15 @@ def test_random_circuits_against_state_vectors(rng: np.random.Generator) -> None
     """The signed generators stabilize the output, and generate its whole stabilizer group.
 
     The output of the circuit ``no_stabilizers`` has no stabilizers other than the identity.
-    Finding that needs the condition of step 2 of the module docstring of ``output_code`` for
-    ``i ≠ j``: with only the case ``i = j``, the construction would wrongly return ``+YYX``.
+    Finding that needs the condition on the sets ``N`` of ``certification.md#sec-stabilizer-sets``
+    for ``i ≠ j``: with only the case ``i = j``, the construction would wrongly return ``+YYX``.
 
     The circuit ``cx_t`` prepares its qubits in the ``X`` and ``Z`` bases, then applies only CX
     gates and T gates and their inverses.  The end-frame axes commute because they remain pure Z
-    under conjugation by CX gates.  The output has the stabilizer ``XX``, which steps 2 to 4 find.
+    under conjugation by CX gates.  The output has the stabilizer ``XX``, which anticommutes with
+    both axes, so it arises only from a nonempty ``N`` in ``certification.md#sec-stabilizer-sets``.
 
-    The circuit ``many_conditions`` has more conditions in step 2 than twice its axes.
+    The circuit ``many_conditions`` has more of these conditions on ``N`` than twice its axes.
     """
     no_stabilizers = stim.Circuit("H 0\nCX 0 1\nH 2 0\nS_DAG[T] 0\nCX 1 0 2 1\nS_DAG[T] 0 1 2")
     cx_t = stim.Circuit("RX 0\nR 1\nCX 0 1\nS[T] 0\nS_DAG[T] 1")
@@ -223,8 +224,8 @@ def test_dependent_axes() -> None:
     """A T gate and its inverse on one qubit give the axes ``Z_1`` and ``-Z_1``.
 
     Without noise, the circuit prepares ``(|00> - i|11>)/√2``.  The product ``-I`` of those axes
-    constrains the signs ``χ_l`` of step 3 of the module docstring of ``output_code``, on which the
-    signs of the stabilizers depend.
+    constrains the signs ``χ_l`` of ``certification.md#sec-stabilizer-sets``, on which the signs of
+    the stabilizers depend.
     """
     circuit = stim.Circuit("H 1\nS[T] 1\nS_DAG[T] 1\nCX 1 0\nS_DAG[T] 0 1")
     code = get_output_code(get_circuit_error_propagation_table(circuit))
@@ -241,8 +242,9 @@ def test_qubits_outside_the_data() -> None:
     Qubit 1 is reset after a ``Z`` gate, so rewriting the reset moves its old state ``|0>`` onto the
     discarded qubit 3, which has ``Z = +1``.  The CX from qubit 2, which is in ``|1>``, to qubit 1
     makes ``Z_1 Z_2`` a skeleton stabilizer.  It commutes with the axis ``Z_0``, so it is a
-    generator of step 1 of the module docstring of ``output_code``, and the only one that acts on
-    both the data qubits and the qubits outside them.  Step 5 must clear its ``Z`` on the measured
+    generator of the output's stabilizer group, and the only one that acts on both the data qubits
+    and the qubits outside them.  Restricting the generators to the data qubits, as
+    ``certification.md#sec-stabilizer-signs`` describes, must clear its ``Z`` on the measured
     qubit 2, whose ``Z = -1`` flips its sign and leaves ``-Z_1``.  Qubits 2 and 3 have different
     signs, so the signs of the qubits outside the data qubits must be paired with their qubits.
     """

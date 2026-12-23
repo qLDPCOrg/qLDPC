@@ -6,37 +6,25 @@ The notation is that of ``circuit_error_propagation`` and ``_fault_analysis``.  
 lists the candidate faults of the circuit of a ``FaultAnalyzer``, one fault weight at a time.  It
 groups classes of circuit errors so that joining groups fixes the flip set of a fault before its
 last class is chosen.  One lookup then returns the last classes that make the fault accepted, so no
-rejected set of classes is formed.  The rest of this docstring shows that the listing is exact.
+rejected set of classes is formed.  ``certification.md#sec-listing`` proves that the listing is
+exact.
 
 **Bits.**  Let ``S`` be the detectors that the analyzer post-selects on, its first ``|S|`` measured
-Paulis, and let ``π_S`` keep their coordinates.  A circuit error ``e`` has its flip set ``L_e`` and
-its *flags* ``f_e``, the bits of its ``FaultAggregate``: the flip set, and the low ``|S|`` measured
-bits.  A T gate ``l`` has ``g'_l``, the bits of its end-frame axis in all measured Paulis, and
-``g_l = π_S(g'_l)``, its bits in the detectors of ``S``.  The
-members ``e`` and ``e'`` of a class of ``get_merged_circuit_errors`` have equal aggregates.  Equal
-rows give equal flags, and equal signatures equal flip sets.  ``P_e P_e'`` commutes with every
-skeleton stabilizer and every axis, so it stabilizes ``|Ψ>`` up to phase.  So it commutes with every
-Pauli string that does, such as the ``Z`` of the other qubits and the ``h_i``.  Its part on the data
-qubits stabilizes their state up to phase, so it commutes with the logical operators.  Aggregates
-add, so every choice of one member of each class of a fault has the aggregate of the first members.
+Paulis, and let ``π_S`` keep their coordinates.  For a circuit error ``e``, ``L_e`` is the flip
+set and the *flags* ``f_e`` are the low ``|S|`` measured bits of its ``FaultAggregate``.
+The guide writes these flags as ``π(f)``.  A T gate ``l`` has ``g_l``, the bits of its end-frame
+axis in all measured Paulis.  Members of a class of ``get_merged_circuit_errors`` have equal
+aggregates (``certification.md#sec-classes``), so every choice of one member of each class of a
+fault has the aggregate of the first members.
 
-**Acceptance.**  Let ``A_L = v_L + rowspace(M_L)`` be the affine space of ``_get_affine_space``.
-The *accepted coset* of a flip set ``L`` is ``C_L = π_S(A_L) = o_L + B_L``, with ``o_L = π_S(v_L)``
-and ``B_L = π_S(rowspace(M_L))``.  A fault with flags ``f_F`` and flip set ``L`` is accepted
-exactly if ``f_F ∈ C_L``.  Indeed, the pivot of each row of ``_get_affine_space``, its lowest set
-bit, is set in no other row, and the detectors come first.  So the rows whose pivots are detectors
-restrict to a reduced basis of ``B_L``, and the others have no detector bits.  Calling
-``_get_affine_space`` with the ``g_l`` in place of the ``g'_l`` gives ``B_L``, since the rows of
-its matrix are those of ``M_L`` restricted to ``S``.  Its offset ``o'`` lies in ``C_L``.  Indeed,
-the equation that fixes ``v_L`` on the kernel of ``M_L``, in the docstring of
-``_get_affine_space``, holds on each vector of the kernel of the restricted matrix, padded with
-zeros.  So ``o' ⊕ o_L`` lies in the orthogonal complement of that kernel, ``B_L``.
+**Acceptance.**  The *accepted coset* of a flip set ``L`` is ``C_L = π_S(A_L) = o_L + B_L``, with
+``A_L = v_L + rowspace(M_L)`` from ``_get_affine_space``, ``o_L = π_S(v_L)``, and
+``B_L = π_S(rowspace(M_L))``.  A fault with flags ``f_F`` and flip set ``L`` is accepted exactly if
+``f_F ∈ C_L``.  Calling ``_get_affine_space`` with the ``π_S(g_l)`` in place of the ``g_l`` gives a
+point of ``C_L`` and a basis of ``B_L`` (``certification.md#sec-branches``).
 
-**Span.**  Let ``Γ`` be the span of all ``g_l``.  ``C_L`` lies in the span of the ``g_l`` with
-``l ∈ L``, so in ``Γ``.  Indeed, each row of ``M_L`` is a sum of ``g'_l`` with ``l ∈ L``, and a
-vector ``u`` orthogonal to all these ``g'_l`` is in the kernel of ``M_L`` with ``B = ∅`` in that
-equation, so that ``v_L · u = 0``.  So ``A_L`` lies in the span of these ``g'_l``, and ``π_S``
-maps it into the span of their ``g_l``.  Let ``Γ`` have the basis in reduced row echelon form whose
+**Span.**  Let ``Γ`` be the span of all ``π_S(g_l)``, which contains every ``C_L``
+(``certification.md#sec-remainders``).  Let ``Γ`` have the basis in reduced row echelon form whose
 pivots are the lowest set bits of its rows.  ``ρ(f)`` reduces ``f`` modulo that basis, and ``γ(f)``
 holds the bits of ``f`` at the pivots, the coordinates of ``f ⊕ ρ(f)`` in the basis.  An accepted
 fault has ``ρ(f_F) = 0``.  Then ``f_F ⊕ o_L`` lies in ``Γ``, on which ``γ`` is injective, so the
@@ -51,22 +39,19 @@ four steps:
 1. A *half table* holds the nondecreasing sequences of ``s`` bins, keyed by their sums of ``ρ``.
    Each nondecreasing sequence of ``w - s`` bins joins those with the same key that start at or
    after its last bin; at ``w = 1``, the empty sequence joins every sequence with key 0.  This
-   yields each nondecreasing sequence of ``w`` bins with ``Σ ρ = 0`` once.  Indeed, such a
-   sequence splits in one way into its first ``w - s`` bins and its last ``s``.  Keys add by XOR,
-   so ``Σ ρ = 0`` exactly if the two parts have the same key.  For odd ``w >= 3``, the table holds
-   the shorter part.  It then has fewer rows than a table of the longer part if there is more than
-   one bin.
+   yields each nondecreasing sequence of ``w`` bins with ``Σ ρ = 0`` once
+   (``certification.md#sec-bin-joins``).
 
    If the table is too large at weight four, ``_join_four_bins`` handles two cases instead.
    It finds four distinct remainders whose XOR is zero and also combines two pairs of equal
    remainders, including four copies of one remainder.  It lists the bins in the same order,
-   skipping sequences that would force a repeated value in step 3.
+   skipping sequences that would force a repeated value in step 3
+   (``certification.md#sec-four-bins``).
 
-   Above weight four, the listing first tries matching by set bits
-   (``circuits/certification/fault_propagation.md#sec-sparse-matching``).  A bin can occur
-   at most as often as it has values, since two copies of a value would have equal extended
-   flags.  A proper subset with zero sum of remainders need not have zero sum of extended
-   flags, so the matching continues from such a sum.
+   Above weight four, the listing first tries matching by set bits if the bin capacities fit.
+   It uses the remainders as keys and the numbers of values as capacities.  See
+   ``certification.md#sec-bin-joins`` for when the listing falls back to the half table and
+   ``circuits/certification/fault_propagation.md#sec-sparse-matching`` for the matching rule.
 2. The sum of the flip sets of the bins is ``L``.  ``_get_coset`` gives ``γ(o_L)`` and a reduced
    basis of ``γ(B_L)``, by which a *closing index* reduces ``γ(f)`` for each value of the last bin.
 3. Each choice of values of the first ``w - 1`` bins, increasing within each bin, probes the closing
@@ -76,19 +61,11 @@ four steps:
    remaining one expands into one class of each value, or two distinct classes of a value repeated
    at ``w = 2``, and the realizable choices are listed.
 
-The *canonical sequence* of a fault lists its classes by the ranks of their bins, then of their
-values, then by index.  The listing forms only canonical sequences, and that of each candidate once.
-Step 1 yields the bins of a candidate, since ``Σ ρ = 0``.  Its values satisfy the orders of step 3.
-At ``w >= 3``, two classes of one value would form a zero subset.  At ``w = 2``, two classes of one
-value have nonzero extended flags ``ε_c = (L_c, f_c)``, since classes with ``ε_c = 0`` are left out
-of the bins then; such a class is a zero subset of any larger fault.  At ``w = 1``, a class with
-``ε_c = 0`` is accepted, since ``C_∅ = {0}``.  Bins are ranked so that the largest bin of a sequence
-comes last, where it is probed rather than enumerated.
-
-**Realizability.**  By Hall's theorem, a fault is realizable exactly if every set ``X`` of its
-classes has members on at least ``|X|`` channels.  Keeping only the ``w`` smallest channels of each
-class preserves this.  A set without a truncated class keeps its channels, and one with a truncated
-class still has ``w >= |X|`` of them.
+Bins are ranked so that the largest bin of a sequence comes last, where it is probed rather than
+enumerated.  The *canonical sequence* of a fault lists its classes by the ranks of their bins, then
+of their values, then by index.  The listing forms only canonical sequences, and that of each
+candidate once.  Keeping only the ``w`` smallest channels of each class does not change which faults
+are realizable.  ``certification.md#sec-closing`` proves these two claims.
 """
 
 from __future__ import annotations
@@ -168,10 +145,10 @@ class FaultEnumerator:
        irreducible accepted faults of ``qldpc.circuits.certify_bounded_fault_propagation``.
 
     Condition 3 holds exactly if ``rank Φ_F = w``, or ``rank Φ_F = w - 1`` and ``Σ ε_c = 0``, for
-    the matrix ``Φ_F`` whose columns are the ``ε_c`` of the fault.  A kernel of ``Φ_F`` of
-    dimension 2 or more would hold a vector other than 0 and ``(1, ..., 1)``, a zero subset.  So a
-    candidate has ``w <= rank Φ + 1`` for the matrix ``Φ`` of the ``ε_c`` of all classes, and
-    ``w`` is at most the number ``C`` of channels that the members of classes use.
+    the matrix ``Φ_F`` whose columns are the ``ε_c`` of the fault
+    (``certification.md#sec-zero-subsets``).  So a candidate has ``w <= rank Φ + 1`` for the
+    matrix ``Φ`` of the ``ε_c`` of all classes, and ``w`` is at most the number ``C`` of channels
+    that the members of classes use.
 
     When using a half table, the listing stores all nondecreasing sequences of
     ``s = max(1, floor(w / 2))`` bins and streams those of ``w - s`` bins.  The cost of joining
@@ -205,7 +182,7 @@ class FaultEnumerator:
         flag_words = _to_words([bits[1] & mask for bits in error_bits], num_detectors)
         flip_words = _to_words([bits[0] for bits in error_bits], num_t_gates)
 
-        # Γ, the span of the g_l, in reduced row echelon form, and ρ and γ of the flags
+        # Γ, the span of the π_S(g_l), in reduced row echelon form, and ρ and γ of the flags
         axis_bits = unpack_bits(analyzer._axis_measured_words, num_detectors)
         self._axis_detector_words = _pack(axis_bits)
         reduced, _, pivots = row_reduce_packed(
@@ -604,7 +581,7 @@ def _get_coset(
     """The accepted coset of the flip set with the given axes, in the coordinates ``γ``.
 
     The arguments other than ``gamma_pivots``, the pivots of ``Γ`` in increasing order, are those
-    of ``_get_affine_space``, with the ``g_l`` as the bits of the axes.  Its rows span ``B_L``,
+    of ``_get_affine_space``, with the ``π_S(g_l)`` as the bits of the axes.  Its rows span ``B_L``,
     which lies in ``Γ``.  A vector of ``Γ`` is a sum of rows of the basis of ``Γ``, so its lowest
     set bit is the least of their pivots.  So ``γ`` keeps the lowest set bit of each row of
     ``B_L``, its pivot, which stays set in no other row.  The offset is zero at these pivots.

@@ -22,14 +22,9 @@ from qldpc import codes
 from qldpc._binary import get_kernel, pack_bits, row_reduce_binary, unpack_bits
 from qldpc.codes.distance import count_logical_ops_css
 from qldpc.codes.distance._code_matrices import get_nested_code_basis
-from qldpc.objects import Pauli, PauliXZ
 
-from ._sectors import Sector, get_sector
-from .evaluation import (
-    LogicalBasisMetrics,
-    _as_binary_matrix,
-    evaluate_logical_ops,
-)
+from ._sectors import Sector
+from .evaluation import LogicalBasisMetrics, _validate_basis
 from .lightest_basis import _get_min_weight, _get_min_weight_word
 
 # The candidates of a class are its operators within the weight limit of optimize_logical_rounds.
@@ -119,27 +114,19 @@ def optimize_logical_rounds(
     # check the arguments and the basis
     if weight_slack < 0 or (time_limit is not None and time_limit < 0):
         raise ValueError("weight_slack and time_limit must be nonnegative")
-    ops = code.get_logical_ops() if logical_ops is None else logical_ops
-    evaluate_logical_ops(code, ops, logicals=logicals)
-    k, n = code.dimension, len(code)
-    matrix = _as_binary_matrix(ops, (2 * k, 2 * n))
+    matrix, sector_x, sector_z = _validate_basis(code, logical_ops, logicals)
+    k, n = sector_x.dimension, sector_x.num_qubits
 
     # choose the operators of each Pauli type, sharing the time limit
-    remaining = time_limit
     chosen = np.zeros_like(matrix)
-    rounds_by_type: dict[PauliXZ, LogicalOpsRounds] = {}
-    paulis: list[tuple[PauliXZ, slice, slice]] = [
-        (Pauli.X, slice(None, k), slice(None, n)),
-        (Pauli.Z, slice(k, None), slice(n, None)),
-    ]
-    for pauli, rows, cols in paulis:
-        sector = get_sector(code, pauli, logicals)
-        chosen[rows, cols], rounds_by_type[pauli], solve_time = _choose_operators(
-            sector, matrix[rows, cols], weight_slack, remaining
-        )
-        if remaining is not None:
-            remaining = max(remaining - solve_time, 0)
-    return OptimizedLogicalRounds(chosen, rounds_by_type[Pauli.X], rounds_by_type[Pauli.Z])
+    chosen[:k, :n], rounds_x, solve_time = _choose_operators(
+        sector_x, matrix[:k, :n], weight_slack, time_limit
+    )
+    remaining = None if time_limit is None else max(time_limit - solve_time, 0)
+    chosen[k:, n:], rounds_z, _ = _choose_operators(
+        sector_z, matrix[k:, n:], weight_slack, remaining
+    )
+    return OptimizedLogicalRounds(chosen, rounds_x, rounds_z)
 
 
 @dataclasses.dataclass(frozen=True, eq=False)

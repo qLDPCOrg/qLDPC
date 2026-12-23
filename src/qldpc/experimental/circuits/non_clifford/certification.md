@@ -1,0 +1,517 @@
+# Certifying bounded fault propagation in Clifford+T preparations
+
+This guide proves the guarantee of `qldpc.experimental.circuits.non_clifford.certify_bounded_fault_propagation`.
+When the certifier returns, it certifies the circuit exactly when no accepted fault within the requested weight violates the bound.
+Otherwise it reports a lightest violation.
+It is for contributors who change how the certifier analyzes a fault or decides which faults to analyze.
+
+The proof has two parts.
+For [one fault](#sec-analysis), the certifier uses the [noiseless output code](#sec-output-code) to test the residual weight on every accepted branch.
+For [the search](#sec-lightest), it suffices to show that **every lightest violation** survives the restrictions on the listing.
+The search need not visit every accepted fault.
+
+<a name="sec-bound"></a>
+## The bound on the prepared state
+
+The quantum outputs are the qubits that the preparation hands to the rest of the algorithm.
+Write $|\psi\rangle$ for their noiseless state.
+A certificate concerns this state, not whether it is the intended logical state.
+
+`get_circuit_error_propagation_table` first rewrites the circuit to defer measurements.
+When deferring resets, it drops a noise target group if every qubit in the group is reset before anything other than noise acts on it.
+It represents a readout flip by an X error on the qubit holding the measurement record.
+In the rewritten circuit, each target group of a supported Pauli noise instruction is a separate **channel**, except that `I_ERROR` and `II_ERROR` contribute no channels.
+A **circuit error** is a nonidentity Pauli outcome with positive probability in such a channel.
+A **fault** $F$ of weight $w$ specifies $w$ circuit errors on distinct channels.
+Apply those errors and no others.
+This differs from the [Clifford certifier's fault model](../../../circuits/certification/fault_propagation.md#sec-faults), which counts mechanisms of a detector error model.
+
+The **acceptance probability** is the probability that no selected detector fires, given those errors.
+It is not the probability of the fault under the noise model.
+A fault is **accepted** if this probability is positive.
+By default the certifier selects only the flag detectors it adds, so without added flags it selects none.
+
+For a Pauli string $E$ with X and Z supports $x$ and $z$, physical weight counts $|x\cup z|$ and CSS weight counts $\max(|x|,|z|)$.
+CSS weight is available only when the Pauli stabilizer group of $|\psi\rangle$ admits pure-X and pure-Z generators.
+It is then the default; otherwise the certifier uses physical weight.
+Using the chosen weight throughout, define
+
+$$
+V_r=\operatorname{span}\lbrace E|\psi\rangle:\operatorname{wt}(E)\le r\rbrace.
+$$
+
+The **residual weight** of an accepted fault is the least $r$ for which the support of the accepted output state lies in $V_r$.
+The state can be a superposition of several such Pauli images, or a mixture after other qubits are discarded.
+No single Pauli need undo the fault.
+Let $w_{\max}$ denote the requested `max_weight`.
+For each accepted fault of weight $1\le w\le w_{\max}$, the certificate requires residual weight at most **$w$**, not merely at most $w_{\max}$.
+
+<a name="sec-example"></a>
+### A readout error can hide a damaging branch
+
+Take qubits 0 to 2 as outputs and select the one detector in this circuit.
+The two tagged instructions are opposite rotations by $\pi/4$ about $X_0 X_1 X_2$.
+
+```stim
+X_ERROR(0.1) 3
+R 3
+SPP[T] X0*X1*X2
+REPEAT 2 {
+    Z_ERROR(0.01) 1 0
+    TICK
+}
+SPP_DAG[T] X0*X1*X2
+CX 0 3
+MR(0.02) 3
+DETECTOR rec[-1]
+```
+
+For this Stim circuit, `certify_bounded_fault_propagation(circuit, max_weight=2, post_select=True)` selects the detector and uses the default outputs 0, 1, and 2.
+The reset erases the initial error on qubit 3, so that channel contributes no circuit error.
+Without faults the rotations cancel and the data end in $|000\rangle$.
+A single Z error in the loop anticommutes with the rotation axis.
+Moving it past the second rotation reverses the angle, so the rotations now add rather than cancel.
+The resulting $\pi/2$ rotation gives $|000\rangle$ and $|111\rangle$ equal amplitude magnitudes.
+The CX copies the distinguishing bit to qubit 3.
+
+With an accurate readout, only $|000\rangle$ passes.
+With a readout flip as well, only $|111\rangle$ passes.
+Both faults have acceptance probability $1/2$, but their residual weights are 0 and 3: reaching $|111\rangle$ requires X support on all three data qubits.
+The readout flip alone is rejected.
+Thus the circuit passes through weight one and fails at two.
+Without post-selection it fails at one.
+
+<a name="sec-propagation"></a>
+## Describing a fault at the output
+
+The [propagation table](circuit_error_propagation.py) uses a circuit with measurements deferred to the end.
+Work just before those measurements, including the qubits that hold the records.
+Each T gate denotes one tagged rotation $R_{\pi/4}(a)$, with $R_\theta(a)=\exp(-\mathrm{i}\theta a/2)$ for a signed Hermitian Pauli string $a$.
+Index occurrences separately, even when their axes coincide.
+
+Remove the noise and the T gates to obtain the **Clifford skeleton** $D$.
+Moving each rotation to the end through the later Clifford gates conjugates its axis by those gates.
+Write $a_\ell$ for the resulting **end-frame axis** and $W$ for the product of the rotations in circuit order, later factors on the left.
+The noiseless joint output is $|\Psi\rangle=W|s\rangle$, where $|s\rangle=D|0\cdots0\rangle$ has signed stabilizer generators $S_i=D Z_i D^\dagger$.
+
+For a circuit error $E$ at location $t$, its **skeleton Pauli string** is $P=D_{\gt t} E D_{\gt t}^\dagger$, where $D_{\gt t}$ is the part of the skeleton after $t$.
+Let $W_{\gt t}$ contain just the rotations after $t$, in their original order.
+The noiseless unitary after $t$ is $W_{\gt t}D_{\gt t}$, so the error acts at the output as $W_{\gt t}P W_{\gt t}^\dagger$.
+For several errors multiply these operators in time order, with later errors on the left.
+Equivalently, in the product of end-frame rotations, insert each $P$ at the position of its error.
+Commuting a Pauli past a rotation negates the angle exactly when the Pauli anticommutes with the axis.
+The two directions of this operation give different useful descriptions.
+
+<a name="sec-output-signatures"></a>
+### Moving the Paulis toward the input
+
+Moving each $P$ to the right, toward $|s\rangle$, flips the signs of the **earlier** rotations whose axes anticommute with $P$.
+These bits, followed by the anticommutation bits of $P$ with the $S_i$, form the **output signature** of the error.
+Throughout, bits add modulo two and sets of occurrences add by symmetric difference $\oplus$.
+
+The sum of the earlier-rotation bits determines every sign in the modified rotation product, without reordering any rotations.
+The sum of the stabilizer bits determines the state to which that product is applied: it gives all eigenvalues of the independent $S_i$ after applying the product of the skeleton Paulis to $|s\rangle$.
+Hence equal sums of output signatures give equal joint states up to phase, **even for noncommuting axes**.
+The converse need not hold.
+
+<a name="sec-flip-sets"></a>
+### Moving the Paulis toward the output
+
+The **flip set** of an error instead records the **later** T gates whose axes anticommute with $P$.
+For one error, moving $P$ to the left in $W_{\gt t}P W_{\gt t}^\dagger$ negates precisely those rotations.
+Even if only the later axes commute with each other, the unflipped rotations cancel against their inverses and each flipped rotation contributes a rotation by $-\pi/2$.
+
+Moving the Paulis to the left gives their product $P_F$ and negates the rotations in the sum $L$ of their flip sets.
+Assume from here on that all end-frame axes commute, as the certifier requires.
+For a set $N$ of occurrences put $R_N=\prod_{\ell\in N}R_{\pi/2}(a_\ell)$.
+Changing a rotation from $\pi/4$ to $-\pi/4$ adds a rotation by $-\pi/2$, so the faulty joint state is
+
+$$
+P_F W \sigma_L,\qquad \sigma_L=R_L^\dagger |s\rangle.
+$$
+
+In particular, even when $P_F$ commutes with a detector, the rotations in $R_L^\dagger$ can affect its outcome.
+The [readout example](#sec-example) exhibits precisely this effect.
+
+<a name="sec-output-code"></a>
+## The noiseless output code
+
+`get_output_code` needs the **full** signed Pauli stabilizer group of $|\Psi\rangle$.
+Keeping only the skeleton stabilizers that commute with every axis can miss generators.
+For example, two T gates about Z turn $|+\rangle$ into a Y eigenstate, yet the only nonidentity skeleton stabilizer, X, anticommutes with Z and would be dropped.
+
+Write $A(P)$ for the set of occurrences whose axes anticommute with a Pauli string $P$, and $a_B=\prod_{\ell\in B}a_\ell$.
+For Hermitian $P$,
+
+$$
+W^\dagger P W=P R_{A(P)}.
+$$
+
+Thus $P$ stabilizes $|\Psi\rangle$ up to sign exactly when $R_N|s\rangle$ is proportional to $P|s\rangle$ for $N=A(P)$.
+We first find the possible sets $N$, then the signs.
+
+<a name="sec-stabilizer-sets"></a>
+### Which sets of axes occur
+
+Let $C_{\ell i}$ be 1 if $a_\ell$ anticommutes with $S_i$, and 0 otherwise.
+Column $i$ is $A(S_i)$.
+The sets $B$ for which $a_B$ stabilizes $|s\rangle$ up to sign form $K=\ker C^\mathsf{T}$, since the $S_i$ specify a unique joint eigenstate.
+The signs on $K$ multiply because the axes commute and square to the identity.
+Extend this binary sign character from a basis of $K$ to the whole space, writing the sign as $\chi_B=\prod_{\ell\in B}\chi_\ell$ with $\chi_\ell\in\lbrace 1,-1\rbrace$.
+An individual axis need not itself stabilize $|s\rangle$.
+
+The state $R_N|s\rangle$ must be an eigenstate of every $S_i$.
+For $B_i=N\cap A(S_i)$, conjugating $S_i$ by $R_N$ gives $\mathrm{i}^{|B_i|}S_i a_{B_i}$, where $\mathrm{i}$ is the imaginary unit.
+These operators stabilize $R_N|s\rangle$.
+They commute with every $S_j$ exactly when
+
+$$
+\sum_\ell N_\ell C_{\ell i} C_{\ell j}=0\pmod 2
+\quad\text{for every }i,j.
+$$
+
+This condition is necessary, since anticommuting Paulis have no common eigenstate, and sufficient, since the conjugated generators specify a unique state.
+It puts each $B_i$ in $K$ and, by taking $j=i$, makes $|B_i|$ even.
+The eigenvalue of $S_i$ on $R_N|s\rangle$ is then $(-1)^{|B_i|/2}\chi_{B_i}$.
+
+Choose a Pauli $P_N$ with exactly those sign changes on $|s\rangle$.
+Such a Pauli exists because the skeleton generators are independent, and all choices differ by products of the $S_i$ up to phase.
+For every $B\in K$, $a_B$ commutes with $R_N$, so its eigenvalue is unchanged on $P_N|s\rangle$.
+Consequently $A(P_N)$ is orthogonal to $K$, hence lies in the column space of $C$.
+Multiplying $P_N$ by a skeleton stabilizer changes $A(P_N)$ by an arbitrary element of that same space.
+We can therefore realize $A(P)=N$ exactly when $N$ also lies in the column space of $C$.
+
+Both conditions on $N$ are linear.
+Choose one realizing Pauli for each basis vector of the solution space and add generators of the subgroup of skeleton stabilizers commuting with every axis.
+These suffice: multiplying an output stabilizer by the appropriate basis representatives reduces its set $N$ to the empty set.
+The test then reduces to $P|s\rangle\propto |s\rangle$, so only a skeleton stabilizer remains, up to phase.
+
+<a name="sec-stabilizer-signs"></a>
+### Recovering signs and restricting to data
+
+To find the sign $\lambda$ in $P R_N|s\rangle=\lambda|s\rangle$, choose $B$ with $P a_B|s\rangle=\eta|s\rangle$ for a phase $\eta$.
+There must be such a term in the expansion of $R_N$, since the overlap with $P|s\rangle$ is nonzero.
+One can find a suitable $B$ by matching commutations with all $S_i$; it need not be a subset of $N$.
+
+The vectors $a_B|s\rangle$ for different cosets of $K$ are orthogonal, since some $S_i$ distinguishes them.
+Within one coset their relative signs are given by $\chi$.
+Consequently the assignment $a_B|s\rangle\mapsto\chi_B$ defines a linear functional on their span.
+Apply it to $R_N|s\rangle=\lambda\eta^{-1}a_B|s\rangle$ and use $R_{\pi/2}(a)=(I-\mathrm{i}a)/\sqrt{2}$ to obtain
+
+$$
+\lambda=\eta\chi_B\prod_{\ell\in N}\exp(-\mathrm{i}\pi\chi_\ell/4).
+$$
+
+These phases are eighth roots of unity, so their exponents suffice to compute the sign exactly.
+
+Every detector must have a definite noiseless sign, even if it is not selected.
+The same holds for Z on **each** qubit outside the data, including record qubits and qubits discarded by resets.
+Membership of the operator or its negative in the signed group tests each requirement.
+The outside qubits thus factor from the data in a known computational basis state.
+Each generator commutes with these Z operators, so it acts on the outside qubits only as I or Z.
+Multiply the generators by their signed outside Z factors to remove all outside support.
+The resulting strings generate exactly the stabilizers of $|\psi\rangle$, since every data stabilizer extended by identity also stabilizes $|\Psi\rangle$.
+
+<a name="sec-analysis"></a>
+## Checking one fault
+
+<a name="sec-branches"></a>
+### Branches and signed acceptance
+
+Consider these **measured Paulis**, with signs chosen so that the noiseless outcome is $+1$: selected detectors, Z on the outside qubits, and the independent data stabilizers $h_i$.
+Their joint projections define the branches of the analysis.
+They need not all be physical measurements of the circuit.
+In particular, two different syndromes can occur even in a circuit with no readout.
+
+For each measured Pauli $O$, the [sign construction](#sec-stabilizer-signs) gives a **proxy** proportional to $O a_B$ that stabilizes $|s\rangle$ with sign $+1$.
+It has the same commutations with the axes as $O$.
+On $a_J|s\rangle$ the proxy therefore has the same eigenvalue that $O$ has on $W a_J|s\rangle=a_J|\Psi\rangle$.
+By linearity we can project $\sigma_L$ with the proxies and apply $W$ afterward.
+If $y$ is the vector of proxy outcomes and $f$ records the anticommutations of $P_F$ with the measured Paulis, the physical outcome bits relative to their noiseless values are $f\oplus y$.
+
+For each axis let $\kappa_\ell$ and $g_\ell$ be its anticommutation bits with the skeleton stabilizers and the measured Paulis, respectively, as column vectors.
+The outcomes $y$ are uniform on an affine space
+
+$$
+A_L=v_L+\operatorname{rowspace}(M_L),\qquad
+M_L=\sum_{\ell\in L}\kappa_\ell g_\ell^\mathsf{T}.
+$$
+
+To derive this distribution, use the reduction from outcome probabilities to Pauli expectations in equations (8) and (9) of Isaac H. Kim, [Extended detector error model](https://arxiv.org/abs/2612.09313v1), arXiv:2612.09313v1 (2026).
+Take a parity $u$ of the proxies and let $B=\lbrace\ell\in L:g_\ell^\mathsf{T}u=1\rbrace$.
+Conjugating the proxy product back through $R_L^\dagger$ multiplies it on the right by $\mathrm{i}^{|B|}a_B$.
+Its expectation on $|s\rangle$ vanishes unless $M_L u=0$, equivalently $B\in K$.
+In that case $|B|$ is even, since the proxy product and $a_B$ both stabilize $|s\rangle$ up to sign and must commute.
+The parity is then fixed by
+
+$$
+u^\mathsf{T}v_L=|B|/2+|\lbrace\ell\in B:\chi_\ell=-1\rbrace|\pmod 2.
+$$
+
+These fixed parities specify the coset, and every other parity is unbiased, giving the uniform distribution.
+Dropping the offset can change whether a fault is accepted.
+
+Let $\pi$ keep just the selected detector coordinates, and write $C_L=\pi(A_L)=o_L+B_L$, with $B_L$ a linear space of detector outcome vectors.
+The fault is accepted exactly when $\pi(f)\in C_L$.
+If so, the probability is $2^{-\dim B_L}$, since every point of $C_L$ has the same number of preimages.
+The accepted branches are precisely the $y\in A_L$ with $\pi(y)=\pi(f)$.
+We can compute $C_L$ directly with the restricted columns $\pi(g_\ell)$: any detector parity in the preceding argument extends by zeros to a parity of all the measured Paulis.
+
+<a name="sec-residual"></a>
+### Residual weight in a syndrome sector
+
+A **syndrome sector** consists of the accepted branches with the same data-stabilizer bits $z_h$ of $f\oplus y$.
+Each $E|\psi\rangle$ has a definite data syndrome, the bits indicating which $h_i$ anticommute with $E$.
+Syndrome projections therefore preserve $V_r$.
+Projecting onto the outside Z outcomes gives the pure data components whose span is the support after discarding the outside qubits.
+Thus membership in $V_r$ can be tested on each accepted branch separately, including its syndrome projection.
+
+Let the code defined by the **full** Pauli stabilizer group of $|\psi\rangle$ have $k$ logical qubits.
+For $k\gt 0$ the certifier computes its distance $d$ and requires $2w_{\max}\lt d$.
+For $k=0$ there is no distance check, even if the preparation was designed to encode a logical stabilizer state in another code.
+
+Two Paulis of weight at most $w_{\max}$ with the same syndrome differ by a stabilizer up to phase.
+For physical weight their product has zero syndrome and weight at most $2w_{\max}$, too small to be a nontrivial logical operator.
+For CSS weight apply this argument separately to the X and Z parts of the product: each has zero syndrome against the pure generators and support at most $2w_{\max}$.
+For $k=0$ every zero-syndrome Pauli is already a stabilizer up to phase.
+
+Hence the intersection of $V_{w_{\max}}$ with each syndrome subspace is zero- or one-dimensional.
+A **light correction** for $z_h$ is a Pauli of that syndrome with weight at most $w_{\max}$.
+The search for a light correction extends the stabilizers by $k$ independent commuting logical X operators and checks the $2^k$ extensions of $z_h$.
+Together they partition all Pauli errors of that syndrome.
+At most one extension has a light correction, by the same stabilizer argument.
+For CSS weight the pure-X parts of the logical X operators suffice: they still commute with the checks and retain their pairings with the pure-Z logical Z operators.
+
+If a light correction exists, let $m$ be its minimum possible weight and $E$ any such light correction.
+The sector has residual weight $m$ if every branch in it lies on the ray of $E|\psi\rangle$, and otherwise its residual weight exceeds $w_{\max}$.
+If no light correction exists, the weight also exceeds $w_{\max}$.
+The largest sector weight determines the fault's residual weight.
+
+<a name="sec-restoration"></a>
+### Testing a correction
+
+Let $\Pi_y$ project onto the proxy outcomes $y$ and let $z_o$ be the outside Z part of $f\oplus y$.
+Applying $X_{z_o}$ on those outside qubits restores their noiseless values.
+The data correction $E$ restores the branch precisely when, with $R=P_F E X_{z_o}$ up to phase,
+
+$$
+R R_{A(R)}\Pi_y\sigma_L\ \propto\ |s\rangle .
+$$
+
+Indeed, the branch before correction is $P_F W\Pi_y\sigma_L$.
+Commute the Pauli factors up to phase and use $W^\dagger R W=R R_{A(R)}$.
+Only Clifford rotations, Pauli projections, and Pauli strings remain, so the comparison can be made with signed stabilizers.
+The commutation bits of $E X_{z_o}$ with the outside Z operators and the $h_i$ are the corresponding bits of $f\oplus y$.
+Multiplying by $P_F$ adds $f$ again, leaving the corresponding bits of $y$ as the commutation bits of $R$.
+Two such strings with the same commutations with the logical operators differ only by outside Z factors and data stabilizers, up to phase.
+These preserve the noiseless output ray, so the test depends only on $L$, $y$, and those logical bits.
+
+<a name="sec-single-label"></a>
+### When the branch determines a single logical label
+
+For a code with one logical qubit ($k=1$), the certifier first tries to decide [whether the correction restores the branch](#sec-restoration) using only commutation bits.
+The [signed acceptance test](#sec-branches) must first establish that the branch has nonzero probability.
+The **single-label test** runs only after the certifier has checked the number of branches against `max_branches` and found a light correction.
+
+Form two binary matrices with one column for each occurrence $\ell$ in the flip set $L$.
+Column $\ell$ of $G$ is $g_\ell$, the commutations of $a_\ell$ with all measured Paulis, including Z on every outside qubit.
+Column $\ell$ of $Q$ records its commutations with the logical X and Z operators.
+The logical label of a Pauli string is this pair of commutation bits.
+
+Expand $\sigma_L=R_L^\dagger|s\rangle$ using $R_{\pi/2}(a)^\dagger=(I+\mathrm{i}a)/\sqrt{2}$.
+Each term is proportional to $a_t|s\rangle$ for a subset $t$ of $L$, identified with its indicator vector.
+The proxy outcomes of that term are $Gt$, since a proxy differs from its measured Pauli only by a phase and a product of axes that commute with $a_t$.
+Thus $\Pi_y\sigma_L$ is a sum over solutions of $Gt=y$.
+There is at least one solution, since this projection is nonzero.
+The converse fails because signed terms can cancel, so solving $Gt=y$ cannot replace the signed acceptance test.
+
+Suppose $\ker G\subseteq\ker Q$.
+Then all solutions have the same label $Qt$, since their differences lie in $\ker G$.
+For two solutions $t,t'$, the product $a_t a_{t'}$ therefore commutes with every measured Pauli and both logical operators.
+It acts by I or Z outside the data and by a stabilizer up to phase on the data.
+Thus it preserves the noiseless output ray, and since it commutes with $W$, it also preserves the ray of $|s\rangle$.
+All surviving terms are proportional to $a_t|s\rangle$, so their nonzero sum is too.
+
+Since $a_t$ commutes with $W$, the branch before correction is proportional to $P_F W a_t|s\rangle=P_F a_t|\Psi\rangle$.
+The correction test therefore reduces to $R a_t|\Psi\rangle\propto|\Psi\rangle$.
+Both $R$ and $a_t$ have the commutations specified by $y$ with the outside Z operators and the data stabilizers.
+Their product restores the state exactly when the logical label of $R$ equals $Qt$.
+A nontrivial logical Pauli cannot stabilize the data ray because the $h_i$ generate its full Pauli stabilizer group.
+
+The certifier reduces the columns of $G$ while carrying those of $Q$.
+Each dependent column gives a kernel relation involving that column and earlier independent ones.
+These relations form a basis of $\ker G$, so if any relation has a nonzero label, the certifier uses the general test.
+If the condition holds, reducing $y$ with the same columns gives $Qt$.
+The code also falls back to the general test if the reduction cannot express $y$, though this cannot happen for an accepted branch.
+
+<a name="sec-representatives"></a>
+### Reusing the analysis of equivalent flip sets
+
+The search can reuse cached work by choosing a common flip set for different descriptions of a fault.
+Let $S$ be a product of signed skeleton stabilizers, so $S|s\rangle=|s\rangle$.
+Moving $S$ through the rotations negates the angles at exactly the occurrences in $A(S)$.
+Since $W R_L^\dagger$ is $W$ with the angles in $L$ negated,
+
+$$
+P_F S W R_{L\oplus A(S)}^\dagger |s\rangle
+= P_F W R_L^\dagger S |s\rangle
+= P_F W R_L^\dagger |s\rangle.
+$$
+
+Thus we may replace $L$ by $L\oplus A(S)$ **provided we also replace** $P_F$ by $P_F S$ up to phase.
+This adds the commutation bits of $S$ to both the measured and the logical bits.
+The proxy outcomes $y$ and the measured bits $f$ can shift together, but the physical outcomes $f\oplus y$, their probabilities, and the projected states are unchanged.
+Hence the acceptance probability, branch count, syndrome sectors, and residual weights are unchanged, as are the analysis limits that depend on these quantities.
+
+Row-reduce the sets $A(S_i)$ as binary vectors, carrying the two groups of commutation bits through the same row operations.
+Each reduced row describes a product of skeleton stabilizers.
+Adding the rows whose pivots are set in $L$ clears those pivots, since each row vanishes at the other pivots.
+The result is the unique pivot-free flip set in the coset of $L$ modulo the row space: every nonzero vector in that space has a pivot bit set.
+This reduction is linear, so we may reduce each circuit error once and add its representative to those of the other errors in a fault.
+It need not decrease the number of flipped T gates.
+Only the analysis uses these representatives, not the listing of classes or the choice of channels for a counterexample.
+
+<a name="sec-lightest"></a>
+## Restrictions on a lightest violation
+
+Suppose $F$ is a lightest accepted fault whose residual weight exceeds its fault weight $w\le w_{\max}$.
+We show which restrictions can be imposed without losing **any** such $F$.
+
+<a name="sec-classes"></a>
+### Interchangeable errors
+
+`CircuitErrorPropagationTable.get_merged_circuit_errors` groups errors with equal propagation rows and equal signatures into **classes**.
+The rows record commutations with all axes, detectors, observables, and skeleton stabilizers.
+A signature discards the bits of earlier rotations, whereas an [output signature](#sec-output-signatures) keeps those bits and the skeleton stabilizer bits only.
+Equal propagation rows and signatures imply equal flip sets and equal output signatures.
+The product of the two skeleton Paulis stabilizes $|s\rangle$ up to phase and commutes with $W$, so it also stabilizes $|\Psi\rangle$ up to phase.
+Its restriction to the data is therefore a stabilizer up to phase, and it has only I or Z outside.
+Thus class members have the same measured and logical bits as well as the same flip set.
+
+Removing an error of zero [output signature](#sec-output-signatures), or two members of one class, preserves the output state up to phase.
+It also preserves distinctness of channels among the remaining errors.
+This would give a lighter violation, or make the noiseless state violate the bound, both impossible.
+Hence $F$ uses distinct classes of nonzero output signature.
+
+<a name="sec-zero-subsets"></a>
+### Subsets with zero extended flags
+
+The **extended flags** of a class are $\varepsilon=(L,\pi(f))$.
+Suppose a nonempty proper subset $G$ of $F$ has extended flags summing to zero, and write $H=F\setminus G$.
+Let their weights be $g$ and $h$.
+Both are realizable by restriction to their original channels.
+
+Since $G$ flips no rotation, it acts as a Pauli after the noiseless circuit.
+It preserves the selected detector parities, so it is accepted and its removal leaves $H$ accepted.
+The data part $Q$ of that Pauli takes the span of accepted data states of $H$ onto that of $F$: the outside part only permutes and rephases the outside outcomes.
+By minimality, $Q|\psi\rangle\in V_g$ and the accepted data states of $H$ lie in $V_h$.
+For every Pauli $E$ of weight at most $h$,
+
+$$
+Q E|\psi\rangle=\pm E Q|\psi\rangle\in V_{g+h},
+$$
+
+since Pauli weight is subadditive in either metric.
+Thus $Q V_h\subseteq V_{g+h}$, contradicting the violation.
+Mere acceptance of a subset does not supply this Pauli action.
+
+For the matrix of the $w$ extended flag columns, the only allowed nonzero kernel vector is the all-ones vector.
+Equivalently, the rank is $w$, or it is $w-1$ and the total is zero.
+In the [Clifford search](../../../circuits/certification/fault_propagation.md#sec-irreducible-faults), acceptance itself requires zero total flags.
+Here a lightest violation can have independent columns.
+In the [readout example](#sec-example) the Z error has a nonempty flip set, while the readout error has no flips and toggles the detector.
+
+<a name="sec-listing"></a>
+## Listing candidates exactly once
+
+A **candidate** is an accepted set of distinct classes with nonzero output signatures that passes the extended-flag rank test and admits a realization on distinct channels.
+These conditions are necessary for a lightest violation, but the residual test still decides whether a candidate violates the bound.
+
+<a name="sec-remainders"></a>
+### Remainders modulo the detector span
+
+Let $\Gamma$ be the span of the selected detector columns $\pi(g_\ell)$ over all rotation occurrences.
+Every point in $C_L$ lies in $\Gamma$: a parity orthogonal to all these columns has $B=\varnothing$ in the [parity formula](#sec-branches), so its outcome is zero.
+Reduce each class's detector bits modulo $\Gamma$ using a fixed reduced basis, and call the remainder $\rho$.
+This map is linear, so every accepted fault has total remainder zero.
+The converse fails: $C_L$ depends on $L$ and on signs.
+Nor does zero remainder of a subset imply [zero extended flags](#sec-zero-subsets).
+
+<a name="sec-bin-joins"></a>
+### Joining bins
+
+Group classes into **bins** by $(\rho,L)$ and, within a bin, into **values** by equal selected detector bits.
+Order bins by number of values, breaking ties by first class, and order values by first class.
+This puts a bin with the most values last, where a lookup can replace a loop over its values.
+List nondecreasing sequences of $w$ bin indices, allowing repetitions.
+
+The **half table** stores suffixes of length $\max(1,\lfloor w/2\rfloor)$ by the sum of their remainders.
+Stream the remaining prefixes in lexicographic order and retrieve matching suffixes in lexicographic order for each prefix.
+Match equal sums, requiring the first suffix index to be **at least** the last prefix index when the prefix is nonempty.
+Each sequence summing to zero has exactly one such split.
+At weight one the prefix is empty; at odd weights above one the shorter half is stored.
+
+Above weight four, the search first tries [matching by set bits](../../../circuits/certification/fault_propagation.md#sec-sparse-matching) if it can store one capacity per bin.
+The keys are the remainders, and each bin's capacity is its number of values: another occurrence would force a [repeated value](#sec-closing).
+Distinct bins with the same key remain distinct choices.
+The matcher continues even from a zero partial sum, since a subset with zero remainder need not have zero extended flags.
+It returns the matching bin sequences in lexicographic order, not a decision about acceptance.
+
+If the half table would not fit, the matcher may sort matches in several blocks, keeping all matches with the same first bin together.
+If matching cannot finish within its limits, the search discards any partial matches and uses the half table if it fits.
+Otherwise it raises `FaultEnumerationLimitError` before returning any rows of that weight.
+
+<a name="sec-four-bins"></a>
+### A second route at weight four
+
+If the half table is too large at weight four, the search splits the zero sums of four remainders into two disjoint cases.
+Either all four remainders are distinct or they cancel in equal pairs: once two agree, the other two must agree.
+For distinct remainders use the [four-key pair matcher](../../../circuits/certification/fault_propagation.md#sec-pair-join), comparing the remainders' pair sums, not just their hashes.
+Expand each match into every choice of one bin for each of its four keys.
+
+For equal pairs, fix the first bin and pair it with a bin of the same remainder.
+If the two pair remainders differ this determines the pairing uniquely.
+If all four agree, pair the first bin with the second in sorted order to avoid counting the other pairings.
+Skip any sequence in which a bin, counted across both pairs, occurs more often than it has values: this would force a [repeated value](#sec-closing).
+Sorting the remaining three indices for each first bin and emitting their triples in lexicographic order recovers the half-table order after these exclusions.
+Neither route decides acceptance.
+
+<a name="sec-closing"></a>
+### Exact acceptance and distinct channels
+
+The bins fix the total flip set $L$.
+For each choice of the first $w-1$ values, the last value must have selected detector bits equal to the sum of the preceding bits plus $o_L$, modulo $B_L$.
+This follows directly from $\pi(f)\in o_L+B_L$.
+All choices in the last bin already give the required total remainder, so the test can use coordinates in $\Gamma$ alone.
+Indexing the last bin by these reduced coordinates finds exactly the values that close the sequence.
+
+Within each repeated bin take values in increasing order.
+At $w\ge3$ a repeated value would give a proper zero subset of two classes, since their extended flags agree.
+At $w=2$ the pair is the entire fault, so equal values must be allowed, using two distinct classes in increasing order.
+At every weight above one exclude classes with zero extended flags, since a singleton would be a proper zero subset.
+At weight one keep them: $C_\varnothing=\lbrace 0\rbrace$.
+Apply the rank test to the **full extended flags** and expand each surviving choice into its classes.
+Sorting by bin, then value, then class gives every eligible class set exactly one sequence.
+
+Finally require a matching from the $w$ classes to distinct channels containing their members.
+By Hall's theorem this is possible exactly when each subset of classes has at least as many available channels as classes.
+Keeping only the first $w$ distinct channels per class preserves that test: a subset containing a truncated class still has at least $w$ channels, and every other subset keeps all its channels.
+The search can [analyze representatives](#sec-representatives) of the first members of the classes even if their channels collide, but the reported errors must come from an actual matching.
+
+<a name="sec-certificate"></a>
+## What the certificate establishes
+
+The search checks increasing fault weights up to $w_{\max}$, stopping at the first weight with a violation.
+It need not list weights above the number of available channels or above one plus the rank of all extended flag columns, by the [kernel argument](#sec-zero-subsets).
+Every lightest violation is a candidate and every reported violation has a realization, so the first failing weight is exact.
+
+On success `checked_weight` is $w_{\max}$.
+On failure it is the first failing weight $w$; all lighter weights passed.
+With `max_counterexamples=None`, the search exhausts that weight, reporting one realization per violating class set, not every physical realization.
+Reaching a finite report cap stops the analysis and sets `complete=False`, even if the last report happened to be the last violation.
+No heavier weight is then checked.
+If analyzing a fault or listing a weight exceeds a limit, the certifier raises rather than issuing a partial certificate.
+
+In the [readout example](#sec-example), `max_weight=2` suffices to prove a violation: `SyndromeSector.residual_weight` is `None`, meaning **above two**, so the counterexample's `residual_weight_lower_bound` is three.
+With `max_weight=3` the same sector has exact weight three, still from a pair of errors.
+In either case the printed counterexample identifies an original Z error inside the repeat and the original readout, not the fresh ancilla qubit used to hold its record.

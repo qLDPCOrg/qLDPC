@@ -28,7 +28,7 @@ import numpy as np
 from qldpc.codes.common import CSSCode
 from qldpc.objects import Pauli, PauliXZ, PauliXZLike
 
-from .construction import _CSSConeMaps, _CSSConeResult
+from .construction import _binary_matrix, _CSSConeMaps, _CSSConeResult
 
 ####################################################################################################
 # surgery gadgets
@@ -68,10 +68,10 @@ class GadgetLayout:
         return self.incidence[base_rows:].copy()
 
     def with_added_ancillas(self, incidence_rows: np.ndarray) -> GadgetLayout:
-        """Return a layout with additional weight-2 ancilla rows, preserving existing additions."""
-        added = np.asarray(incidence_rows).astype(np.uint8)
-        if added.ndim != 2 or added.shape[1] != len(self.support):
-            width = added.shape[1] if added.ndim == 2 else None
+        """Append binary weight-2 ancilla rows to a new layout, preserving existing additions."""
+        added = _binary_matrix("incidence_rows", incidence_rows)
+        width = added.shape[1]
+        if width != len(self.support):
             raise ValueError(
                 f"incidence_rows has {width} columns; expected {len(self.support)} (= |support|)"
             )
@@ -289,7 +289,6 @@ def _rebuild_with_added_ancillas(
     """
     x = np.asarray(x).astype(np.uint8)
     support, data_checks, incidence = _restrict_checks_to_support(code, x, basis=basis)
-    incidence_extra = np.asarray(incidence_extra).astype(np.uint8)
     if incidence_extra.size and not np.all(incidence_extra.sum(axis=1) == 2):
         bad = np.flatnonzero(incidence_extra.sum(axis=1) != 2).tolist()
         raise ValueError(f"incidence_extra rows {bad} have weight != 2; required weight 2.")

@@ -424,7 +424,7 @@ def test_no_logical_qubits_against_state_vectors() -> None:
 
 
 def test_law_against_state_vectors(rng: np.random.Generator) -> None:
-    """The outcomes of the measured Paulis on ``R^-_L|Ψ>`` are uniform over ``A_L``."""
+    """The outcomes of the measured Paulis on ``R_L†|Ψ>`` are uniform over ``A_L``."""
     circuits: list[tuple[stim.Circuit, list[int]]] = [
         (get_random_preparation(rng, base), []) for base in get_random_bases(rng)
     ]
@@ -840,6 +840,63 @@ def test_residual_test_after_a_projection(num_qubits: int, qubit: int) -> None:
             np.array([outcome], dtype=np.uint8),
             np.zeros(num_words, dtype=np.uint64),
         )
+
+
+def test_direct_residual_test() -> None:
+    """Check when the measured qubits distinguish the terms of a rotation.
+
+    Qubit 0 starts in |0⟩ for ``P = X`` or |+⟩ for ``P = Y`` or ``Z``, then gets a T gate about
+    ``P``.
+    Its logical Z operator is ``Z0``, so ``X0``, ``Y0``, and ``Z0`` have the three nonzero logical
+    classes, whatever the logical X operator.  Qubits 1 and 2 are measured, and the detector is the
+    outcome of qubit 2.  Each fault is an X error on qubit 1, around the T and T† gates about
+    ``A = Z1*X2*P0``.  Both faults flip the outcome of qubit 1, and:
+
+    - Before both gates, the error flips both gates, which still cancel, so the residual weight is
+      0.  The two axes of its flip set have the same commutations with the measured Paulis and the
+      logical operators, so the single-label test decides.
+    - Between the gates, the error also rotates qubits 0 and 2 by ``(1 ± i X2 P0)/√2``.  The branch
+      that flips the outcome of qubit 2 holds a logical error.  So the residual weight is 0 with
+      post-selection on the detector and None without it.  The single-label test decides both cases.
+
+    Without ``X2`` in ``A``, each axis commutes with every measured Pauli but anticommutes with a
+    logical operator.  Both faults therefore require the general test in ``_restores_output``.
+    """
+    for pauli, record in itertools.product("XYZ", ("", "X2*")):
+        prepare = "" if pauli == "X" else "H 0\n"
+        axis = f"Z1*{record}{pauli}0"
+        circuit = stim.Circuit(
+            f"{prepare}SPP[T] {pauli}0\nX_ERROR(0.1) 1\nSPP[T] {axis}\nX_ERROR(0.1) 1\n"
+            f"SPP_DAG[T] {axis}\nM 1 2\nDETECTOR rec[-1]"
+        )
+        table = get_circuit_error_propagation_table(circuit)
+        selected, unselected = (
+            FaultAnalyzer(table, 0, post_selection_detectors=detectors) for detectors in (None, ())
+        )
+        assert selected.code.num_logical_qubits == 1
+        with mock.patch(
+            f"{FaultAnalyzer.__module__}._restores_output", wraps=_restores_output
+        ) as restores:
+            weights = check_against_state_vectors(table, [selected, unselected], [(0,), (1,)])
+        assert weights == {0, None}
+        assert restores.called == (not record)
+
+    # In the last circuit without post-selection, the fault between the gates has proxy outcomes
+    # 0 and 2.  It flips the outcome of qubit 1, but 1 is not a supported proxy outcome.
+    entry = unselected._get_flip_set_entry(unselected.aggregate([1]).flip_set)
+    assert unselected._get_restoring_class(entry, 1) is None
+
+
+def test_direct_rule_only_for_one_logical_qubit() -> None:
+    """The single-label test skips codes with 0 or 2 logical qubits, even where it would apply.
+
+    A reset qubit has no logical qubits.  Two qubits, each with a T gate about X, have two logical
+    qubits.  On the zero branch of the empty flip set, the empty product of axes gives the class 0.
+    """
+    for circuit in (stim.Circuit("R 0"), stim.Circuit("SPP[T] X0\nSPP[T] X1")):
+        analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
+        assert analyzer.code.num_logical_qubits != 1
+        assert analyzer._get_restoring_class(analyzer._get_flip_set_entry(0), 0) is None
 
 
 def test_distance_only_for_a_positive_bound() -> None:

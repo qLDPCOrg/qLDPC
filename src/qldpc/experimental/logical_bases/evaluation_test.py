@@ -70,12 +70,19 @@ def test_evaluate_invalid_bases(stabilizer_code: codes.CSSCode) -> None:
     # rejects it
     with pytest.raises(ValueError, match="shape"):
         LogicalOpsMetrics.from_ops(stabilizer_code, Pauli.X, np.vstack([ops[:k, :n], ops[:1, :n]]))
+
+    # Only the field of the last entry changes, not its value.
+    nested = tuple(ops.tolist())
+    nested[-1][-1] = galois.GF2(ops[-1, -1])
+    evaluate_logical_ops(stabilizer_code, nested)
+    nested[-1][-1] = galois.GF(3)(ops[-1, -1])
     gf3_rows = [galois.GF(3)(row) for row in ops]
     not_binary_ops: list[npt.ArrayLike] = [
         2 * ops,
         -ops.astype(int),
         galois.GF(4)(ops),
         gf3_rows,
+        nested,
     ]
     for not_binary in not_binary_ops:
         with pytest.raises(ValueError, match="binary"):

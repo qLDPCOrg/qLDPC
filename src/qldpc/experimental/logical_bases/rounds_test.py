@@ -304,6 +304,8 @@ def test_special_inputs(subsystem_code: codes.CSSCode) -> None:
         optimize_logical_rounds(code, weight_slack=-1)
     with pytest.raises(ValueError, match="nonnegative"):
         optimize_logical_rounds(code, time_limit=-1)
+    with pytest.raises(TypeError, match="CSS code"):
+        optimize_logical_rounds(codes.RepetitionCode(3))  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="shape"):
         optimize_logical_rounds(codes.SteaneCode(), np.zeros((1, 14), dtype=int))
 
