@@ -267,6 +267,12 @@ SILENT_ALIASES: dict[str, dict[str, str]] = {
             "qldpc._deprecations.core:get_primitive_central_idempotents"
         ),
     },
+    "qldpc.experimental.surgery": {
+        "build_joint_ppm_circuit": "qldpc._deprecations.surgery:build_joint_ppm_circuit",
+    },
+    "qldpc.experimental.surgery.circuit": {
+        "build_joint_ppm_circuit": "qldpc._deprecations.surgery:build_joint_ppm_circuit",
+    },
 }
 
 

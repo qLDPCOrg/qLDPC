@@ -16,7 +16,7 @@ from qldpc.codes.common import CSSCode
 from qldpc.objects import Pauli, PauliXZ
 
 from .bridge import build_bridge
-from .circuit import build_joint_ppm_circuit, keep_only_observable, logical_state_init
+from .circuit import build_interblock_ppm_circuit, keep_only_observable, logical_state_init
 from .gadget import build_gadget
 
 ####################################################################################################
@@ -141,11 +141,8 @@ def _compile_interblock_pair_measurement(
             f"the Webster universal adapter cannot realize result {request.result_key!r}"
         ) from error
 
-    diagnostic_circuit, merged_code = build_joint_ppm_circuit(
-        gadget_l,
-        gadget_r,
+    diagnostic_circuit, merged_code = build_interblock_ppm_circuit(
         bridge,
-        shared_data=False,
         rounds=rounds,
         noise_model=noise_model,
         data_init=data_init,

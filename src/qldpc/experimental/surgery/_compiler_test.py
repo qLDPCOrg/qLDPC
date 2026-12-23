@@ -89,13 +89,13 @@ def test_compile_interblock_pair_steane_truth_table(
 
 
 def test_compile_interblock_pair_matches_existing_public_builder() -> None:
-    """The compiler's diagnostic circuit for two blocks matches that of build_joint_ppm_circuit.
+    """The compiler's diagnostic circuit matches that of the interblock builder.
 
-    The two blocks share one code object, and build_joint_ppm_circuit builds its circuit from two
-    separate copies of the code.  The compiled record also names its request, observables, backend,
+    The two blocks share one code object, but the comparison uses two separate copies of the
+    code.  The compiled record also names its request, observables, backend,
     block allocation, and resources consistently.
     """
-    from qldpc.experimental.surgery import build_bridge, build_gadget, build_joint_ppm_circuit
+    from qldpc.experimental.surgery import build_bridge, build_gadget, build_interblock_ppm_circuit
 
     shared_code = codes.SteaneCode()
     request = _pair_request(Pauli.X)
@@ -141,12 +141,8 @@ def test_compile_interblock_pair_matches_existing_public_builder() -> None:
     logical_r = np.asarray(code_r.get_logical_ops(Pauli.X)[0], dtype=np.uint8)
     gadget_l = build_gadget(code_l, logical_l, basis=Pauli.X)
     gadget_r = build_gadget(code_r, logical_r, basis=Pauli.X)
-    expected, expected_code = build_joint_ppm_circuit(
-        gadget_l,
-        gadget_r,
-        build_bridge(gadget_l, gadget_r),
-        shared_data=False,
-        rounds=1,
+    expected, expected_code = build_interblock_ppm_circuit(
+        build_bridge(gadget_l, gadget_r), rounds=1
     )
 
     assert compiled.diagnostic_circuit == expected

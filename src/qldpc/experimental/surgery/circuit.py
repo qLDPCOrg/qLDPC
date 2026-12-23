@@ -9,9 +9,12 @@ References:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 import stim
 
+from qldpc import _deprecations
 from qldpc.circuits.bookkeeping import MeasurementRecord, QubitIDs
 from qldpc.circuits.memory.syndrome_measurement import EdgeColoring
 from qldpc.circuits.noise_model import NoiseModel
@@ -56,8 +59,8 @@ def keep_only_observable(circuit: stim.Circuit, keep_idx: int) -> stim.Circuit:
 def logical_state_init(code: CSSCode, state: str, *, log_idx: int) -> str:
     """Return a physical ``data_init`` string for ``state`` on logical qubit ``log_idx``.
 
-    The string has one character per data qubit.  Pass it to ``build_single_ppm_circuit`` or use
-    it for one data block in ``build_joint_ppm_circuit``.
+    The string has one character per data qubit.  Pass it as ``data_init`` for one block or as
+    one of the two initialization strings for ``build_interblock_ppm_circuit``.
 
     * ``"0"`` and ``"+"`` initialize every data qubit to ``|0⟩`` and ``|+⟩``, respectively.
     * ``"1"`` starts from ``"0"`` and flips the qubits in the support of logical X at ``log_idx``.
@@ -202,21 +205,51 @@ def build_single_ppm_circuit(
     return circuit
 
 
-def build_joint_ppm_circuit(
-    g_l: GadgetLayout,
-    g_r: GadgetLayout,
+def build_intrablock_ppm_circuit(
     bridge: Bridge,
     *,
-    shared_data: bool,
+    rounds: int,
+    noise_model: NoiseModel | None = None,
+    data_init: str | None = None,
+) -> tuple[stim.Circuit, CSSCode]:
+    """Measure the product of two logical operators on one data block.
+
+    The two gadgets of ``bridge`` share the data qubits and data-check ancillas.  Their codes
+    must have the same field and identical X and Z check matrices, including row and column order.
+    Build the bridge after any boosts to the gadgets.
+
+    Supply one ``data_init`` string for the shared block, as in ``build_single_ppm_circuit``.
+    The rounds, noise model, and readouts are as in :func:`build_interblock_ppm_circuit`.
+
+    Returns:
+        The measurement circuit and the merged code.
+
+    Raises:
+        ValueError: If the codes do not match, ``rounds`` is less than one, the joint code does
+            not fix exactly one logical degree of freedom, or ``data_init`` is an invalid string
+            or a pair of block initializations.
+        TypeError: If ``data_init`` is not a string, tuple, list, or None.
+    """
+    return _build_joint_ppm_circuit(
+        bridge, intercode=False, rounds=rounds, noise_model=noise_model, data_init=data_init
+    )
+
+
+def build_interblock_ppm_circuit(
+    bridge: Bridge,
+    *,
     rounds: int,
     noise_model: NoiseModel | None = None,
     data_init: str | tuple[str, ...] | list[str] | None = None,
 ) -> tuple[stim.Circuit, CSSCode]:
-    """Build a joint-PPM circuit measuring a logical Pauli product across two gadgets.
+    """Measure the product of two logical operators on disjoint data blocks.
 
-    Set ``shared_data=True`` to measure the product of two operators on one data block.  The codes
-    must have the same field and identical X and Z check matrices, including row and column order.
-    Set ``shared_data=False`` for disjoint blocks, even if both gadgets use the same code object.
+    Each gadget of ``bridge`` acts on its own block, even if both use the same code object.
+    Build the bridge after any boosts to the gadgets.  To measure a product on a single block,
+    use :func:`build_intrablock_ppm_circuit` instead.
+
+    The circuit runs ``rounds`` rounds of syndrome extraction.  If supplied, ``noise_model`` adds
+    noise to the assembled circuit.
 
     Observable 0 is the physical joint readout: the parity of both gadgets' measurement checks
     in the last QEC round (Webster, Smith, and Cohen, arXiv:2511.15989, §II B 2, crediting Cross
@@ -232,48 +265,60 @@ def build_joint_ppm_circuit(
     ``"0"`` for Z and ``"+"`` for X.
 
     * A string gives one character for all data qubits or one per qubit, left block first.
-    * For disjoint blocks, a tuple or list can give one such string per block.  For example,
+    * A tuple or list gives one such string per block.  For example,
       ``("0", "+")`` prepares each left data qubit in ``|0⟩`` and each right one in ``|+⟩``.
       Use ``logical_state_init`` to target a logical qubit within a block.
 
     Preparing either block in the complementary basis makes the joint readout random.  Use
     ``compile_sampler`` for raw measurements in that case, not ``detector_error_model``.
 
+    Returns:
+        The measurement circuit and the merged code.
+
     Raises:
-        ValueError: If ``rounds`` is less than one, the bridge was built from different gadget
-            layouts, the codes do not match when sharing data, or the joint code does not fix
-            exactly one logical degree of freedom.
-            Also raised for an invalid initialization string or for a tuple or list supplied
-            for a shared block or with a length other than two.
-        TypeError: If ``shared_data`` is not a bool, ``data_init`` is not a str, tuple, list, or
-            None, or an entry is not a str.
+        ValueError: If ``rounds`` is less than one, the joint code does not fix exactly one
+            logical degree of freedom, an initialization string is invalid, or a tuple or list
+            does not contain two entries.
+        TypeError: If ``data_init`` is not a string, tuple, list, or None, or an entry is not a
+            string.
     """
-    # Check the layout before deciding how many blocks contribute to the joint code.
-    if not isinstance(shared_data, bool):
-        raise TypeError("shared_data must be a bool")
-    intercode = not shared_data
+    return _build_joint_ppm_circuit(
+        bridge, intercode=True, rounds=rounds, noise_model=noise_model, data_init=data_init
+    )
+
+
+####################################################################################################
+# helper methods
+
+
+def _build_joint_ppm_circuit(
+    bridge: Bridge,
+    *,
+    intercode: bool,
+    rounds: int,
+    noise_model: NoiseModel | None,
+    data_init: str | tuple[str, ...] | list[str] | None,
+) -> tuple[stim.Circuit, CSSCode]:
+    """Build the measurement circuit from the bridge's two augmented gadgets."""
+    # The bridge includes all ancillas added during boosting and bridge construction.
+    g_l, g_r = bridge.g_l_aug, bridge.g_r_aug
     if rounds < 1:
         raise ValueError(f"rounds must be >= 1, got {rounds}.")
-    _validate_bridge_gadget(g_l, bridge.g_l_aug, bridge.extra_ancilla_l, side="l")
-    _validate_bridge_gadget(g_r, bridge.g_r_aug, bridge.extra_ancilla_r, side="r")
-    joint_code = (
-        _stitch_intercode(g_l, g_r, bridge) if intercode else _stitch_intracode(g_l, g_r, bridge)
-    )
+    joint_code = _stitch_intercode(bridge) if intercode else _stitch_intracode(bridge)
     input_dimension = g_l.code.dimension + (g_r.code.dimension if intercode else 0)
     _validate_logical_loss(
         joint_code,
         input_dimension=input_dimension,
         expected_logical_loss=1,
-        operation="build_joint_ppm_circuit",
+        operation="build_interblock_ppm_circuit" if intercode else "build_intrablock_ppm_circuit",
     )
     qubit_ids = QubitIDs.from_code(joint_code)
 
     # The data block or blocks precede both gadgets' ancillas and the bridge.
-    g_l_aug, g_r_aug = bridge.g_l_aug, bridge.g_r_aug
     n_l = g_l.code.num_qudits
     n_r = g_r.code.num_qudits if intercode else 0
-    k_l = g_l_aug.incidence.shape[0]
-    k_r = g_r_aug.incidence.shape[0]
+    k_l = g_l.incidence.shape[0]
+    k_r = g_r.incidence.shape[0]
     w = bridge.width
 
     # Only disjoint blocks need an offset for the right gadget's support.
@@ -355,35 +400,6 @@ def build_joint_ppm_circuit(
     if noise_model is not None:
         circuit = noise_model.noisy_circuit(circuit)
     return circuit, joint_code
-
-
-####################################################################################################
-# helper methods
-
-
-def _validate_bridge_gadget(
-    gadget: GadgetLayout,
-    augmented: GadgetLayout,
-    bridge_extra: np.ndarray,
-    *,
-    side: str,
-) -> None:
-    """Require a joint-circuit gadget to be the same layout used to build its bridge."""
-    n_bridge_rows = int(np.asarray(bridge_extra).shape[0])
-    n_source_rows = augmented.incidence.shape[0] - n_bridge_rows
-    matches = (
-        n_source_rows >= 0
-        and gadget.code is augmented.code
-        and gadget.basis is augmented.basis
-        and np.array_equal(gadget.x, augmented.x)
-        and gadget.support == augmented.support
-        and np.array_equal(gadget.incidence, augmented.incidence[:n_source_rows])
-    )
-    if not matches:
-        raise ValueError(
-            f"bridge does not match supplied g_{side}. Rebuild the bridge from the gadgets passed "
-            f"to build_joint_ppm_circuit, after applying any boosts."
-        )
 
 
 def _surgery_qubit_coordinates(
@@ -628,23 +644,23 @@ def _deterministic_data_checks(
     return tuple(reliable)
 
 
-def _stitch_intercode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> CSSCode:
+def _stitch_intercode(bridge: Bridge) -> CSSCode:
     """Inter-code joint stitch with disjoint data registers.  Handles both bases."""
+    g_l, g_r = bridge.g_l_aug, bridge.g_r_aug
     field = g_l.code.field
-    g_l_aug, g_r_aug = bridge.g_l_aug, bridge.g_r_aug
 
     # measured-basis abstraction: M_meas holds the new meas-basis check rows; M_comp holds the dual
     # cycle/comp-basis rows.
     if bridge.basis is Pauli.X:
-        M_meas_l_src, M_comp_l_src = g_l_aug.HX_merged, g_l_aug.HZ_merged
-        M_meas_r_src, M_comp_r_src = g_r_aug.HX_merged, g_r_aug.HZ_merged
+        M_meas_l_src, M_comp_l_src = g_l.HX_merged, g_l.HZ_merged
+        M_meas_r_src, M_comp_r_src = g_r.HX_merged, g_r.HZ_merged
         m_meas_l_data = g_l.code.matrix_x.shape[0]
         m_meas_r_data = g_r.code.matrix_x.shape[0]
         m_comp_l_data = g_l.code.matrix_z.shape[0]
         m_comp_r_data = g_r.code.matrix_z.shape[0]
     else:
-        M_meas_l_src, M_comp_l_src = g_l_aug.HZ_merged, g_l_aug.HX_merged
-        M_meas_r_src, M_comp_r_src = g_r_aug.HZ_merged, g_r_aug.HX_merged
+        M_meas_l_src, M_comp_l_src = g_l.HZ_merged, g_l.HX_merged
+        M_meas_r_src, M_comp_r_src = g_r.HZ_merged, g_r.HX_merged
         m_meas_l_data = g_l.code.matrix_z.shape[0]
         m_meas_r_data = g_r.code.matrix_z.shape[0]
         m_comp_l_data = g_l.code.matrix_x.shape[0]
@@ -658,10 +674,10 @@ def _stitch_intercode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> C
 
     # lay out columns as left data, right data, left/right ancillas, then adapter
     n_l, n_r = g_l.code.num_qudits, g_r.code.num_qudits
-    k_l, k_r = g_l_aug.incidence.shape[0], g_r_aug.incidence.shape[0]
+    k_l, k_r = g_l.incidence.shape[0], g_r.incidence.shape[0]
     w = bridge.width
     n_merged = n_l + n_r + k_l + k_r + w
-    r_l, r_r = g_l_aug.gauge.shape[0], g_r_aug.gauge.shape[0]
+    r_l, r_r = g_l.gauge.shape[0], g_r.gauge.shape[0]
 
     # slice the columns of each block
     cl_data = slice(0, n_l)
@@ -715,7 +731,7 @@ def _stitch_intercode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> C
     return CSSCode(field(M_comp), field(M_meas), is_subsystem_code=False)
 
 
-def _stitch_intracode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> CSSCode:
+def _stitch_intracode(bridge: Bridge) -> CSSCode:
     """Intra-code joint stitch over one shared data register.  Handles both bases.
 
     Differences from _stitch_intercode:
@@ -723,6 +739,7 @@ def _stitch_intracode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> C
       - Shared data column block (n columns, not n_l + n_r).
       - χ rows from both sides write into the SAME data-column slice.
     """
+    g_l, g_r = bridge.g_l_aug, bridge.g_r_aug
     same_code = (
         g_l.code.field is g_r.code.field
         and np.array_equal(g_l.code.matrix_x, g_r.code.matrix_x)
@@ -731,16 +748,15 @@ def _stitch_intracode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> C
     if not same_code:
         raise ValueError("an intra-code joint stitch requires structurally identical data codes")
     field = g_l.code.field
-    g_l_aug, g_r_aug = bridge.g_l_aug, bridge.g_r_aug
 
     if bridge.basis is Pauli.X:
-        M_meas_l_src, M_comp_l_src = g_l_aug.HX_merged, g_l_aug.HZ_merged
-        M_meas_r_src, M_comp_r_src = g_r_aug.HX_merged, g_r_aug.HZ_merged
+        M_meas_l_src, M_comp_l_src = g_l.HX_merged, g_l.HZ_merged
+        M_meas_r_src, M_comp_r_src = g_r.HX_merged, g_r.HZ_merged
         m_meas_data = g_l.code.matrix_x.shape[0]
         m_comp_data = g_l.code.matrix_z.shape[0]
     else:
-        M_meas_l_src, M_comp_l_src = g_l_aug.HZ_merged, g_l_aug.HX_merged
-        M_meas_r_src, M_comp_r_src = g_r_aug.HZ_merged, g_r_aug.HX_merged
+        M_meas_l_src, M_comp_l_src = g_l.HZ_merged, g_l.HX_merged
+        M_meas_r_src, M_comp_r_src = g_r.HZ_merged, g_r.HX_merged
         m_meas_data = g_l.code.matrix_z.shape[0]
         m_comp_data = g_l.code.matrix_x.shape[0]
 
@@ -752,10 +768,10 @@ def _stitch_intracode(g_l: GadgetLayout, g_r: GadgetLayout, bridge: Bridge) -> C
 
     # lay out columns as shared data, left/right ancillas, then adapter
     n = g_l.code.num_qudits
-    k_l, k_r = g_l_aug.incidence.shape[0], g_r_aug.incidence.shape[0]
+    k_l, k_r = g_l.incidence.shape[0], g_r.incidence.shape[0]
     w = bridge.width
     n_merged = n + k_l + k_r + w
-    r_l, r_r = g_l_aug.gauge.shape[0], g_r_aug.gauge.shape[0]
+    r_l, r_r = g_l.gauge.shape[0], g_r.gauge.shape[0]
 
     # slice the columns of each block
     c_data = slice(0, n)
@@ -1198,3 +1214,9 @@ def _surgery_detach_and_readout(
     circuit.append(data_op, list(data_ids))
     measurement_record.append({q: i for i, q in enumerate(data_ids)})
     return circuit
+
+
+if not TYPE_CHECKING:  # DEPRECATED: see qldpc._deprecations
+
+    def __getattr__(name: str) -> object:
+        return _deprecations.get_deprecated_attribute(__name__, name)
