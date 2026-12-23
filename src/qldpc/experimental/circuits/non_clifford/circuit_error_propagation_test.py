@@ -355,7 +355,7 @@ def test_packed_signatures() -> None:
     table = dataclasses.replace(table, packed_error_bits=rows)
 
     # The first and third errors differ only in padding.  Errors on 1, 2, and 3 have only an S,
-    # D, or L bit, respectively.  The error on 4 anticommutes only with the final rotation.
+    # D, or L bit, respectively.  X4 anticommutes only with the axis of the final rotation.
     first, _ = _check_merged_classes(table)
     np.testing.assert_array_equal(np.flatnonzero(table.output_signature_bits[-1]), [64])
     np.testing.assert_array_equal(table._nonzero_outputs(first), [0, 1, 0, 0, 1, 1, 1, 1])

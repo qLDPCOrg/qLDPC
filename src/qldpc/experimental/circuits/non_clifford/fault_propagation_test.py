@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from unittest import mock
 
+import numpy as np
 import pytest
 import stim
 
@@ -165,9 +166,23 @@ def test_certificate_keeps_error_rows_packed(monkeypatch: pytest.MonkeyPatch) ->
     # Explicit access still unpacks the table and exercises the observers.
     table = certificate.table
     assert str(table)
-    assert not table.error_bits.flags.writeable
-    assert not table.output_signature_bits.flags.writeable
+    errors = table.error_bits
+    outputs = table.output_signature_bits
+    assert not errors.flags.writeable
+    assert not outputs.flags.writeable
     assert reads == names
+
+    # Each of the four Z errors anticommutes with both T axes, but only T0 precedes it.  Deferring
+    # MR uses qubit 4 for the reset and qubit 5 for the record, so the readout error X5 sets only
+    # D0 and S5.  Output signatures omit D0 and keep only the earlier T bits.
+    expected_errors = np.zeros((5, 9), dtype=bool)
+    expected_errors[:4, :2] = True
+    expected_errors[4, [2, 8]] = True
+    expected_outputs = np.zeros((5, 8), dtype=bool)
+    expected_outputs[:4, 0] = True
+    expected_outputs[4, 7] = True
+    np.testing.assert_array_equal(errors, expected_errors, strict=True)
+    np.testing.assert_array_equal(outputs, expected_outputs, strict=True)
 
 
 def test_added_flags_are_selected_by_default() -> None:
