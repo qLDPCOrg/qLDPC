@@ -715,6 +715,30 @@ def test_qubit_coords_layout_steane() -> None:
     assert coord_map == expected, f"\nexpected: {expected}\ngot:      {coord_map}"
 
 
+def test_gauge_row_count_must_match_the_layout() -> None:
+    """Dropping or repeating a redundant check preserves rank but changes the check IDs."""
+    import dataclasses
+
+    from qldpc.experimental.surgery import (
+        build_bridge,
+        build_gadget,
+        build_interblock_ppm_circuit,
+        build_single_ppm_circuit,
+    )
+
+    code = codes.CSSCode(np.zeros((0, 2), dtype=int), [[1, 1], [1, 1]])
+    gadget = build_gadget(code, np.array([1, 1]), basis=Pauli.X)
+    missing = dataclasses.replace(gadget, HZ_merged=gadget.HZ_merged[:-1])
+    with pytest.raises(ValueError, match="gauge"):
+        build_single_ppm_circuit(missing, rounds=1)
+
+    bridge = build_bridge(gadget, gadget)
+    right = bridge.g_r_aug
+    extra = dataclasses.replace(right, HZ_merged=np.vstack([right.HZ_merged, right.HZ_merged[-1]]))
+    with pytest.raises(ValueError, match="gauge"):
+        build_interblock_ppm_circuit(dataclasses.replace(bridge, g_r_aug=extra), rounds=1)
+
+
 @pytest.mark.parametrize("basis", [Pauli.X, Pauli.Z])
 def test_final_detectors_require_checks_in_the_readout_basis(basis: PauliXZ) -> None:
     """Changing a data or gauge generator can invalidate a detector but not the readouts."""

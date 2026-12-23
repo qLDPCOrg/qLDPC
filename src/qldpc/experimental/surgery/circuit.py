@@ -135,12 +135,13 @@ def build_single_ppm_circuit(
             degree of freedom.  The merged checks must measure the requested logical operator
             and no other independent logical in either basis.  Both readouts must measure the
             requested physical operator.  The final measurements must determine the data checks
-            in the measured basis and the gauge checks in the complementary basis.
-            An initialization string must have length 1 or
-            ``gadget.code.num_qudits`` and contain only characters from "01+-".
+            in the measured basis and the gauge checks in the complementary basis.  The number
+            of gauge checks must match the layout.  An initialization string must have length
+            1 or ``gadget.code.num_qudits`` and contain only characters from "01+-".
     """
     if rounds < 1:
         raise ValueError(f"rounds must be >= 1, got {rounds}.")
+    _validate_gauge_row_count(gadget)
     cone_result = gadget._get_cone_result()
     merged_code = cone_result.code
     _validate_logical_loss(
@@ -280,7 +281,8 @@ def build_interblock_ppm_circuit(
     Raises:
         ValueError: If the bridge and gadgets disagree on the basis, ``rounds`` is less than one,
             an initialization string is invalid, or a tuple or list does not contain two entries.
-            The merged code must fix exactly one logical degree of freedom.  Its checks must
+            Each gadget's gauge check count must match its layout.  The merged code must
+            fix exactly one logical degree of freedom.  Its checks must
             measure the requested product and no other independent logical in either basis.
             Both readouts must measure the requested physical product.
         TypeError: If ``data_init`` is not a string, tuple, list, or None, or an entry is not a
@@ -293,6 +295,20 @@ def build_interblock_ppm_circuit(
 
 ####################################################################################################
 # helper methods
+
+
+def _validate_gauge_row_count(gadget: GadgetLayout) -> None:
+    """Check that the complementary rows after the data checks match the gauge count."""
+    if gadget.basis is Pauli.X:
+        data, merged = gadget.code.matrix_z, gadget.HZ_merged
+    else:
+        data, merged = gadget.code.matrix_x, gadget.HX_merged
+    expected = len(data) + len(gadget.gauge)
+    if len(merged) != expected:
+        raise ValueError(
+            f"Expected {expected} complementary check rows ({len(data)} data and "
+            f"{len(gadget.gauge)} gauge), got {len(merged)}."
+        )
 
 
 def _measurement_check_ids(
@@ -337,6 +353,8 @@ def _build_joint_ppm_circuit(
         raise ValueError(f"rounds must be >= 1, got {rounds}.")
     if g_l.basis is not bridge.basis or g_r.basis is not bridge.basis:
         raise ValueError("The bridge and both gadgets must use the same measurement basis.")
+    _validate_gauge_row_count(g_l)
+    _validate_gauge_row_count(g_r)
     joint_code = _stitch_intercode(bridge) if intercode else _stitch_intracode(bridge)
     input_dimension = g_l.code.dimension + (g_r.code.dimension if intercode else 0)
     _validate_logical_loss(
