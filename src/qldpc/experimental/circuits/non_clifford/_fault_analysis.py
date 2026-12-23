@@ -235,6 +235,18 @@ class FaultAnalyzer:
             axis_words, axis_phases, axis_stabilizer_bits, skeleton
         )
 
+        # The measured and logical commutation bits of each axis for the single-label test.
+        self._axis_bits = (
+            tuple(
+                zip(
+                    map(words_to_int, self._axis_measured_words),
+                    row_ints(_get_anticommutation(axis_words, logical_words)),
+                )
+            )
+            if code.num_logical_qubits == 1
+            else None
+        )
+
         # the proxies (certification.md#sec-branches)
         targets = _get_anticommutation(measured_words, skeleton_words)
         axis_sets, solved = _solve(axis_stabilizer_bits, targets)
@@ -437,8 +449,12 @@ class FaultAnalyzer:
         """Whether a correction ``R`` with the given logical class restores the output on a branch.
 
         The branch ``y`` gives the commutation of ``R`` with the ``Z`` of the qubits outside the
-        data qubits and with the ``h_i``.
+        data qubits and with the ``h_i``.  If ``_get_restoring_class`` cannot determine the
+        restoring class, use the general restoration test.
         """
+        restoring_class = self._get_restoring_class(entry, branch)
+        if restoring_class is not None:
+            return restoring_class == logical_class
         class_bits = branch >> self._num_detectors | logical_class << (
             self._num_measured - self._num_detectors
         )
@@ -460,6 +476,42 @@ class FaultAnalyzer:
                 correction,
             )
         )
+
+    def _get_restoring_class(self, entry: _FlipSetEntry, branch: int) -> int | None:
+        """The logical class that restores the branch, or None to use the general test.
+
+        For one logical qubit, try to determine the class from the proxy outcomes ``branch``
+        and the axes of the flip set (see ``certification.md#sec-single-label``).
+        """
+        axis_bits = self._axis_bits
+        if axis_bits is None:
+            return None
+
+        # Reduce the measured columns of G, carrying their logical classes from Q.
+        reduced: dict[int, tuple[int, int]] = {}
+        for axis in entry.flip_axes.tolist():
+            measured_bits, logical_bits = axis_bits[axis]
+            while measured_bits:
+                pivot_bit = measured_bits & -measured_bits
+                if pivot_bit not in reduced:
+                    reduced[pivot_bit] = measured_bits, logical_bits
+                    break
+                row_measured_bits, row_logical_bits = reduced[pivot_bit]
+                measured_bits ^= row_measured_bits
+                logical_bits ^= row_logical_bits
+            if not measured_bits and logical_bits:
+                return None
+
+        # Find Qt for a vector t with Gt = y, using the reduced columns.
+        restoring_class = 0
+        while branch:
+            pivot_bit = branch & -branch
+            if pivot_bit not in reduced:
+                return None
+            row_measured_bits, row_logical_bits = reduced[pivot_bit]
+            branch ^= row_measured_bits
+            restoring_class ^= row_logical_bits
+        return restoring_class
 
     def _get_representatives(
         self, circuit_errors: Iterable[int]
