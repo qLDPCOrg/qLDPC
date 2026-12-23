@@ -107,7 +107,7 @@ def test_single_ppm_rejects_a_readout_with_uncanceled_ancilla() -> None:
 @pytest.mark.parametrize("basis", [Pauli.X, Pauli.Z])
 def test_joint_ppm_rejects_an_unrequested_factor(basis: PauliXZ) -> None:
     """Both merges lose one logical qubit, but only the second measures the requested product."""
-    from qldpc.experimental.surgery import build_bridge, build_gadget, build_joint_ppm_circuit
+    from qldpc.experimental.surgery import build_bridge, build_gadget, build_intrablock_ppm_circuit
 
     pairs = np.array([[1, 1, 0, 0], [0, 0, 1, 1]])
     empty = np.zeros((0, 4), dtype=int)
@@ -118,48 +118,30 @@ def test_joint_ppm_rejects_an_unrequested_factor(basis: PauliXZ) -> None:
     both = build_gadget(code, pairs[0] ^ pairs[1], basis=basis)
     bridge = build_bridge(both, both, port_subset_l=(0, 1), port_subset_r=(0, 1))
     with pytest.raises(ValueError):
-        build_joint_ppm_circuit(both, both, bridge, rounds=1)
+        build_intrablock_ppm_circuit(bridge, rounds=1)
 
     # Cancel only the first pair so that the second pair is the requested measurement.
     left = build_gadget(code, pairs[0], basis=basis)
     bridge = build_bridge(both, left, port_subset_l=(0, 1), port_subset_r=(0, 1))
-    _, merged = build_joint_ppm_circuit(both, left, bridge, rounds=1)
+    _, merged = build_intrablock_ppm_circuit(bridge, rounds=1)
     assert merged.dimension == 1
 
 
-def test_explicit_intracode_structure_uses_code_equality_not_identity() -> None:
-    """One shared data register may be described by equivalent code objects."""
-    from qldpc.experimental.surgery import build_bridge, build_gadget
-    from qldpc.experimental.surgery.circuit import _stitch_intracode
+def test_intrablock_requires_matching_check_and_qubit_order() -> None:
+    """Changing the order of either set of checks or of the data qubits is incompatible."""
+    from qldpc.experimental.surgery import build_bridge, build_gadget, build_intrablock_ppm_circuit
 
-    code_l = codes.SteaneCode()
-    code_r = codes.SteaneCode()
-    logical_l = np.asarray(code_l.get_logical_ops(Pauli.X)[0], dtype=np.uint8)
-    logical_r = np.asarray(code_r.get_logical_ops(Pauli.X)[0], dtype=np.uint8)
-    gadget_l = build_gadget(code_l, logical_l, basis=Pauli.X)
-    gadget_r = build_gadget(code_r, logical_r, basis=Pauli.X)
-
-    merged = _stitch_intracode(gadget_l, gadget_r, build_bridge(gadget_l, gadget_r))
-    shared_gadget_r = build_gadget(code_l, logical_l, basis=Pauli.X)
-    shared_merged = _stitch_intracode(
-        gadget_l, shared_gadget_r, build_bridge(gadget_l, shared_gadget_r)
-    )
-    assert np.array_equal(merged.matrix_x, shared_merged.matrix_x)
-    assert np.array_equal(merged.matrix_z, shared_merged.matrix_z)
-
-    permutation = np.array([1, 0, 2, 3, 4, 5, 6])
-    permuted_code = codes.CSSCode(
-        np.asarray(code_l.matrix_x)[:, permutation],
-        np.asarray(code_l.matrix_z)[:, permutation],
-    )
-    permuted_logical = np.asarray(code_l.get_logical_ops(Pauli.X)[0], dtype=np.uint8)[permutation]
-    permuted_gadget = build_gadget(permuted_code, permuted_logical, basis=Pauli.X)
-    assert permuted_code.field is code_l.field
-    assert permuted_code.matrix_x.shape == code_l.matrix_x.shape
-    assert permuted_code.num_qudits == code_l.num_qudits
-    assert permuted_code != code_l
-    with pytest.raises(ValueError, match="structurally identical"):
-        _stitch_intracode(gadget_l, permuted_gadget, build_bridge(gadget_l, permuted_gadget))
+    code = codes.SteaneCode()
+    left = build_gadget(code, code.get_logical_ops(Pauli.X)[0], basis=Pauli.X)
+    hx, hz = code.matrix_x, code.matrix_z
+    for other in (
+        codes.CSSCode(hx[::-1], hz),
+        codes.CSSCode(hx, hz[::-1]),
+        codes.CSSCode(hx[:, ::-1], hz[:, ::-1]),
+    ):
+        right = build_gadget(other, other.get_logical_ops(Pauli.X)[0], basis=Pauli.X)
+        with pytest.raises(ValueError, match="structurally identical"):
+            build_intrablock_ppm_circuit(build_bridge(left, right), rounds=1)
 
 
 def test_single_ppm_rejects_a_reducible_logical_until_boosted() -> None:
@@ -225,7 +207,7 @@ def test_ppm_logical_error_rate_grows_with_p(layout: str) -> None:
     from qldpc.circuits import DepolarizingNoiseModel
     from qldpc.experimental.surgery import build_bridge, build_gadget
     from qldpc.experimental.surgery.circuit import (
-        build_joint_ppm_circuit,
+        build_interblock_ppm_circuit,
         build_single_ppm_circuit,
     )
 
@@ -241,9 +223,7 @@ def test_ppm_logical_error_rate_grows_with_p(layout: str) -> None:
         if layout == "single":
             circuit = build_single_ppm_circuit(g_l, rounds=1, noise_model=noise_model)
         else:
-            circuit, _ = build_joint_ppm_circuit(
-                g_l, g_r, bridge, rounds=1, noise_model=noise_model
-            )
+            circuit, _ = build_interblock_ppm_circuit(bridge, rounds=1, noise_model=noise_model)
         sampler = circuit.compile_detector_sampler(seed=0)
         detectors, observables = sampler.sample(500, separate_observables=True)
         decoder = decoders.bp_osd().build_observable_decoder(circuit.detector_error_model())
@@ -304,7 +284,7 @@ def test_stitch_intercode_both_bases_commute_and_singletons_excluded(basis: Paul
     g_l = build_gadget(code, x, basis=basis)
     g_r = build_gadget(codes.SteaneCode(), x, basis=basis)
     bridge = build_bridge(g_l, g_r)
-    merged = _stitch_intercode(g_l, g_r, bridge)
+    merged = _stitch_intercode(bridge)
 
     # The merged checks commute, and the merged code has dimension k_l + k_r - 1.
     HX = np.asarray(merged.matrix_x).astype(np.int_)
@@ -339,7 +319,7 @@ def test_joint_ppm_of_different_codes() -> None:
     sizes from the right code's.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     data = load_webster_seed_set(0)
@@ -349,9 +329,7 @@ def test_joint_ppm_of_different_codes() -> None:
     z_steane = np.asarray(steane.get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
     g_l = build_gadget(webster, z_webster, basis=Pauli.Z)
     g_r = build_gadget(steane, z_steane, basis=Pauli.Z)
-    _, joint_code = build_joint_ppm_circuit(
-        g_l, g_r, build_bridge(g_l, g_r), rounds=1, noise_model=None
-    )
+    _, joint_code = build_interblock_ppm_circuit(build_bridge(g_l, g_r), rounds=1)
     assert joint_code.dimension == webster.dimension + steane.dimension - 1
 
 
@@ -381,7 +359,7 @@ def test_stitch_intracode_both_bases_commute(basis: PauliXZ) -> None:
     g_l = build_gadget(code, x1, basis=basis)
     g_r = build_gadget(code, x2, basis=basis)
     bridge = build_bridge(g_l, g_r)
-    merged = _stitch_intracode(g_l, g_r, bridge)
+    merged = _stitch_intracode(bridge)
 
     # The merged checks commute, and the merged code has one logical qubit fewer.
     HX = np.asarray(merged.matrix_x).astype(np.int_)
@@ -391,61 +369,26 @@ def test_stitch_intracode_both_bases_commute(basis: PauliXZ) -> None:
     assert merged.dimension == code.dimension - 1
 
 
-def test_build_joint_ppm_circuit_meas_check_ids_no_UB() -> None:
-    """build_joint_ppm_circuit's detectors never fire without noise."""
+def test_interblock_detectors_with_one_code_object() -> None:
+    """Two disjoint blocks can use the same gadget, with no detector firing noiselessly."""
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     code = codes.SteaneCode()
     x = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
-    g_l = build_gadget(code, x, basis=Pauli.X)
-    g_r = build_gadget(codes.SteaneCode(), x, basis=Pauli.X)
-    bridge = build_bridge(g_l, g_r)
-    circuit, _merged = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=2)
+    gadget = build_gadget(code, x, basis=Pauli.X)
+    circuit, merged = build_interblock_ppm_circuit(build_bridge(gadget, gadget), rounds=2)
+    assert merged.dimension == 2 * code.dimension - 1
     sampler = circuit.compile_detector_sampler()
     dets, _ = sampler.sample(8, separate_observables=True)
     assert dets.sum() == 0
 
 
-def test_joint_ppm_rejects_a_bridge_for_different_same_shape_gadgets() -> None:
-    """Shape-compatible gadgets cannot substitute for the operators stored in a bridge."""
-    from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
-    from qldpc.experimental.surgery.gadget import build_gadget
-
-    data = load_webster_seed_set(0)
-    code = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
-    g_a = build_gadget(code, _webster_x_bar_operator(data, "X_bar_1"), basis=Pauli.X)
-    g_b = build_gadget(code, _webster_x_bar_operator(data, "X_bar_k2p1"), basis=Pauli.X)
-    bridge = build_bridge(g_a, g_a)
-
-    with pytest.raises(ValueError, match=r"bridge does not match supplied g_r"):
-        build_joint_ppm_circuit(g_a, g_b, bridge, rounds=1)
-
-
-def test_joint_ppm_rejects_a_gadget_boosted_after_bridge_construction() -> None:
-    """A bridge must be rebuilt after either source gadget changes."""
-    from qldpc.experimental.surgery import boost_gadget
-    from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
-    from qldpc.experimental.surgery.gadget import build_gadget
-
-    data = load_webster_seed_set(0)
-    code = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
-    g_l = build_gadget(code, _webster_x_bar_operator(data, "X_bar_1"), basis=Pauli.X)
-    g_r = build_gadget(code, _webster_x_bar_operator(data, "X_bar_k2p1"), basis=Pauli.X)
-    bridge = build_bridge(g_l, g_r)
-    boosted_l = boost_gadget(g_l, method="combinatorial", target=2.0, seed=0)
-
-    with pytest.raises(ValueError, match=r"bridge does not match supplied g_l"):
-        build_joint_ppm_circuit(boosted_l, g_r, bridge, rounds=1)
-
-
 def test_joint_ppm_rejects_an_identity_product() -> None:
     """An intracode L̄·L̄ bridge fixes no logical degree of freedom."""
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_intrablock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     code = codes.SteaneCode()
@@ -453,7 +396,7 @@ def test_joint_ppm_rejects_an_identity_product() -> None:
     gadget = build_gadget(code, logical, basis=Pauli.X)
 
     with pytest.raises(ValueError, match=r"logical loss 0"):
-        build_joint_ppm_circuit(gadget, gadget, build_bridge(gadget, gadget), rounds=1)
+        build_intrablock_ppm_circuit(build_bridge(gadget, gadget), rounds=1)
 
 
 @pytest.mark.parametrize("code_index", [0, 1, 2, 3])
@@ -480,7 +423,7 @@ def test_joint_xx_in_stabilizer_on_webster_intracode(code_index: int) -> None:
     g_l = build_gadget(code, x1, basis=Pauli.X)
     g_r = build_gadget(code, x2, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
-    merged = _stitch_intracode(g_l, g_r, bridge)
+    merged = _stitch_intracode(bridge)
 
     # The joint operator X̄_1 X̄_2 lies in the row space of the merged H_X.
     HX = np.asarray(merged.matrix_x).astype(np.int_)
@@ -491,26 +434,31 @@ def test_joint_xx_in_stabilizer_on_webster_intracode(code_index: int) -> None:
     assert np.linalg.matrix_rank(GF2(HX.tolist())) == np.linalg.matrix_rank(GF2(augmented.tolist()))
 
 
-def test_build_joint_ppm_circuit_intracode_noiseless_observables_zero() -> None:
-    """On |+⟩ data, both readouts of Webster X̄_1·X̄_{k/2+1} give 0 and no detector fires."""
-    from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
-    from qldpc.experimental.surgery.gadget import (
+def test_intrablock_noiseless_readouts() -> None:
+    """Flipping either logical X eigenvalue changes both readouts of the product."""
+    from qldpc.experimental.surgery import (
+        build_bridge,
         build_gadget,
+        build_intrablock_ppm_circuit,
+        logical_state_init,
     )
 
-    # Bridge two distinct X-logicals of a Webster code.
-    data = load_webster_seed_set(0)
-    code = build_generalised_bicycle_code(data["l"], data["A"], data["B"])
-    x1 = _webster_x_bar_operator(data, "X_bar_1")
-    x2 = _webster_x_bar_operator(data, "X_bar_k2p1")
+    # Two copies of the same check matrices can describe one physical block.
+    code = codes.ToricCode(4)
+    x1, x2 = code.get_logical_ops(Pauli.X)
     g_l = build_gadget(code, x1, basis=Pauli.X)
-    g_r = build_gadget(code, x2, basis=Pauli.X)
+    g_r = build_gadget(codes.ToricCode(4), x2, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
 
-    circuit, _ = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=2)
-    assert not circuit.compile_detector_sampler().sample(shots=8).any()
-    assert not _sample_ppm_parity(circuit, shots=8).any()
+    for data_init, expected in (
+        (None, 0),
+        (logical_state_init(code, "-", log_idx=0), 1),
+        (logical_state_init(code, "-", log_idx=1), 1),
+    ):
+        circuit, merged = build_intrablock_ppm_circuit(bridge, rounds=2, data_init=data_init)
+        assert merged.dimension == code.dimension - 1
+        assert not circuit.compile_detector_sampler().sample(shots=8).any()
+        assert (_sample_ppm_parity(circuit, shots=8) == expected).all()
 
 
 def test_single_ppm_data_init_default_matches_pre_kwarg() -> None:
@@ -550,7 +498,7 @@ def test_single_ppm_data_init_zero_random_outcome() -> None:
 def test_joint_ppm_data_init_truth_table() -> None:
     """Joint Z̄⊗Z̄ on two Steane copies: 4 |a⟩|b⟩ inits give expected parity."""
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     c1, c2 = codes.SteaneCode(), codes.SteaneCode()
@@ -567,9 +515,7 @@ def test_joint_ppm_data_init_truth_table() -> None:
         ("1" * n1 + "1" * n1, 0),
     ]
     for data_init, expected in cases:
-        circuit, _ = build_joint_ppm_circuit(
-            g1,
-            g2,
+        circuit, _ = build_interblock_ppm_circuit(
             bridge,
             rounds=3,
             noise_model=None,
@@ -581,7 +527,7 @@ def test_joint_ppm_data_init_truth_table() -> None:
 def test_joint_ppm_data_init_superposition() -> None:
     """c1 |0⟩ × c2 |+⟩: Z̄_2 random → obs0 ~50%, obs0 ≡ obs1 every shot."""
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     # Measure Z̄ ⊗ Z̄ on |0⟩ of one Steane code and |+⟩ of another, without noise.
@@ -592,9 +538,7 @@ def test_joint_ppm_data_init_superposition() -> None:
     g2 = build_gadget(c2, z2, basis=Pauli.Z)
     bridge = build_bridge(g1, g2)
     n = c1.num_qudits
-    circuit, _ = build_joint_ppm_circuit(
-        g1,
-        g2,
+    circuit, _ = build_interblock_ppm_circuit(
         bridge,
         rounds=3,
         noise_model=None,
@@ -614,7 +558,7 @@ def test_joint_ppm_data_init_superposition() -> None:
 def test_joint_ppm_data_init_per_qubit_entry() -> None:
     """A tuple or list may mix per-qubit and broadcast specifications."""
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     # Bridge the Z-logicals of two Steane codes.
@@ -629,9 +573,9 @@ def test_joint_ppm_data_init_per_qubit_entry() -> None:
     # Both forms match the equivalent string.
     spec_l = "0011010"
     spec_r = "+"
-    c_string, _ = build_joint_ppm_circuit(g1, g2, bridge, rounds=3, data_init=spec_l + spec_r * n)
+    c_string, _ = build_interblock_ppm_circuit(bridge, rounds=3, data_init=spec_l + spec_r * n)
     for pair in ((spec_l, spec_r), [spec_l, spec_r]):
-        circuit, _ = build_joint_ppm_circuit(g1, g2, bridge, rounds=3, data_init=pair)
+        circuit, _ = build_interblock_ppm_circuit(bridge, rounds=3, data_init=pair)
         assert circuit == c_string
 
 
@@ -646,7 +590,7 @@ def test_joint_ppm_data_init_per_qubit_entry() -> None:
 )
 def test_joint_ppm_data_init_tuple_validation(bad_init: object, error_substr: str) -> None:
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     c1, c2 = codes.SteaneCode(), codes.SteaneCode()
@@ -657,9 +601,7 @@ def test_joint_ppm_data_init_tuple_validation(bad_init: object, error_substr: st
     bridge = build_bridge(g1, g2)
     expected = TypeError if "must be str" in error_substr else ValueError
     with pytest.raises(expected, match=error_substr):
-        build_joint_ppm_circuit(
-            g1,
-            g2,
+        build_interblock_ppm_circuit(
             bridge,
             rounds=3,
             noise_model=None,
@@ -670,7 +612,7 @@ def test_joint_ppm_data_init_tuple_validation(bad_init: object, error_substr: st
 def test_joint_ppm_data_init_tuple_rejects_intracode() -> None:
     """Tuple form is invalid for intracode joint PPM (single data set)."""
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_intrablock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     data = load_webster_seed_set(0)
@@ -680,15 +622,12 @@ def test_joint_ppm_data_init_tuple_rejects_intracode() -> None:
     g_l = build_gadget(code, x1, basis=Pauli.X)
     g_r = build_gadget(code, x2, basis=Pauli.X)
     bridge = build_bridge(g_l, g_r)
-    assert g_l.code is g_r.code, "intracode setup precondition"
     with pytest.raises(ValueError, match="intracode joint has a single data set"):
-        build_joint_ppm_circuit(
-            g_l,
-            g_r,
+        build_intrablock_ppm_circuit(
             bridge,
             rounds=3,
             noise_model=None,
-            data_init=("0", "0"),
+            data_init=("0", "0"),  # type: ignore[arg-type]
         )
 
 
@@ -819,14 +758,14 @@ def test_joint_ppm_round_0_detectors(basis: PauliXZ) -> None:
     checks (lane 5), and the bridge's cycle checks (lane 6, one per row of H_R).
     """
     from qldpc.experimental.surgery import build_bridge, build_gadget
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
 
     code = codes.SteaneCode()
     logical = np.asarray(code.get_logical_ops(basis)[0]).astype(np.uint8)
     g_l = build_gadget(code, logical, basis=basis)
     g_r = build_gadget(codes.SteaneCode(), logical, basis=basis)
     bridge = build_bridge(g_l, g_r)
-    circuit, _ = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=1, noise_model=None)
+    circuit, _ = build_interblock_ppm_circuit(bridge, rounds=1)
 
     round_0_lanes = collections.Counter(
         int(coords[1]) for coords in circuit.get_detector_coordinates().values() if coords[0] == 0
@@ -879,7 +818,7 @@ def test_detector_round_coordinate_advances_once_per_round(joint: bool) -> None:
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.circuit import (
-        build_joint_ppm_circuit,
+        build_interblock_ppm_circuit,
         build_single_ppm_circuit,
     )
     from qldpc.experimental.surgery.gadget import build_gadget
@@ -889,7 +828,7 @@ def test_detector_round_coordinate_advances_once_per_round(joint: bool) -> None:
     g_l = build_gadget(code, x, basis=Pauli.X)
     if joint:
         g_r = build_gadget(codes.SteaneCode(), x, basis=Pauli.X)
-        circuit, _merged = build_joint_ppm_circuit(g_l, g_r, build_bridge(g_l, g_r), rounds=3)
+        circuit, _merged = build_interblock_ppm_circuit(build_bridge(g_l, g_r), rounds=3)
     else:
         circuit = build_single_ppm_circuit(g_l, rounds=3, noise_model=None)
 
@@ -936,7 +875,7 @@ def test_joint_ppm_qubit_coords_intercode_layout() -> None:
     n_l = n_r = 7; left data on y=0 at x=0..6; right data on y=0 at x=7..13.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     c1, c2 = codes.SteaneCode(), codes.SteaneCode()
@@ -945,9 +884,7 @@ def test_joint_ppm_qubit_coords_intercode_layout() -> None:
     g1 = build_gadget(c1, z1, basis=Pauli.Z)
     g2 = build_gadget(c2, z2, basis=Pauli.Z)
     bridge = build_bridge(g1, g2)
-    circuit, _ = build_joint_ppm_circuit(
-        g1,
-        g2,
+    circuit, _ = build_interblock_ppm_circuit(
         bridge,
         rounds=1,
         noise_model=None,
@@ -967,7 +904,7 @@ def test_joint_ppm_augmented_gauge_rows_stay_in_gauge_lane() -> None:
     The detectors are deterministic, including those of the bridge-added ancillas.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     from .conftest import _webster_z_bar_operator
@@ -982,7 +919,7 @@ def test_joint_ppm_augmented_gauge_rows_stay_in_gauge_lane() -> None:
     augmented_gauge_count = bridge.g_l_aug.gauge.shape[0] + bridge.g_r_aug.gauge.shape[0]
     assert augmented_gauge_count > bare_gauge_count, "fixture must add a bridge gauge row"
 
-    circuit, _joint_code = build_joint_ppm_circuit(g_l, g_r, bridge, rounds=1)
+    circuit, _joint_code = build_interblock_ppm_circuit(bridge, rounds=1)
     circuit.detector_error_model()  # raises if any detector is nondeterministic
     qubit_lane = {
         qid: int(coords[1]) for qid, coords in circuit.get_final_qubit_coordinates().items()
@@ -1235,7 +1172,7 @@ def test_joint_ppm_even_rounds_truth_table() -> None:
     noiseless flip, which is derived from the same prediction under test.
     """
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     code = codes.SteaneCode()
@@ -1252,9 +1189,7 @@ def test_joint_ppm_even_rounds_truth_table() -> None:
         (("-", "-"), 0),
     ]
     for data_init, expected in cases:
-        circuit, _ = build_joint_ppm_circuit(
-            g_l,
-            g_r,
+        circuit, _ = build_interblock_ppm_circuit(
             bridge,
             rounds=2,
             noise_model=None,
@@ -1390,17 +1325,18 @@ def test_build_single_ppm_circuit_rejects_non_positive_rounds() -> None:
         build_single_ppm_circuit(g, rounds=0, noise_model=None)
 
 
-def test_build_joint_ppm_circuit_rejects_non_positive_rounds() -> None:
+def test_intrablock_ppm_rejects_non_positive_rounds() -> None:
     """rounds < 1 is rejected on the joint-PPM path too."""
     from qldpc.experimental.surgery.bridge import build_bridge
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_intrablock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
-    code = codes.SteaneCode()
-    logical = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
-    gadget = build_gadget(code, logical, basis=Pauli.X)
+    code = codes.ToricCode(4)
+    left, right = (
+        build_gadget(code, logical, basis=Pauli.X) for logical in code.get_logical_ops(Pauli.X)
+    )
     with pytest.raises(ValueError, match="rounds must be >= 1"):
-        build_joint_ppm_circuit(gadget, gadget, build_bridge(gadget, gadget), rounds=0)
+        build_intrablock_ppm_circuit(build_bridge(left, right), rounds=0)
 
 
 def _sample_ppm_parity(circuit: stim.Circuit, *, shots: int, seed: int | None = None) -> np.ndarray:

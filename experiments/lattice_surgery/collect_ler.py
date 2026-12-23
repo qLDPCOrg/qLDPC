@@ -56,7 +56,7 @@ from qldpc.experimental.surgery import (
     boost_gadget,
     build_bridge,
     build_gadget,
-    build_joint_ppm_circuit,
+    build_interblock_ppm_circuit,
     build_single_ppm_circuit,
     keep_only_observable,
 )
@@ -320,8 +320,8 @@ def get_steane_joint_experiments() -> list[Experiment]:
         Experiment(
             "joint_surgery",
             rounds=9,
-            get_circuit=lambda num_rounds, noise_model: build_joint_ppm_circuit(
-                gadget_l, gadget_r, bridge, rounds=num_rounds, noise_model=noise_model
+            get_circuit=lambda num_rounds, noise_model: build_interblock_ppm_circuit(
+                bridge, rounds=num_rounds, noise_model=noise_model
             )[0],
         ),
         get_memory_experiment("single_memory", codes.SteaneCode(), Pauli.Z, rounds=9),

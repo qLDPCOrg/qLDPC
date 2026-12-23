@@ -238,7 +238,7 @@ def test_build_bridge_bb18_hyperedge_and_long_cycle() -> None:
 
     # Bridge the gadgets, and check the merged code.
     bridge = build_bridge(g_l, g_r)
-    merged = _stitch_intracode(g_l, g_r, bridge)
+    merged = _stitch_intracode(bridge)
     # Intra-code joint Z̄_1 ⊗ Z̄_2: k_merged == k_orig − 1
     assert merged.dimension == code.dimension - 1
     HX = np.asarray(merged.matrix_x).astype(np.int_)
@@ -266,7 +266,7 @@ def test_adapter_cycle_check_weight_bounded() -> None:
     g_l = build_gadget(code, x, basis=Pauli.Z)
     g_r = build_gadget(code, x, basis=Pauli.Z)
     bridge = build_bridge(g_l, g_r)
-    merged = _stitch_intracode(g_l, g_r, bridge)
+    merged = _stitch_intracode(bridge)
     HX = np.asarray(merged.matrix_x).astype(np.int_)
     # basis=Z: new cycle-X-checks are the last (w-1) rows of HX
     new_x_rows = HX[-(bridge.width - 1) :, :]
@@ -468,7 +468,7 @@ def test_build_bridge_skiptree_invariant_holds_after_boost() -> None:
     """
     from qldpc.experimental.surgery.bridge import build_bridge
     from qldpc.experimental.surgery.cheeger import boost_gadget
-    from qldpc.experimental.surgery.circuit import build_joint_ppm_circuit
+    from qldpc.experimental.surgery.circuit import build_interblock_ppm_circuit
     from qldpc.experimental.surgery.gadget import build_gadget
 
     z = np.asarray(_bb_72_12().get_logical_ops(Pauli.Z)[0]).astype(np.uint8)
@@ -481,7 +481,8 @@ def test_build_bridge_skiptree_invariant_holds_after_boost() -> None:
     _assert_skiptree_identity(bridge)
 
     # a joint PPM built from the boosted gadgets has deterministic detectors
-    build_joint_ppm_circuit(g_l, g_r, bridge, rounds=1)[0].detector_error_model()
+    circuit, _ = build_interblock_ppm_circuit(bridge, rounds=1)
+    circuit.detector_error_model()
 
 
 def _bb_36_8() -> codes.BBCode:
