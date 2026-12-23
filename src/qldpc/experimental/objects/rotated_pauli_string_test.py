@@ -49,12 +49,12 @@ def _get_matrix(operator: RotatedPauliString) -> npt.NDArray[np.complex128]:
 
 
 def _get_random_rotations(
-    rng: np.random.Generator, num_qubits: int, *, clifford: bool = False
+    rng: np.random.Generator, num_qubits: int, *, omit_t_axes: bool = False
 ) -> _Rotations:
-    """A random core with up to 3 random π/2 axes and, unless ``clifford``, up to 4 π/4 axes."""
+    """A random core with up to 3 random π/2 axes and, unless ``omit_t_axes``, up to 4 π/4 axes."""
     core = get_random_pauli_string(rng, num_qubits)
     s_axes = [get_random_pauli_string(rng, num_qubits) for _ in range(rng.integers(4))]
-    num_t_axes = 0 if clifford else rng.integers(5)
+    num_t_axes = 0 if omit_t_axes else rng.integers(5)
     t_axes = [get_random_pauli_string(rng, num_qubits) for _ in range(num_t_axes)]
     return core, s_axes, t_axes
 
@@ -93,11 +93,25 @@ def test_simplified_forms() -> None:
     operator = RotatedPauliString.from_rotations("__", t_axes=["+Z_", "+X_", "+X_"])
     assert operator == RotatedPauliString.from_rotations("__", s_axes=["+X_"], t_axes=["-Y_"])
     assert operator != RotatedPauliString.from_rotations("__", s_axes=["+X_"], t_axes=["+Y_"])
-    assert not operator.is_clifford
+    assert not operator.is_in_clifford_form
 
-    clifford = RotatedPauliString.from_rotations("X", s_axes=["Z"])
-    assert clifford.is_clifford and not clifford.is_pauli
-    assert RotatedPauliString("X").is_pauli
+
+def test_rotations_in_simplified_representation() -> None:
+    """Two π/4 rotations about Z merge into a π/2 rotation or cancel if their signs differ."""
+    single = RotatedPauliString.from_rotations("X", t_axes=["Z"])
+    assert not single.is_in_clifford_form and not single.is_in_pauli_form
+    merged = RotatedPauliString.from_rotations("X", t_axes=["Z", "Z"])
+    assert merged.is_in_clifford_form and not merged.is_in_pauli_form
+    canceled = RotatedPauliString.from_rotations("X", t_axes=["Z", "-Z"])
+    assert canceled.is_in_clifford_form and canceled.is_in_pauli_form
+
+    # The 15 nonempty products of Z on four qubits give the identity up to phase when used as
+    # axes of π/4 rotations.  The predicates describe the representation, not the unitary.
+    axes = ["".join(letters) for letters in itertools.product("_Z", repeat=4) if "Z" in letters]
+    identity = RotatedPauliString.from_rotations("____", t_axes=axes)
+    assert equal_up_to_phase(_get_matrix(identity), np.eye(16))
+    assert identity.is_in_clifford_form == (not identity.t_axes)
+    assert identity.is_in_pauli_form == (not identity.s_axes and not identity.t_axes)
 
 
 def test_propagation_through_circuits(rng: np.random.Generator) -> None:
@@ -130,14 +144,14 @@ def test_propagation_through_circuits(rng: np.random.Generator) -> None:
         assert equal_up_to_phase(_get_matrix(forward.before(circuit)), pauli_matrix)
 
 
-def test_t_gates_make_cliffords_and_then_non_cliffords() -> None:
-    """X → T gives a Clifford operator, and X → T, H, T gives (X - Y)/2 + Z/√2, which is not."""
+def test_rotations_after_t_gates() -> None:
+    """X propagated through T has only a π/2 rotation, but through T, H, T it has π/4 rotations."""
     once = RotatedPauliString("X").after(stim.Circuit("S[T] 0"))
-    assert once.is_clifford and not once.is_pauli
+    assert once.is_in_clifford_form and not once.is_in_pauli_form
     assert equal_up_to_phase(_get_matrix(once), np.array([[0, 1 - 1j], [1 + 1j, 0]]) / 2**0.5)
 
     twice = RotatedPauliString("X").after(stim.Circuit("S[T] 0\nH 0\nS[T] 0"))
-    assert not twice.is_clifford
+    assert not twice.is_in_clifford_form
     pauli = {letter: get_pauli_matrix(stim.PauliString(letter), 1) for letter in "XYZ"}
     expected = (pauli["X"] - pauli["Y"]) / 2 + pauli["Z"] / 2**0.5
     assert equal_up_to_phase(_get_matrix(twice), expected)
@@ -155,12 +169,12 @@ def test_canceling_t_rotations_give_equal_operators() -> None:
     assert operator != RotatedPauliString("ZX")
 
 
-def test_clifford_operators_have_canonical_forms(rng: np.random.Generator) -> None:
-    """Clifford operators are equal objects if and only if they are equal up to a global phase.
+def test_representations_without_t_rotations_are_canonical(rng: np.random.Generator) -> None:
+    """Without π/4 rotations, object equality is equivalent to equality up to a global phase.
 
-    Each random operator also appears as a different product of rotations, with an extra pair of
-    rotations ``R_{π/2}(a) R_{π/2}(-a) = I`` inserted, and a Clifford operator is a Pauli string if
-    and only if it has no rotations.
+    In this case the simplified representation has no rotations if and only if the operator is
+    a Pauli string up to a global phase.  Each random operator also appears with an extra pair
+    of rotations ``R_{π/2}(a) R_{π/2}(-a) = I`` inserted.
     """
     for num_qubits in (1, 2):
         paulis = [
@@ -170,7 +184,7 @@ def test_clifford_operators_have_canonical_forms(rng: np.random.Generator) -> No
         operators = []
         matrices = []
         for _ in range(30):
-            core, s_axes, _ = _get_random_rotations(rng, num_qubits, clifford=True)
+            core, s_axes, _ = _get_random_rotations(rng, num_qubits, omit_t_axes=True)
             extra = get_random_pauli_string(rng, num_qubits)
             position = rng.integers(len(s_axes) + 1)
             other_s_axes = [*s_axes[:position], extra, -extra, *s_axes[position:]]
@@ -179,8 +193,9 @@ def test_clifford_operators_have_canonical_forms(rng: np.random.Generator) -> No
                 matrices.append(_get_rotations_matrix(core, axes, [], num_qubits))
 
         for operator, matrix in zip(operators, matrices):
-            is_pauli = any(equal_up_to_phase(matrix, pauli) for pauli in paulis)
-            assert operator.is_pauli == is_pauli
+            matches_pauli = any(equal_up_to_phase(matrix, pauli) for pauli in paulis)
+            assert operator.is_in_clifford_form
+            assert operator.is_in_pauli_form == matches_pauli
         for (first, first_matrix), (second, second_matrix) in itertools.combinations(
             zip(operators, matrices), 2
         ):
@@ -189,7 +204,7 @@ def test_clifford_operators_have_canonical_forms(rng: np.random.Generator) -> No
 
 
 def test_products_and_adjoints(rng: np.random.Generator) -> None:
-    """Products and adjoints of fixed operators, Clifford or not, and of random operators."""
+    """Products and adjoints of fixed and random representations with and without π/4 rotations."""
     pairs = [
         (
             RotatedPauliString.from_rotations("Z", s_axes=["X"], t_axes=["Y"]),
@@ -211,7 +226,7 @@ def test_products_and_adjoints(rng: np.random.Generator) -> None:
         assert equal_up_to_phase(_get_matrix(first.adjoint()), first_matrix.conj().T)
         identity = first * first.adjoint()
         assert equal_up_to_phase(_get_matrix(identity), np.eye(len(first_matrix)))
-        if first.is_clifford:
+        if first.is_in_clifford_form:
             assert identity == RotatedPauliString(num_qubits=first.num_qubits)
 
 
