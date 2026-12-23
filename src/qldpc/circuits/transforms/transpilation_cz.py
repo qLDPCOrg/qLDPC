@@ -12,14 +12,14 @@ single-qubit gates, as follows.
 - Pending gates change the bases of later single-qubit measurements, and may invert their results,
   but stay pending, so that the states after the measurements are also right.  They change the
   Pauli targets of later observables in the same way.  Resets, tagged or not, discard them.
-- SWAP gates are free: instead of moving states between qubits, the transpiler relabels qubits, so
-  that SWAP gates and the SWAP parts of gates such as ISWAP leave the circuit.  SWAP gates at the
-  end of the circuit return all states to their qubits.
+- The transpiler defers untagged SWAPs, including the SWAP parts of gates such as ISWAP, by
+  relabeling the qubits of later instructions.  It emits SWAP gates as needed to restore the
+  original labels at the end of the circuit and at the ``REPEAT`` boundaries described below.
+  A SWAP between a qubit immune to noise (as declared for ``NoiseModel.noisy_circuit``) and a
+  nonimmune qubit stays in the circuit instead of being deferred.
 - Other tagged instructions, such as noiseless instructions tagged with ``DEFAULT_IMMUNE_OP_TAG``,
   and multi-qubit measurements are copied as they are, after the pending gates of their qubits,
   except that their qubit targets are relabeled.
-- Qubits that are immune to noise (as declared for ``NoiseModel.noisy_circuit``) are never
-  relabeled to qubits that are not, so a SWAP between them stays in the circuit.
 - ``REPEAT`` blocks are kept.  All pending gates are applied and all qubit labels are restored
   before each ``REPEAT`` block and at the end of each iteration, with a warning if that adds gates.
   Flattening the circuit (with ``stim.Circuit.flattened``) avoids these gates.

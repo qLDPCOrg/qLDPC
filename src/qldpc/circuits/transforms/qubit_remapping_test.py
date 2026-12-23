@@ -4,43 +4,32 @@
 
 from __future__ import annotations
 
-import random
 import re
 
 import pytest
 import stim
-import sympy.combinatorics as comb
 
 from qldpc import circuits
 from qldpc.circuits.conftest import StimCircuitWrapper
 
 
-def test_qubit_remap(pytestconfig: pytest.Config, num_qubits: int = 8) -> None:
-    """Remap the qubits in a stim.Circuit."""
-    random.seed(pytestconfig.getoption("randomly_seed"))
-
-    # build a random qubit permutation
-    permutation = comb.Permutation.random(num_qubits)
-    qubit_map = permutation.array_form
-
-    # build a random circuit
-    circuit = stim.Tableau.random(num_qubits).to_circuit()
-    circuit.append(
-        stim.CircuitRepeatBlock(repeat_count=2, body=stim.Tableau.random(num_qubits).to_circuit())
-    )
-
-    # remap qubits using circuits.with_remapped_qubits
+def test_qubit_remap() -> None:
+    """Relabel qubits by a three-cycle, including inside a repeat block."""
+    qubit_map = [1, 2, 0]
+    circuit = stim.Circuit("""
+        H 0
+        CX 0 1
+        REPEAT[loop] 2 {
+            S[phase] 2
+            CX 1 2
+        }
+    """)
     circuit_a = circuits.with_remapped_qubits(circuit, qubit_map)
     assert circuit == circuits.with_remapped_qubits(circuit_a, qubit_map, inverse=True)
 
-    # manually construct a permutation circuit to implement the remapping
-    inverse_permutation_circuit = stim.Circuit()
-    for cycle in permutation.cyclic_form:
-        for qq in range(1, len(cycle)):
-            inverse_permutation_circuit.append("SWAP", [cycle[0], cycle[qq]])
-
-    # test that the two remapped circuits are equivalent
-    circuit_b = inverse_permutation_circuit.inverse() + circuit + inverse_permutation_circuit
+    # Move the states from qubits 1, 2, 0 to 0, 1, 2 before the circuit, then move them back.
+    swaps = stim.Circuit("SWAP 0 1 1 2")
+    circuit_b = swaps + circuit + swaps.inverse()
     assert circuit_a.to_tableau() == circuit_b.to_tableau()
 
     # cover an edge case

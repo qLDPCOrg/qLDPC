@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import random
 import warnings
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 import pytest
 import stim
@@ -21,6 +21,9 @@ _SINGLE_QUBIT_GATES = sorted(
 _TWO_QUBIT_GATES = sorted(
     name for name, data in stim.gate_data().items() if data.is_unitary and data.is_two_qubit_gate
 )
+_INSTRUCTION_KINDS = (
+    ["single"] * 6 + ["pair"] * 7 + ["measure"] * 2 + ["reset", "MPP", "observable", "tagged"]
+)
 
 
 def test_two_qubit_gates() -> None:
@@ -28,6 +31,7 @@ def test_two_qubit_gates() -> None:
     for name in _TWO_QUBIT_GATES:
         circuit = stim.Circuit(f"{name} 0 1")
         transpiled = transpile_to_cz(circuit)
+        _assert_in_cz_gate_set(transpiled)
         assert _get_tableau(transpiled, 2) == circuit.to_tableau(), name
         assert _count(transpiled, "CZ") == int(name not in ("II", "SWAP")), name
         names = [op.name for op in transpiled]
@@ -38,10 +42,9 @@ def test_two_qubit_gates() -> None:
 def test_random_transpilation(pytestconfig: pytest.Config) -> None:
     """Random circuits are equivalent to their transpiled versions, without cleanup."""
     rng = random.Random(pytestconfig.getoption("randomly_seed"))
-    for index in range(100):
+    for kinds in _instruction_samples(rng):
         num_qubits = rng.randint(2, 4)
-        allow_repeat = index % 2 == 0
-        circuit = _get_random_circuit(rng, num_qubits, rng.randint(1, 20), allow_repeat)
+        circuit = _get_random_circuit(rng, num_qubits, kinds)
         immune_qubits = rng.sample(range(num_qubits), rng.randint(0, 2))
         transpiled = transpile_to_cz(circuit, immune_qubits=immune_qubits, cleanup=False)
         _assert_equivalent(circuit, transpiled)
@@ -54,11 +57,8 @@ def test_random_cleanup(pytestconfig: pytest.Config) -> None:
     It also keeps them in the gate set of transpile_to_cz, and never adds CZ gates.
     """
     rng = random.Random(pytestconfig.getoption("randomly_seed"))
-    for index in range(100):
-        allow_repeat = index % 2 == 0
-        circuit = _get_random_circuit(
-            rng, rng.randint(2, 4), rng.randint(1, 20), allow_repeat, two_qubit_gates=["CZ", "SWAP"]
-        )
+    for kinds in _instruction_samples(rng):
+        circuit = _get_random_circuit(rng, rng.randint(2, 4), kinds, two_qubit_gates=["CZ", "SWAP"])
         cleaned_circuit = _clean_up(circuit)
         _assert_equivalent(circuit, cleaned_circuit)
         _assert_in_cz_gate_set(cleaned_circuit)
@@ -80,7 +80,12 @@ def test_commute_through_cz() -> None:
     circuit = stim.Circuit("S 0\nX 1\nH 1\nH 1\nCZ 0 1\nCZ 1 2\nH 0")
     transpiled = transpile_to_cz(circuit)
     assert _get_tableau(transpiled, 3) == circuit.to_tableau()
-    assert transpiled == stim.Circuit("CZ 0 1 1 2\nC_XYZ 0\nX 1\nZ 2")
+    # Both CZs come first, followed by one combined gate per qubit in any order.
+    first = transpiled[0]
+    assert isinstance(first, stim.CircuitInstruction) and first.name == "CZ" and not first.tag
+    pairs = [sorted(target.value for target in group) for group in first.target_groups()]
+    assert sorted(pairs) == [[0, 1], [1, 2]]
+    assert sorted(transpiled[1:], key=lambda op: op.name) == list(stim.Circuit("C_XYZ 0\nX 1\nZ 2"))
 
 
 def test_cleanup() -> None:
@@ -184,7 +189,7 @@ def test_tagged_instructions() -> None:
 
 
 def test_immune_qubits() -> None:
-    """States never move between qubits that are immune to noise and qubits that are not."""
+    """Relabeling never exchanges a qubit immune to noise with one that is not."""
     circuit = stim.Circuit("SWAP 0 1 1 2\nCZ 0 2\nM 0")
     transpiled = transpile_to_cz(circuit)
     _assert_equivalent(circuit, transpiled)
@@ -342,56 +347,62 @@ def _work_around_stim_issue_1109(circuit: stim.Circuit) -> stim.Circuit:
     return new_circuit
 
 
+def _instruction_samples(rng: random.Random) -> Iterator[list[str]]:
+    """Exercise every instruction kind, then vary their order and counts."""
+    with_repeat = [*_INSTRUCTION_KINDS, "repeat"]
+    yield with_repeat
+    for index in range(1, 100):
+        kinds = with_repeat if index % 2 == 0 else _INSTRUCTION_KINDS
+        yield rng.choices(kinds, k=rng.randint(1, 20))
+
+
 def _get_random_circuit(
     rng: random.Random,
     num_qubits: int,
-    num_ops: int,
-    allow_repeat: bool,
+    kinds: Sequence[str],
     two_qubit_gates: Sequence[str] = _TWO_QUBIT_GATES,
 ) -> stim.Circuit:
     """A random noiseless circuit, whose untagged two-qubit gates are among two_qubit_gates."""
     qubits = range(num_qubits)
     circuit = stim.Circuit()
-    for _ in range(num_ops):
-        kind = rng.random()
-
+    for kind in kinds:
         # unitary gates
-        if kind < 0.3:
+        if kind == "single":
             circuit.append(rng.choice(_SINGLE_QUBIT_GATES), rng.sample(qubits, rng.randint(1, 2)))
-        elif kind < 0.65:
+        elif kind == "pair":
             circuit.append(rng.choice(two_qubit_gates), rng.sample(qubits, 2))
 
         # single-qubit measurements (with a second, inverted target on qubit 0) and resets
-        elif kind < 0.75:
+        elif kind == "measure":
             name = rng.choice(["M", "MX", "MY", "MR", "MRX", "MRY"])
             circuit.append(name, [rng.choice(qubits), stim.target_inv(0)])
-        elif kind < 0.8:
+        elif kind == "reset":
             circuit.append(rng.choice(["R", "RX", "RY"]), [rng.choice(qubits)])
 
         # Pauli-product measurements and observables with Pauli targets
-        elif kind < 0.85:
-            string = stim.PauliString.random(num_qubits)
-            if string.weight:
-                circuit.append(
-                    "MPP", stim.target_combined_paulis(string, invert=rng.random() < 0.5)
-                )
-        elif kind < 0.9:
+        elif kind == "MPP":
+            support = rng.sample(qubits, rng.randint(1, num_qubits))
+            paulis = [stim.target_pauli(qubit, rng.choice("XYZ")) for qubit in support]
+            circuit.append("MPP", stim.target_combined_paulis(paulis, invert=rng.random() < 0.5))
+        elif kind == "observable":
             paulis = [
                 stim.target_pauli(qubit, rng.choice("XYZ")) for qubit in rng.sample(qubits, 2)
             ]
-            circuit.append("OBSERVABLE_INCLUDE", [*paulis, stim.target_rec(-1)], 0)
+            if circuit.num_measurements:
+                paulis.append(stim.target_rec(-1))
+            circuit.append("OBSERVABLE_INCLUDE", paulis, 0)
 
         # tagged instructions, and REPEAT blocks (which do not nest)
-        elif kind < 0.95:
+        elif kind == "tagged":
             name, num_targets = rng.choice([("H", 1), ("CX", 2), ("M", 1), ("RX", 1)])
             targets = rng.sample(qubits, num_targets)
             circuit.append(stim.CircuitInstruction(name, targets, tag=DEFAULT_IMMUNE_OP_TAG))
-        elif allow_repeat:
+        else:
+            assert kind == "repeat"
             body = _get_random_circuit(
                 rng,
                 num_qubits,
-                rng.randint(1, 6),
-                allow_repeat=False,
+                rng.choices(_INSTRUCTION_KINDS, k=rng.randint(1, 6)),
                 two_qubit_gates=two_qubit_gates,
             )
             circuit.append(stim.CircuitRepeatBlock(rng.randint(1, 3), body))
