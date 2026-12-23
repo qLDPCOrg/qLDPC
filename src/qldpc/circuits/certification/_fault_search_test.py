@@ -29,7 +29,7 @@ from qldpc.codes.distance import CosetLeaderSearch, CosetMethod, MinWeightBound,
 from qldpc.codes.distance import conftest as distance_conftest
 from qldpc.codes.distance.conftest import THREAD_TIMEOUT
 
-from . import _fault_search
+from . import _fault_search, _xor_join
 
 # The timeout of a test that runs the lister on a thread of its own, long enough to compile it on a
 # cold cache of compiled code, such as its versions for read-only arrays.
@@ -358,6 +358,48 @@ def _class_lister(flags: Sequence[int], num_starts: int) -> _fault_search.FaultL
     syndromes = [1 << jj for jj in range(len(flags))]
     errors = [0b111 << (3 * jj) for jj in range(len(flags))]
     return _fault_search.FaultLister(flags, syndromes, errors, 3 * len(flags), False, num_starts, 0)
+
+
+def test_sparse_matching(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Matching full flags and falling back both respect starts and exclude proper zero sums."""
+    match = _xor_join.match_sparse
+    counts: list[int | None] = []
+
+    def observe(*args: Any) -> npt.NDArray[np.int64] | None:
+        result = match(*args)
+        counts.append(None if result is None else len(result))
+        return result
+
+    monkeypatch.setattr(_xor_join, "match_sparse", observe)
+    for flags in ([1, 2, 4, 8, 15], [1, 2, 4, 8, 16, 31], [1, 2, 3, 4, 8, 12]):
+        weight = len(flags)
+        for high in ((), (0, weight - 1), (weight - 1,)):
+            values = [v ^ ((i in high) << 64) for i, v in enumerate(flags)]
+            for starts in (1, 2):
+                values_with_root = [32, *values]
+                expected = _irreducible_faults(values_with_root, weight, starts)
+                counts.clear()
+                assert _list_class_tuples(values_with_root, starts, weight, 2) == expected
+                assert counts and None not in counts
+
+    # Dense flags use the ordinary walk directly.
+    dense = [1, 2, 4, 8, 15, 7, 11, 13, 14]
+    expected = _irreducible_faults(dense, 5, 1)
+    counts.clear()
+    assert expected and _list_class_tuples(dense, 1, 5, len(expected) + 1) == expected
+    assert not counts
+
+    # Two disjoint codewords fill a one-row buffer and force a restart at the first root.
+    block = [1, 2, 4, 8, 15]
+    both = block + [v << 4 for v in block]
+    expected = _irreducible_faults(both, 5, len(both))
+    assert len(expected) == 2
+    assert _list_class_tuples(both, len(both), 5, 3) == expected
+    assert counts == [2]
+    monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 1)
+    counts.clear()
+    assert _list_class_tuples(both, len(both), 5, 3) == expected
+    assert counts == [None]
 
 
 def _list_class_tuples(

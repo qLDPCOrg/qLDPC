@@ -61,6 +61,12 @@ four steps:
    It finds four distinct remainders whose XOR is zero and also combines two pairs of equal
    remainders, including four copies of one remainder.  It lists the bins in the same order,
    skipping sequences that would force a repeated value in step 3.
+
+   Above weight four, the listing first tries matching by set bits
+   (``circuits/certification/fault_propagation.md#sec-sparse-matching``).  A bin can occur
+   at most as often as it has values, since two copies of a value would have equal extended
+   flags.  A proper subset with zero sum of remainders need not have zero sum of extended
+   flags, so the matching continues from such a sum.
 2. The sum of the flip sets of the bins is ``L``.  ``_get_coset`` gives ``γ(o_L)`` and a reduced
    basis of ``γ(B_L)``, by which a *closing index* reduces ``γ(f)`` for each value of the last bin.
 3. Each choice of values of the first ``w - 1`` bins, increasing within each bin, probes the closing
@@ -125,7 +131,7 @@ _ProbeData = tuple[
     npt.NDArray[np.int64],
 ]
 
-# The byte limit for the half table or the alternative weight-four join.
+# The byte limit for the half table or an alternative listing.
 _MAX_HALF_BYTES = 2**28
 
 # The number of bin sequences that a listing joins and probes at once.
@@ -167,10 +173,11 @@ class FaultEnumerator:
     candidate has ``w <= rank Φ + 1`` for the matrix ``Φ`` of the ``ε_c`` of all classes, and
     ``w`` is at most the number ``C`` of channels that the members of classes use.
 
-    When the half table fits, the listing stores all nondecreasing sequences of
+    When using a half table, the listing stores all nondecreasing sequences of
     ``s = max(1, floor(w / 2))`` bins and streams those of ``w - s`` bins.  The cost of joining
     them grows with both counts.  At weight four, if the table is too large, the listing instead
-    indexes combinations of remainders as described in the module docstring.  Either way, each
+    indexes combinations of remainders as described in the module docstring.  At higher weights
+    it first tries matching by set bits to avoid building the table.  In each case, each
     resulting sequence of ``w`` bins requires one probe of the closing index for each choice of
     values of its first ``w - 1`` bins.
 
@@ -266,9 +273,10 @@ class FaultEnumerator:
             TypeError: If ``fault_weight`` is not an integer or is a bool.
             ValueError: If ``fault_weight`` is not positive.
             FaultEnumerationLimitError: If the half table exceeds ``_MAX_HALF_BYTES`` and no
-                alternative fits.  At weight four the listing first tries to index matching
-                remainders within the same byte limit and limits on indices, visits, and matches.
-                The error is raised before returning an iterator.
+                alternative fits.  From weight four on, alternative listings use the same byte
+                limit and have limits on work and matches.  Above weight four, the sum of the
+                weight and the number of 64-bit words per remainder must also be at most 256
+                for the alternative.  The error is raised before returning an iterator.
         """
         if isinstance(fault_weight, (bool, np.bool_)):
             raise TypeError("fault_weight must be an integer, not a bool")
@@ -278,19 +286,36 @@ class FaultEnumerator:
         if fault_weight > self._max_fault_weight:
             return iter(())
 
-        # check the size of the half table
+        # Allow separate sorts by first bin only if the ordinary half table cannot fit.
         bins = self._bins[fault_weight > 1]
         half_length = max(1, fault_weight // 2)
         num_halves = math.comb(len(bins.rhos) + half_length - 1, half_length)
         num_bytes = 8 * num_halves * (half_length + bins.rhos.shape[1])
+
+        # Charge one capacity per bin before allocating the differences of the value offsets.
+        capacity_bytes = 8 * len(bins.rhos)
+        if fault_weight > 4 and capacity_bytes <= _MAX_HALF_BYTES:
+            matches = _xor_join.match_sparse(
+                bins.rhos,
+                fault_weight,
+                len(bins.rhos),
+                np.diff(bins.value_starts),
+                _MAX_HALF_BYTES - capacity_bytes,
+                partition=num_bytes > _MAX_HALF_BYTES,
+            )
+            if matches is not None:
+                chunks = (matches[i : i + _BATCH] for i in range(0, len(matches), _BATCH))
+                return self._list_faults(fault_weight, bins, chunks)
+
+        # Fall back before returning any rows.
         if num_bytes <= _MAX_HALF_BYTES:
             batches = _join_bins(bins.rhos, fault_weight, half_length, num_halves)
         elif fault_weight == 4:
             batches = _join_four_bins(bins.rhos, bins.value_starts, _MAX_HALF_BYTES)
         else:
             raise FaultEnumerationLimitError(
-                f"Listing the faults of fault weight {fault_weight} would take more than the"
-                f" {_MAX_HALF_BYTES} bytes that a listing may use for an intermediate table"
+                f"The intermediate table for fault weight {fault_weight} exceeds the limit of"
+                f" {_MAX_HALF_BYTES} bytes and no alternative completed within its limits"
             )
         return self._list_faults(fault_weight, bins, batches)
 
