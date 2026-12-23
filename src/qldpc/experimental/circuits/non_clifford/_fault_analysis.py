@@ -3,31 +3,33 @@
 """Exact analysis of the faults of noisy Clifford+T circuits whose end-frame axes commute.
 
 The notation is that of ``circuit_error_propagation`` and ``output_code``: the noiseless output is
-``|Ψ> = W|s>``, with skeleton stabilizers ``S_i`` and end-frame axes ``a_l`` with signs ``χ_l``,
-and ``R^±_N = ∏_{l ∈ N} R_{π/2}(±a_l)``.  A fault with skeleton Pauli string ``P_F`` and flip set
-``L`` leaves ``P_F W σ_L`` up to phase, with ``σ_L = R^-_L|s>``.
+``|Ψ> = W|s>``, with skeleton stabilizers ``S_i``, end-frame axes ``a_l``, and
+``R_N = ∏_{l ∈ N} R_{π/2}(a_l)``.  The auxiliary signs ``χ_l`` give the signs of axis products
+that stabilize ``|s>`` up to sign (``certification.md#sec-stabilizer-sets``), not the signs of the
+rotations.  A fault with skeleton Pauli string ``P_F`` and flip set ``L`` leaves ``P_F W σ_L`` up
+to phase, with ``σ_L = R_L†|s>``.  ``certification.md#sec-analysis`` proves that the analysis is
+exact.
 
 **Acceptance and sectors.**  The *measured Paulis* are the detectors that the analyzer post-selects
-on, the ``Z`` of each qubit outside the data qubits, and the code stabilizers ``h_i``.  Each has a
-*proxy*, a Pauli string with expectation +1 on ``|s>`` whose outcome on ``σ_L`` is that of the
-measured Pauli on ``W σ_L`` (step 4 of ``output_code``).  So the outcome bits are ``f ⊕ y``, where
-``f`` marks the measured Paulis that ``P_F`` anticommutes with, and ``y`` holds the outcomes of the
-proxies on ``σ_L``.  By Isaac H. Kim, "Extended detector error model," arXiv:2612.09313 (2026),
-Eqs. (8) and (9), ``y`` is uniform over an affine space ``A_L``, which ``_get_affine_space`` finds.
-The points of ``A_L`` with the detector bits of ``f`` are the equally likely *branches* of an
-accepted fault, and branches with equal syndromes ``z_h`` form a *syndrome sector*.
+on, the ``Z`` of each qubit outside the data qubits, and the code stabilizers ``h_i``.  Outcomes
+are relative to their noiseless values.  Each measured Pauli has a *proxy*, a Pauli string with
+expectation +1 on ``|s>`` whose outcome on ``σ_L`` is that of the measured Pauli on ``W σ_L``.
+So the outcome bits are ``f ⊕ y``, where ``f`` marks the measured Paulis that ``P_F`` anticommutes
+with, and ``y`` holds the outcomes of the proxies on ``σ_L``.  The outcomes ``y`` are uniform over
+an affine space ``A_L``, which ``_get_affine_space`` finds
+(``certification.md#sec-branches``).  The points of ``A_L`` with the detector bits of ``f`` are the
+equally likely *branches* of an accepted fault, and branches with equal syndromes ``z_h`` form a
+*syndrome sector*.
 
-**Residual weights.**  If the code has logical qubits and ``2 max_weight < d`` for its distance
-``d``, the Pauli strings ``E`` of weight at most ``max_weight`` with a syndrome ``z_h`` differ by
-stabilizers, so they map the noiseless state of the data qubits to one state; without logical
-qubits, this holds for any ``max_weight``.  Let ``E(z_h)`` be one of them, if any, and ``m(z_h)``
-their least weight.  For ``w <= max_weight``, the residual weight of a sector (see
-``SyndromeSector``) is then at most ``w`` exactly if ``m(z_h) <= w`` and, on each branch ``y``,
-``R = P_F E(z_h) X_{z_o}`` gives ``R R^+_{A(R)} Π_y σ_L ∝ |s>``.  Here ``z_o`` holds the bits of the
+**Residual weights.**  If the code has logical qubits and ``max_weight`` is positive, its distance
+must exceed twice ``max_weight``.  Let ``E(z_h)`` be a Pauli string of weight at most
+``max_weight`` with syndrome ``z_h``, if any, and ``m(z_h)`` the least such weight.  A sector has
+residual weight ``m(z_h)`` if ``E(z_h)`` exists and each of its branches ``y`` passes the test
+``R R_{A(R)} Π_y σ_L ∝ |s>`` for ``R = P_F E(z_h) X_{z_o}``, and a residual weight above
+``max_weight`` otherwise (``certification.md#sec-residual``).  Here ``z_o`` holds the bits of the
 qubits outside the data qubits, ``Π_y`` projects the proxies onto ``y``, and ``A(R)`` is the set of
-axes that anticommute with ``R``.  This test depends only on ``L``, ``y``, and the *logical class*
-of ``R``, its commutation with the logical operators, and not on ``w``.  So the residual weight is
-``m(z_h)`` if each branch passes the test, and exceeds ``max_weight`` otherwise.
+axes that anticommute with ``R``.  The test depends only on ``L``, ``y``, and the *logical class* of
+``R``, its commutation with the logical operators (``certification.md#sec-restoration``).
 """
 
 from __future__ import annotations
@@ -233,7 +235,7 @@ class FaultAnalyzer:
             axis_words, axis_phases, axis_stabilizer_bits, skeleton
         )
 
-        # the proxies, which exist by step 4 of output_code
+        # the proxies (certification.md#sec-branches)
         targets = _get_anticommutation(measured_words, skeleton_words)
         axis_sets, solved = _solve(axis_stabilizer_bits, targets)
         assert np.all(solved)
@@ -462,43 +464,11 @@ class FaultAnalyzer:
     def _get_representatives(
         self, circuit_errors: Iterable[int]
     ) -> tuple[tuple[int, int, int], ...]:
-        """Bits that ``analyze`` treats as those of circuit errors, with no pivots in the flip sets.
+        """Equivalent representatives of the circuit errors, in the order given.
 
-        Each representative holds a flip set, measured bits, and logical bits, as in
-        ``FaultAggregate``, and ``_add_error_bits`` adds them up.  The pivots are those of a fixed
-        row reduction, described below.  Clearing them can add other T gates: if a row holds the T
-        gates ``{0, 1, 2, 3}`` with the pivot 3, the flip set ``{3}`` becomes ``{0, 1, 2}``.  So a
-        representative need not flip fewer T gates.
-
-        **Identity.**  Let ``S`` be in the stabilizer group of ``|s>``, generated by the skeleton
-        stabilizers, so that ``S|s> = ±|s>``.  Let ``A(S)`` be the set of T gates whose end-frame
-        axes anticommute with ``S``, and ``m(S)`` and ``ℓ(S)`` the bits of the measured Paulis and
-        of the logical operators that anticommute with ``S``.  Moving ``S`` through a rotation
-        about an axis in ``A(S)`` negates its angle.  Negating the angles of the rotations of
-        ``W R^-_(L ⊕ A(S))`` about the axes in ``A(S)`` gives those of ``W R^-_L``, so
-        ``S W R^-_(L ⊕ A(S)) = W R^-_L S``.  So the Pauli string ``P_F S`` with the flip set
-        ``L ⊕ A(S)`` leaves the state ``P_F W σ_L`` of a fault, up to phase.  Hence the fault's
-        aggregate ``(L, f, λ)`` and the aggregate ``(L ⊕ A(S), f ⊕ m(S), λ ⊕ ℓ(S))`` of ``P_F S``
-        describe the same state.
-
-        The measured Paulis then have the same outcomes on both, with the same probabilities, and
-        projecting onto these outcomes leaves the same states.  In the terms of the module
-        docstring, the outcomes ``f ⊕ y`` agree, while the proxy outcomes ``y`` and the bits ``f``
-        can both shift by ``m(S)``.  So the acceptance probability, the number of branches, the
-        sectors in order of their syndromes, and their residual weights agree.  The errors of
-        ``analyze`` depend only on the number of branches and the acceptance probability, so it
-        returns or raises the same for both aggregates.  It does not return the branches ``y``.
-
-        **Reduction.**  Each row holds the set ``A(S)`` of a skeleton stabilizer ``S``, labeled by
-        ``m(S)`` and ``ℓ(S)``.  A row reduction on the T gates, from the last one down, turns the
-        rows into those of products ``S``, still labeled by their ``m(S)`` and ``ℓ(S)``, since
-        commutations add.  Each row with a pivot vanishes on the other pivots.  The
-        representative of bits ``(L, f, λ)`` adds the row of each pivot in ``L``, with its labels,
-        which clears the pivots of ``L``.  This is linear in the bits, so representatives add: the
-        representatives of the circuit errors of a fault add up to the representative of its
-        aggregate, the aggregate of ``P_F S`` for a product ``S`` of the rows.  Its flip set is the
-        only set without pivots in ``L`` plus the span of the sets ``A(S)``.  So flip sets that
-        differ by an element of that span get the same one.
+        Each triple holds a flip set with the pivot bits cleared, measured bits, and logical bits.
+        Summing these triples with ``_add_error_bits`` preserves the analysis of every fault
+        (see ``certification.md#sec-representatives``).
 
         Raises:
             IndexError: If an index is out of range.
@@ -606,7 +576,8 @@ class _FlipSetEntry:
 
     The offset and rows are integers with bit ``b`` for measured Pauli ``b``.  ``detector_rows``
     pairs each row whose pivot is a detector with the bit of its pivot, and ``branch_rows`` holds
-    the others, which have no detector bits since the detectors come first.
+    the others, which have no detector bits since the detectors come first.  So the detector bits of
+    ``detector_rows`` form a reduced basis of the detector bits of the span of all rows.
     ``acceptance_probability`` is ``2^-len(detector_rows)``.
     """
 
@@ -621,13 +592,15 @@ class _FlipSetEntry:
 class _Corrections:
     """The logical class and least weight of the light Pauli strings with each syndrome.
 
-    Light Pauli strings have weight at most ``max_weight``.  ``stabilizers`` and ``logical_ops`` are
-    binary matrices in ``[X|Z]`` order.  ``logical_ops`` holds the logical X operators, then the
-    logical Z operators, which must form a symplectic basis, and for CSS weight the logical Z
-    operators must be pure Z.  A logical class holds the commutation with ``logical_ops`` as bits,
-    in their order.  If ``css_weight`` is None, CSS weight is chosen exactly if every row of
-    ``stabilizers`` is pure X or pure Z.  ``OutputCode`` supplies such generators whenever the group
-    that they generate admits them.
+    Light Pauli strings have weight at most ``max_weight``.  ``certification.md#sec-residual`` shows
+    that, if twice ``max_weight`` is below the distance or there are no logical qubits, those with a
+    common syndrome lie in one logical class.  The search finds that class.  ``stabilizers`` and
+    ``logical_ops`` are binary matrices in ``[X|Z]`` order.  ``logical_ops`` holds the logical X
+    operators, then the logical Z operators, which must form a symplectic basis, and for CSS weight
+    the logical Z operators must be pure Z.  A logical class holds the commutation with
+    ``logical_ops`` as bits, in their order.  If ``css_weight`` is None, CSS weight is chosen
+    exactly if every row of ``stabilizers`` is pure X or pure Z.  ``OutputCode`` supplies such
+    generators whenever the group that they generate admits them.
     """
 
     def __init__(
@@ -773,11 +746,10 @@ def _get_affine_space(
 ) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
     """The affine space ``A_L = v_L + rowspace(M_L)`` of the flip set ``L`` with the given axes.
 
-    By Eqs. (8) and (9) of the paper of Kim that the module docstring cites,
-    ``M_L = Σ_{l ∈ L} κ_l g_lᵀ``, where ``κ_l`` and ``g_l`` mark the ``S_i`` and the measured Paulis
-    that anticommute with ``a_l``.  On the kernel ``U_L`` of ``M_L``,
-    ``v_L · J = |B|/2 + |{l ∈ B : χ_l = -1}|`` modulo 2 for the axes ``B`` of ``L`` with
-    ``g_l · J = 1``.  Row ``l`` of ``axis_stabilizer_words`` and of ``axis_measured_words`` holds
+    By ``certification.md#sec-branches``, ``M_L = Σ_{l ∈ L} κ_l g_lᵀ``, where ``κ_l`` and ``g_l``
+    mark the ``S_i`` and the measured Paulis that anticommute with ``a_l``.  On the kernel ``U_L``
+    of ``M_L``, ``v_L · u = |B|/2 + |{l ∈ B : χ_l = -1}|`` modulo 2 for the axes ``B`` of ``L`` with
+    ``g_l · u = 1``.  Row ``l`` of ``axis_stabilizer_words`` and of ``axis_measured_words`` holds
     ``κ_l`` and ``g_l``, packed, and ``flipped_axes[l]`` is 1 if ``χ_l = -1``.
 
     Returns:
@@ -841,8 +813,8 @@ def _get_affine_space(
                 sets[64 * word + int(trailing_zeros_word(remaining)), local // 64] |= bit
                 remaining &= remaining - one
 
-    # the set B of the basis vector J_c = e_c + Σ_{rows i with bit c} e_{pivot i} of U_L for each
-    # column c, from the columns of the g_l at c and at the pivots of the rows with bit c
+    # For each nonpivot column c, form the set B of the kernel basis vector
+    # u_c = e_c + Σ_{rows i with bit c} e_{pivot i}.  Pivot columns give zero.
     totals = sets.copy()
     is_pivot = np.zeros(num_measured, dtype=np.bool_)
     for index in range(rank):
@@ -885,7 +857,7 @@ def _restores_output(
     outcomes: npt.NDArray[np.uint8],
     correction: npt.NDArray[np.uint64],
 ) -> bool:
-    """Whether ``R R^+_{A(R)} Π_y σ_L ∝ |s>`` for a Pauli string ``R``.
+    """Whether ``R R_{A(R)} Π_y σ_L ∝ |s>`` for a Pauli string ``R``.
 
     The stabilizers of ``|s>`` have sign +1 on it, and ``destabilizer_words[i]`` anticommutes with
     stabilizer ``i`` only.  ``flip_axes`` holds the axes of ``L``.  ``projected`` holds the proxies
@@ -897,7 +869,7 @@ def _restores_output(
     num_rows = len(rows)
     changed = np.zeros(num_rows, dtype=np.bool_)
 
-    # σ_L = R^-_L|s>: the π/2 rotation about -a_l for each axis of L
+    # σ_L = R_L†|s>: the π/2 rotation about -a_l for each axis of L
     for axis in flip_axes:
         negated_phase = (axis_phases[axis] + 2) % 4
         for row in range(num_rows):
@@ -926,7 +898,7 @@ def _restores_output(
         phases[pivot] = (proxy_phases[proxy] + 2 * outcomes[index]) % 4
         changed[pivot] = True
 
-    # apply W† R W = R R^+_{A(R)}: the π/2 rotations about the axes in A(R), then R
+    # apply W† R W = R R_{A(R)}: the π/2 rotations about the axes in A(R), then R
     for axis in range(len(axis_words)):
         if packed.anticommutes(correction, axis_words[axis]):
             for row in range(num_rows):

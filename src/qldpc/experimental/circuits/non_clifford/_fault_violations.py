@@ -14,43 +14,10 @@ others.  Its acceptance probability is over the outcomes of measurements with on
 applied, not the probability of the fault under the noise model.  A fault counts even if some
 channel outside it always applies an error.
 
-**Bound.**  Let ``|ψ>`` be the noiseless state of the data qubits, and ``V_j`` the span of ``E|ψ>``
-for Pauli strings ``E`` of weight at most ``j``.  Each ``E|ψ>`` has a definite syndrome, so
-projections onto syndromes preserve ``V_j``.  So a fault of fault weight ``j`` violates nothing
-exactly if its accepted data states, on all branches, lie in ``V_j``.
-
-**Exactness.**  Suppose that some fault of fault weight at most ``T`` violates, and let ``F`` be one
-of least fault weight ``w``.  Its classes form a candidate of ``FaultEnumerator``, since ``F`` is
-accepted, its errors are on distinct channels, and:
-
-1. Removing a circuit error with output signature 0, or two errors of one merged class, leaves the
-   state of ``F`` up to phase, since output signatures add.  The rest would be a lighter violation,
-   or a noiseless fault, which violates nothing.  So the classes of ``F`` are retained and distinct.
-2. Suppose that a nonempty proper subset ``G`` of these classes, of fault weight ``g``, has extended
-   flags that sum to 0, and let ``H`` be the rest, of fault weight ``h = w - g``.  Then ``G`` flips
-   no axis and no post-selected detector, so it acts as a Pauli string ``P_G`` after the noiseless
-   rotations, and it is accepted.  Let ``A`` be the part of ``P_G`` on the data qubits; the rest
-   permutes the outcomes of the qubits outside them, up to phase.  ``H`` has the flip set of
-   ``F``, and ``P_G`` preserves the parities of the post-selected detectors, so ``H`` is accepted,
-   and ``A`` takes the span of the accepted data states of ``H`` onto that of ``F``.  As ``G`` and
-   ``H`` are lighter, ``A|ψ>`` lies in ``V_g``, and the accepted data states of ``H`` in ``V_h``.
-   For each Pauli string ``E`` of weight at most ``h``, ``A E|ψ> = ±E A|ψ>`` then lies in
-   ``V_(g+h)``, since weights are subadditive.  So ``A`` maps ``V_h`` into ``V_(g+h)``, and ``F``
-   violates nothing, a contradiction.
-
-Every choice of members of the classes of a candidate has the same aggregate (see the module
-docstring of ``_fault_enumeration``), so analyzing its first members decides whether its classes
-violate.  As ``w <= T``, which is at most the analyzer's ``max_weight``, the residual weights that
-the analyzer reports decide each verdict.  So if the search returns, it finds ``w`` if some fault
-of fault weight at most ``T`` violates.  Exhausting the listing at weight ``w`` therefore finds
-every violating set of classes at that weight.
-
-**Representatives.**  The search analyzes the sum of the representatives of the first members from
-``FaultAnalyzer._get_representatives``, not their aggregate.  This sum describes the same state, so
-it has the same analysis and errors.  For a skeleton stabilizer ``S``, let ``A(S)`` be the set of
-T gates whose end-frame axes anticommute with ``S``.  Faults whose flip sets differ by a sum of
-sets ``A(S)`` get the same flip set, so they can reuse the keys of the analyzer's cache.  An entry
-can still have been evicted before such a fault reuses it.
+Every lightest violation is a candidate (``certification.md#sec-lightest``).  The search analyzes
+representatives of the first members of each candidate's classes, but reports a realization on
+distinct channels.  See ``certification.md#sec-representatives`` for why the analysis agrees and
+``certification.md#sec-certificate`` for what the result guarantees.
 """
 
 from __future__ import annotations

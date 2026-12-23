@@ -424,7 +424,7 @@ def test_no_logical_qubits_against_state_vectors() -> None:
 
 
 def test_law_against_state_vectors(rng: np.random.Generator) -> None:
-    """The outcomes of the measured Paulis on ``R^-_L|Ψ>`` are uniform over ``A_L``."""
+    """The outcomes of the measured Paulis on ``R_L†|Ψ>`` are uniform over ``A_L``."""
     circuits: list[tuple[stim.Circuit, list[int]]] = [
         (get_random_preparation(rng, base), []) for base in get_random_bases(rng)
     ]
