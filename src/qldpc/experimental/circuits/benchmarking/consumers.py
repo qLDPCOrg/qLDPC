@@ -1679,19 +1679,27 @@ def _sample_failure_changes(
         for each fault weight.  They count the samples that fail without their block errors, and
         all samples.
     """
-    # sample each fault weight and physical error weight in chunks, and tally the paired changes
+    # set up the residual weights and the paired failure counts
     num_qubits = len(simulation.block_qubits)
     setup = _ResidualWeightSetup(simulation.stabilizers, True, pauli, max_residual_weight)
     offset = 0 if pauli is Pauli.X else num_qubits
     shape = (max_residual_weight, max_fault_weight + 1)
     increases, decreases, counts = np.zeros((3, *shape), dtype=int)
     failures, shots = np.zeros((2, max_fault_weight + 1), dtype=int)
+
+    # All block error weights and chunks at a given fault weight use the same proposal.
+    probabilities = simulation.probabilities
     for fault_weight in range(max_fault_weight + 1):
+        proposal = probabilities
+        if fault_weight:
+            proposal = _get_proposal_probabilities(
+                probabilities / (1 - probabilities), fault_weight
+            )
         for error_weight in range(1, min(max_residual_weight + 1, num_qubits) + 1):
             for num_shots in _get_chunks(num_samples):
                 # sample fault sets, and random block errors of weight error_weight with their
                 # residual weights
-                members = _sample_fault_sets(simulation.probabilities, fault_weight, num_shots, rng)
+                members = _sample_fault_sets(proposal, fault_weight, num_shots, rng)
                 detectors, observables = simulation.get_flips(members)
                 supports = np.argsort(rng.random((num_shots, num_qubits)), axis=1)[:, :error_weight]
                 errors = np.zeros((num_shots, 2 * num_qubits), dtype=np.uint8)
@@ -1715,24 +1723,22 @@ def _sample_failure_changes(
 
 
 def _sample_fault_sets(
-    probabilities: npt.NDArray[np.float64],
+    proposal: npt.NDArray[np.float64],
     fault_weight: int,
     num_sets: int,
     rng: np.random.Generator,
 ) -> npt.NDArray[np.intp]:
     """Sample sets of error mechanisms given that exactly ``fault_weight`` of them occur.
 
-    This function draws independent Bernoulli samples of the mechanisms, with their odds
-    ``p / (1 - p)`` scaled by a common factor so that the expected fault weight is
-    ``fault_weight``.  Their shots with exactly ``fault_weight`` mechanisms are exact samples, as
-    ``consumer_calibration.md#sec-sampling`` shows.
+    The odds of the proposal probabilities must be proportional to the mechanisms' original odds.
+    Keeping only Bernoulli samples with exactly ``fault_weight`` mechanisms then gives the desired
+    conditional distribution, as ``consumer_calibration.md#sec-sampling`` shows.
 
     Returns:
         One row of ``fault_weight`` mechanism indices per set.
     """
     if fault_weight == 0:
         return np.zeros((num_sets, 0), dtype=np.intp)
-    proposal = _get_proposal_probabilities(probabilities / (1 - probabilities), fault_weight)
     sets = []
     while num_sets > 0:
         fault_weights, grouped_mechanisms = _sample_bernoulli_faults(proposal, _CHUNK_SIZE, rng)
