@@ -74,8 +74,8 @@ Moving it past the second rotation reverses the angle, so the rotations now add 
 The resulting $\pi/2$ rotation gives $|000\rangle$ and $|111\rangle$ equal amplitude magnitudes.
 The CX copies the distinguishing bit to qubit 3.
 
-With an accurate readout, only $|000\rangle$ passes.
-With a readout flip as well, only $|111\rangle$ passes.
+With an accurate readout, only $|000\rangle$ is accepted.
+With a readout flip as well, only $|111\rangle$ is accepted.
 Both faults have acceptance probability $1/2$, but their residual weights are 0 and 3: reaching $|111\rangle$ requires X support on all three data qubits.
 The readout flip alone is rejected.
 Thus the circuit passes through weight one and fails at two.
