@@ -385,8 +385,8 @@ def test_representative_probes(detectors: list[int]) -> None:
 def test_shifted_closing_coordinates() -> None:
     """The shifted detector bit of the second error must match that of the third, not zero.
 
-    Both Z and Y flip the rotations.  Clearing those flips leaves Z with detector bit 0
-    and Y with bit 1.  Only Z is accepted alone, and only Y pairs with the final X.
+    Both Z and Y flip the rotations.  After clearing those flips, the detector bit is 0 for Z
+    and 1 for Y.  Only Z is accepted alone, and only Y pairs with the final X.
     """
     enumerator, analyzer = get_enumerator(
         """
