@@ -3,8 +3,8 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-This guide explains the Brouwer-Zimmermann algorithm and proves the facts that the correctness of qLDPC's implementation depends on: the bounds that let its searches and counts stop and skip words, and how they identify and count the words that they weigh.
-It is for contributors who change these searches and counts, and for readers who want to learn the method.
+The Brouwer-Zimmermann algorithm can find a minimum distance without weighing every nonzero word.
+This guide explains when qLDPC can skip words or stop a search, proves the bounds that justify those decisions, and shows how qLDPC identifies and counts the words it weighs.
 [brouwer_zimmermann_code.md](brouwer_zimmermann_code.md) explains how the code runs these searches, including the coset searches of `CosetLeaderSearch`, and lists the correctness requirements that a change must preserve.
 
 <a name="sec-algorithm"></a>
@@ -40,9 +40,12 @@ A word in `V \ S`, a nonzero codeword or a nontrivial logical operator, is calle
 <a name="sec-bounds-and-certificates"></a>
 ### Upper bounds and lower certificates
 
-A **basis** `G` of `V` is a matrix of `r = dim(V)` independent rows that span `V`, and its `N` columns are the **coordinates** of a word.
+BZ groups words by how many basis rows it takes to form them.
+A **basis** `G` of `V` is a matrix of `r = dim(V)` independent rows that span `V`.
+Its `N` columns correspond to the **coordinates** of a word.
 We ignore coordinates that are zero on every word of `V`.
-Each word of `V` is `aG` for exactly one **coefficient vector** `a`, a binary vector of length `r` that selects rows; `wt(a)` is the word's **coefficient weight**.
+Each word of `V` is `aG` for exactly one **coefficient vector** `a`, a binary vector of length `r` that selects rows.
+The number of selected rows, `wt(a)`, is the word's **coefficient weight**.
 A **layer** is the set of words of one coefficient weight.
 
 BZ keeps track of two quantities:
@@ -470,15 +473,20 @@ The choice changes only work, since every skip rests on a computed bound ([Certi
 <a name="sec-coset-min-weights"></a>
 ### Minimum weights of cosets
 
-The coset searches also find the minimum weight of a coset up to a maximum weight `ω`: the weight of its lightest word if that is at most `ω`, and `ω + 1` otherwise.
-They do so in one search, since queries at increasing maximum weights would each repeat the scan of the one before.
-The search keeps `U`, the lesser of `ω + 1` and the weight of the lightest word found so far, starting from the word of its syndrome ([Coset searches](brouwer_zimmermann_code.md#sec-coset-searches) in `brouwer_zimmermann_code.md`).
-It stops after the first step whose bound reaches `U`.
-It also stops within a step once `U` is at most the bound of the step before, since every unvisited word then weighs at least `U`.
-`U` is then the minimum weight, if it is at most `ω`.
-It skips the search bases that add nothing to its bound, and these add nothing to any earlier bound either.
-It uses the family and the completion tables of a query at `min(ω, n)`, for `n` qubits, since no coset has a larger minimum weight (see `BrouwerZimmermannCosetSearch.get_min_weights` in [_brouwer_zimmermann/coset.py](_brouwer_zimmermann/coset.py)).
-It stops no later than that query, so those tables cover every layer that it scans.
+For each coset, the [BZ batch search for minimum weights](_brouwer_zimmermann/coset.py) finds the minimum weight up to a limit `ω` in one search.
+It returns that weight if it is at most `ω`, and `ω + 1` otherwise.
+The last paragraph of this section describes the exception for a component search with a floor.
+Queries at successively larger limits would repeat the work of earlier queries.
+
+Starting with the [word of the syndrome](brouwer_zimmermann_code.md#sec-coset-searches), the search keeps `U`, the smaller of `ω + 1` and the weight of the lightest word found so far.
+The search stops when the bound at the end of a step reaches `U`, or when `U` falls to or below the previous step's bound during a step.
+In either case, every unvisited word weighs at least `U`, so `U` is the minimum if `U ≤ ω`.
+
+On `n` qubits no coset has minimum weight above `n`.
+The search therefore uses the family and completion tables for a query at `min(ω, n)`.
+The query's planned stopping step is late enough to cover every layer the search scans.
+As `U` falls, the search's own stopping step can move earlier.
+The search skips bases that add nothing to the bound at its current stopping step, since they add nothing to any earlier bound either.
 GUAVA's `MinimumDistance` also finds the minimum weight of a coset in one search ([References](#sec-references)).
 
 With `h(ω)` and the weight factor `η` of [Tables in coset searches](#sec-completion-cosets), the scans of a search by Hamming weight keep only the words lighter than an **incumbent**: `h(ω)` until the search finds a word within `ω`, and then `η U`, the Hamming weight of the lightest word.

@@ -117,7 +117,50 @@ So the classes that contain a heavy primitive fault, the **start classes**, come
 The search lists only the class codewords that start with a start class, chooses one member of each of their classes in turn, and skips the rest of a class as soon as every member chosen so far is light and every member that it could still choose, in this class or a later one, is light.
 For fault weight two, it chooses two members of a start class in order, the first of them heavy.
 This lists each irreducible accepted fault that contains a heavy primitive fault once, and nothing else.
-The class codewords come from the [walk by shared flags](#sec-shared-flags) or, at weight four, a [join of pairs](#sec-pair-join).
+The search can replace the [walk by shared flags](#sec-shared-flags) with a [join of pairs](#sec-pair-join) at weight four or [matching by set bits](#sec-sparse-matching) at higher weights.
+
+<a name="sec-sparse-matching"></a>
+### Matching by set bits
+
+Above weight four, if each flag bit occurs in at most two classes, a bit set in the sum of the chosen classes forces the only remaining class with that bit, if any.
+The search then tries a matching rule that also works for keys other than full flags.
+Given a weight and an ordered list of binary keys, find all multisets of that many indices whose keys sum to zero, with a limit on the copies of each index and an upper bound on the smallest index.
+
+Consider how to construct a given match one index at a time.
+Start with its smallest index, subject to the bound, and remove one copy of that index from the match.
+When the sum so far is nonzero, take its lowest set bit.
+Among the remaining copies in the match, an odd number must have this bit, so take one copy of the smallest index with that bit.
+When the sum is zero but the weight has not been reached, take one copy of the smallest index left in the match.
+Stopping at a zero sum would lose matches, for example when projecting keys makes the sum of a proper subset zero.
+
+At each step, try every eligible index in turn.
+Forbid its earlier alternatives on the rest of the path, but allow further copies of the chosen index up to its limit.
+This enforces exactly the smallest-index choices above, so each matching multiset has one path, even when different indices have equal keys.
+At the requested weight, keep only zero sums, sort each match, and order the matches lexicographically.
+
+The Clifford search tries to sort all matches in one block of at most 2¹⁶ rows.
+It allows at most 2²² index visits.
+If the matcher exceeds any limit, the search discards all matches and runs the [walk by shared flags](#sec-shared-flags) from the first start class.
+The experimental Clifford+T search uses the same block and visit limits when it can build its ordinary fallback table.
+
+When that table would exceed its storage limit, the Clifford+T search instead allows several blocks of at most 2¹⁶ matches each.
+The first index on a path is the smallest index of its match, even if it occurs again.
+The walk finishes each such index before trying the next, so the first column of the matches is already in order.
+Split only between distinct first indices.
+Every row of one block then precedes every row of the next in lexicographic order, so sorting within each block suffices.
+If one first index alone gives more matches than fit in a block, or any other limit prevents completion, the Clifford+T search raises a resource error before returning any rows.
+
+The byte budget covers any new capacities and bit index, the stack, all matches, and temporary arrays for indexing and sorting.
+After setup, reserve `3w + 4` eight-byte words per match of weight `w` for the original row, the ordered result, a row in the current block, and sorting scratch.
+The same space covers sorting one path at a time during the walk.
+To bound the work per visit, the number of 64-bit words per key plus the fault weight must be at most 256.
+In the multiple-block mode allow the larger of 2²² visits and one visit per eight-byte word available after setup.
+The walk uses one bit index and one visit limit across all depths and blocks.
+
+For classes, the keys are full flags, the first class must be a start class, and each class can occur only once.
+Of the matches of weight `w`, keep those whose first `w − 1` classes are independent.
+Since all `w` sum to zero, this is equivalent to the full sum being the only nonempty zero sum: a proper zero sum that uses the last class would leave another one that does not.
+This gives exactly the class codewords in the order of the walk.
 
 <a name="sec-pair-join"></a>
 ### Joining pairs at weight four

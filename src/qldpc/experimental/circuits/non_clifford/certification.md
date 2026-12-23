@@ -306,6 +306,33 @@ Multiplying by $P_F$ adds $f$ again, leaving the corresponding bits of $y$ as th
 Two such strings with the same commutations with the logical operators differ only by outside Z factors and data stabilizers, up to phase.
 These preserve the noiseless output ray, so the test depends only on $L$, $y$, and those logical bits.
 
+<a name="sec-representatives"></a>
+### Reusing the analysis of equivalent flip sets
+
+The search can reuse cached work by choosing a common flip set for different descriptions of a fault.
+Let $S$ be a product of signed skeleton stabilizers, so $S|s\rangle=|s\rangle$.
+Moving $S$ through the rotations negates the angles at exactly the occurrences in $A(S)$.
+Since $W R_L^\dagger$ is $W$ with the angles in $L$ negated,
+
+$$
+P_F S W R_{L\oplus A(S)}^\dagger |s\rangle
+= P_F W R_L^\dagger S |s\rangle
+= P_F W R_L^\dagger |s\rangle.
+$$
+
+Thus we may replace $L$ by $L\oplus A(S)$ **provided we also replace** $P_F$ by $P_F S$ up to phase.
+This adds the commutation bits of $S$ to both the measured and the logical bits.
+The proxy outcomes $y$ and the measured bits $f$ can shift together, but the physical outcomes $f\oplus y$, their probabilities, and the projected states are unchanged.
+Hence the acceptance probability, branch count, syndrome sectors, and residual weights are unchanged, as are the analysis limits that depend on these quantities.
+
+Row-reduce the sets $A(S_i)$ as binary vectors, carrying the two groups of commutation bits through the same row operations.
+Each reduced row describes a product of skeleton stabilizers.
+Adding the rows whose pivots are set in $L$ clears those pivots, since each row vanishes at the other pivots.
+The result is the unique pivot-free flip set in the coset of $L$ modulo the row space: every nonzero vector in that space has a pivot bit set.
+This reduction is linear, so we may reduce each circuit error once and add its representative to those of the other errors in a fault.
+It need not decrease the number of flipped T gates.
+Only the analysis uses these representatives, not the listing of classes or the choice of channels for a counterexample.
+
 <a name="sec-lightest"></a>
 ## Restrictions on a lightest violation
 
@@ -386,6 +413,16 @@ Match equal sums, requiring the first suffix index to be **at least** the last p
 Each sequence summing to zero has exactly one such split.
 At weight one the prefix is empty; at odd weights above one the shorter half is stored.
 
+Above weight four, the search first tries [matching by set bits](../../../circuits/certification/fault_propagation.md#sec-sparse-matching) if it can store one capacity per bin.
+The keys are the remainders, and each bin's capacity is its number of values: another occurrence would force a [repeated value](#sec-closing).
+Distinct bins with the same key remain distinct choices.
+The matcher continues even from a zero partial sum, since a subset with zero remainder need not have zero extended flags.
+It returns the matching bin sequences in lexicographic order, not a decision about acceptance.
+
+If the half table would not fit, the matcher may sort matches in several blocks, keeping all matches with the same first bin together.
+If matching cannot finish within its limits, the search discards any partial matches and uses the half table if it fits.
+Otherwise it raises `FaultEnumerationLimitError` before returning any rows of that weight.
+
 <a name="sec-four-bins"></a>
 ### A second route at weight four
 
@@ -421,7 +458,7 @@ Sorting by bin, then value, then class gives every eligible class set exactly on
 Finally require a matching from the $w$ classes to distinct channels containing their members.
 By Hall's theorem this is possible exactly when each subset of classes has at least as many available channels as classes.
 Keeping only the first $w$ distinct channels per class preserves that test: a subset containing a truncated class still has at least $w$ channels, and every other subset keeps all its channels.
-The first members of the classes suffice for the analysis even if their channels collide, but the reported errors must come from an actual matching.
+The search can [analyze representatives](#sec-representatives) of the first members of the classes even if their channels collide, but the reported errors must come from an actual matching.
 
 <a name="sec-certificate"></a>
 ## What the certificate establishes

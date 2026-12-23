@@ -117,7 +117,8 @@ def estimate_automorphism_family_work(certificate: Certificate, upper_bound: int
 
     ``certificate`` is that of an automorphism family, whose search scans one set and advances its
     certificate once per layer (``brouwer_zimmermann.md#sec-automorphism-certificate``).  So the
-    estimate plans one set whose bound after each layer is that of the whole family.
+    estimate uses a plan for one set whose bound after each layer is that of the whole family
+    (``brouwer_zimmermann_code.md#sec-work-estimates``).
     """
     dimension, num_sets = certificate.dimension, len(certificate.ranks)
     layer_bounds = certificate.get_weight_bounds(1)[:, [0, num_sets]]

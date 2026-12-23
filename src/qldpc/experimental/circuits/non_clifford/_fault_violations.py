@@ -15,7 +15,8 @@ applied, not the probability of the fault under the noise model.  A fault counts
 channel outside it always applies an error.
 
 Every lightest violation is a candidate (``certification.md#sec-lightest``).  The search analyzes
-the first members of its classes but reports a realization on distinct channels.  See
+representatives of the first members of each candidate's classes, but reports a realization on
+distinct channels.  See ``certification.md#sec-representatives`` for why the analysis agrees and
 ``certification.md#sec-certificate`` for what the result guarantees.
 """
 
@@ -26,7 +27,7 @@ import operator
 
 from qldpc.circuits._post_selection import is_integer
 
-from ._fault_analysis import FaultAnalyzer, SyndromeSector
+from ._fault_analysis import FaultAnalyzer, SyndromeSector, _add_error_bits
 from ._fault_enumeration import FaultEnumerator
 
 ####################################################################################################
@@ -113,13 +114,14 @@ def find_violations(
             f" {analyzer.max_weight}"
         )
 
+    # analyze representatives of the first circuit errors of the classes (see the module docstring)
     enumerator = FaultEnumerator(analyzer)
-    first_errors = enumerator.first_circuit_errors
+    representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
     for fault_weight in range(1, min(max_fault_weight, enumerator.max_fault_weight) + 1):
         violations = []
         for chunk in enumerator.list_faults(fault_weight):
             for classes in chunk:
-                analysis = analyzer.analyze(analyzer.aggregate(first_errors[classes]))
+                analysis = analyzer.analyze(_add_error_bits(representatives, classes))
                 if any(
                     sector.residual_weight is None or sector.residual_weight > fault_weight
                     for sector in analysis.sectors

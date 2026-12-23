@@ -1,16 +1,117 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests of the packed four-key join against exhaustive search."""
+"""Tests of packed key matching against exhaustive search."""
 
 from __future__ import annotations
 
 import itertools
+import operator
+from functools import reduce
 from typing import Any
 
 import numpy as np
 import pytest
 
 from . import _xor_join
+
+
+def test_match_sparse() -> None:
+    """A zero sum can extend with equal keys from one index or two, or with a zero key."""
+    for weight, keys in [(5, [1, 2, 4, 3]), (6, [1, 2, 4, 8, 11])]:
+        for values, copies in [
+            (keys, 2),
+            (keys, 1),
+            ([*keys, 4], 1),
+            ([0, *keys, 4, 3], 3),
+        ]:
+            capacities = np.ones(len(values), dtype=np.int64)
+            capacities[2] = copies
+            for high in [(), (0, len(values) - 1), (len(values) - 1,)]:
+                flags = [v + ((i in high) << 64) for i, v in enumerate(values)]
+                words = np.array([[v, i in high] for i, v in enumerate(values)], dtype=np.uint64)
+                for roots in (1, len(values)):
+                    expected = [
+                        list(row)
+                        for row in itertools.combinations_with_replacement(
+                            range(len(values)), weight
+                        )
+                        if row[0] < roots
+                        and all(row.count(i) <= capacities[i] for i in row)
+                        and not reduce(operator.xor, (flags[i] for i in row))
+                    ]
+                    hits = _xor_join.match_sparse(words, weight, roots, capacities, 2**16)
+                    assert hits is not None and hits.tolist() == expected
+
+
+def test_sparse_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuse the whole listing on running out of space or visits, even after a match."""
+    keys = np.zeros((2, 1), dtype=np.uint64)
+    capacities = np.array([5, 1], dtype=np.int64)
+    with monkeypatch.context() as limited:
+        limited.setattr(_xor_join, "_MAX_MATCHES", 1)
+        assert _xor_join.match_sparse(keys, 5, 2, capacities, 2**16) is None
+    hits = _xor_join.match_sparse(keys, 5, 2, capacities, 2**16)
+    assert hits is not None and hits.tolist() == [[0, 0, 0, 0, 0], [0, 0, 0, 0, 1]]
+
+    # Five visits write the first row but leave the second untried, with space for both.
+    rows = np.full_like(hits, -1)
+    assert _xor_join._walk(keys, *_xor_join.get_bit_index(keys), 2, capacities, rows, 5) == -1
+    assert rows.tolist() == [hits[0].tolist(), [-1] * 5]
+    monkeypatch.setattr(_xor_join, "_MAX_VISITS", 5)
+    assert _xor_join.match_sparse(keys, 5, 2, capacities, 2**16) is None
+
+
+def test_partition_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both roots fit separately, but the complete listing must fit one space and work budget."""
+    keys = np.zeros((6, 0), dtype=np.uint64)
+    expected = list(itertools.combinations(range(6), 5))
+    # Five rows start at 0 and one at 1.  Reserve one offset, the stack, and six matches.
+    monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 5)
+    setup = 1 + 5 * 4
+    size = 8 * (setup + 6 * 19)
+    hits = _xor_join.match_sparse(keys, 5, 2, None, size, partition=True)
+    assert hits is not None and np.array_equal(hits, expected)
+    assert _xor_join.match_sparse(keys, 5, 2, None, size - 1, partition=True) is None
+
+    # Four rows per sort leave room for six rows overall but not for the first root.
+    with monkeypatch.context() as limited:
+        limited.setattr(_xor_join, "_MAX_MATCHES", 4)
+        assert _xor_join.match_sparse(keys, 5, 2, None, size, partition=True) is None
+
+    # After each root the walk tries all six indices at every increasing prefix of length
+    # one through four.  There are 1+5+10+10 such prefixes for root 0 and 1+4+6+4 for root 1.
+    monkeypatch.setattr(_xor_join, "_MAX_VISITS", 0)
+    size = 8 * (setup + 2 + 6 * (26 + 15))
+    hits = _xor_join.match_sparse(keys, 5, 2, None, size, partition=True)
+    assert hits is not None and np.array_equal(hits, expected)
+    assert _xor_join.match_sparse(keys, 5, 2, None, size - 1, partition=True) is None
+
+
+def test_sparse_space() -> None:
+    """Count the sentinel offset even without keys or bits, and allow reuse of an index."""
+    for n, words in [(0, 1), (0, 0), (1, 0), (1, 1)]:
+        keys = np.zeros((n, words), dtype=np.uint64)
+        capacities = np.array([5] * n, dtype=np.int64)
+        bits = 64 * words
+        index = n * bits + (bits + 1) + bits
+        stack = 5 * (words + 4)
+        # Three five-word rows and four words of sorting space for each match.
+        size = 8 * (index + stack + n * 19)
+        hits = _xor_join.match_sparse(keys, 5, n, capacities, size)
+        assert hits is not None and hits.tolist() == [[0] * 5] * n
+        assert _xor_join.match_sparse(keys, 5, n, capacities, size - 1) is None
+
+    # With a borrowed index only the stack and one match need space.
+    flags = np.array([[1], [2], [4], [8], [15]], dtype=np.uint64)
+    size = 8 * (25 + 19)
+    bit_index = _xor_join.get_bit_index(flags)
+    hits = _xor_join.match_sparse(flags, 5, 1, None, size, bit_index)
+    assert hits is not None and hits.tolist() == [[0, 1, 2, 3, 4]]
+    assert _xor_join.match_sparse(flags, 5, 1, None, size - 1, bit_index) is None
+
+    wide = np.zeros((0, 252), dtype=np.uint64)
+    assert _xor_join.match_sparse(wide, 4, 0, None, 2**20) is not None
+    assert _xor_join.match_sparse(wide, 5, 0, None, 2**20) is None
 
 
 def test_hash_words() -> None:

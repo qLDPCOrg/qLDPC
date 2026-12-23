@@ -350,6 +350,111 @@ def test_fixed_circuits(name: str) -> None:
         assert sorted(rows) == expected.get(fault_weight, [])
 
 
+@pytest.mark.parametrize("weight", [5, 6])
+def test_sparse_listing(weight: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two independent listings and the half table give the same ordered candidates."""
+    # A correlated error flips all the detectors.  One of two errors per detector can hide it.
+    circuit = stim.Circuit()
+    checks = range(2, weight + 1)
+    circuit.append("E", [stim.target_x(i) for i in checks], 0.1)
+    for check in checks:
+        circuit.append("E", [stim.target_x(0), stim.target_x(check)], 0.1)
+    circuit.append("M", checks, 0.1)
+    for rec in range(1 - weight, 0):
+        circuit.append("DETECTOR", [stim.target_rec(rec)])
+    enumerator, analyzer = get_enumerator(circuit)
+    match = _xor_join.match_sparse
+    completed = []
+
+    def observe(*args: Any, **kwargs: Any) -> npt.NDArray[np.int64] | None:
+        result = match(*args, **kwargs)
+        completed.append(result is not None)
+        return result
+
+    monkeypatch.setattr(_xor_join, "match_sparse", observe)
+    monkeypatch.setattr(enumeration, "_CHUNK_ROWS", 1)
+    listing = enumerator.list_faults(weight)
+    first = next(listing)
+    expected = check_listing(enumerator, analyzer, weight)
+    assert [tuple(row) for batch in (first, *listing) for row in batch] == expected
+    assert completed and all(completed)
+    monkeypatch.setattr(_xor_join, "_MAX_VISITS", 0)
+    assert get_rows(enumerator, weight) == expected
+    assert not completed[-1]
+
+
+@pytest.mark.parametrize("weight", [5, 6])
+def test_repeated_sparse_bins(weight: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A proper subset can cancel after projection, but not on the full flags."""
+    # Projection drops detector 0.  For i = 1 or 2, X_i and X_0 X_i then share a bin.
+    # Together they cancel the flag on detector 0 of the error on all qubits except i.
+    circuit = stim.Circuit("H 0\nS[T] 0\nS_DAG[T] 0\nH 0")
+    qubits = range(weight - 1)
+    circuit.append("X_ERROR", qubits[1:], 0.1)
+    for i in (1, 2):
+        circuit.append("E", [stim.target_x(0), stim.target_x(i)], 0.1)
+        circuit.append("E", [stim.target_x(q) for q in qubits if q != i], 0.1)
+    circuit.append("M", qubits)
+    for rec in range(1 - weight, 0):
+        circuit.append("DETECTOR", [stim.target_rec(rec)])
+    enumerator, analyzer = get_enumerator(circuit)
+    match = _xor_join.match_sparse
+    results: list[npt.NDArray[np.int64] | None] = []
+
+    def observe(*args: Any, **kwargs: Any) -> npt.NDArray[np.int64] | None:
+        result = match(*args, **kwargs)
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(_xor_join, "match_sparse", observe)
+    expected = check_listing(enumerator, analyzer, weight)
+    assert len(expected) == 2
+    (hits,) = results
+    assert hits is not None and len(hits) == 2
+    assert all(len(set(row)) == weight - 1 for row in hits)
+
+    # The second match overflows the buffer.  The half table must list both, in order.
+    results.clear()
+    monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 1)
+    assert get_rows(enumerator, weight) == expected
+    assert results == [None]
+
+    # The capacities alone would exceed this limit: do not start the matcher.
+    results.clear()
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 8 * weight - 1)
+    with pytest.raises(FaultEnumerationLimitError):
+        enumerator.list_faults(weight)
+    assert not results
+
+
+def test_partitioned_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A later first bin that cannot fit invalidates the entire listing before iteration."""
+    # Each correlated error cancels with five single faults.  The last two cancellations
+    # share the same first fault, on qubit 5.
+    circuit = stim.Circuit()
+    # Put X_ERROR on qubit 10 before qubit 9 so the second block needs sorting.
+    circuit.append("X_ERROR", [0, 5, 10, 9], 0.1)
+    for support in (range(5), range(5, 10), [5, 6, 7, 8, 10]):
+        circuit.append("E", [stim.target_x(q) for q in support], 0.1)
+    circuit.append("M", [1, 2, 3, 4, 6, 7, 8], 0.1)
+    circuit.append("M", [9, 10, 0, 5])
+    for rec in range(-11, 0):
+        circuit.append("DETECTOR", [stim.target_rec(rec)])
+    enumerator, analyzer = get_enumerator(circuit)
+    expected = get_candidates(analyzer, 6)
+    assert len(expected) == 3
+
+    # Two rows per sort suffice only with partitioning.  The ordinary table of triples
+    # would take four words for each of the triples of fourteen bins, allowing repeats.
+    monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 2)
+    monkeypatch.setattr(enumeration, "_BATCH", 2)
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 32 * math.comb(16, 3) - 1)
+    assert get_rows(enumerator, 6) == expected
+    monkeypatch.setattr(_xor_join, "_MAX_MATCHES", 1)
+    with pytest.raises(FaultEnumerationLimitError):
+        enumerator.list_faults(6)
+
+
 def test_random_circuits(rng: np.random.Generator) -> None:
     """Random circuits with gadgets, with no, all, and random post-selected detectors."""
     for _ in range(3):
@@ -696,10 +801,23 @@ def test_weight_four_listings(monkeypatch: pytest.MonkeyPatch) -> None:
     reference = get_rows(enumerator, 4)
     assert sorted(reference) == expected[4]
 
-    # Refuse weight five at the same limit, and refuse weight four eagerly at a smaller one.
-    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", math.comb(95, 2) * 32 - 1)
+    # At weight five only the zero remainder and two copies each of D1 and D2 match, but the
+    # full flags have rank at most three.  Allow 94 capacities, the two-word bit index with
+    # offsets and cursors, the stack, and one match with sorting space.
+    size = 8 * (94 + 94 * 128 + 129 + 128 + 5 * 6 + 19)
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", size)
+    assert get_rows(enumerator, 5) == []
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", size - 1)
     with pytest.raises(FaultEnumerationLimitError):
         enumerator.list_faults(5)
+
+    # Just below the half table's size, only the sparse listing fits at weight five.
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", math.comb(95, 2) * 32 - 1)
+    assert get_rows(enumerator, 5) == []
+    with monkeypatch.context() as limited:
+        limited.setattr(_xor_join, "_MAX_MATCHES", 0)
+        with pytest.raises(FaultEnumerationLimitError):
+            enumerator.list_faults(5)
     listing = enumerator.list_faults(4)
     first = next(listing)
     other = enumerator.list_faults(4)

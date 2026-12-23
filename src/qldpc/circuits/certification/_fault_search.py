@@ -32,6 +32,8 @@ from qldpc.codes.distance import CosetLeaderSearch, CosetMethod, MinWeightBound
 from qldpc.codes.distance._threads import get_num_threads, iterate_in_order
 from qldpc.codes.distance._tuning import get_tuning
 
+from . import _xor_join
+from ._xor_join import get_bit_index as _get_bit_index
 from ._xor_join import hash_words as _hash_words
 from ._xor_join import match_four
 
@@ -45,6 +47,9 @@ _MAX_LIFT_WORK = 2**20
 # Keep at most 2 MiB of four-column output before sorting.  Restart the unfinished
 # suffix by the walk if the join would need more rows.
 _MAX_JOIN_ROWS = 2**16
+
+# Space for a complete sparse listing before falling back to the walk by shared flags.
+_MAX_SPARSE_BYTES = 2**21
 
 # The number of choices of members of a class tuple whose syndromes ``_expand_class_tuples``
 # remembers, to skip the faults that complete a later choice with a remembered syndrome.
@@ -611,7 +616,9 @@ class FaultLister:
     of primitive faults is the sum of their rows.
 
     For fault weights of three or more, the lister lists the class codewords of each start class,
-    the root, in the order of the roots.  It starts with the walk by shared flags
+    the root, in the order of the roots.  Above weight four, if each bit occurs at most twice,
+    it first tries matching by set bits (``fault_propagation.md#sec-sparse-matching``).
+    Otherwise it starts with the walk by shared flags
     (``_list_by_shared_flags``) and at weight four can finish by joining pairs
     (``fault_propagation.md#sec-pair-join``).
     The walk adds only classes that share a flag bit with the sum of the flags of the classes chosen
@@ -637,7 +644,8 @@ class FaultLister:
             needs, or None for a lister that remembers no syndromes, as ``find_all`` needs.  The map
             of classes by hash, the index of their flag bits, and the arrays into which each thread
             lists class codewords are extra (see ``_MAX_ROOT_CODEWORDS``), as is the pair
-            table (see ``SearchTuning.max_fault_pair_bytes``).
+            table (see ``SearchTuning.max_fault_pair_bytes``) or sparse listing
+            (see ``_MAX_SPARSE_BYTES``).
         num_threads: The number of threads of a costly walk, counting the calling thread, or
             None to use the active tuning.  The calling thread joins pairs alone.
 
@@ -904,13 +912,30 @@ class FaultLister:
             yield np.repeat(np.flatnonzero(class_sizes > 1), 2).reshape(-1, 2)
             return
 
+        # With at most two classes per bit, an odd bit forces the other class.  Match on the
+        # flags alone, without their hash.  Reuse the walk's index and check its degrees without
+        # allocating differences or an array of unit capacities.
+        num_roots = self._num_start_classes
+        if fault_weight > 4 and all(
+            end - start <= 2 for start, end in itertools.pairwise(self._bit_index[0])
+        ):
+            flags = self._class_rows[:, 1:]
+            matches = _xor_join.match_sparse(
+                flags, fault_weight, num_roots, None, _MAX_SPARSE_BYTES, self._bit_index
+            )
+            if matches is not None:
+                independent = [
+                    get_rank_packed(flags[row[:-1]]) == fault_weight - 1 for row in matches
+                ]
+                yield matches[independent]
+                return
+
         # Begin with the walk by shared flags.
         def make_walk() -> _SharedFlagWalk:
             """A walk of the roots by shared flags."""
             return _SharedFlagWalk(self._class_rows, self._bit_index, self._class_map, fault_weight)
 
         walk = make_walk()
-        num_roots = self._num_start_classes
         try_pairs = fault_weight == 4 and self._tuning.max_fault_pair_bytes > 0
         if self._num_threads < 2 and not try_pairs:
             yield from walk.list_range(0, num_roots)
@@ -1113,41 +1138,6 @@ def _get_root_weights(
     numerators = np.maximum(remaining[:, None] - offsets, 0.0)
     denominators = np.maximum(num_classes - 1 - offsets, 1.0)
     return np.prod(numerators / denominators, axis=1)
-
-
-@always_compiled
-def _get_bit_index(
-    flag_words: npt.NDArray[np.uint64],
-) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
-    """Index classes by their flag bits, for the walk by shared flags.
-
-    ``flag_words`` holds the flags of each class.  Return offsets and classes such that the classes
-    whose flags have bit ``b`` are ``classes[offsets[b]:offsets[b + 1]]``, in increasing order.
-    """
-    # Count the classes of each flag bit, and sum the counts into offsets.
-    num_classes, num_words = flag_words.shape
-    offsets = np.zeros(64 * num_words + 1, dtype=np.int64)
-    for each in range(num_classes):
-        for word in range(num_words):
-            remaining = flag_words[each, word]
-            while remaining:
-                offsets[64 * word + trailing_zeros_word(remaining) + 1] += 1
-                remaining &= remaining - np.uint64(1)
-    for entry in range(64 * num_words):
-        offsets[entry + 1] += offsets[entry]
-
-    # List the classes of each flag bit, in increasing order.
-    classes = np.empty(offsets[-1], dtype=np.int64)
-    next_entries = offsets[:-1].copy()
-    for each in range(num_classes):
-        for word in range(num_words):
-            remaining = flag_words[each, word]
-            while remaining:
-                bit = 64 * word + trailing_zeros_word(remaining)
-                classes[next_entries[bit]] = each
-                next_entries[bit] += 1
-                remaining &= remaining - np.uint64(1)
-    return offsets, classes
 
 
 def _get_class_map(

@@ -3,9 +3,9 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-This guide proves that the connected-cluster search finds exact minimum weights, both of nontrivial words and of vectors with a given syndrome, and states what a change to the search must keep.
-It is for contributors who change the search.
-It also maps the heuristics of the search: what each decides, what drives it, and which module carries it out.
+This guide explains why a search for a lightest nontrivial word can restrict its attention to connected supports.
+It proves the minimum-weight guarantees for distance searches and for queries with a given syndrome.
+For contributors, it maps each heuristic to the decision it controls, its inputs, and its module, and lists the [correctness requirements](#sec-requirements) for changes to the search.
 
 <a name="sec-algorithm"></a>
 ## The connected-cluster algorithm
@@ -14,7 +14,9 @@ It also maps the heuristics of the search: what each decides, what drives it, an
 ### The distance problem
 
 Let `H` and `G` be binary matrices with `rowspan(G) ⊆ ker(H)`.
-The vectors of `ker(H)` are **words**, a word outside `rowspan(G)` is a **witness**, and the distance of the pair is
+The vectors in `ker(H)` are **words**.
+A word outside `rowspan(G)` is a **witness**.
+The distance of the pair is the weight of a lightest witness:
 
 $$
 d(H, G) = \min \{ \mathrm{wt}(x) : Hx = 0,\; x \notin \mathrm{rowspan}(G) \}.
@@ -23,12 +25,16 @@ $$
 Coordinates are **variables**, and the rows of `H` are **checks**.
 The **support** of a vector is the set of its nonzero variables, and its **syndrome** is the set of its **unsatisfied** checks, those with an odd number of variables in the support.
 
-A CSS code with X-type checks `H_X` and Z-type checks `H_Z` has two **sectors**, each the words of an instance of this problem.
-The X sector is `ker(H_Z)`, the words of `(H_Z, H_X)`, and the Z sector is `ker(H_X)`, the words of `(H_X, H_Z)`.
-The witnesses of the two sectors are the X-type and the Z-type logical operators of the code.
-The distance of the code is the smaller of `d(H_Z, H_X)` and `d(H_X, H_Z)`.
-For a CSS subsystem code with gauge generators `G_X` and `G_Z` and stabilizers `S_X` and `S_Z`, the sectors are the words of the instances `(S_Z, G_X)` and `(S_X, G_Z)`, and a witness is a dressed logical operator.
-For a classical code, `H` is its parity-check matrix and `G` is empty, and the search has one sector.
+For a CSS stabilizer code with checks `H_X` and `H_Z`, solve this problem in two **sectors**:
+
+- In the X sector, the words are in `ker(H_Z)` and the witnesses are the X-type logical operators outside `rowspan(H_X)`.
+- In the Z sector, the words are in `ker(H_X)` and the witnesses are the Z-type logical operators outside `rowspan(H_Z)`.
+
+The code distance is the smaller of `d(H_Z, H_X)` and `d(H_X, H_Z)`.
+For a CSS subsystem code with gauge generators `G_X` and `G_Z` and stabilizers `S_X` and `S_Z`, use `(S_Z, G_X)` and `(S_X, G_Z)` instead.
+The witnesses are then dressed logical operators.
+
+A classical code has one sector: `H` is its parity-check matrix and `G` is empty.
 The search for a qubit code that is not CSS also has one sector ([Qubit codes that are not CSS](#sec-non-css)).
 
 <a name="sec-connectivity"></a>
@@ -72,8 +78,11 @@ The overlap cuts are the exception, and [Pruning](#sec-pruning) shows that they 
 
 Let `q` be the largest weight of a check.
 Each unsatisfied check offers at most `B` children, where `B = q - 1`, or `B = 2(q - 1)` in the problems of [Qubit codes that are not CSS](#sec-non-css).
-So the search from a root at the weight limit `W` visits at most on the order of `B^(W - 1)` supports, and fewer once [Pruning](#sec-pruning) cuts subtrees.
-So each weight limit ([Computing the distance from searches](#sec-search-to-distance)) costs roughly a constant factor more than the last, and the search is fast only if its checks are sparse or the distance is small.
+Count supports separately for each starting value of the root variable: one value in a binary problem and three for a qubit code that is not CSS.
+For `B > 1` and weight limit `W ≥ 1`, each starting value gives at most `1 + B + ... + B^(W - 1)` supports, of order `B^(W - 1)`.
+For `B = 1` the bound is `W` supports per starting value, and for `B = 0` only the initial support.
+[Pruning](#sec-pruning) can reduce these counts.
+In practice, the cost of successive [weight limits](#sec-search-to-distance) often grows by roughly a constant factor, so sparse checks or a small distance matter for speed.
 
 The search combines these published techniques ([references](#sec-references)):
 
@@ -272,7 +281,8 @@ Lee et al. extend the branch and bound to stabilizer codes that are not CSS (App
 <a name="sec-syndromes"></a>
 ### Vectors with a given syndrome
 
-A **syndrome query** asks for a vector `x` of weight at most `W` with `Hx = σ`, for a nonzero syndrome `σ`; its solutions form a coset of `ker(H)`.
+For a nonzero syndrome `σ`, the solutions of `Hx = σ`, if any, form a coset of `ker(H)`.
+A **syndrome query** asks for a solution of weight at most `W`.
 If `H` holds the stabilizers of a stabilizer state, a lightest solution is a coset leader, a lightest Pauli error with syndrome `σ`.
 For a code with logical qubits, the query ranges over every logical class, and does not use `G` to decide which vectors count.
 The query searches as [The depth-first search](#sec-depth-first-search) does, but from the empty support, without roots, and with ranks only in its overlap cuts (below): the syndrome of a state is `σ + Hx_S`, where `x_S` is the vector with support `S`, and the search reports `S` once that syndrome is empty.
@@ -401,9 +411,14 @@ The claims change only which thread searches an item, not the result.
 
 **Ordered commit.**
 A thread searches each item that it claims in chunks.
-Once a thread finds a witness in an item, `_threads.py` makes the threads skip the later items that have not started, stop any running later item after its current chunk, and finish the earlier items, whose witnesses would come first.
-The search returns the witness of the first item that has one, or else the witness that a pass entered, if any.
-It counts the states above the frontier before that witness in DFS order, the states of the earlier items, and the states of the item of the witness up to the witness, which is the count of one thread; without a witness, it counts every state.
+When a thread finds a witness, the earlier items must still finish: one of them may contain an earlier witness in DFS order.
+The scheduler in `_threads.py` skips later items that have not started and stops any running later item after its current chunk.
+The search returns the witness of the first item that has one, or else the witness found while deepening the frontier, if any.
+
+The state count matches that of a single thread.
+If the returned witness was found in an item, the count includes the states above the frontier that precede the witness in DFS order, all states in earlier items, and the states in that item through the witness.
+If the returned witness was found while deepening the frontier, the count includes the states above the frontier through the witness and every state in the work items, which all precede it.
+Without a witness, the search counts every state.
 
 **When to split.**
 A limit runs on threads only if `num_threads` of `SearchTuning` exceeds one and the search predicts that the limit visits enough states to repay the cost of splitting it, a threshold that `connected_cluster_split_shift` sets.
@@ -427,7 +442,7 @@ Changes to the search can use other bounds and orders, but must meet these requi
   A bound that is too strong can still give the right distance, so the tests need cases where the bound is tight at the distance, such as the tests of known distances.
 - **Forbid a variable for a subtree as not viable only if no completion of the state within the weight limit holds it**, and make it available again when the search leaves the state.
 - **Forbid a symbol by an overlap cut at a state only if the canonical witness, or canonical solution, does not extend the state or lacks the symbol** ([Pruning](#sec-pruning)).
-  The cut of each known word leaves out its lowest-ranked variable under the search's current ranks.
+  The cut of each known word leaves out its lowest-ranked variable under the search's current ranks, except that a binary word of odd weight in a binary problem keeps every variable in its support.
   Syndrome queries use the same ranks.
   The loads of the overlap cuts are undone when a symbol leaves the support.
   The canonical witness has a support that comes first in the order of these ranks, with ties in values broken arbitrarily.
