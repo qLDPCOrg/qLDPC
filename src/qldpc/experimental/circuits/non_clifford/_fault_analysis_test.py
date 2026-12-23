@@ -35,6 +35,8 @@ from qldpc.experimental.circuits.non_clifford import (
     get_output_code,
 )
 from qldpc.experimental.circuits.non_clifford._fault_analysis import (
+    _MAX_PHASE_AXES,
+    _MAX_PHASE_MEASURED,
     FaultAggregate,
     FaultAnalysisCache,
     FaultAnalysisError,
@@ -43,6 +45,7 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     NonCssCodeError,
     SyndromeSector,
     TooManyBranchesError,
+    _PhaseTest,
     _restores_output,
 )
 from qldpc.experimental.circuits.non_clifford.conftest import (
@@ -860,7 +863,7 @@ def test_direct_residual_test() -> None:
       post-selection on the detector and None without it.  The single-label test decides both cases.
 
     Without ``X2`` in ``A``, each axis commutes with every measured Pauli but anticommutes with a
-    logical operator.  Both faults therefore require the general test in ``_restores_output``.
+    logical operator.  Both faults therefore require the phase test.
     """
     for pauli, record in itertools.product("XYZ", ("", "X2*")):
         prepare = "" if pauli == "X" else "H 0\n"
@@ -874,17 +877,127 @@ def test_direct_residual_test() -> None:
             FaultAnalyzer(table, 0, post_selection_detectors=detectors) for detectors in (None, ())
         )
         assert selected.code.num_logical_qubits == 1
-        with mock.patch(
-            f"{FaultAnalyzer.__module__}._restores_output", wraps=_restores_output
-        ) as restores:
+        with (
+            mock.patch.object(selected, "_test_phase", wraps=selected._test_phase) as phase,
+            mock.patch.object(unselected, "_test_phase", wraps=unselected._test_phase) as hidden,
+            mock.patch(
+                f"{FaultAnalyzer.__module__}._restores_output", wraps=_restores_output
+            ) as restores,
+        ):
             weights = check_against_state_vectors(table, [selected, unselected], [(0,), (1,)])
         assert weights == {0, None}
-        assert restores.called == (not record)
+        assert phase.called == hidden.called == (not record)
+        if record:
+            assert not restores.called
 
     # In the last circuit without post-selection, the fault between the gates has proxy outcomes
     # 0 and 2.  It flips the outcome of qubit 1, but 1 is not a supported proxy outcome.
     entry = unselected._get_flip_set_entry(unselected.aggregate([1]).flip_set)
     assert unselected._get_restoring_class(entry, 1) is None
+
+
+@pytest.mark.parametrize(("css_weight", "frame"), [(False, ""), (True, "H 0\n")])
+def test_signed_restoration(css_weight: bool, frame: str) -> None:
+    """Test both lifts, both imaginary phases, and projections outside the Pauli orbit.
+
+    The ideal state is T|+⟩ on qubit 0.  Flipping a positive or negative Z rotation alone
+    translates it by X or Y, respectively.  Flipping both signs cancels, while two positive
+    flips give Z.  A flipped Z0 X1 adds Z when the record changes.  Flipping Z0 X1 and X1
+    together instead projects onto a Z eigenstate on either outcome.  A final Hadamard
+    exchanges X and Z to exercise both logical bits.
+    """
+    # Put the first active detector beyond the low word and repeat it to give a dropped bit.
+    padding = 64
+    circuit = stim.Circuit(
+        "H 0\nS[T] 0\nS[T] 0\nS_DAG[T] 0\nSPP[T] Z0*X1\nSPP_DAG[T] Z0*X1\n"
+        f"SPP[T] X1\nSPP_DAG[T] X1\n{frame}M 1\n"
+        + "DETECTOR\n" * padding
+        + "DETECTOR rec[-1]\n" * 2
+    )
+    table = get_circuit_error_propagation_table(circuit)
+    analyzer = FaultAnalyzer(table, 0, css_weight=css_weight, max_cache_entries=1)
+    logicals = (*analyzer.code.logical_xs, *analyzer.code.logical_zs)
+    paulis = "ZYX" if frame else "XYZ"
+    x, y, z = (get_anticommuting_bits(stim.PauliString(p), logicals) for p in paulis)
+    changed = 0b11 << padding
+    cases = [
+        (0b001001, changed, y),
+        (0b001100, changed, x),
+        (0b001001, 0, x),
+        (0b000101, 0, 0),
+        (0b000011, 0, z),
+        (0b101000, changed, None),
+        (0b101000, 0, None),
+        (0b100001, changed, x),
+    ]
+    # Calibrate first on a translated branch, then in reverse order after clearing.  Evicting
+    # individual verdicts and flip sets must not require another calibration.
+    for order in (cases, cases[::-1]):
+        analyzer.cache.clear()
+        with mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general:
+            for flips, record, label in order:
+                for requested in range(4):
+                    result = analyzer.analyze(FaultAggregate(flips, record, requested))
+                    weight = 0 if requested == label else None
+                    assert result.sectors == (SyndromeSector(0, weight),)
+                    assert result.acceptance_probability == (1 if flips < 8 else 0.5)
+            assert general.call_count == 4
+
+    # The measured pivot agrees, but a dropped record bit does not.  Also check cancellation
+    # within the measured span: opposite Z0 X1 rotations cannot change the record.
+    entry = analyzer._get_flip_set_entry(0b001001)
+    full_branch = changed | (1 << circuit.num_detectors)
+    inconsistent = full_branch ^ (1 << (padding + 1))
+    assert analyzer._test_phase(entry, inconsistent, x) is None
+    cancelled = analyzer._get_flip_set_entry(0b011001)
+    assert analyzer._test_phase(cancelled, full_branch, x) is None
+    assert analyzer.analyze(FaultAggregate(0b011001, changed, x)).acceptance_probability == 0
+
+    # With no post-selection both outcomes contribute to the same sector.  Only the second
+    # needs the additional Z, so a correction for the first does not restore the sector.
+    hidden = FaultAnalyzer(table, 0, post_selection_detectors=())
+    assert hidden.analyze(FaultAggregate(0b001001, 0, x)).sectors == (SyndromeSector(0, None),)
+
+
+def test_empty_phase_calibration() -> None:
+    """A calibration with no match rules out both imaginary phases without retrying."""
+    circuit = stim.Circuit("H 0\nS[T] 0\nS_DAG[T] 0\nS[T] 0")
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
+    # Supply only identity representatives to construct a failed calibration.  Neither sign
+    # of a quarter turn about Z preserves T|+⟩.
+    analyzer._class_duals.fill(0)
+    with mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general:
+        for flips in (1, 2):
+            entry = analyzer._get_flip_set_entry(flips)
+            assert analyzer._test_phase(entry, 0, 0) is False
+        assert general.call_count == 4
+
+
+def test_phase_limits() -> None:
+    """Pad with inactive axes and zero measured bits, leaving a cancelling flip set."""
+    circuit = stim.Circuit("H 0\nS[T] 0\nS_DAG[T] 0\nS[T] 0")
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
+    entry = analyzer._get_flip_set_entry(3)
+    axes = analyzer._axis_bits
+    assert axes is not None
+    for extra_axes, extra_bits in ((0, 0), (1, 0), (0, 1)):
+        padding = _MAX_PHASE_AXES + extra_axes - len(axes)
+        analyzer.cache.clear()
+        analyzer._axis_bits = axes + ((0, 0),) * padding
+        analyzer._flipped_axes = np.pad(analyzer._flipped_axes[: len(axes)], (0, padding))
+        analyzer._num_measured = _MAX_PHASE_MEASURED + extra_bits
+        oversized = bool(extra_axes or extra_bits)
+        with (
+            mock.patch(f"{FaultAnalyzer.__module__}._PhaseTest", wraps=_PhaseTest) as construct,
+            mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general,
+        ):
+            assert analyzer._test_correction(entry, 0, 0)
+            assert general.called == oversized
+            assert construct.called == (not oversized)
+
+    # Even an entry claiming support cannot supply a lift outside the full measured span.
+    analyzer._num_measured = 1
+    assert analyzer._test_phase(dataclasses.replace(entry, offset=1), 1, 0) is None
 
 
 def test_direct_rule_only_for_one_logical_qubit() -> None:
@@ -896,7 +1009,11 @@ def test_direct_rule_only_for_one_logical_qubit() -> None:
     for circuit in (stim.Circuit("R 0"), stim.Circuit("SPP[T] X0\nSPP[T] X1")):
         analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
         assert analyzer.code.num_logical_qubits != 1
-        assert analyzer._get_restoring_class(analyzer._get_flip_set_entry(0), 0) is None
+        entry = analyzer._get_flip_set_entry(0)
+        assert analyzer._get_restoring_class(entry, 0) is None
+        with mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general:
+            assert analyzer._test_correction(entry, 0, 0)
+            assert general.called
 
 
 def test_distance_only_for_a_positive_bound() -> None:

@@ -82,6 +82,10 @@ from .output_code import (
 _Key = TypeVar("_Key")
 _Value = TypeVar("_Value")
 
+# Bound the section on full measured bits and the phase solve on at most 512 + 2 bits.
+_MAX_PHASE_AXES = 512
+_MAX_PHASE_MEASURED = 8192
+
 ####################################################################################################
 # analysis of faults
 
@@ -235,7 +239,7 @@ class FaultAnalyzer:
             axis_words, axis_phases, axis_stabilizer_bits, skeleton
         )
 
-        # The measured and logical commutation bits of each axis for the single-label test.
+        # The measured and logical commutation bits for the one-logical-qubit tests.
         self._axis_bits = (
             tuple(
                 zip(
@@ -449,12 +453,19 @@ class FaultAnalyzer:
         """Whether a correction ``R`` with the given logical class restores the output on a branch.
 
         The branch ``y`` gives the commutation of ``R`` with the ``Z`` of the qubits outside the
-        data qubits and with the ``h_i``.  If ``_get_restoring_class`` cannot determine the
-        restoring class, use the general restoration test.
+        data qubits and with the ``h_i``.
         """
         restoring_class = self._get_restoring_class(entry, branch)
         if restoring_class is not None:
             return restoring_class == logical_class
+        if self._axis_bits is not None:
+            verdict = self._test_phase(entry, branch, logical_class)
+            if verdict is not None:
+                return verdict
+        return self._test_general(entry, branch, logical_class)
+
+    def _test_general(self, entry: _FlipSetEntry, branch: int, logical_class: int) -> bool:
+        """Compare signed stabilizers as in ``certification.md#sec-restoration``."""
         class_bits = branch >> self._num_detectors | logical_class << (
             self._num_measured - self._num_detectors
         )
@@ -478,7 +489,7 @@ class FaultAnalyzer:
         )
 
     def _get_restoring_class(self, entry: _FlipSetEntry, branch: int) -> int | None:
-        """The logical class that restores the branch, or None to use the general test.
+        """The logical class that restores the branch, or None if the single-label test declines.
 
         For one logical qubit, try to determine the class from the proxy outcomes ``branch``
         and the axes of the flip set (see ``certification.md#sec-single-label``).
@@ -512,6 +523,45 @@ class FaultAnalyzer:
             branch ^= row_measured_bits
             restoring_class ^= row_logical_bits
         return restoring_class
+
+    def _test_phase(self, entry: _FlipSetEntry, branch: int, logical_class: int) -> bool | None:
+        """After a single-label miss, test the relative phase or return None for the general test.
+
+        A supported branch has a lift among the active axes, so for one logical qubit the miss
+        must be a logical ambiguity.  See ``certification.md#sec-phase``.
+        """
+        axes = self._axis_bits
+        assert axes is not None
+        if len(axes) > _MAX_PHASE_AXES or self._num_measured > _MAX_PHASE_MEASURED:
+            return None
+        if not entry.contains(branch):
+            return None
+        state = self._cache._phase
+        if state is None:
+            self._cache._phase = state = _PhaseTest(axes, self._flipped_axes)
+        lift = state.lift(branch)
+        if lift is None:
+            return None
+
+        pair, phase = state.get_phase(entry.flip_axes, lift)
+        label = lift & 3
+        if not pair:
+            # The exponent is 0 if the lift survives and 2 if only its translate survives.
+            assert phase in (0, 2)
+            return logical_class == label ^ (state.invisible if phase else 0)
+        if not phase & 1:
+            # A real ratio makes the pair a logical Pauli eigenstate, unlike the target.
+            return False
+
+        # Remove the lift's translation before reusing a calibration on other branches.
+        if not state.templates:
+            hits = [q for q in range(4) if self._test_general(entry, branch, q)]
+            assert len(hits) <= 1
+            state.templates = {
+                phase: hits[0] ^ label if hits else None,
+                phase ^ 2: hits[0] ^ label ^ state.invisible if hits else None,
+            }
+        return state.templates[phase] == logical_class ^ label
 
     def _get_representatives(
         self, circuit_errors: Iterable[int]
@@ -587,6 +637,7 @@ class FaultAnalysisCache:
         self._flip_sets: OrderedDict[int, _FlipSetEntry] = OrderedDict()
         self._syndromes: OrderedDict[int, tuple[int, int] | None] = OrderedDict()
         self._verdicts: OrderedDict[tuple[int, int, int], bool] = OrderedDict()
+        self._phase: _PhaseTest | None = None
 
     @property
     def max_entries(self) -> int:
@@ -613,6 +664,7 @@ class FaultAnalysisCache:
         self._flip_sets.clear()
         self._syndromes.clear()
         self._verdicts.clear()
+        self._phase = None
 
     def _store(self, table: OrderedDict[_Key, _Value], key: _Key, value: _Value) -> _Value:
         """Store an entry in a table, after dropping its oldest entry if it is full."""
@@ -639,6 +691,110 @@ class _FlipSetEntry:
     acceptance_probability: float
     flip_axes: npt.NDArray[np.int64]
     pivots: npt.NDArray[np.int64]
+
+    def contains(self, branch: int) -> bool:
+        """Whether the full outcome belongs to the signed affine space."""
+        remaining = branch ^ self.offset
+        for pivot_bit, row in self.detector_rows:
+            if remaining & pivot_bit:
+                remaining ^= row
+        for row in self.branch_rows:
+            if remaining & (row & -row):
+                remaining ^= row
+        return not remaining
+
+
+class _PhaseTest:
+    """Fixed signed coordinates for ``certification.md#sec-phase``, independent of the flip set.
+
+    The low two bits are the logical label.  Only the section uses full measured coordinates.
+    """
+
+    def __init__(self, axes: Sequence[tuple[int, int]], flipped: npt.NDArray[np.uint8]) -> None:
+        # Reduce in axis order, carrying logical labels.  The only nonzero remainder with no
+        # measured bits is the invisible logical label common to all ambiguous flip sets.
+        self.section: dict[int, tuple[int, int]] = {}
+        self.invisible = 0
+        for measured, label in axes:
+            while measured:
+                pivot = measured & -measured
+                if pivot not in self.section:
+                    self.section[pivot] = measured, label
+                    break
+                row, other = self.section[pivot]
+                measured ^= row
+                label ^= other
+            else:
+                assert not self.invisible or label in (0, self.invisible)
+                self.invisible |= label
+        assert self.invisible
+        self.columns = tuple(
+            (self._project(measured) | label, 1 - 2 * int(sign))
+            for (measured, label), sign in zip(axes, flipped)
+        )
+        self.templates: dict[int, int | None] = {}
+
+    def lift(self, branch: int) -> int | None:
+        """Lift the full branch by the fixed section, or decline if it is outside the span."""
+        remaining = branch
+        label = 0
+        while remaining:
+            row = self.section.get(remaining & -remaining)
+            if row is None:
+                return None
+            remaining ^= row[0]
+            label ^= row[1]
+        return self._project(branch) | label
+
+    def get_phase(self, axes: npt.NDArray[np.int64], lift: int) -> tuple[bool, int]:
+        """Return whether both lifts occur and the exponent of i in the phase recurrence."""
+        active = [self.columns[index] for index in axes.tolist()]
+        # Add each outer product b bᵀ to H by XORing b into the rows where b has a set bit.
+        rows = [0] * (len(self.section) + 2)
+        for column, _ in active:
+            bits = column
+            while bits:
+                index = bits.bit_length() - 1
+                rows[index] ^= column
+                bits ^= 1 << index
+
+        # The exponent is s(v) + 2 u·v modulo four.  Each column with b·v = 1 contributes
+        # the auxiliary sign χℓ to s(v).
+        pair, witness = _get_phase_witness(rows, self.invisible)
+        signed_count = sum(sign for column, sign in active if (column & witness).bit_count() & 1)
+        return pair, (signed_count + 2 * (lift & witness).bit_count()) % 4
+
+    def _project(self, measured: int) -> int:
+        """Keep the measured pivots, leaving room for both logical bits."""
+        return sum(1 << i for i, pivot in enumerate(self.section, 2) if measured & pivot)
+
+
+def _get_phase_witness(rows: list[int], invisible: int) -> tuple[bool, int]:
+    """Solve Hv = z or return False and a null vector separating z (certification.md#sec-phase)."""
+    # Carry the row combinations so a contradiction supplies the separating vector.
+    pivots: dict[int, tuple[int, int]] = {}
+    for index, row in enumerate(rows):
+        combination = 1 << index
+        while row:
+            pivot = row & -row
+            if pivot not in pivots:
+                pivots[pivot] = row, combination
+                break
+            other, mask = pivots[pivot]
+            row ^= other
+            combination ^= mask
+        else:
+            if (combination & invisible).bit_count() & 1:
+                return False, combination
+
+    # Back-substitute from the highest pivot, leaving free bits zero.  The same row
+    # combination applied to z gives the right-hand side of each reduced equation.
+    solution = 0
+    for pivot in sorted(pivots, reverse=True):
+        row, combination = pivots[pivot]
+        if ((row & solution).bit_count() + (combination & invisible).bit_count()) & 1:
+            solution |= pivot
+    return True, solution
 
 
 class _Corrections:

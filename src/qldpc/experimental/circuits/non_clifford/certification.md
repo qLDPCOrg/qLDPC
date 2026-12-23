@@ -340,9 +340,81 @@ A nontrivial logical Pauli cannot stabilize the data ray because the $h_i$ gener
 
 The certifier reduces the columns of $G$ while carrying those of $Q$.
 Each dependent column gives a kernel relation involving that column and earlier independent ones.
-These relations form a basis of $\ker G$, so if any relation has a nonzero label, the certifier uses the general test.
-If the condition holds, reducing $y$ with the same columns gives $Qt$.
+These relations form a basis of $\ker G$, so any nonzero label among them signals an ambiguity.
+If every relation has zero label, reducing $y$ with the same columns gives the unique label $Qt$.
 The code also falls back to the general test if the reduction cannot express $y$, though this cannot happen for an accepted branch.
+
+<a name="sec-phase"></a>
+### Resolving two logical labels
+
+For an ambiguous branch, the certifier determines which labels survive cancellation and, if both survive, their relative phase.
+We still require a supported full branch and a light correction.
+To bound the extra work, the certifier uses this test only for at most 512 axes in the circuit and 8192 measured Paulis.
+Otherwise it uses the [general test](#sec-restoration).
+
+**A common basis for all flip sets.**
+For every axis in the circuit combine its measured and logical bits into a column $b_\ell$.
+An axis product has zero joint column sum exactly when it preserves the skeleton ray.
+Indeed, a zero sum implies this by the [single-label argument](#sec-single-label).
+Conversely, a product preserving the skeleton ray also preserves the noiseless output ray, hence acts by outside Z factors and a data stabilizer up to phase.
+Thus the column relations are exactly the [relations with signs](#sec-stabilizer-sets) $\chi_B$.
+For a column sum $u$, let $A_u$ be a product of the signed axes $\chi_\ell a_\ell$ giving that sum.
+The choice of product does not matter on $|s\rangle$ or any of its axis translates: every signed relation acts as the identity there.
+So $A_u A_v=A_{u+v}$ on their span, and distinct sums give orthogonal states since they differ in a skeleton stabilizer eigenvalue.
+
+Products with zero measured bits act by I or Z outside the data, so their data parts commute with one another and with the data stabilizers.
+On one logical qubit distinct nonidentity Pauli labels anticommute.
+Thus there is only one possible nonzero invisible difference $z$ between joint sums on the same branch, and the ambiguity ensures it occurs.
+Reduce all measured columns in fixed order, carrying their logical bits.
+Reducing the full outcome $y$ in this basis selects a fixed linear lift $u$; the only other candidate is $u+z$.
+Failure to express $y$ calls for the general test, not a verdict.
+
+**Restricting the coordinates.**
+Let $P$ keep the measured pivot coordinates and both logical bits.
+Arrange the pivot rows and the reduced basis columns in increasing order of pivot index.
+The resulting matrix is triangular with unit diagonal because each pivot is the first nonzero bit of its column.
+Thus the pivot coordinates determine every vector in the measured span, regardless of the order in which the certifier packs them.
+Hence $P$ is injective on the joint span, preserving all relations and their signs.
+Write $b_\ell,u,z$ below in these restricted coordinates, of width at most $512+2$.
+A dual vector $v$ here acts on an original column $b$ by $v^\mathsf{T} P b=(P^\mathsf{T}v)^\mathsf{T} b$.
+It therefore pulls back by the **transpose**, not by the lift of measured outcomes.
+In particular, a weighted sum of columns with weights $v^\mathsf{T} P b$ is the projection of the corresponding sum with witness $P^\mathsf{T}v$.
+Injectivity makes equality of that sum to zero or to the invisible difference equivalent in the two spaces.
+
+**Relative amplitudes.**
+Write $\sigma_L=\sum_u c(u) A_u|s\rangle$, extending $c$ by zero outside the span.
+Define
+
+$$
+H=\sum_{\ell\in L} b_\ell b_\ell^\mathsf{T}\pmod 2,\qquad
+s(v)=\sum_{\ell\in L}\chi_\ell [b_\ell\cdot v=1]\pmod 4.
+$$
+
+In the binary Fourier transform $\sum_u(-1)^{u\cdot x}c(u)$, each flipped rotation contributes a factor proportional to $1+\mathrm{i}\chi_\ell(-1)^{b_\ell\cdot x}$.
+Relative to its value at zero, the transform is therefore $\mathrm{i}^{-s(x)}$.
+Expanding the parities gives $s(x+v)=s(x)+s(v)-2x\cdot Hv$ modulo four.
+Substituting $x+v$ for $x$ in the inverse transform gives
+
+$$
+c(u+Hv)=\mathrm{i}^{s(v)}(-1)^{u\cdot v} c(u).
+$$
+
+Solve $Hv=z$ by binary elimination.
+If inconsistent, a combination of rows giving a contradiction supplies $v$ with $Hv=0$ and $z\cdot v=1$ by symmetry.
+Then $s(v)$ is even since its parity is $v^\mathsf{T}Hv$.
+The recurrence allows only $u+t z$ with $t=u\cdot v+s(v)/2\bmod 2$ to have nonzero amplitude.
+Support ensures it does, so use its logical label.
+
+Otherwise both terms occur, with ratio $\eta=\mathrm{i}^{s(v)}(-1)^{u\cdot v}$.
+Before applying $P_F$ the branch is proportional to $A_u(I+\eta A_z)|\Psi\rangle$.
+For $\eta=\pm1$ this is an eigenstate of a nontrivial logical Pauli, which no Pauli translate of the noiseless state can be because its Pauli stabilizer group is complete.
+No correction passes.
+For $\eta=\pm\mathrm{i}$, applying $A_z$ exchanges $(I+\mathrm{i}A_z)|\Psi\rangle$ and $(I-\mathrm{i}A_z)|\Psi\rangle$ up to phase.
+On the first such branch, the general test on all four classes finds at most one restoring label.
+Remove the logical label of $A_u$ by XOR to obtain the label for that ratio alone; the opposite ratio adds $z$.
+If none passes, neither ratio has a Pauli correction.
+These two answers apply across flip sets because the signed basis is fixed.
+On each branch add back its lift's label and compare with the label of $R$, which already includes $P_F$.
 
 <a name="sec-representatives"></a>
 ### Reusing the analysis of equivalent flip sets
