@@ -126,10 +126,12 @@ def test_constructions_classical(pytestconfig: pytest.Config) -> None:
     with pytest.raises(ValueError, match="Bit indices must lie in"):
         code.shortened([-1])
 
-    # stack two codes
-    code_a = codes.ClassicalCode.random(5, 3, field=3, seed=np.random.randint(2**31))
-    code_b = codes.ClassicalCode.random(5, 3, field=3, seed=np.random.randint(2**31))
+    # stack two codes over a nondefault representation of GF(8)
+    field_8 = galois.GF(8, irreducible_poly="x^3 + x^2 + 1")
+    code_a = codes.ClassicalCode.random(5, 3, field=field_8, seed=np.random.randint(2**31))
+    code_b = codes.ClassicalCode.random(5, 3, field=field_8, seed=np.random.randint(2**31))
     code = codes.ClassicalCode.stack([code_a, code_b])
+    assert code.field is field_8
     assert len(code) == len(code_a) + len(code_b)
     assert code.dimension == code_a.dimension + code_b.dimension
 
@@ -2784,14 +2786,6 @@ def test_stacking_css_codes() -> None:
     code = codes.CSSCode.stack([steane_code] * 2)
     assert len(code) == len(steane_code) * 2
     assert code.dimension == steane_code.dimension * 2
-
-    # Choose X and Z checks that commute in a nondefault representation of GF(8), but not in the
-    # default one.
-    field = galois.GF(8, irreducible_poly="x^3 + x^2 + 1")
-    block = codes.CSSCode(field([[1, 2]]), field([[5, 4]]))
-    stacked = codes.CSSCode.stack([block, block])
-    assert stacked.field is field
-    assert not np.any(stacked.matrix_x @ stacked.matrix_z.T)
 
     # stacking codes over different fields is not supported
     with pytest.raises(ValueError, match="different fields"):
