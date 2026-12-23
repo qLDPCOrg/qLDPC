@@ -4,8 +4,6 @@
 
 from __future__ import annotations
 
-import re
-
 import pytest
 import stim
 
@@ -32,7 +30,7 @@ def test_qubit_remap() -> None:
     circuit_b = swaps + circuit + swaps.inverse()
     assert circuit_a.to_tableau() == circuit_b.to_tableau()
 
-    # cover an edge case
+    # Preserve inversions on both Pauli and measurement targets.
     circuit_a = circuits.with_remapped_qubits(stim.Circuit("MPP X1*!Y2 \n M !4"), {2: 3})
     circuit_b = stim.Circuit("MPP X1*!Y3 \n M !4")
     assert circuit_a == circuit_b
@@ -43,6 +41,31 @@ def test_qubit_remap() -> None:
     assert wrapped_remapped.stim_circuit == circuits.with_remapped_qubits(circuit, qubit_map)
 
 
+def test_partial_map_round_trip() -> None:
+    """A partial map can move qubits into unused positions and leave other qubits in place."""
+    circuit = stim.Circuit("MPAD 1\nCX rec[-1] 0\nREPEAT[tag] 2 {\n MPP !X0*Z3\n}")
+    moved = circuits.with_remapped_qubits(circuit, [1])
+    assert moved == stim.Circuit("MPAD 1\nCX rec[-1] 1\nREPEAT[tag] 2 {\n MPP !X1*Z3\n}")
+    assert circuits.with_remapped_qubits(moved, [1], inverse=True) == circuit
+
+
+def test_remapping_preserves_instruction_boundaries() -> None:
+    """Slicing can leave two adjacent H instructions that would otherwise fuse on append."""
+    circuit = stim.Circuit("H 0\nTICK\nH 1")[::2]
+    moved = circuits.with_remapped_qubits(circuit, {0: 2})
+    assert circuits.with_remapped_qubits(moved, {0: 2}, inverse=True) == circuit
+
+
+def test_partial_map_reserves_destinations() -> None:
+    """Leaving a destination in place would send it to the wrong qubit on the return trip."""
+    # Qubit 1 is reserved even if the circuit never uses qubit 0.
+    for text in ("H 0 1", "H 1", "QUBIT_COORDS(2) 1", "REPEAT 2 {\n MPP X1*Z2\n}"):
+        with pytest.raises(ValueError):
+            circuits.with_remapped_qubits(stim.Circuit(text), {0: 1})
+    with pytest.raises(ValueError):
+        circuits.with_remapped_qubits(stim.Circuit("H 0"), {0: 1}, inverse=True)
+
+
 def test_qubit_remap_edge_cases() -> None:
     """MPAD padding bits are not qubits, and qubit maps must be injective."""
 
@@ -51,12 +74,18 @@ def test_qubit_remap_edge_cases() -> None:
     with pytest.raises(ValueError, match="injective"):
         circuits.with_remapped_qubits(stim.Circuit("H 0 1"), [0, 0])
 
-    # an invalid qubit index raises the error of remap_qubit_target
-    for qubit in [-1, 2**40]:
-        with pytest.raises(ValueError) as error:
+    # Stim keeps qubit indices in 24 bits.  Both entry points reject invalid indices.
+    last = 2**24 - 1
+    assert circuits.with_remapped_qubits(stim.Circuit("M 0"), [last]) == stim.Circuit(f"M {last}")
+    for qubit in [-1, 2**24, 2**40]:
+        with pytest.raises(ValueError):
             circuits.remap_qubit_target(stim.GateTarget(0), {0: qubit})
-        with pytest.raises(ValueError, match=re.escape(str(error.value))):
+        with pytest.raises(ValueError):
             circuits.with_remapped_qubits(stim.Circuit("H 0"), {0: qubit})
+
+    # Stim interprets bit 31 of a raw target as measurement inversion, not a qubit index.
+    with pytest.raises(ValueError):
+        circuits.with_remapped_qubits(stim.Circuit("M 0"), {0: 2**31})
 
 
 def test_remap_qubit_target() -> None:
