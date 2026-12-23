@@ -199,6 +199,41 @@ def test_representatives(monkeypatch: pytest.MonkeyPatch) -> None:
     assert set(flip_sets) == {0}
 
 
+def test_signed_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The search probes one coset for two violations but reports the original errors.
+
+    Flipping both rotations gives a nonzero offset on detector 0.  The first error needs
+    that offset to be accepted, so clearing its flips alone would lose the first violation.
+    """
+    analyzer = get_analyzer(
+        """
+        E(0.1) Z0 X1 X2
+        H 0
+        S[T] 0
+        S[T] 0
+        S_DAG 0
+        H 0
+        E(0.1) X1 X2
+        M 0
+        DETECTOR rec[-1]
+        """,
+        2,
+    )
+    original = FaultEnumerator._get_accepted_coset
+    masks = []
+
+    def observe(self: FaultEnumerator, flip_set: Any) -> Any:
+        masks.append(int(flip_set[0]))
+        return original(self, flip_set)
+
+    monkeypatch.setattr(FaultEnumerator, "_get_accepted_coset", observe)
+    sectors = get_sectors(analyzer, ("XX", 2))
+    violations = tuple(Violation((i,), 1.0, sectors) for i in (0, 1))
+    assert find_violations(analyzer, 1, max_count=None) == FaultViolations(violations, 1, True)
+    assert set(masks) == {0}
+    assert find_violations(analyzer, 1, max_count=1) == FaultViolations(violations[:1], 1, False)
+
+
 def test_pass_beyond_last_candidates() -> None:
     """A passing search covers ``max_fault_weight``, though no candidate is heavier than 1."""
     result = find_violations(get_analyzer("X_ERROR(0.1) 0", 2), cast(int, np.int64(2)))
