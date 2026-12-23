@@ -7,7 +7,6 @@ from __future__ import annotations
 import collections
 import dataclasses
 import functools
-import itertools
 from collections.abc import Callable
 
 import numpy as np
@@ -346,18 +345,15 @@ def test_merging(rng: np.random.Generator) -> None:
 def test_output_signatures(rng: np.random.Generator) -> None:
     """Sets of circuit errors whose output signatures have equal sums leave the same state.
 
-    The circuits are:
+    The random comparisons include:
 
     * the Steane preparation, whose end-frame axes commute;
     * a circuit whose end-frame axes do not commute;
     * a random circuit, which may have mid-circuit measurements, resets, and T gates about
       multi-qubit axes.
 
-    Random faults, and faults built from them with equal sums, are grouped by their sums, and the
-    faults of each group are compared.  Faults with different sums are also compared, and some pairs
-    must leave different states, which shows that the comparison can fail.  On a hand example, two
-    circuit errors with different output signatures leave the same state, so the converse of the
-    claim fails.
+    Compare random faults with others that have the same signature sum.  Fixed examples show that
+    the state comparison can detect a difference and that the converse of the claim fails.
     """
     circuits = [
         get_noisy_steane_t_state_preparation(),
@@ -376,7 +372,18 @@ def test_output_signatures(rng: np.random.Generator) -> None:
     tables = [get_circuit_error_propagation_table(circuit) for circuit in circuits]
     # the end-frame axes of the second circuit do not all commute
     assert tables[1].t_gate_bits[:, : tables[1].num_t_gates].any()
-    assert sum(_check_output_signatures(table, rng) for table in tables)
+    for table in tables:
+        _check_output_signatures(table, rng)
+
+    # Two independent X errors and a single correlated error both produce |11>.  Without a fault,
+    # the state is |00>.
+    table = get_circuit_error_propagation_table(stim.Circuit("X_ERROR(0.1) 0 1\nE(0.1) X0 X1"))
+    _check_output_signatures(table, rng)
+    first, second, joint = table.output_signature_bits
+    np.testing.assert_array_equal(first ^ second, joint)
+    get_state = _get_fault_state_getter(table)
+    assert equal_up_to_phase(get_state([0, 1]), get_state([2]))
+    assert not equal_up_to_phase(get_state([2]), get_state([]))
 
     # on |0>, X errors before and after a T gate about Z both leave |1>, up to phase
     table = get_circuit_error_propagation_table(
@@ -640,15 +647,12 @@ def _check_merged_classes(
     return representatives, classes
 
 
-def _check_output_signatures(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> int:
-    """Compare the states of faults with equal and with different sums of output signatures.
+def _check_output_signatures(table: CircuitErrorPropagationTable, rng: np.random.Generator) -> None:
+    """Compare the states of faults with equal sums of output signatures.
 
     The faults are random faults and, for each of them, faults built from it that add a circuit
     error of output signature 0, replace its first circuit error by another of equal output
     signature, or replace its first two circuit errors by one whose output signature is their sum.
-
-    Returns:
-        The number of compared pairs of faults with different sums that leave different states.
     """
     signatures = table.output_signature_bits
     assert signatures.shape == (
@@ -665,10 +669,11 @@ def _check_output_signatures(table: CircuitErrorPropagationTable, rng: np.random
         """The sum modulo 2 of the output signatures of the circuit errors of a fault."""
         return np.bitwise_xor.reduce(signatures[fault], axis=0).tobytes()
 
-    # random faults, and faults built from them with equal sums
+    # A fault can contain at most one circuit error per channel.
     faults = []
-    for size in (1, 2, 3, 4):
-        channels = rng.choice(np.unique(table.error_channels), size=size, replace=False)
+    available = np.unique(table.error_channels)
+    for size in range(1, min(4, len(available)) + 1):
+        channels = rng.choice(available, size=size, replace=False)
         fault = [int(rng.choice(np.flatnonzero(table.error_channels == c))) for c in channels]
         faults.append(fault)
         # add a circuit error of output signature 0
@@ -687,18 +692,13 @@ def _check_output_signatures(table: CircuitErrorPropagationTable, rng: np.random
             others = rng.permutation(np.flatnonzero(summed))[:2]
             faults += [[int(other), *fault[2:]] for other in others]
 
-    # faults with equal sums leave the same state, and some with different sums do not
+    # Faults with equal sums leave the same state.
     groups: dict[bytes, list[list[int]]] = {}
     for fault in faults:
         groups.setdefault(get_sum(fault), []).append(fault)
     for group in groups.values():
         for fault in group[1:]:
             assert equal_up_to_phase(get_state(fault), get_state(group[0]))
-    firsts = [group[0] for group in groups.values()]
-    return sum(
-        not equal_up_to_phase(get_state(first), get_state(second))
-        for first, second in itertools.pairwise(firsts)
-    )
 
 
 def _simulate_errors(table: CircuitErrorPropagationTable) -> npt.NDArray[np.bool_]:
