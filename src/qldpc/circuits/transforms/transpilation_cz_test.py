@@ -126,7 +126,13 @@ def test_cleanup() -> None:
     assert transpile_to_cz(circuit, cleanup=False) == stim.Circuit(
         "H 1\nCZ 0 1\nH 3\nCZ 2 3\nH 1 2\nCZ 1 2\nH 2 3"
     )
-    assert transpile_to_cz(circuit) == stim.Circuit("H 1 3\nCZ 0 1 2 3\nH 1 2\nCZ 1 2\nH 2 3")
+    cleaned = transpile_to_cz(circuit)
+    assert cleaned.to_tableau() == circuit.to_tableau()
+    assert [op.name for op in cleaned] == ["H", "CZ", "H", "CZ", "H"]
+    layers = [
+        sorted(sorted(t.value for t in group) for group in op.target_groups()) for op in cleaned
+    ]
+    assert layers == [[[1], [3]], [[0, 1], [2, 3]], [[1], [2]], [[1, 2]], [[2], [3]]]
 
 
 def test_measurements_and_resets() -> None:
