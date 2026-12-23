@@ -13,6 +13,7 @@ from qldpc import circuits
 from qldpc.codes import SteaneCode
 from qldpc.codes.distance import CosetLeaderSearch
 from qldpc.experimental.circuits.non_clifford import (
+    CircuitErrorPropagationTable,
     NonCssCodeError,
     NondeterministicQubitError,
     SyndromeSector,
@@ -137,6 +138,36 @@ def test_four_wire_preparation_fails_with_a_hidden_error() -> None:
         " (CSS weight, post-selecting on 1 detector)"
     )
     assert "and residual weight 3, by" in str(resolved)
+
+
+def test_certificate_keeps_error_rows_packed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Neither the search nor printing a witness needs the unpacked error tables."""
+    reads: set[str] = set()
+
+    def observe(name: str) -> property:
+        descriptor = vars(CircuitErrorPropagationTable)[name]
+
+        def read(table: CircuitErrorPropagationTable) -> object:
+            reads.add(name)
+            return descriptor.__get__(table, type(table))
+
+        return property(read)
+
+    names = {"error_bits", "_signature_bits", "output_signature_bits"}
+    for name in names:
+        monkeypatch.setattr(CircuitErrorPropagationTable, name, observe(name))
+    certificate = certify_bounded_fault_propagation(
+        stim.Circuit(_FOUR_WIRES), max_weight=2, output_qubits=range(3), post_select=[0]
+    )
+    assert "Z_ERROR" in str(certificate)
+    assert not reads
+
+    # Explicit access still unpacks the table and exercises the observers.
+    table = certificate.table
+    assert str(table)
+    assert not table.error_bits.flags.writeable
+    assert not table.output_signature_bits.flags.writeable
+    assert reads == names
 
 
 def test_added_flags_are_selected_by_default() -> None:
