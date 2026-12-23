@@ -106,18 +106,20 @@ def get_state_prep_diagnostic_circuit(
     if observables is None:
         observables = get_logical_state_stabilizers(code, state_prep_circuit, qubit_ids)
 
-    # if applicable, convert Pauli strings into symplectic vectors
-    if len(observables) > 0 and any(isinstance(obs, stim.PauliString) for obs in observables):
+    # Check the original entries before integer conversion can truncate a nonbinary value.
+    if not all(
+        isinstance(obs, stim.PauliString) or np.isin(np.asarray(obs), (0, 1)).all()
+        for obs in observables
+    ):
+        raise ValueError("Observables must be Pauli operators, with binary symplectic rows")
+    if any(isinstance(obs, stim.PauliString) for obs in observables):
         observables = np.array(
             [
                 math.string_to_op(obs) if isinstance(obs, stim.PauliString) else obs
                 for obs in observables
             ],
-        ).astype(int)
-
-    # observables are Pauli operators, so their symplectic rows are binary
-    if not all(np.isin(np.array(obs, dtype=int), (0, 1)).all() for obs in observables):
-        raise ValueError("Observables must be Pauli operators, with binary symplectic rows")
+            dtype=int,
+        )
 
     # initialize a record of the detectors in the circuit
     detector_record = DetectorRecord({"prep": range(state_prep_circuit.num_detectors)})

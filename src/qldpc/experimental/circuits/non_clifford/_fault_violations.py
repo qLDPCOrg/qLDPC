@@ -27,7 +27,7 @@ import operator
 
 from qldpc.circuits._post_selection import is_integer
 
-from ._fault_analysis import FaultAnalyzer, SyndromeSector, _add_error_bits
+from ._fault_analysis import FaultAggregate, FaultAnalyzer, SyndromeSector, _add_error_bits
 from ._fault_enumeration import FaultEnumerator
 
 ####################################################################################################
@@ -114,14 +114,28 @@ def find_violations(
             f" {analyzer.max_weight}"
         )
 
-    # analyze representatives of the first circuit errors of the classes (see the module docstring)
+    # Share representatives between acceptance probes and analysis, not witness selection.
     enumerator = FaultEnumerator(analyzer)
     representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
+    enumerator._use_representatives(representatives)
+
+    # Bound the aggregate bits by 8 MiB and the overhead of Python objects and set slots by
+    # limiting the number of keys to at most 2**16, even for narrow aggregates.
+    key_bits = (
+        analyzer.table.num_t_gates + analyzer._num_measured + 2 * analyzer.code.num_logical_qubits
+    )
+    max_passes = min(analyzer.cache.max_entries, 2**26 // max(1024, key_bits))
+    passed: set[FaultAggregate] = set()
+
+    # A pass still holds at any higher fault weight (certification.md#sec-representatives).
     for fault_weight in range(1, min(max_fault_weight, enumerator.max_fault_weight) + 1):
         violations = []
         for chunk in enumerator.list_faults(fault_weight):
             for classes in chunk:
-                analysis = analyzer.analyze(_add_error_bits(representatives, classes))
+                aggregate = _add_error_bits(representatives, classes)
+                if aggregate in passed:
+                    continue
+                analysis = analyzer.analyze(aggregate)
                 if any(
                     sector.residual_weight is None or sector.residual_weight > fault_weight
                     for sector in analysis.sectors
@@ -135,6 +149,10 @@ def find_violations(
                     )
                     if len(violations) == max_count:
                         return FaultViolations(tuple(violations), fault_weight, False)
+                elif max_passes:
+                    if len(passed) == max_passes:
+                        passed.clear()
+                    passed.add(aggregate)
         if violations:
             return FaultViolations(tuple(violations), fault_weight, True)
     return FaultViolations((), max_fault_weight, True)

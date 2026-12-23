@@ -74,8 +74,8 @@ Moving it past the second rotation reverses the angle, so the rotations now add 
 The resulting $\pi/2$ rotation gives $|000\rangle$ and $|111\rangle$ equal amplitude magnitudes.
 The CX copies the distinguishing bit to qubit 3.
 
-With an accurate readout, only $|000\rangle$ passes.
-With a readout flip as well, only $|111\rangle$ passes.
+With an accurate readout, only $|000\rangle$ is accepted.
+With a readout flip as well, only $|111\rangle$ is accepted.
 Both faults have acceptance probability $1/2$, but their residual weights are 0 and 3: reaching $|111\rangle$ requires X support on all three data qubits.
 The readout flip alone is rejected.
 Thus the circuit passes through weight one and fails at two.
@@ -340,9 +340,81 @@ A nontrivial logical Pauli cannot stabilize the data ray because the $h_i$ gener
 
 The certifier reduces the columns of $G$ while carrying those of $Q$.
 Each dependent column gives a kernel relation involving that column and earlier independent ones.
-These relations form a basis of $\ker G$, so if any relation has a nonzero label, the certifier uses the general test.
-If the condition holds, reducing $y$ with the same columns gives $Qt$.
+These relations form a basis of $\ker G$, so any nonzero label among them signals an ambiguity.
+If every relation has zero label, reducing $y$ with the same columns gives the unique label $Qt$.
 The code also falls back to the general test if the reduction cannot express $y$, though this cannot happen for an accepted branch.
+
+<a name="sec-phase"></a>
+### Resolving two logical labels
+
+For an ambiguous branch, the certifier determines which labels survive cancellation and, if both survive, their relative phase.
+We still require a supported full branch and a light correction.
+To bound the extra work, the certifier uses this test only for at most 512 axes in the circuit and 8192 measured Paulis.
+Otherwise it uses the [general test](#sec-restoration).
+
+**A common basis for all flip sets.**
+For every axis in the circuit combine its measured and logical bits into a column $b_\ell$.
+An axis product has zero joint column sum exactly when it preserves the skeleton ray.
+Indeed, a zero sum implies this by the [single-label argument](#sec-single-label).
+Conversely, a product preserving the skeleton ray also preserves the noiseless output ray, hence acts by outside Z factors and a data stabilizer up to phase.
+Thus the column relations are exactly the [relations with signs](#sec-stabilizer-sets) $\chi_B$.
+For a column sum $u$, let $A_u$ be a product of the signed axes $\chi_\ell a_\ell$ giving that sum.
+The choice of product does not matter on $|s\rangle$ or any of its axis translates: every signed relation acts as the identity there.
+So $A_u A_v=A_{u+v}$ on their span, and distinct sums give orthogonal states since they differ in a skeleton stabilizer eigenvalue.
+
+Products with zero measured bits act by I or Z outside the data, so their data parts commute with one another and with the data stabilizers.
+On one logical qubit distinct nonidentity Pauli labels anticommute.
+Thus there is only one possible nonzero invisible difference $z$ between joint sums on the same branch, and the ambiguity ensures it occurs.
+Reduce all measured columns in fixed order, carrying their logical bits.
+Reducing the full outcome $y$ in this basis selects a fixed linear lift $u$; the only other candidate is $u+z$.
+Failure to express $y$ calls for the general test, not a verdict.
+
+**Restricting the coordinates.**
+Let $P$ keep the measured pivot coordinates and both logical bits.
+Arrange the pivot rows and the reduced basis columns in increasing order of pivot index.
+The resulting matrix is triangular with unit diagonal because each pivot is the first nonzero bit of its column.
+Thus the pivot coordinates determine every vector in the measured span, regardless of the order in which the certifier packs them.
+Hence $P$ is injective on the joint span, preserving all relations and their signs.
+Write $b_\ell,u,z$ below in these restricted coordinates, of width at most $512+2$.
+A dual vector $v$ here acts on an original column $b$ by $v^\mathsf{T} P b=(P^\mathsf{T}v)^\mathsf{T} b$.
+It therefore pulls back by the **transpose**, not by the lift of measured outcomes.
+In particular, a weighted sum of columns with weights $v^\mathsf{T} P b$ is the projection of the corresponding sum with witness $P^\mathsf{T}v$.
+Injectivity makes equality of that sum to zero or to the invisible difference equivalent in the two spaces.
+
+**Relative amplitudes.**
+Write $\sigma_L=\sum_u c(u) A_u|s\rangle$, extending $c$ by zero outside the span.
+Define
+
+$$
+H=\sum_{\ell\in L} b_\ell b_\ell^\mathsf{T}\pmod 2,\qquad
+s(v)=\sum_{\ell\in L}\chi_\ell [b_\ell\cdot v=1]\pmod 4.
+$$
+
+In the binary Fourier transform $\sum_u(-1)^{u\cdot x}c(u)$, each flipped rotation contributes a factor proportional to $1+\mathrm{i}\chi_\ell(-1)^{b_\ell\cdot x}$.
+Relative to its value at zero, the transform is therefore $\mathrm{i}^{-s(x)}$.
+Expanding the parities gives $s(x+v)=s(x)+s(v)-2x\cdot Hv$ modulo four.
+Substituting $x+v$ for $x$ in the inverse transform gives
+
+$$
+c(u+Hv)=\mathrm{i}^{s(v)}(-1)^{u\cdot v} c(u).
+$$
+
+Solve $Hv=z$ by binary elimination.
+If inconsistent, a combination of rows giving a contradiction supplies $v$ with $Hv=0$ and $z\cdot v=1$ by symmetry.
+Then $s(v)$ is even since its parity is $v^\mathsf{T}Hv$.
+The recurrence allows only $u+t z$ with $t=u\cdot v+s(v)/2\bmod 2$ to have nonzero amplitude.
+Support ensures it does, so use its logical label.
+
+Otherwise both terms occur, with ratio $\eta=\mathrm{i}^{s(v)}(-1)^{u\cdot v}$.
+Before applying $P_F$ the branch is proportional to $A_u(I+\eta A_z)|\Psi\rangle$.
+For $\eta=\pm1$ this is an eigenstate of a nontrivial logical Pauli, which no Pauli translate of the noiseless state can be because its Pauli stabilizer group is complete.
+No correction passes.
+For $\eta=\pm\mathrm{i}$, applying $A_z$ exchanges $(I+\mathrm{i}A_z)|\Psi\rangle$ and $(I-\mathrm{i}A_z)|\Psi\rangle$ up to phase.
+On the first such branch, the general test on all four classes finds at most one restoring label.
+Remove the logical label of $A_u$ by XOR to obtain the label for that ratio alone; the opposite ratio adds $z$.
+If none passes, neither ratio has a Pauli correction.
+These two answers apply across flip sets because the signed basis is fixed.
+On each branch add back its lift's label and compare with the label of $R$, which already includes $P_F$.
 
 <a name="sec-representatives"></a>
 ### Reusing the analysis of equivalent flip sets
@@ -369,7 +441,13 @@ Adding the rows whose pivots are set in $L$ clears those pivots, since each row 
 The result is the unique pivot-free flip set in the coset of $L$ modulo the row space: every nonzero vector in that space has a pivot bit set.
 This reduction is linear, so we may reduce each circuit error once and add its representative to those of the other errors in a fault.
 It need not decrease the number of flipped T gates.
-Only the analysis uses these representatives, not the listing of classes or the choice of channels for a counterexample.
+The violation search uses these representatives for analysis and for [acceptance probes](#sec-closing), not to group classes or choose channels for a counterexample.
+
+A fault passes the residual weight test if it is rejected or if every sector it reaches has residual weight at most the fault weight $w$.
+After checking that the classes admit distinct channels, the search can reuse a pass if the sums of the representatives agree in all three fields: flip set, measured bits, and logical bits.
+Within one search these sums determine acceptance and every sector's residual weight.
+Since the search checks weights in increasing order, a residual weight at most $w$ is also at most any later fault weight.
+The search keeps a bounded set of passing sums and analyzes each violation separately to report its own realization.
 
 <a name="sec-lightest"></a>
 ## Restrictions on a lightest violation
@@ -485,12 +563,23 @@ This follows directly from $\pi(f)\in o_L+B_L$.
 All choices in the last bin already give the required total remainder, so the test can use coordinates in $\Gamma$ alone.
 Indexing the last bin by these reduced coordinates finds exactly the values that close the sequence.
 
+Using [representatives](#sec-representatives) in the violation search lets more probes share an accepted coset.
+Clearing the pivots of a flip set adds the same skeleton stabilizer to every class in a bin, so each bin still has a single flip set and each value a single detector shift.
+The shift lies in $\Gamma$: every detector product with parity in $\Gamma^\perp$ commutes with all the rotations and stabilizes the noiseless state.
+It therefore stabilizes the skeleton state and commutes with the added stabilizer.
+Thus the shift leaves the remainder unchanged, and the same bin sequences reach the probes.
+Compute the coset from the representative flip sets.
+Use the shifted detector coordinates for both the first $w-1$ values and the last bin's index.
+This tests the same physical acceptance because the proxy outcomes and detector bits shift together.
+Keep the original bins, values, and their order even when their representatives agree.
+
 Within each repeated bin take values in increasing order.
 At $w\ge3$ a repeated value would give a proper zero subset of two classes, since their extended flags agree.
 At $w=2$ the pair is the entire fault, so equal values must be allowed, using two distinct classes in increasing order.
 At every weight above one exclude classes with zero extended flags, since a singleton would be a proper zero subset.
 At weight one keep them: $C_\varnothing=\lbrace 0\rbrace$.
-Apply the rank test to the **full extended flags** and expand each surviving choice into its classes.
+Apply the rank test to the **original full extended flags** and expand each surviving choice into its classes.
+Representative flags can vanish even when the original flags are independent.
 Sorting by bin, then value, then class gives every eligible class set exactly one sequence.
 
 Finally require a matching from the $w$ classes to distinct channels containing their members.

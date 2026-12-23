@@ -12,6 +12,29 @@ from qldpc.experimental.surgery.construction import _CSSConeMaps
 from qldpc.objects import Pauli, PauliXZ
 
 
+def test_measured_span_checks_both_bases() -> None:
+    """An ancilla masks individual X checks, but cannot hide a Z measurement."""
+    from qldpc.experimental.surgery.construction import _validate_measured_span
+
+    empty = np.zeros((0, 2), dtype=int)
+    data = codes.CSSCode(empty, empty)
+    checks = np.array([[1, 0, 1], [0, 1, 1]])
+    merged = codes.CSSCode(checks, np.zeros((0, 3), dtype=int))
+    product = np.array([1, 1])
+    _validate_measured_span(merged, data, product, Pauli.X)
+    with pytest.raises(ValueError):
+        _validate_measured_span(merged, data, np.array([1, 0]), Pauli.X)
+    # The same span is insufficient if the request is already a stabilizer.
+    with pytest.raises(ValueError):
+        _validate_measured_span(merged, codes.CSSCode(product[None, :], empty), product, Pauli.X)
+    # An unchecked ancilla offsets the loss of a second logical qubit.
+    separate = codes.CSSCode([[1, 0, 0], [0, 1, 0]], np.zeros((0, 3), dtype=int))
+    with pytest.raises(ValueError):
+        _validate_measured_span(separate, data, product, Pauli.X)
+    with pytest.raises(ValueError):
+        _validate_measured_span(codes.CSSCode(checks, [[1, 1, 1]]), data, product, Pauli.X)
+
+
 def _cone_maps_for_logical(
     code: codes.CSSCode, logical: np.ndarray, basis: PauliXZ
 ) -> _CSSConeMaps:

@@ -19,10 +19,10 @@ from qldpc.circuits.bookkeeping import MeasurementRecord, QubitIDs
 from qldpc.circuits.memory.syndrome_measurement import EdgeColoring
 from qldpc.circuits.noise_model import NoiseModel
 from qldpc.codes.common import CSSCode
-from qldpc.objects import Pauli
+from qldpc.objects import Pauli, PauliXZ
 
 from .bridge import Bridge
-from .construction import _validate_logical_loss
+from .construction import _validate_logical_loss, _validate_measured_span
 from .gadget import GadgetLayout
 
 ####################################################################################################
@@ -131,9 +131,11 @@ def build_single_ppm_circuit(
     ``compile_sampler`` for raw measurements in that case, not ``detector_error_model``.
 
     Raises:
-        ValueError: rounds < 1; the finalized gadget fixes anything other than one logical degree of
-            freedom; or ``data_init`` is neither length 1 nor length ``gadget.code.num_qudits``, or
-            contains a character outside "01+-".
+        ValueError: If ``rounds`` is less than one or the gadget does not fix exactly one logical
+            degree of freedom.  The merged checks must measure the requested logical operator
+            and no other independent logical in either basis.  Both readouts must measure the
+            requested physical operator.  An initialization string must have length 1 or
+            ``gadget.code.num_qudits`` and contain only characters from "01+-".
     """
     if rounds < 1:
         raise ValueError(f"rounds must be >= 1, got {rounds}.")
@@ -145,7 +147,11 @@ def build_single_ppm_circuit(
         expected_logical_loss=cone_result.expected_logical_loss,
         operation="build_single_ppm_circuit",
     )
+    _validate_measured_span(merged_code, gadget.code, gadget.x, gadget.basis)
     qubit_ids = QubitIDs.from_code(merged_code)
+    meas_check_ids = _measurement_check_ids(
+        merged_code, gadget.code, gadget.basis, gadget.x, gadget.support, qubit_ids
+    )
     n_data = gadget.code.num_qudits
     data_ids = qubit_ids.data[:n_data]
     ancilla_ids = qubit_ids.data[n_data:]
@@ -182,16 +188,6 @@ def build_single_ppm_circuit(
         measurement_record=measurement_record,
     )
 
-    m_X, m_Z, n_V = (
-        gadget.code.matrix_x.shape[0],
-        gadget.code.matrix_z.shape[0],
-        len(gadget.support),
-    )
-    if gadget.basis is Pauli.X:
-        meas_check_ids = tuple(qubit_ids.checks_x[m_X : m_X + n_V])
-    else:
-        meas_check_ids = tuple(qubit_ids.checks_z[m_Z : m_Z + n_V])
-
     circuit += _surgery_observable(
         meas_check_ids=meas_check_ids,
         data_ids=data_ids,
@@ -225,9 +221,9 @@ def build_intrablock_ppm_circuit(
         The measurement circuit and the merged code.
 
     Raises:
-        ValueError: If the codes do not match, ``rounds`` is less than one, the joint code does
-            not fix exactly one logical degree of freedom, or ``data_init`` is an invalid string
-            or a pair of block initializations.
+        ValueError: If the codes do not match, ``rounds`` is less than one, or the initialization
+            is invalid for a single block.  The product must be logically nontrivial.  The merged
+            code and both readouts must satisfy the same checks as for an interblock measurement.
         TypeError: If ``data_init`` is not a string, tuple, list, or None.
     """
     return _build_joint_ppm_circuit(
@@ -276,9 +272,11 @@ def build_interblock_ppm_circuit(
         The measurement circuit and the merged code.
 
     Raises:
-        ValueError: If ``rounds`` is less than one, the joint code does not fix exactly one
-            logical degree of freedom, an initialization string is invalid, or a tuple or list
-            does not contain two entries.
+        ValueError: If ``rounds`` is less than one, an initialization string is invalid, or a
+            tuple or list does not contain two entries.  The merged code must fix exactly one
+            logical degree of freedom.  Its checks must measure the requested product and no
+            other independent logical in either basis.  Both readouts must measure the requested
+            physical product.
         TypeError: If ``data_init`` is not a string, tuple, list, or None, or an entry is not a
             string.
     """
@@ -289,6 +287,33 @@ def build_interblock_ppm_circuit(
 
 ####################################################################################################
 # helper methods
+
+
+def _measurement_check_ids(
+    merged_code: CSSCode,
+    data_code: CSSCode,
+    basis: PauliXZ,
+    requested: np.ndarray,
+    support: tuple[int, ...],
+    qubit_ids: QubitIDs,
+) -> tuple[int, ...]:
+    """Select the checks for observable 0 and verify both readouts against the request."""
+    # The gadgets' measurement checks immediately follow the data checks in the measured basis.
+    start = len(data_code.get_matrix(basis))
+    rows = slice(start, start + len(support))
+    product = merged_code.get_matrix(basis)[rows].sum(axis=0)
+    expected = np.pad(requested, (0, merged_code.num_qudits - data_code.num_qudits))
+    # Observable 1 counts a shared data qubit twice when both gadgets include it.
+    # Use the same indexing rules as the tuple of data IDs, not NumPy's boolean masking.
+    diagnostic = [0] * data_code.num_qudits
+    for index in support:
+        if not 0 <= index < len(diagnostic):
+            raise ValueError("Readout support must refer to data qubits.")
+        diagnostic[index] ^= 1
+    if not np.array_equal(product, expected) or not np.array_equal(diagnostic, requested):
+        raise ValueError("The surgery readouts must measure the requested physical operator.")
+    check_ids = qubit_ids.checks_x if basis is Pauli.X else qubit_ids.checks_z
+    return tuple(check_ids[rows])
 
 
 def _build_joint_ppm_circuit(
@@ -312,6 +337,15 @@ def _build_joint_ppm_circuit(
         expected_logical_loss=1,
         operation="build_interblock_ppm_circuit" if intercode else "build_intrablock_ppm_circuit",
     )
+
+    # Match the data order of the stitched code.  Shared qubits cancel in the product.
+    if intercode:
+        data_code = CSSCode.stack([g_l.code, g_r.code], inherit_logicals=False)
+        product = np.concatenate([g_l.x, g_r.x])
+    else:
+        data_code = g_l.code
+        product = g_l.x ^ g_r.x
+    _validate_measured_span(joint_code, data_code, product, bridge.basis)
     qubit_ids = QubitIDs.from_code(joint_code)
 
     # The data block or blocks precede both gadgets' ancillas and the bridge.
@@ -325,6 +359,9 @@ def _build_joint_ppm_circuit(
     data_ids = qubit_ids.data[: n_l + n_r]
     offset = n_l if intercode else 0
     support_combined = g_l.support + tuple(offset + i for i in g_r.support)
+    meas_check_ids = _measurement_check_ids(
+        joint_code, data_code, bridge.basis, product, support_combined, qubit_ids
+    )
     ancilla_ids = qubit_ids.data[n_l + n_r : n_l + n_r + k_l + k_r]
     bridge_ids = qubit_ids.data[n_l + n_r + k_l + k_r :]
     assert len(bridge_ids) == w
@@ -370,24 +407,6 @@ def _build_joint_ppm_circuit(
         measurement_record=measurement_record,
         intercode=intercode,
     )
-
-    # In the measured basis, the data checks of the block or blocks precede the χ checks of
-    # the left gadget and then those of the right gadget.
-    if bridge.basis is Pauli.X:
-        check_ids = qubit_ids.checks_x
-        m_l = g_l.code.matrix_x.shape[0]
-        m_r = g_r.code.matrix_x.shape[0] if intercode else 0
-    else:
-        check_ids = qubit_ids.checks_z
-        m_l = g_l.code.matrix_z.shape[0]
-        m_r = g_r.code.matrix_z.shape[0] if intercode else 0
-    n_V_l = len(g_l.support)
-    n_V_r = len(g_r.support)
-    meas_l_offset = m_l + m_r
-    meas_r_offset = meas_l_offset + n_V_l
-    meas_l_ids = tuple(check_ids[meas_l_offset : meas_l_offset + n_V_l])
-    meas_r_ids = tuple(check_ids[meas_r_offset : meas_r_offset + n_V_r])
-    meas_check_ids = meas_l_ids + meas_r_ids  # χ rows of both gadgets; no adapter cycle checks
 
     # Record the joint readout and the diagnostic parity of the two supports.
     circuit += _surgery_observable(
