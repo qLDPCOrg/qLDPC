@@ -28,6 +28,7 @@ from qldpc.experimental.circuits.non_clifford._fault_violations import (
     Violation,
     find_violations,
 )
+from qldpc.experimental.circuits.non_clifford.conftest import _STEANE_T_STATE
 
 ####################################################################################################
 # helpers
@@ -232,6 +233,89 @@ def test_signed_probes(monkeypatch: pytest.MonkeyPatch) -> None:
     assert find_violations(analyzer, 1, max_count=None) == FaultViolations(violations, 1, True)
     assert set(masks) == {0}
     assert find_violations(analyzer, 1, max_count=1) == FaultViolations(violations[:1], 1, False)
+
+
+def test_reuse_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reuse a pass at the same and higher weights, but not after eviction or in another search.
+
+    The extra ``Z2`` flips both rotations but stabilizes the input, so two singles act as ``X0``.
+    The three errors that flip the detector pass in pairs as ``X0``, ``X1``, and ``X0 X1``.
+    With room for just one pass, at least one of the two single-qubit effects needs reanalysis.
+    """
+    circuit = """
+        X_ERROR(0.1) 0 1
+        E(0.1) X0 Z2
+        SPP[T] X2
+        SPP_DAG[T] X2
+        X_ERROR(0.1) 3
+        E(0.1) X0 X3
+        E(0.1) X1 X3
+        M 3
+        DETECTOR rec[-1]
+    """
+    analyze = FaultAnalyzer.analyze
+    analyzed: list[FaultAggregate] = []
+
+    def record(analyzer: FaultAnalyzer, aggregate: FaultAggregate) -> FaultAnalysis:
+        analyzed.append(aggregate)
+        return analyze(analyzer, aggregate)
+
+    monkeypatch.setattr(FaultAnalyzer, "analyze", record)
+    analyzer = get_analyzer(circuit, 2)
+    for _ in range(2):
+        analyzed.clear()
+        assert find_violations(analyzer, 2) == FaultViolations((), 2, True)
+        assert len(analyzed) == len(set(analyzed)) == 3
+
+    analyzed.clear()
+    analyzer = get_analyzer(circuit, 2, max_cache_entries=1)
+    assert find_violations(analyzer, 2) == FaultViolations((), 2, True)
+    assert len(analyzed) > len(set(analyzed)) == 3
+
+
+def test_pass_does_not_extend_to_another_logical_class() -> None:
+    """Two accepted faults agree in flip set and measured bits, but only one violates.
+
+    Both errors follow all rotations.  The second differs from ``X0`` by a logical Z on all
+    seven data qubits.  The only weight-one Pauli with this syndrome is ``X0``, so it corrects
+    the first error but leaves a logical Z on the prepared magic state for the second.
+    """
+    analyzer = get_analyzer(
+        _STEANE_T_STATE
+        + """
+        X_ERROR(0.1) 0
+        E(0.1) Y0 Z1 Z2 Z3 Z4 Z5 Z6
+        MX 7 8
+        M 9 10
+        MX 11
+        """,
+        1,
+    )
+    violation = Violation((1,), 1.0, get_sectors(analyzer, ("X", None)))
+    assert find_violations(analyzer, 1, max_count=None) == FaultViolations((violation,), 1, True)
+
+
+def test_late_branch_limit() -> None:
+    """Only a cap can stop the search before the two branches of ``Y0`` exceed the limit.
+
+    ``X0`` passes and ``X0 X1`` violates.  ``Y0`` has the same measured bits as ``X0`` but
+    flips the second rotation, so the earlier pass cannot settle it.
+    """
+    analyzer = get_analyzer(
+        """
+        X_ERROR(0.1) 0
+        E(0.1) X0 X1
+        SPP[T] X0*X1*X2
+        Y_ERROR(0.1) 0
+        SPP_DAG[T] X0*X1*X2
+        """,
+        2,
+        max_branches=1,
+    )
+    violation = Violation((1,), 1.0, get_sectors(analyzer, ("XX", 2)))
+    assert find_violations(analyzer, 1) == FaultViolations((violation,), 1, False)
+    with pytest.raises(TooManyBranchesError):
+        find_violations(analyzer, 1, max_count=None)
 
 
 def test_pass_beyond_last_candidates() -> None:

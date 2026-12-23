@@ -74,8 +74,8 @@ Moving it past the second rotation reverses the angle, so the rotations now add 
 The resulting $\pi/2$ rotation gives $|000\rangle$ and $|111\rangle$ equal amplitude magnitudes.
 The CX copies the distinguishing bit to qubit 3.
 
-With an accurate readout, only $|000\rangle$ passes.
-With a readout flip as well, only $|111\rangle$ passes.
+With an accurate readout, only $|000\rangle$ is accepted.
+With a readout flip as well, only $|111\rangle$ is accepted.
 Both faults have acceptance probability $1/2$, but their residual weights are 0 and 3: reaching $|111\rangle$ requires X support on all three data qubits.
 The readout flip alone is rejected.
 Thus the circuit passes through weight one and fails at two.
@@ -370,6 +370,12 @@ The result is the unique pivot-free flip set in the coset of $L$ modulo the row 
 This reduction is linear, so we may reduce each circuit error once and add its representative to those of the other errors in a fault.
 It need not decrease the number of flipped T gates.
 The violation search uses these representatives for analysis and for [acceptance probes](#sec-closing), not to group classes or choose channels for a counterexample.
+
+A fault passes the residual weight test if it is rejected or if every sector it reaches has residual weight at most the fault weight $w$.
+After checking that the classes admit distinct channels, the search can reuse a pass if the sums of the representatives agree in all three fields: flip set, measured bits, and logical bits.
+Within one search these sums determine acceptance and every sector's residual weight.
+Since the search checks weights in increasing order, a residual weight at most $w$ is also at most any later fault weight.
+The search keeps a bounded set of passing sums and analyzes each violation separately to report its own realization.
 
 <a name="sec-lightest"></a>
 ## Restrictions on a lightest violation
