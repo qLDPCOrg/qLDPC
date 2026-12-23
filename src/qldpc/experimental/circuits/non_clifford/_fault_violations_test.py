@@ -28,6 +28,7 @@ from qldpc.experimental.circuits.non_clifford._fault_violations import (
     Violation,
     find_violations,
 )
+from qldpc.experimental.circuits.non_clifford.conftest import _STEANE_T_STATE
 
 ####################################################################################################
 # helpers
@@ -270,6 +271,28 @@ def test_reuse_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     analyzer = get_analyzer(circuit, 2, max_cache_entries=1)
     assert find_violations(analyzer, 2) == FaultViolations((), 2, True)
     assert len(analyzed) > len(set(analyzed)) == 3
+
+
+def test_pass_does_not_extend_to_another_logical_class() -> None:
+    """Two accepted faults agree in flip set and measured bits, but only one violates.
+
+    Both errors follow all rotations.  The second differs from ``X0`` by a logical Z on all
+    seven data qubits.  The only weight-one Pauli with this syndrome is ``X0``, so it corrects
+    the first error but leaves a logical Z on the prepared magic state for the second.
+    """
+    analyzer = get_analyzer(
+        _STEANE_T_STATE
+        + """
+        X_ERROR(0.1) 0
+        E(0.1) Y0 Z1 Z2 Z3 Z4 Z5 Z6
+        MX 7 8
+        M 9 10
+        MX 11
+        """,
+        1,
+    )
+    violation = Violation((1,), 1.0, get_sectors(analyzer, ("X", None)))
+    assert find_violations(analyzer, 1, max_count=None) == FaultViolations((violation,), 1, True)
 
 
 def test_late_branch_limit() -> None:

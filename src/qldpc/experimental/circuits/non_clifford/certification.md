@@ -371,9 +371,10 @@ This reduction is linear, so we may reduce each circuit error once and add its r
 It need not decrease the number of flipped T gates.
 The violation search uses these representatives for analysis and for [acceptance probes](#sec-closing), not to group classes or choose channels for a counterexample.
 
+A fault passes the residual weight test if it is rejected or if every sector it reaches has residual weight at most the fault weight $w$.
 After checking that the classes admit distinct channels, the search can reuse a pass if the sums of the representatives agree in all three fields: flip set, measured bits, and logical bits.
 Within one search these sums determine acceptance and every sector's residual weight.
-If every such weight is at most the fault weight $w$, it is also at most any later fault weight, since the search checks weights in increasing order.
+Since the search checks weights in increasing order, a residual weight at most $w$ is also at most any later fault weight.
 The search keeps a bounded set of passing sums and analyzes each violation separately to report its own realization.
 
 <a name="sec-lightest"></a>
