@@ -629,6 +629,24 @@ def test_fixed_faults(
     check_against_state_vectors(table, [analyzer], [tuple(fault) for fault in faults])
 
 
+def test_representative_clears_logical_bits() -> None:
+    """A representative without the flipped T gate, and so without logical bits, at ``w = 0``.
+
+    The skeleton Pauli string ``P_F = X`` of the error is the skeleton stabilizer ``S`` of ``|+>``,
+    so the error leaves the noiseless state ``T†|+>``.  It flips the T gate and anticommutes with
+    logical operators of the output.  Its representative has ``P_F S = I`` and no flipped T gate,
+    so the logical bits of ``S`` cancel those of ``P_F``, and its residual weight is 0.
+    """
+    table = get_circuit_error_propagation_table(stim.Circuit("H 0\nX_ERROR(0.1) 0\nS_DAG[T] 0"))
+    analyzer = FaultAnalyzer(table, 0)
+    check_against_state_vectors(table, [analyzer], [(0,)])
+    aggregate = analyzer.aggregate([0])
+    assert aggregate.flip_set == 1 and aggregate.logical_bits
+    (representative,) = analyzer._get_representatives([0])
+    assert representative == (0, 0, 0)
+    assert analyzer.analyze(FaultAggregate(*representative)) == analyzer.analyze(aggregate)
+
+
 def test_post_selection_detectors() -> None:
     """Post-selection on some of the detectors, across bit 64, against state vectors."""
     # 66 copies of a deterministic detector, then one that the fault makes random

@@ -13,6 +13,8 @@ import stim
 from qldpc.experimental.circuits.non_clifford import _fault_enumeration as enumeration
 from qldpc.experimental.circuits.non_clifford import get_circuit_error_propagation_table
 from qldpc.experimental.circuits.non_clifford._fault_analysis import (
+    FaultAggregate,
+    FaultAnalysis,
     FaultAnalyzer,
     SyndromeSector,
     TooManyBranchesError,
@@ -173,6 +175,28 @@ def test_violating_sectors() -> None:
     }
     with pytest.raises(TooManyBranchesError):
         find_violations(get_analyzer(circuit, 2, max_branches=1), 2)
+
+
+def test_representatives(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The search analyzes a fault without flipped T gates, with the measured bits to match.
+
+    ``X0`` stabilizes the ``|+>`` of qubit 0 and flips both T gates on qubit 0, so the error acts
+    as ``X1 X2`` on the ``|00>`` of the other qubits.  The search analyzes it without ``X0`` and
+    without flipped T gates, and so also without the syndrome bit of ``X0`` for the stabilizer
+    ``Y0``.  ``X1 X2`` has residual weight 2, which exceeds its fault weight 1.
+    """
+    analyzer = get_analyzer("RX 0\nE(0.1) X0 X1 X2\nS[T] 0\nS[T] 0", 2)
+    assert analyzer.aggregate([0]).flip_set == 0b11
+    analyze, flip_sets = FaultAnalyzer.analyze, []
+
+    def record(analyzer: FaultAnalyzer, aggregate: FaultAggregate) -> FaultAnalysis:
+        flip_sets.append(aggregate.flip_set)
+        return analyze(analyzer, aggregate)
+
+    monkeypatch.setattr(FaultAnalyzer, "analyze", record)
+    violation = Violation((0,), 1.0, get_sectors(analyzer, ("_XX", 2)))
+    assert find_violations(analyzer, 1, max_count=None) == FaultViolations((violation,), 1, True)
+    assert set(flip_sets) == {0}
 
 
 def test_pass_beyond_last_candidates() -> None:
