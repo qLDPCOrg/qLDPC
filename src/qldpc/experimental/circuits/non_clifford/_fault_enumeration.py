@@ -171,7 +171,7 @@ class FaultEnumerator:
 
         # number the classes whose output signatures are not 0, in the order of their first errors
         first_errors, labels = table.get_merged_circuit_errors()
-        kept = table.output_signature_bits[first_errors].any(axis=1)
+        kept = table._nonzero_outputs(first_errors)
         self._first_circuit_errors = _read_only(first_errors[kept])
         self._class_labels = _read_only(np.where(kept, np.cumsum(kept) - 1, -1)[labels])
         num_classes = len(self._first_circuit_errors)

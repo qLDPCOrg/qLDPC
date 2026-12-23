@@ -242,8 +242,7 @@ def certify_bounded_fault_propagation(
         for violation in found.violations
     )
 
-    # Keep a shallow copy of the table, which shares its packed arrays but not the unpacked arrays
-    # that the search cached on it.
+    # A shallow copy shares the packed arrays without keeping the cached, unpacked T-gate bits.
     return BoundedFaultPropagationCertificate(
         output_qubits=qubits,
         state_stabilizers=analyzer.code.stabilizers,

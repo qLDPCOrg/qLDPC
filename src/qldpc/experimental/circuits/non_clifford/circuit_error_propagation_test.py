@@ -342,6 +342,30 @@ def test_merging(rng: np.random.Generator) -> None:
     assert not equal_up_to_phase(get_state([1]), get_state([]))
 
 
+def test_packed_signatures() -> None:
+    """Split equal rows at T gates on either side of a word boundary, ignoring padding."""
+    circuit = stim.Circuit("H 0 2 3 4\nX_ERROR(0.1) 0 1 0 2 3\n" + "S[T] 0\n" * 63)
+    circuit += stim.Circuit("X_ERROR(0.1) 0\nS[T] 0\nX_ERROR(0.1) 0")
+    circuit += stim.Circuit("SPP[T] Z0*Z4\nX_ERROR(0.1) 0 4")
+    circuit += stim.Circuit("M 2 3\nDETECTOR rec[-2]\nOBSERVABLE_INCLUDE(0) rec[-1]")
+    table = get_circuit_error_propagation_table(circuit)
+    rows = table.packed_error_bits.copy()
+    rows[0, -1] |= np.uint64(1 << 63)
+    rows.flags.writeable = False
+    table = dataclasses.replace(table, packed_error_bits=rows)
+
+    # The first and third errors differ only in padding.  Errors on 1, 2, and 3 have only an S,
+    # D, or L bit, respectively.  X4 anticommutes only with the axis of the final rotation.
+    first, _ = _check_merged_classes(table)
+    np.testing.assert_array_equal(np.flatnonzero(table.output_signature_bits[-1]), [64])
+    np.testing.assert_array_equal(table._nonzero_outputs(first), [0, 1, 0, 0, 1, 1, 1, 1])
+    flips = pack_bits(_get_flip_sets(table).astype(np.uint8))
+    np.testing.assert_array_equal(table._packed_flip_sets(), flips)
+
+    empty = get_circuit_error_propagation_table(stim.Circuit())
+    _check_merged_classes(empty)
+
+
 def test_output_signatures(rng: np.random.Generator) -> None:
     """Sets of circuit errors whose output signatures have equal sums leave the same state.
 

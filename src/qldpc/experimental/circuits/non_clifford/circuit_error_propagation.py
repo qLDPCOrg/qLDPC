@@ -347,15 +347,16 @@ class CircuitErrorPropagationTable:
         signatures have both properties for the states that faults leave (see
         ``output_signature_bits``).
 
-        The table caches the unpacked bits and signatures from which it computes the classes.
+        The comparison uses the packed rows without unpacking the table.
 
         Returns:
             The index of the first circuit error of each class, in increasing order, and the class
             of each circuit error, an index into the first array.
         """
         # key each circuit error by its row and the T bits of its signature, its flip set
-        flip_sets = self._signature_bits[:, : self.num_t_gates]
-        keys = np.concatenate([self.error_bits, flip_sets], axis=1)
+        rows = self.packed_error_bits
+        keys = np.concatenate([rows, self._packed_flip_sets()], axis=1)
+        keys[:, : rows.shape[1]] &= _prefix_mask(rows.shape[1], self.num_columns)
         _, first, labels = np.unique(keys, axis=0, return_index=True, return_inverse=True)
 
         # number the classes in the order of their first circuit errors
@@ -389,6 +390,21 @@ class CircuitErrorPropagationTable:
         """The signatures of the circuit errors: their rows with earlier T bits set to 0."""
         earlier = np.arange(self.num_columns) < self.num_t_gates_before[:, None]
         return _read_only(self.error_bits & ~earlier)
+
+    def _packed_flip_sets(self) -> npt.NDArray[np.uint64]:
+        """The bits of each circuit error with later T gates, in their original positions."""
+        words = get_num_words(self.num_t_gates)
+        earlier = _prefix_mask(words, self.num_t_gates_before[:, None])
+        return self.packed_error_bits[:, :words] & ~earlier & _prefix_mask(words, self.num_t_gates)
+
+    def _nonzero_outputs(self, errors: npt.NDArray[np.int64]) -> npt.NDArray[np.bool_]:
+        """Which errors have nonzero output signatures: an earlier T bit or an S bit is set."""
+        rows = self.packed_error_bits[errors]
+        words = rows.shape[1]
+        earlier = _prefix_mask(words, self.num_t_gates_before[errors, None])
+        start = self.num_columns - len(self.skeleton_stabilizers)
+        stabilizers = _prefix_mask(words, self.num_columns) & ~_prefix_mask(words, start)
+        return (rows & (earlier | stabilizers)).any(axis=1)
 
 
 def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPropagationTable:
@@ -649,6 +665,13 @@ def _get_z_supports(qubit_lists: Sequence[Sequence[int]], num_qubits: int) -> np
         for qubit in qubits:
             zs[row, qubit] ^= True
     return zs
+
+
+def _prefix_mask(num_words: int, width: int | npt.NDArray[np.int64]) -> npt.NDArray[np.uint64]:
+    """Packed mask of the first ``width`` bits, for one width or a column of widths."""
+    # Shift out one bit for each position in the word past the prefix.
+    shifts = np.clip(64 * np.arange(1, num_words + 1) - width, 0, 64)
+    return np.uint64((1 << 64) - 1) >> shifts.astype(np.uint64)
 
 
 def _read_only(array: _Array) -> _Array:

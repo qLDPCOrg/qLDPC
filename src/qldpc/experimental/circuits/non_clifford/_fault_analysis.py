@@ -273,11 +273,10 @@ class FaultAnalyzer:
         )
 
         # the flip set, bits f, and logical bits of each circuit error
-        flip_sets = table._signature_bits[:, : table.num_t_gates].astype(np.uint8)
         error_paulis = table.packed_skeleton_paulis
         self._error_bits = tuple(
             zip(
-                row_ints(flip_sets),
+                map(words_to_int, table._packed_flip_sets()),
                 row_ints(_get_anticommutation(error_paulis, measured_words)),
                 row_ints(_get_anticommutation(error_paulis, logical_words)),
             )
