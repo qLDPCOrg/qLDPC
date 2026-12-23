@@ -490,6 +490,10 @@ def test_single_ppm_data_init_zero_random_outcome() -> None:
     assert 0.40 < parity.mean() < 0.60
     assert not circuit.compile_detector_sampler(seed=0).sample(shots=64).any()
 
+    # All Z data checks are deterministic on this input, even though the X readout is not.
+    coords = circuit.get_detector_coordinates().values()
+    assert sum(time == 0 and lane == 4 for time, lane, _ in coords) == len(code.matrix_z)
+
     # Stim builds no detector error model for a circuit with random observables.
     with pytest.raises(ValueError, match="non-deterministic observables"):
         circuit.detector_error_model()
@@ -711,6 +715,120 @@ def test_qubit_coords_layout_steane() -> None:
     assert coord_map == expected, f"\nexpected: {expected}\ngot:      {coord_map}"
 
 
+def test_gauge_row_count_must_match_the_layout() -> None:
+    """Dropping or repeating a redundant check preserves rank but changes the check IDs."""
+    import dataclasses
+
+    from qldpc.experimental.surgery import (
+        build_bridge,
+        build_gadget,
+        build_interblock_ppm_circuit,
+        build_single_ppm_circuit,
+    )
+
+    code = codes.CSSCode(np.zeros((0, 2), dtype=int), [[1, 1], [1, 1]])
+    gadget = build_gadget(code, np.array([1, 1]), basis=Pauli.X)
+    missing = dataclasses.replace(gadget, HZ_merged=gadget.HZ_merged[:-1])
+    with pytest.raises(ValueError, match="gauge"):
+        build_single_ppm_circuit(missing, rounds=1)
+
+    bridge = build_bridge(gadget, gadget)
+    right = bridge.g_r_aug
+    extra = dataclasses.replace(right, HZ_merged=np.vstack([right.HZ_merged, right.HZ_merged[-1]]))
+    with pytest.raises(ValueError, match="gauge"):
+        build_interblock_ppm_circuit(dataclasses.replace(bridge, g_r_aug=extra), rounds=1)
+
+
+@pytest.mark.parametrize("basis", [Pauli.X, Pauli.Z])
+def test_final_detectors_require_checks_in_the_readout_basis(basis: PauliXZ) -> None:
+    """Changing a data or gauge generator can invalidate a detector but not the readouts."""
+    import dataclasses
+
+    from qldpc.experimental.surgery import build_gadget, build_single_ppm_circuit
+
+    # Two copies of the same complementary check give a cycle in either basis.
+    same = [[0, 0, 1]]
+    other = [[1, 1, 0], [1, 1, 0]]
+    code = codes.CSSCode(same, other) if basis is Pauli.X else codes.CSSCode(other, same)
+    gadget = build_gadget(code, np.array([1, 1, 0]), basis=basis)
+    for pauli in (Pauli.X, Pauli.Z):
+        checks = (gadget.HX_merged if pauli is Pauli.X else gadget.HZ_merged).copy()
+        if pauli is basis:
+            checks[0] ^= checks[len(code.get_matrix(basis))]  # Add a measurement check.
+        else:
+            checks[-1] ^= checks[0]  # Add an extended data check to a gauge check.
+        edited = (
+            dataclasses.replace(gadget, HX_merged=checks)
+            if pauli is Pauli.X
+            else dataclasses.replace(gadget, HZ_merged=checks)
+        )
+        with pytest.raises(ValueError, match="detector"):
+            build_single_ppm_circuit(edited, rounds=1)
+
+
+@pytest.mark.parametrize("basis", [Pauli.X, Pauli.Z])
+def test_first_detectors_follow_the_merged_rows(basis: PauliXZ) -> None:
+    """With qubits prepared in different bases, the first detector follows the reordered check."""
+    import dataclasses
+
+    from qldpc.experimental.surgery import build_gadget, build_single_ppm_circuit
+
+    same = [[0, 0, 1, 0], [0, 0, 0, 1]]
+    other = [[1, 1, 0, 0]]
+    code = codes.CSSCode(same, other) if basis is Pauli.X else codes.CSSCode(other, same)
+    gadget = build_gadget(code, np.array([1, 1, 0, 0]), basis=basis)
+    if basis is Pauli.X:
+        edited = dataclasses.replace(gadget, HX_merged=gadget.HX_merged[[1, 0, 2, 3]])
+        init = "+++0"
+    else:
+        edited = dataclasses.replace(gadget, HZ_merged=gadget.HZ_merged[[1, 0, 2, 3]])
+        init = "000+"
+    circuit = build_single_ppm_circuit(edited, rounds=1, data_init=init)
+    coords = circuit.get_detector_coordinates().values()
+    assert sum(time == 0 for time, _, _ in coords) == 1
+    circuit.detector_error_model()
+
+
+def test_interblock_detectors_follow_the_stitched_rows() -> None:
+    """Only the first of the four X data checks is random after reordering the left block."""
+    import dataclasses
+
+    from qldpc.circuits.bookkeeping import QubitIDs
+    from qldpc.experimental.surgery import build_bridge, build_gadget, build_interblock_ppm_circuit
+
+    code = codes.CSSCode([[0, 0, 1, 0], [0, 0, 0, 1]], [[1, 1, 0, 0]])
+    gadget = build_gadget(code, np.array([1, 1, 0, 0]), basis=Pauli.X)
+    bridge = build_bridge(gadget, gadget)
+    left = bridge.g_l_aug
+    edited = dataclasses.replace(left, HX_merged=left.HX_merged[[1, 0, 2, 3]])
+    circuit, merged = build_interblock_ppm_circuit(
+        dataclasses.replace(bridge, g_l_aug=edited), rounds=2, data_init=("+++0", "+")
+    )
+    ids = QubitIDs.from_code(merged)
+    first = [q for time, _, q in circuit.get_detector_coordinates().values() if time == 0]
+    assert first == [*ids.checks_x[1:4], ids.checks_z[-1]]
+    circuit.detector_error_model()
+
+
+def test_joint_detectors_require_a_consistent_basis() -> None:
+    """Preparation, detector selection, and readout must agree about the ancilla basis."""
+    import dataclasses
+
+    from qldpc.experimental.surgery import build_bridge, build_gadget, build_interblock_ppm_circuit
+
+    code = codes.SteaneCode()
+    gadget = build_gadget(code, code.get_logical_ops(Pauli.X)[0], basis=Pauli.X)
+    bridge = build_bridge(gadget, gadget)
+    other = dataclasses.replace(bridge.g_l_aug, basis=Pauli.Z)
+    for edited in (
+        dataclasses.replace(bridge, g_l_aug=other),
+        dataclasses.replace(bridge, g_r_aug=other),
+        dataclasses.replace(bridge, basis=Pauli.Z),
+    ):
+        with pytest.raises(ValueError, match="basis"):
+            build_interblock_ppm_circuit(edited, rounds=1)
+
+
 def test_detector_coords_steane_round_1_reliable() -> None:
     """Steane single-PPM detector coordinates are (round, lane, check_id).
 
@@ -782,9 +900,8 @@ def test_joint_ppm_round_0_detectors(basis: PauliXZ) -> None:
 def test_detector_coords_basis_z_preserves_lane_semantics() -> None:
     """basis=Z: reliable detectors use lanes 4 (H_Z) and 5 (G); the readout re-checks round 0.
 
-    The lane map must not route G ancillas to lane 2 (data H_X) nor χ ancillas to lane 3 when the
-    basis swaps their matrix slots.  The BBCode [[36, 8]] Z̄_0 gadget has a nonempty G, so lane 5 is
-    populated and such a misrouting would show.
+    For a Z measurement, G checks belong to the X check matrix but retain lane 5.
+    The BBCode [[36, 8]] Z̄_0 gadget has a nonempty G, so lane 5 is populated.
     """
     import sympy
 

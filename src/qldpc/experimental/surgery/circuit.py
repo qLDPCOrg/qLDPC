@@ -134,11 +134,14 @@ def build_single_ppm_circuit(
         ValueError: If ``rounds`` is less than one or the gadget does not fix exactly one logical
             degree of freedom.  The merged checks must measure the requested logical operator
             and no other independent logical in either basis.  Both readouts must measure the
-            requested physical operator.  An initialization string must have length 1 or
-            ``gadget.code.num_qudits`` and contain only characters from "01+-".
+            requested physical operator.  The final measurements must determine the data checks
+            in the measured basis and the gauge checks in the complementary basis.  The number
+            of gauge checks must match the layout.  An initialization string must have length
+            1 or ``gadget.code.num_qudits`` and contain only characters from "01+-".
     """
     if rounds < 1:
         raise ValueError(f"rounds must be >= 1, got {rounds}.")
+    _validate_gauge_row_count(gadget)
     cone_result = gadget._get_cone_result()
     merged_code = cone_result.code
     _validate_logical_loss(
@@ -170,7 +173,9 @@ def build_single_ppm_circuit(
         merged_code,
         num_rounds=rounds,
         qubit_ids=qubit_ids,
-        reliable_checks=_classify_reliable_round1_checks(gadget, qubit_ids, resolved_data_init),
+        reliable_checks=_validate_and_select_detector_checks(
+            merged_code, gadget.code, gadget.basis, qubit_ids, resolved_data_init
+        ),
         lane_of=_check_lane_map(gadget, qubit_ids),
     )
     circuit += qec_cycle
@@ -221,8 +226,9 @@ def build_intrablock_ppm_circuit(
         The measurement circuit and the merged code.
 
     Raises:
-        ValueError: If the codes do not match, ``rounds`` is less than one, or ``data_init`` is
-            an invalid string, a tuple, or a list.  The product must be logically nontrivial.
+        ValueError: If the codes do not match, the bridge and gadgets disagree on the basis,
+            ``rounds`` is less than one, or ``data_init`` is an invalid string, a tuple, or a
+            list.  The product must be logically nontrivial.
             The merged code and both readouts must satisfy the same checks as for an interblock
             measurement.
         TypeError: If ``data_init`` is not a string, tuple, list, or None.
@@ -273,11 +279,12 @@ def build_interblock_ppm_circuit(
         The measurement circuit and the merged code.
 
     Raises:
-        ValueError: If ``rounds`` is less than one, an initialization string is invalid, or a
-            tuple or list does not contain two entries.  The merged code must fix exactly one
-            logical degree of freedom.  Its checks must measure the requested product and no
-            other independent logical in either basis.  Both readouts must measure the requested
-            physical product.
+        ValueError: If the bridge and gadgets disagree on the basis, ``rounds`` is less than one,
+            an initialization string is invalid, or a tuple or list does not contain two entries.
+            Each gadget's gauge check count must match its layout.  The merged code must
+            fix exactly one logical degree of freedom.  Its checks must
+            measure the requested product and no other independent logical in either basis.
+            Both readouts must measure the requested physical product.
         TypeError: If ``data_init`` is not a string, tuple, list, or None, or an entry is not a
             string.
     """
@@ -288,6 +295,20 @@ def build_interblock_ppm_circuit(
 
 ####################################################################################################
 # helper methods
+
+
+def _validate_gauge_row_count(gadget: GadgetLayout) -> None:
+    """Check that the complementary rows after the data checks match the gauge count."""
+    if gadget.basis is Pauli.X:
+        data, merged = gadget.code.matrix_z, gadget.HZ_merged
+    else:
+        data, merged = gadget.code.matrix_x, gadget.HX_merged
+    expected = len(data) + len(gadget.gauge)
+    if len(merged) != expected:
+        raise ValueError(
+            f"Expected {expected} complementary check rows ({len(data)} data and "
+            f"{len(gadget.gauge)} gauge), got {len(merged)}."
+        )
 
 
 def _measurement_check_ids(
@@ -330,6 +351,10 @@ def _build_joint_ppm_circuit(
     g_l, g_r = bridge.g_l_aug, bridge.g_r_aug
     if rounds < 1:
         raise ValueError(f"rounds must be >= 1, got {rounds}.")
+    if g_l.basis is not bridge.basis or g_r.basis is not bridge.basis:
+        raise ValueError("The bridge and both gadgets must use the same measurement basis.")
+    _validate_gauge_row_count(g_l)
+    _validate_gauge_row_count(g_r)
     joint_code = _stitch_intercode(bridge) if intercode else _stitch_intracode(bridge)
     input_dimension = g_l.code.dimension + (g_r.code.dimension if intercode else 0)
     _validate_logical_loss(
@@ -386,8 +411,8 @@ def _build_joint_ppm_circuit(
         joint_code,
         num_rounds=rounds,
         qubit_ids=qubit_ids,
-        reliable_checks=_classify_reliable_round1_checks_joint(
-            g_l, g_r, qubit_ids, intercode=intercode, data_init=resolved_data_init
+        reliable_checks=_validate_and_select_detector_checks(
+            joint_code, data_code, bridge.basis, qubit_ids, resolved_data_init
         ),
         lane_of=_check_lane_map(g_l, qubit_ids, joint=(g_r, bridge, intercode)),
     )
@@ -887,65 +912,34 @@ def _expand_joint_data_init(
     return spec_l + spec_r
 
 
-def _classify_reliable_round1_checks_joint(
-    g_l: GadgetLayout,
-    g_r: GadgetLayout,
+def _validate_and_select_detector_checks(
+    merged_code: CSSCode,
+    data_code: CSSCode,
+    basis: PauliXZ,
     qubit_ids: QubitIDs,
-    *,
-    intercode: bool,
     data_init: str,
 ) -> tuple[int, ...]:
-    """Joint checks with deterministic round-1 syndrome for the requested data initialization."""
-    m_X_l = g_l.code.matrix_x.shape[0]
-    m_X_r = g_r.code.matrix_x.shape[0] if intercode else 0
-    m_Z_l = g_l.code.matrix_z.shape[0]
-    m_Z_r = g_r.code.matrix_z.shape[0] if intercode else 0
-    n_l = g_l.code.num_qudits
-    init_l = data_init[:n_l]
-    if intercode:
-        init_r = data_init[n_l:]
-        reliable_data_x = _deterministic_data_checks(
-            np.asarray(g_l.code.matrix_x),
-            tuple(qubit_ids.checks_x[:m_X_l]),
-            init_l,
-            "+-",
-        ) + _deterministic_data_checks(
-            np.asarray(g_r.code.matrix_x),
-            tuple(qubit_ids.checks_x[m_X_l : m_X_l + m_X_r]),
-            init_r,
-            "+-",
-        )
-        reliable_data_z = _deterministic_data_checks(
-            np.asarray(g_l.code.matrix_z),
-            tuple(qubit_ids.checks_z[:m_Z_l]),
-            init_l,
-            "01",
-        ) + _deterministic_data_checks(
-            np.asarray(g_r.code.matrix_z),
-            tuple(qubit_ids.checks_z[m_Z_l : m_Z_l + m_Z_r]),
-            init_r,
-            "01",
-        )
+    """Validate the final detector rows and select the checks determined by preparation."""
+    n = data_code.num_qudits
+    mx, mz = len(data_code.matrix_x), len(data_code.matrix_z)
+    hx, hz = np.asarray(merged_code.matrix_x), np.asarray(merged_code.matrix_z)
+
+    # Data and ancillas are read in opposite bases.  A final detector cannot reconstruct a
+    # data check that touches ancillas or a gauge or cycle check that touches data.
+    if basis is Pauli.X:
+        data_checks, ancilla_checks = hx[:mx], hz[mz:]
     else:
-        reliable_data_x = _deterministic_data_checks(
-            np.asarray(g_l.code.matrix_x),
-            tuple(qubit_ids.checks_x[:m_X_l]),
-            init_l,
-            "+-",
-        )
-        reliable_data_z = _deterministic_data_checks(
-            np.asarray(g_l.code.matrix_z),
-            tuple(qubit_ids.checks_z[:m_Z_l]),
-            init_l,
-            "01",
-        )
-    if g_l.basis is Pauli.X:
-        reliable_x = reliable_data_x
-        reliable_z = reliable_data_z + tuple(qubit_ids.checks_z[m_Z_l + m_Z_r :])
-    else:
-        reliable_x = reliable_data_x + tuple(qubit_ids.checks_x[m_X_l + m_X_r :])
-        reliable_z = reliable_data_z
-    return tuple(reliable_x) + tuple(reliable_z)
+        data_checks, ancilla_checks = hz[:mz], hx[mx:]
+    if data_checks[:, n:].any() or ancilla_checks[:, :n].any():
+        raise ValueError("The final measurements do not determine the surgery detector checks.")
+
+    # Ancillas start in the complementary basis, so only the data support of each extended
+    # check matters.  Use the actual merged rows, which need not follow the original row order.
+    reliable_x = _deterministic_data_checks(hx[:mx, :n], qubit_ids.checks_x[:mx], data_init, "+-")
+    reliable_z = _deterministic_data_checks(hz[:mz, :n], qubit_ids.checks_z[:mz], data_init, "01")
+    if basis is Pauli.X:
+        return reliable_x + reliable_z + qubit_ids.checks_z[mz:]
+    return reliable_x + qubit_ids.checks_x[mx:] + reliable_z
 
 
 def _surgery_final_detectors_joint(
@@ -995,35 +989,6 @@ def _surgery_final_detectors_joint(
             _emit_detector(HX[kk], qubit_ids.checks_x[kk])
 
     return circuit
-
-
-def _classify_reliable_round1_checks(
-    gadget: GadgetLayout,
-    qubit_ids: QubitIDs,
-    data_init: str,
-) -> tuple[int, ...]:
-    """Check ancillas with deterministic round-1 syndrome given surgery init state."""
-    m_X, m_Z = gadget.code.matrix_x.shape[0], gadget.code.matrix_z.shape[0]
-    reliable_data_x = _deterministic_data_checks(
-        np.asarray(gadget.code.matrix_x),
-        tuple(qubit_ids.checks_x[:m_X]),
-        data_init,
-        "+-",
-    )
-    reliable_data_z = _deterministic_data_checks(
-        np.asarray(gadget.code.matrix_z),
-        tuple(qubit_ids.checks_z[:m_Z]),
-        data_init,
-        "01",
-    )
-    if gadget.basis is Pauli.X:
-        reliable_x = reliable_data_x
-        reliable_z = reliable_data_z + tuple(qubit_ids.checks_z[m_Z:])
-    else:
-        reliable_x = reliable_data_x + tuple(qubit_ids.checks_x[m_X:])
-        reliable_z = reliable_data_z
-
-    return tuple(reliable_x) + tuple(reliable_z)
 
 
 def _surgery_state_prep(
