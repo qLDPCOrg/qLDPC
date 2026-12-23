@@ -126,10 +126,12 @@ def test_constructions_classical(pytestconfig: pytest.Config) -> None:
     with pytest.raises(ValueError, match="Bit indices must lie in"):
         code.shortened([-1])
 
-    # stack two codes
-    code_a = codes.ClassicalCode.random(5, 3, field=3, seed=np.random.randint(2**31))
-    code_b = codes.ClassicalCode.random(5, 3, field=3, seed=np.random.randint(2**31))
+    # stack two codes over a nondefault representation of GF(8)
+    field_8 = galois.GF(8, irreducible_poly="x^3 + x^2 + 1")
+    code_a = codes.ClassicalCode.random(5, 3, field=field_8, seed=np.random.randint(2**31))
+    code_b = codes.ClassicalCode.random(5, 3, field=field_8, seed=np.random.randint(2**31))
     code = codes.ClassicalCode.stack([code_a, code_b])
+    assert code.field is field_8
     assert len(code) == len(code_a) + len(code_b)
     assert code.dimension == code_a.dimension + code_b.dimension
 
