@@ -45,6 +45,7 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     NonCssCodeError,
     SyndromeSector,
     TooManyBranchesError,
+    _PhaseTest,
     _restores_output,
 )
 from qldpc.experimental.circuits.non_clifford.conftest import (
@@ -985,9 +986,14 @@ def test_phase_limits() -> None:
         analyzer._axis_bits = axes + ((0, 0),) * padding
         analyzer._flipped_axes = np.pad(analyzer._flipped_axes[: len(axes)], (0, padding))
         analyzer._num_measured = _MAX_PHASE_MEASURED + extra_bits
-        with mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general:
+        oversized = bool(extra_axes or extra_bits)
+        with (
+            mock.patch(f"{FaultAnalyzer.__module__}._PhaseTest", wraps=_PhaseTest) as construct,
+            mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general,
+        ):
             assert analyzer._test_correction(entry, 0, 0)
-            assert general.called == bool(extra_axes or extra_bits)
+            assert general.called == oversized
+            assert construct.called == (not oversized)
 
     # Even an entry claiming support cannot supply a lift outside the full measured span.
     analyzer._num_measured = 1

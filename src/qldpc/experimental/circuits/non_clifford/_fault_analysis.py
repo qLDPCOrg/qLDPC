@@ -759,7 +759,7 @@ class _PhaseTest:
                 bits ^= 1 << index
 
         # The exponent is s(v) + 2 u·v modulo four.  Each column with b·v = 1 contributes
-        # the sign of its axis to s(v).
+        # the auxiliary sign χℓ to s(v).
         pair, witness = _get_phase_witness(rows, self.invisible)
         signed_count = sum(sign for column, sign in active if (column & witness).bit_count() & 1)
         return pair, (signed_count + 2 * (lift & witness).bit_count()) % 4
