@@ -96,7 +96,7 @@ class RotatedPauliString:
     Equal objects represent operators that are equal up to a global phase.  The converse holds
     when neither simplified representation contains π/4 rotations, since both are canonical.
 
-    ``has_no_rotations`` and ``has_no_t_rotations`` describe the simplified representation.
+    ``is_in_pauli_form`` and ``is_in_clifford_form`` describe the simplified representation.
     Both can be false even for the identity up to a global phase.  For example, the π/4 rotations
     about the 15 products of ``Z`` operators on nonempty subsets of 4 qubits multiply to a global
     phase, but simplification keeps all 15 rotations.
@@ -213,17 +213,17 @@ class RotatedPauliString:
         return list(packed.to_stim_strings(self._t_axes, self._t_phases, self._num_qubits))
 
     @property
-    def has_no_rotations(self) -> bool:
+    def is_in_pauli_form(self) -> bool:
         """Whether the simplified representation contains only the Pauli core.
 
-        When ``has_no_t_rotations`` is true, ``has_no_rotations`` is true exactly when the operator
-        is a Pauli string up to a global phase.  A representation with π/4 rotations can also
-        represent a Pauli string.
+        In Clifford form, the representation is in Pauli form exactly when the operator is a Pauli
+        string up to a global phase.  A representation with π/4 rotations can also represent a
+        Pauli string.
         """
         return not len(self._s_axes) and not len(self._t_axes)
 
     @property
-    def has_no_t_rotations(self) -> bool:
+    def is_in_clifford_form(self) -> bool:
         """Whether the simplified representation contains no π/4 rotations.
 
         If true, the operator is Clifford.  A Clifford operator can also have a representation

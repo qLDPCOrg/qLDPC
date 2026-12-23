@@ -93,25 +93,25 @@ def test_simplified_forms() -> None:
     operator = RotatedPauliString.from_rotations("__", t_axes=["+Z_", "+X_", "+X_"])
     assert operator == RotatedPauliString.from_rotations("__", s_axes=["+X_"], t_axes=["-Y_"])
     assert operator != RotatedPauliString.from_rotations("__", s_axes=["+X_"], t_axes=["+Y_"])
-    assert not operator.has_no_t_rotations
+    assert not operator.is_in_clifford_form
 
 
 def test_rotations_in_simplified_representation() -> None:
     """Two π/4 rotations about Z merge into a π/2 rotation or cancel if their signs differ."""
     single = RotatedPauliString.from_rotations("X", t_axes=["Z"])
-    assert not single.has_no_t_rotations and not single.has_no_rotations
+    assert not single.is_in_clifford_form and not single.is_in_pauli_form
     merged = RotatedPauliString.from_rotations("X", t_axes=["Z", "Z"])
-    assert merged.has_no_t_rotations and not merged.has_no_rotations
+    assert merged.is_in_clifford_form and not merged.is_in_pauli_form
     canceled = RotatedPauliString.from_rotations("X", t_axes=["Z", "-Z"])
-    assert canceled.has_no_t_rotations and canceled.has_no_rotations
+    assert canceled.is_in_clifford_form and canceled.is_in_pauli_form
 
     # The 15 nonempty products of Z on four qubits give the identity up to phase when used as
     # axes of π/4 rotations.  The predicates describe the representation, not the unitary.
     axes = ["".join(letters) for letters in itertools.product("_Z", repeat=4) if "Z" in letters]
     identity = RotatedPauliString.from_rotations("____", t_axes=axes)
     assert equal_up_to_phase(_get_matrix(identity), np.eye(16))
-    assert identity.has_no_t_rotations == (not identity.t_axes)
-    assert identity.has_no_rotations == (not identity.s_axes and not identity.t_axes)
+    assert identity.is_in_clifford_form == (not identity.t_axes)
+    assert identity.is_in_pauli_form == (not identity.s_axes and not identity.t_axes)
 
 
 def test_propagation_through_circuits(rng: np.random.Generator) -> None:
@@ -147,11 +147,11 @@ def test_propagation_through_circuits(rng: np.random.Generator) -> None:
 def test_rotations_after_t_gates() -> None:
     """X propagated through T has only a π/2 rotation, but through T, H, T it has π/4 rotations."""
     once = RotatedPauliString("X").after(stim.Circuit("S[T] 0"))
-    assert once.has_no_t_rotations and not once.has_no_rotations
+    assert once.is_in_clifford_form and not once.is_in_pauli_form
     assert equal_up_to_phase(_get_matrix(once), np.array([[0, 1 - 1j], [1 + 1j, 0]]) / 2**0.5)
 
     twice = RotatedPauliString("X").after(stim.Circuit("S[T] 0\nH 0\nS[T] 0"))
-    assert not twice.has_no_t_rotations
+    assert not twice.is_in_clifford_form
     pauli = {letter: get_pauli_matrix(stim.PauliString(letter), 1) for letter in "XYZ"}
     expected = (pauli["X"] - pauli["Y"]) / 2 + pauli["Z"] / 2**0.5
     assert equal_up_to_phase(_get_matrix(twice), expected)
@@ -194,8 +194,8 @@ def test_representations_without_t_rotations_are_canonical(rng: np.random.Genera
 
         for operator, matrix in zip(operators, matrices):
             matches_pauli = any(equal_up_to_phase(matrix, pauli) for pauli in paulis)
-            assert operator.has_no_t_rotations
-            assert operator.has_no_rotations == matches_pauli
+            assert operator.is_in_clifford_form
+            assert operator.is_in_pauli_form == matches_pauli
         for (first, first_matrix), (second, second_matrix) in itertools.combinations(
             zip(operators, matrices), 2
         ):
@@ -226,7 +226,7 @@ def test_products_and_adjoints(rng: np.random.Generator) -> None:
         assert equal_up_to_phase(_get_matrix(first.adjoint()), first_matrix.conj().T)
         identity = first * first.adjoint()
         assert equal_up_to_phase(_get_matrix(identity), np.eye(len(first_matrix)))
-        if first.has_no_t_rotations:
+        if first.is_in_clifford_form:
             assert identity == RotatedPauliString(num_qubits=first.num_qubits)
 
 
