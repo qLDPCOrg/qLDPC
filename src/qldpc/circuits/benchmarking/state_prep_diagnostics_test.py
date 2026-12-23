@@ -55,6 +55,10 @@ def test_state_prep_benchmarks() -> None:
         circuits.get_state_prep_diagnostic_circuit(
             code, circuit, observables=2 * observables.view(np.ndarray)
         )
+    # Pass deliberately invalid entries that would truncate to a valid logical operator.
+    fractional = cast(npt.NDArray[np.int_], 1.5 * observables.view(np.ndarray))
+    with pytest.raises(ValueError, match="binary"):
+        circuits.get_state_prep_diagnostic_circuit(code, circuit, observables=fractional)
     float32_rates = np.array([0.01], dtype=np.float32)
     assert circuits.get_state_prep_diagnostic_tasks(code, circuit, float32_rates)[0].circuit
     assert (

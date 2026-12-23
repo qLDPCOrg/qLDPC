@@ -32,12 +32,11 @@ def get_logical_error_and_discard_rate(
 ) -> tuple[float, float]:
     """Compute a logical error rate and discard rate from samples of the provided circuit.
 
-    Each logical error rate is a fraction of the (possibly post-selected) shots in which observable
-    flips are predicted incorrectly by the provided decoder.
+    The logical error rate is the fraction of retained shots on which the decoder predicts at least
+    one observable flip incorrectly.  The discard rate is the fraction of all shots discarded.
 
-    This method is provided for convenience, but if you are doing heavy numerics you should probably
-    build a sinter.Task and call sinter.collect.  In this case, circuit_or_dem should just be a
-    circuit, and the sinter.Task would be built as follows, after replacing ``post_select=True`` by
+    For larger simulations, build a ``sinter.Task`` and call ``sinter.collect``.  For a circuit
+    input, construct the task as follows, after replacing ``post_select=True`` by
     ``range(circuit.num_detectors)``, ``post_select_observables=True`` by
     ``range(circuit.num_observables)``, and False by ``()``::
 
@@ -54,18 +53,18 @@ def get_logical_error_and_discard_rate(
             ),
         )
 
-    Sampling data would then be collected with::
+    With a Sinter decoder, collect statistics with::
 
         stats = sinter.collect(
             tasks=[task],  # or more tasks
             decoders=["custom"],
             custom_decoders={"custom": decoder},
-            num_shots=num_samples,
-            # other options such as num_workers=os.cpu_count() or max_errors=100
+            max_shots=num_samples,
+            num_workers=1,  # or some other value
         )
 
-    where a decoder that is not a Sinter decoder, such as ``decoders.bp_osd()``, must first be
-    wrapped in ``decoders.SinterDecoder(decoder=decoder)``.
+    Wrap a qLDPC decoder such as ``decoders.bp_osd()`` in
+    ``decoders.SinterDecoder(decoder=decoder)`` before passing it to ``sinter.collect``.
 
     Args:
         circuit_or_dem: The circuit or detector error model we wish to sample.
