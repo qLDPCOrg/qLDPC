@@ -36,6 +36,97 @@ def test_single_ppm_uses_stored_merged_checks_as_source_of_truth() -> None:
         build_single_ppm_circuit(modified, rounds=1)
 
 
+def test_single_ppm_rejects_a_different_logical_at_the_same_rank() -> None:
+    """The stored checks can measure the wrong logical without changing the dimension."""
+    import dataclasses
+
+    from qldpc.experimental.surgery import build_gadget, build_single_ppm_circuit
+
+    code = codes.TrivialCode(2)
+    first, second = (
+        build_gadget(code, logical, basis=Pauli.X) for logical in code.get_logical_ops(Pauli.X)
+    )
+    wrong = dataclasses.replace(first, HX_merged=second.HX_merged, HZ_merged=second.HZ_merged)
+    with pytest.raises(ValueError):
+        build_single_ppm_circuit(wrong, rounds=1)
+
+
+def test_readout_support_must_match_the_requested_operator() -> None:
+    """An edited support cannot silently change the diagnostic or refer to another register."""
+    from qldpc.circuits.bookkeeping import QubitIDs
+    from qldpc.experimental.surgery.circuit import _measurement_check_ids
+
+    data = codes.TrivialCode(2)
+    merged = codes.CSSCode([[1, 0]], np.zeros((0, 2), dtype=int))
+    ids = QubitIDs.from_code(merged)
+    for support in [(1,), (-2,), (2,)]:
+        with pytest.raises(ValueError):
+            _measurement_check_ids(merged, data, Pauli.X, np.array([1, 0]), support, ids)
+
+
+def test_boolean_support_does_not_mask_the_whole_register() -> None:
+    """Three references to qubit 1 do not read the product on qubits 0, 1, and 2."""
+    import dataclasses
+
+    from qldpc.experimental.surgery import build_gadget, build_single_ppm_circuit
+
+    code = codes.CSSCode(np.zeros((0, 3), dtype=int), [[1, 1, 0], [0, 1, 1]])
+    gadget = build_gadget(code, np.ones(3, dtype=int), basis=Pauli.X)
+    with pytest.raises(ValueError, match="readout"):
+        build_single_ppm_circuit(dataclasses.replace(gadget, support=(True, True, True)), rounds=1)
+
+
+def test_single_ppm_rejects_a_different_physical_representative() -> None:
+    """Multiplying the readout by a stabilizer changes the physical but not the logical Pauli."""
+    import dataclasses
+
+    from qldpc.experimental.surgery import build_gadget, build_single_ppm_circuit
+
+    code = codes.CSSCode([[1, 1]], np.zeros((0, 2), dtype=int))
+    gadget = build_gadget(code, np.array([1, 0]), basis=Pauli.X)
+    checks = gadget.HX_merged.copy()
+    checks[1] ^= checks[0]
+    with pytest.raises(ValueError, match="readout"):
+        build_single_ppm_circuit(dataclasses.replace(gadget, HX_merged=checks), rounds=1)
+
+
+def test_single_ppm_rejects_a_readout_with_uncanceled_ancilla() -> None:
+    """Changing generators preserves the span but can change the product used for readout."""
+    import dataclasses
+
+    from qldpc.experimental.surgery import build_gadget, build_single_ppm_circuit
+
+    code = codes.CSSCode(np.zeros((0, 2), dtype=int), [[1, 1]])
+    gadget = build_gadget(code, np.array([1, 1]), basis=Pauli.X)
+    checks = gadget.HX_merged.copy()
+    checks[0] ^= checks[1]
+    with pytest.raises(ValueError, match="readout"):
+        build_single_ppm_circuit(dataclasses.replace(gadget, HX_merged=checks), rounds=1)
+
+
+@pytest.mark.parametrize("basis", [Pauli.X, Pauli.Z])
+def test_joint_ppm_rejects_an_unrequested_factor(basis: PauliXZ) -> None:
+    """Both merges lose one logical qubit, but only the second measures the requested product."""
+    from qldpc.experimental.surgery import build_bridge, build_gadget, build_joint_ppm_circuit
+
+    pairs = np.array([[1, 1, 0, 0], [0, 0, 1, 1]])
+    empty = np.zeros((0, 4), dtype=int)
+    code = codes.CSSCode(empty, pairs) if basis is Pauli.X else codes.CSSCode(pairs, empty)
+
+    # Bridging only the first pair leaves the second pair measured on its own, although
+    # multiplying the two identical four-qubit operators requests the identity.
+    both = build_gadget(code, pairs[0] ^ pairs[1], basis=basis)
+    bridge = build_bridge(both, both, port_subset_l=(0, 1), port_subset_r=(0, 1))
+    with pytest.raises(ValueError):
+        build_joint_ppm_circuit(both, both, bridge, rounds=1)
+
+    # Cancel only the first pair so that the second pair is the requested measurement.
+    left = build_gadget(code, pairs[0], basis=basis)
+    bridge = build_bridge(both, left, port_subset_l=(0, 1), port_subset_r=(0, 1))
+    _, merged = build_joint_ppm_circuit(both, left, bridge, rounds=1)
+    assert merged.dimension == 1
+
+
 def test_explicit_intracode_structure_uses_code_equality_not_identity() -> None:
     """One shared data register may be described by equivalent code objects."""
     from qldpc.experimental.surgery import build_bridge, build_gadget
