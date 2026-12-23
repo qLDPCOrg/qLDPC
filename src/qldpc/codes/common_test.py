@@ -2778,6 +2778,16 @@ def test_css_deformations() -> None:
     assert subset_conjugate.get_distance_if_known(Pauli.X) is None
 
 
+def test_css_deformation_preserves_logicals() -> None:
+    """Keep the chosen logical operators even when a transversal Hadamard swaps X and Z."""
+    code = codes.CSSCode([[1] * 4], [[1] * 4])
+    # Swap the two logical X/Z pairs to distinguish the chosen basis from the default basis.
+    logicals = code.get_logical_ops()[[1, 0, 3, 2]]
+    code.set_logical_ops(logicals)
+    deformed = code.deformed("H 0 1 2 3", preserve_logicals=True)
+    assert np.array_equal(deformed.get_logical_ops(), logicals)
+
+
 def test_stacking_css_codes() -> None:
     """Stack two CSS codes."""
     steane_code = codes.SteaneCode()
