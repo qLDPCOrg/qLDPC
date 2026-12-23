@@ -132,20 +132,13 @@ class _CSSConeMaps:
         return _rank(np.vstack([same_basis, measured])) - _rank(same_basis)
 
     def measures_exact_span(self, data_code: CSSCode, requested: np.ndarray) -> bool:
-        """Whether measured and requested operators span the same logical cosets."""
+        """Whether the selected check groups span the requested logical cosets."""
         requested_array = _binary_matrix("requested", requested)
         if requested_array.shape[1] != data_code.num_qudits:
             raise ValueError("requested operators must address the data qubits")
-        measured = self.measured_operators(data_code)
-        same_basis = (
-            np.asarray(data_code.matrix_x, dtype=np.uint8)
-            if self.basis is Pauli.X
-            else np.asarray(data_code.matrix_z, dtype=np.uint8)
+        return _same_logical_span(
+            data_code.get_matrix(self.basis), self.measured_operators(data_code), requested_array
         )
-        rank_measured = _rank(np.vstack([same_basis, measured]))
-        rank_requested = _rank(np.vstack([same_basis, requested_array]))
-        rank_union = _rank(np.vstack([same_basis, measured, requested_array]))
-        return rank_measured == rank_requested == rank_union
 
     def build(self, data_code: CSSCode) -> _CSSConeResult:
         """Assemble and validate the merged CSS code and its row regions."""
@@ -231,6 +224,45 @@ def _validate_logical_loss(
         f"{operation} must fix exactly {expected}, but the input encodes {input_dimension} and the "
         f"merged code encodes {merged_code.dimension} (logical loss {logical_loss}). {guidance}"
     )
+
+
+def _same_logical_span(checks: np.ndarray, first: np.ndarray, second: np.ndarray) -> bool:
+    """Compare two row spaces modulo the data stabilizers in the same basis."""
+    union_rank = _rank(np.vstack([checks, first, second]))
+    return _rank(np.vstack([checks, first])) == union_rank == _rank(np.vstack([checks, second]))
+
+
+def _validate_measured_span(
+    merged_code: CSSCode, data_code: CSSCode, requested: np.ndarray, basis: PauliXZ
+) -> None:
+    """Require the merged checks to measure just the requested nontrivial logical Pauli.
+
+    The data qubits come first.  Surgery prepares the remaining qubits in eigenstates of the
+    complementary basis, so a product of checks in the measured basis reveals its data part
+    exactly when its ancilla support cancels.  The left null space of the ancilla columns gives
+    all such products, not just the ones selected for readout.
+
+    Each complementary check reveals its data part directly, so that part must already be a
+    data stabilizer.  Counting lost logical qubits alone can miss an extra measurement if an
+    unchecked ancilla degree of freedom compensates for it.
+    """
+    n = data_code.num_qudits
+    checks = data_code.get_matrix(basis)
+    merged = merged_code.get_matrix(basis)
+    groups = merged[:, n:].left_null_space()
+    measured = groups @ merged[:, :n]
+    if _rank(np.vstack([checks, requested])) == _rank(checks):
+        raise ValueError("The requested product is logically trivial on the data code.")
+    if not _same_logical_span(checks, measured, requested):
+        raise ValueError(
+            f"The merged checks must measure exactly the requested {basis} logical operator."
+        )
+
+    complement: PauliXZ = Pauli.Z if basis is Pauli.X else Pauli.X
+    stabilizers = data_code.get_matrix(complement)
+    projected = merged_code.get_matrix(complement)[:, :n]
+    if _rank(np.vstack([stabilizers, projected])) != _rank(stabilizers):
+        raise ValueError(f"The merged {complement} checks reveal more than the data stabilizers.")
 
 
 def _binary_matrix(name: str, matrix: np.ndarray) -> np.ndarray:
