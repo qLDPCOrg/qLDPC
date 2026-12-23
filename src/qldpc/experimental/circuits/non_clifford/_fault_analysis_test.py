@@ -876,10 +876,18 @@ def test_direct_residual_test() -> None:
             FaultAnalyzer(table, 0, post_selection_detectors=detectors) for detectors in (None, ())
         )
         assert selected.code.num_logical_qubits == 1
-        with mock.patch.object(selected, "_test_phase", wraps=selected._test_phase) as phase:
+        with (
+            mock.patch.object(selected, "_test_phase", wraps=selected._test_phase) as phase,
+            mock.patch.object(unselected, "_test_phase", wraps=unselected._test_phase) as hidden,
+            mock.patch(
+                f"{FaultAnalyzer.__module__}._restores_output", wraps=_restores_output
+            ) as restores,
+        ):
             weights = check_against_state_vectors(table, [selected, unselected], [(0,), (1,)])
         assert weights == {0, None}
-        assert phase.called == (not record)
+        assert phase.called == hidden.called == (not record)
+        if record:
+            assert not restores.called
 
     # In the last circuit without post-selection, the fault between the gates has proxy outcomes
     # 0 and 2.  It flips the outcome of qubit 1, but 1 is not a supported proxy outcome.
@@ -897,17 +905,20 @@ def test_signed_restoration(css_weight: bool, frame: str) -> None:
     together instead projects onto a Z eigenstate on either outcome.  A final Hadamard
     exchanges X and Z to exercise both logical bits.
     """
-    copies = 65
+    # Put the first active detector beyond the low word and repeat it to give a dropped bit.
+    padding = 64
     circuit = stim.Circuit(
         "H 0\nS[T] 0\nS[T] 0\nS_DAG[T] 0\nSPP[T] Z0*X1\nSPP_DAG[T] Z0*X1\n"
-        f"SPP[T] X1\nSPP_DAG[T] X1\n{frame}M 1\n" + "DETECTOR rec[-1]\n" * copies
+        f"SPP[T] X1\nSPP_DAG[T] X1\n{frame}M 1\n"
+        + "DETECTOR\n" * padding
+        + "DETECTOR rec[-1]\n" * 2
     )
     table = get_circuit_error_propagation_table(circuit)
     analyzer = FaultAnalyzer(table, 0, css_weight=css_weight, max_cache_entries=1)
     logicals = (*analyzer.code.logical_xs, *analyzer.code.logical_zs)
     paulis = "ZYX" if frame else "XYZ"
     x, y, z = (get_anticommuting_bits(stim.PauliString(p), logicals) for p in paulis)
-    changed = (1 << copies) - 1
+    changed = 0b11 << padding
     cases = [
         (0b001001, changed, y),
         (0b001100, changed, x),
@@ -934,9 +945,10 @@ def test_signed_restoration(css_weight: bool, frame: str) -> None:
     # The measured pivot agrees, but a dropped record bit does not.  Also check cancellation
     # within the measured span: opposite Z0 X1 rotations cannot change the record.
     entry = analyzer._get_flip_set_entry(0b001001)
-    assert analyzer._test_phase(entry, 1, x) is None
+    full_branch = changed | (1 << circuit.num_detectors)
+    inconsistent = full_branch ^ (1 << (padding + 1))
+    assert analyzer._test_phase(entry, inconsistent, x) is None
     cancelled = analyzer._get_flip_set_entry(0b011001)
-    full_branch = changed | (1 << copies)
     assert analyzer._test_phase(cancelled, full_branch, x) is None
     assert analyzer.analyze(FaultAggregate(0b011001, changed, x)).acceptance_probability == 0
 

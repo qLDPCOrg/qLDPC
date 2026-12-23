@@ -546,9 +546,11 @@ class FaultAnalyzer:
         pair, phase = state.get_phase(entry.flip_axes, lift)
         label = lift & 3
         if not pair:
+            # The exponent is 0 if the lift survives and 2 if only its translate survives.
             assert phase in (0, 2)
             return logical_class == label ^ (state.invisible if phase else 0)
         if not phase & 1:
+            # A real ratio makes the pair a logical Pauli eigenstate, unlike the target.
             return False
 
         # Remove the lift's translation before reusing a calibration on other branches.
@@ -747,6 +749,7 @@ class _PhaseTest:
     def get_phase(self, axes: npt.NDArray[np.int64], lift: int) -> tuple[bool, int]:
         """Return whether both lifts occur and the exponent of i in the phase recurrence."""
         active = [self.columns[index] for index in axes.tolist()]
+        # Add each outer product b bᵀ to H by XORing b into the rows where b has a set bit.
         rows = [0] * (len(self.section) + 2)
         for column, _ in active:
             bits = column
@@ -754,6 +757,9 @@ class _PhaseTest:
                 index = bits.bit_length() - 1
                 rows[index] ^= column
                 bits ^= 1 << index
+
+        # The exponent is s(v) + 2 u·v modulo four.  Each column with b·v = 1 contributes
+        # the sign of its axis to s(v).
         pair, witness = _get_phase_witness(rows, self.invisible)
         signed_count = sum(sign for column, sign in active if (column & witness).bit_count() & 1)
         return pair, (signed_count + 2 * (lift & witness).bit_count()) % 4
@@ -781,6 +787,8 @@ def _get_phase_witness(rows: list[int], invisible: int) -> tuple[bool, int]:
             if (combination & invisible).bit_count() & 1:
                 return False, combination
 
+    # Back-substitute from the highest pivot, leaving free bits zero.  The same row
+    # combination applied to z gives the right-hand side of each reduced equation.
     solution = 0
     for pivot in sorted(pivots, reverse=True):
         row, combination = pivots[pivot]

@@ -341,13 +341,13 @@ A nontrivial logical Pauli cannot stabilize the data ray because the $h_i$ gener
 The certifier reduces the columns of $G$ while carrying those of $Q$.
 Each dependent column gives a kernel relation involving that column and earlier independent ones.
 These relations form a basis of $\ker G$, so any nonzero label among them signals an ambiguity.
-If the condition holds, reducing $y$ with the same columns gives $Qt$.
+If every relation has zero label, reducing $y$ with the same columns gives the unique label $Qt$.
 The code also falls back to the general test if the reduction cannot express $y$, though this cannot happen for an accepted branch.
 
 <a name="sec-phase"></a>
 ### Resolving two logical labels
 
-When the single-label test finds an ambiguity, the relative phase between two terms suffices to test the correction.
+For an ambiguous branch, the certifier determines which labels survive cancellation and, if both survive, their relative phase.
 We still require a supported full branch and a light correction.
 To bound the extra work, the certifier uses this test only for at most 512 axes in the circuit and 8192 measured Paulis.
 Otherwise it uses the [general test](#sec-restoration).
@@ -371,7 +371,9 @@ Failure to express $y$ calls for the general test, not a verdict.
 
 **Restricting the coordinates.**
 Let $P$ keep the measured pivot coordinates and both logical bits.
-The measured basis restricted to its pivots is triangular with unit diagonal in elimination order.
+Arrange the pivot rows and the reduced basis columns in increasing order of pivot index.
+The resulting matrix is triangular with unit diagonal because each pivot is the first nonzero bit of its column.
+Thus the pivot coordinates determine every vector in the measured span, regardless of the order in which the certifier packs them.
 Hence $P$ is injective on the joint span, preserving all relations and their signs.
 Write $b_\ell,u,z$ below in these restricted coordinates, of width at most $512+2$.
 A dual vector $v$ here acts on an original column $b$ by $v^\mathsf{T} P b=(P^\mathsf{T}v)^\mathsf{T} b$.
@@ -407,7 +409,7 @@ Otherwise both terms occur, with ratio $\eta=\mathrm{i}^{s(v)}(-1)^{u\cdot v}$.
 Before applying $P_F$ the branch is proportional to $A_u(I+\eta A_z)|\Psi\rangle$.
 For $\eta=\pm1$ this is an eigenstate of a nontrivial logical Pauli, which no Pauli translate of the noiseless state can be because its Pauli stabilizer group is complete.
 No correction passes.
-For $\eta=\pm\mathrm{i}$, the two states inside the translation by $A_u$ differ by $A_z$ up to phase.
+For $\eta=\pm\mathrm{i}$, applying $A_z$ exchanges $(I+\mathrm{i}A_z)|\Psi\rangle$ and $(I-\mathrm{i}A_z)|\Psi\rangle$ up to phase.
 On the first such branch, the general test on all four classes finds at most one restoring label.
 Remove the logical label of $A_u$ by XOR to obtain the label for that ratio alone; the opposite ratio adds $z$.
 If none passes, neither ratio has a Pauli correction.
