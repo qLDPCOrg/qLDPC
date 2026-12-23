@@ -293,17 +293,19 @@ def test_with_added_ancillas_rejects_wrong_width() -> None:
         gadget.with_added_ancillas(bad_extra)
 
 
-def test_with_added_ancillas_rejects_non_weight_2_rows() -> None:
-    """GadgetLayout.with_added_ancillas rejects rows with weight != 2."""
+@pytest.mark.parametrize(
+    "row, error",
+    [([1, 0, 0], "weight"), ([257, 1, 256], "binary"), ([1.8, 1.2, 0], "binary")],
+)
+def test_with_added_ancillas_rejects_invalid_rows(row: list[float], error: str) -> None:
+    """Added ancilla rows must be binary and have weight two."""
     from qldpc.experimental.surgery.gadget import build_gadget
 
     code = codes.SteaneCode()
     x = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
     gadget = build_gadget(code, x, basis=Pauli.X)
-    # Width 3 (Steane X-logical), but a row with weight 1 (not 2)
-    bad_extra = np.array([[1, 0, 0]], dtype=np.uint8)
-    with pytest.raises(ValueError, match="weight"):
-        gadget.with_added_ancillas(bad_extra)
+    with pytest.raises(ValueError, match=error):
+        gadget.with_added_ancillas(np.array([row]))
 
 
 def test_build_gadget_rejects_zero_x() -> None:

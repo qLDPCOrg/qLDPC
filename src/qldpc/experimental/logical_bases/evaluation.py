@@ -16,7 +16,7 @@ from qldpc._binary import get_rank
 from qldpc.codes.distance._code_matrices import _as_dense
 from qldpc.objects import Pauli, PauliXZLike
 
-from ._sectors import Sector, get_sector
+from ._sectors import LogicalOpsKind, Sector, get_sector
 
 ####################################################################################################
 # evaluation
@@ -61,28 +61,7 @@ def evaluate_logical_ops(
               one; or
             - is not a basis as described above.
     """
-    sector_x = get_sector(code, Pauli.X, logicals)
-    sector_z = get_sector(code, Pauli.Z, logicals)
-    k, n = sector_x.dimension, sector_x.num_qubits
-    ops = code.get_logical_ops() if logical_ops is None else logical_ops
-    matrix = _as_binary_matrix(ops, (2 * k, 2 * n))
-
-    # check that the X-type and Z-type halves are each a basis of logical operators of their type
-    if np.any(matrix[:k, n:]) or np.any(matrix[k:, :n]):
-        raise ValueError("The first k logical operators must be X-type, and the last k Z-type")
-    ops_x, ops_z = matrix[:k, :n], matrix[k:, n:]
-    classes_x = _get_valid_classes(sector_x, ops_x)
-    classes_z = _get_valid_classes(sector_z, ops_z)
-
-    # check that the classes of the two halves pair up; X-type operator i and Z-type operator j of
-    # the code's own basis anticommute exactly when i == j, so the parity of the dot product of two
-    # classes is whether the classes anticommute
-    pairings = classes_x.astype(np.int64) @ classes_z.T.astype(np.int64) % 2
-    if np.any(pairings != np.eye(k, dtype=np.int64)):
-        raise ValueError(
-            "Logical X-type operator j must anticommute with logical Z-type operator j, and commute"
-            " with all others"
-        )
+    matrix, _, _ = _validate_basis(code, logical_ops, logicals)
     return LogicalBasisMetrics._from_valid_ops(matrix)
 
 
@@ -199,23 +178,58 @@ class LogicalOpsMetrics:
         return cls(matrix.sum(axis=0), matrix @ matrix.T)
 
 
+def _validate_basis(
+    code: codes.CSSCode, logical_ops: npt.ArrayLike | None, logicals: LogicalOpsKind
+) -> tuple[npt.NDArray[np.uint8], Sector, Sector]:
+    """Check a complete logical basis and return its matrix and the X and Z sectors."""
+    sector_x = get_sector(code, Pauli.X, logicals)
+    sector_z = get_sector(code, Pauli.Z, logicals)
+    k, n = sector_x.dimension, sector_x.num_qubits
+    ops = code.get_logical_ops() if logical_ops is None else logical_ops
+    matrix = _as_binary_matrix(ops, (2 * k, 2 * n))
+
+    # check that the X-type and Z-type halves are each a basis of logical operators of their type
+    if np.any(matrix[:k, n:]) or np.any(matrix[k:, :n]):
+        raise ValueError("The first k logical operators must be X-type, and the last k Z-type")
+    ops_x, ops_z = matrix[:k, :n], matrix[k:, n:]
+    classes_x = _get_valid_classes(sector_x, ops_x)
+    classes_z = _get_valid_classes(sector_z, ops_z)
+
+    # check that the classes of the two halves pair up; X-type operator i and Z-type operator j of
+    # the code's own basis anticommute exactly when i == j, so the parity of the dot product of two
+    # classes is whether the classes anticommute
+    pairings = classes_x.astype(np.int64) @ classes_z.T.astype(np.int64) % 2
+    if np.any(pairings != np.eye(k, dtype=np.int64)):
+        raise ValueError(
+            "Logical X-type operator j must anticommute with logical Z-type operator j, and commute"
+            " with all others"
+        )
+    return matrix, sector_x, sector_z
+
+
 def _as_binary_matrix(ops: npt.ArrayLike, shape: tuple[int, int]) -> npt.NDArray[np.uint8]:
     """A plain uint8 array of logical operators, such as from a ``galois`` or SciPy sparse array.
 
     Raises:
-        ValueError: If ``ops`` does not have the given shape, has entries other than 0 and 1, or is,
-            or is a list or tuple that contains, a ``galois`` array over a field other than GF(2).
+        ValueError: If ``ops`` has the wrong shape or entries other than 0 and 1.  A ``galois``
+            array over a field other than GF(2) also raises this error, even in a list or tuple.
     """
-    parts = ops if isinstance(ops, (list, tuple)) else [ops]
-    for part in parts:
-        if isinstance(part, galois.FieldArray) and type(part).order != 2:
-            raise ValueError(f"Logical operators must be binary, not over GF({type(part).order})")
+    _check_binary_field(ops)
     matrix = np.asarray(_as_dense(ops)).view(np.ndarray)
     if matrix.shape != shape:
         raise ValueError(f"Expected logical operators with shape {shape}, not {matrix.shape}")
     if not np.isin(matrix, (0, 1)).all():
         raise ValueError("Logical operators must be binary")
     return matrix.astype(np.uint8)
+
+
+def _check_binary_field(ops: object) -> None:
+    """Reject nonbinary field arrays before NumPy discards their field."""
+    if isinstance(ops, (list, tuple)):
+        for part in ops:
+            _check_binary_field(part)
+    elif isinstance(ops, galois.FieldArray) and type(ops).order != 2:
+        raise ValueError(f"Logical operators must be binary, not over GF({type(ops).order})")
 
 
 def _get_valid_classes(sector: Sector, ops: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
