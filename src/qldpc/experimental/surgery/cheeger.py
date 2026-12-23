@@ -25,6 +25,7 @@ import numpy as np
 from qldpc.codes.common import CSSCode
 from qldpc.objects import Pauli
 
+from .construction import _validate_logical_loss, _validate_measured_span
 from .gadget import GadgetLayout
 
 ####################################################################################################
@@ -92,16 +93,16 @@ def boost_gadget(
         decoder_trials: distance-method BP+OSD trials per candidate.  Defaults to 10.
 
     Returns:
-        A NEW GadgetLayout with boosted incidence, gauge, HX_merged, HZ_merged. method='distance'
-        screens with a BP+OSD upper bound, so acceptance is a heuristic rather than a proof; confirm
-        it by computing the exact distance of the code HX_merged / HZ_merged define.
+        A new layout with the merged checks rebuilt.  The distance method requires the merged
+        checks to measure exactly the requested logical operator.  It screens the merged code
+        with a BP+OSD upper bound, so passing the screen does not prove that the distance meets
+        the target.
 
     Raises:
         ValueError: gadget is already augmented; method is neither 'combinatorial' nor 'distance';
             target is not positive; distance-only options are passed to the combinatorial method; or
             the combinatorial method is used with ``|V_0|`` > 26.
-        RuntimeError: the chosen method could not reach ``target``.  Lower it; raising
-            max_extra_qubits helps only when the budget is what ran out, which the message says.
+        RuntimeError: No candidate met the requirements of the chosen method within the budget.
             For method='distance', retrying can also succeed, since its screen is not seeded.
     """
     if gadget.is_augmented:
@@ -418,16 +419,14 @@ def _boost_gadget_distance(
 
     gadget notation: F → incidence; κ' → new ancilla qubits.
 
-    Iteratively add small random batches of degree-2 edges to F, using a BP+OSD upper bound on
-    merged code distance to fast-reject any augmentation that falls below target, per that paper's
-    Suppl. "BB code examples — Gross code" (it has no numbered sections).  The ascending batch-size
-    schedule, starting from n_extra = 0 so a bare gadget already meeting the target comes back
-    unaugmented, is this module's own.
+    Try the bare gadget, then add random batches of degree-2 edges to F in order of increasing
+    batch size.  Discard candidates that do not measure exactly the requested logical operator.
+    For the rest, reject a candidate if a BP+OSD upper bound on the merged code's X- or Z-distance
+    falls below the target, as in the paper's supplement, "BB code examples — Gross code".
 
     Args:
         g: input gadget produced by build_gadget.
-        target_distance: minimum X- and Z-distance required for acceptance (usually d_data, the data
-            code's distance).
+        target_distance: Minimum acceptable upper bound on each distance.
         max_extra_qubits: cap on number of new κ' qubits to consider.
         num_trials_per_step: random augmentations per n_extra value.
         decoder_trials: trials for each get_distance_bound_with_decoder call.
@@ -435,13 +434,11 @@ def _boost_gadget_distance(
             calls with the same seed can differ in outcome.
 
     Returns:
-        A new GadgetLayout whose merged code passes the BP+OSD screen at target_distance.
+        The first layout that measures only the requested logical operator and passes the screen.
 
     Raises:
         ValueError: target_distance <= 0 or max_extra_qubits < 0.
-        RuntimeError: neither the bare gadget nor any augmentation within max_extra_qubits passed
-            the screen.  Retry, raise decoder_trials or num_trials_per_step, raise max_extra_qubits,
-            or lower the target.
+        RuntimeError: No candidate met both requirements within the budget.
     """
     if target_distance <= 0:
         raise ValueError(f"target_distance must be positive, got {target_distance}.")
@@ -452,14 +449,21 @@ def _boost_gadget_distance(
     incidence_base = np.asarray(g.incidence).astype(np.int_)
     n_V = incidence_base.shape[1]
 
-    def _passes_decoder(layout: GadgetLayout) -> bool:
-        # Reconstruct the merged CSSCode from layout.HX_merged / HZ_merged to feed the existing
-        # decoder.
-        merged = CSSCode(
-            galois.GF2(np.asarray(layout.HX_merged).astype(np.int_).tolist()),
-            galois.GF2(np.asarray(layout.HZ_merged).astype(np.int_).tolist()),
-            is_subsystem_code=False,
-        )
+    def _passes_screen(layout: GadgetLayout) -> bool:
+        # A gadget can measure a product's factors separately.  Adding an edge can prevent this.
+        merged = CSSCode(layout.HX_merged, layout.HZ_merged, is_subsystem_code=False)
+        try:
+            _validate_logical_loss(
+                merged,
+                input_dimension=g.code.dimension,
+                expected_logical_loss=1,
+                operation="boost_gadget",
+            )
+            _validate_measured_span(merged, g.code, g.x, g.basis)
+        except ValueError:
+            return False
+
+        # Screen the merged code's distance.
         bx = merged.get_distance_bound_with_decoder(Pauli.X, num_trials=decoder_trials)
         if bx < target_distance:
             return False
@@ -468,27 +472,25 @@ def _boost_gadget_distance(
 
     # n_extra = 0: bare gadget first.
     bare = g.with_added_ancillas(np.zeros((0, n_V), dtype=np.uint8))
-    if _passes_decoder(bare):
+    if _passes_screen(bare):
         return bare
 
-    # Augmentation loop: only runs when the bare gadget fails the BP+OSD screen.
+    # Try augmentations in order of increasing ancilla count.
     for n_extra in range(1, max_extra_qubits + 1):
         for _trial in range(num_trials_per_step):
             incidence_extra = _augment_incidence_with_random_edges(incidence_base, n_extra, rng)
             if incidence_extra is None:
                 continue
-            # _augment_incidence_with_random_edges returns F_aug = incidence_base + extra rows, each
-            # a weight-2 row of the width of the support, so the augmented layout is always valid.
+            # The sampler returns the full incidence matrix, but the layout takes only new rows.
             incidence_extra_rows = np.asarray(incidence_extra[incidence_base.shape[0] :]).astype(
                 np.uint8
             )
             candidate = g.with_added_ancillas(incidence_extra_rows)
-            if _passes_decoder(candidate):
+            if _passes_screen(candidate):
                 return candidate
 
     raise RuntimeError(
         f"distance boost could not reach target_distance={target_distance} within "
-        f"max_extra_qubits={max_extra_qubits}: neither the bare gadget nor any sampled "
-        f"augmentation passed the BP+OSD screen. Increase max_extra_qubits or "
-        f"num_trials_per_step, or lower the target."
+        f"max_extra_qubits={max_extra_qubits}: no candidate measured exactly the requested "
+        "logical operator and passed the BP+OSD screen."
     )
