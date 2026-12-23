@@ -78,19 +78,24 @@ def boost_gadget(
     num_trials_per_step: int | None = None,
     decoder_trials: int | None = None,
 ) -> GadgetLayout:
-    """Single entry point for Cheeger / distance boost.
+    """Boost a gadget's Cheeger constant or screen its merged code for a target distance.
+
+    A single logical measurement reduces the number of logical qubits by one.  If the data code
+    encodes only one qubit, the merged code has no logical distance to screen.  Use the
+    combinatorial method to target a Cheeger constant instead.
 
     Args:
         gadget: a GadgetLayout from build_gadget.
         method: 'combinatorial' | 'distance'.
-        target: target Cheeger constant (for combinatorial) or target distance (for distance method;
-            cast via int(target)).
+        target: A finite positive Cheeger constant for the combinatorial method.  The distance
+            method rounds a finite target of at least 1 down to an integer.
         seed: RNG seed.
         max_extra_qubits: cap on new ancillas.  Defaults to 50 for the combinatorial method and 30
             for the distance method.
         num_trials_per_step: distance-method random augmentations per ancilla count.  Defaults
             to 20.
-        decoder_trials: distance-method BP+OSD trials per candidate.  Defaults to 10.
+        decoder_trials: Number of BP+OSD trials requested separately for the X- and Z-distance
+            bounds.  Defaults to 10.
 
     Returns:
         A new layout with the merged checks rebuilt.  The distance method requires the merged
@@ -99,9 +104,10 @@ def boost_gadget(
         the target.
 
     Raises:
-        ValueError: gadget is already augmented; method is neither 'combinatorial' nor 'distance';
-            target is not positive; distance-only options are passed to the combinatorial method; or
-            the combinatorial method is used with ``|V_0|`` > 26.
+        ValueError: If the gadget is already augmented, the method or target is invalid, or the
+            ancilla budget is negative.  The distance method requires positive trial counts and
+            at least two logical qubits in the data code.  The combinatorial method accepts no
+            trial counts and requires a measured support of at most 26 qubits.
         RuntimeError: No candidate met the requirements of the chosen method within the budget.
             For method='distance', retrying can also succeed, since its screen is not seeded.
     """
@@ -110,6 +116,8 @@ def boost_gadget(
             "boost_gadget requires an unaugmented layout returned directly by build_gadget; "
             "chaining boosts is not supported."
         )
+    if not 0 < target < np.inf:
+        raise ValueError(f"target must be finite and positive, got {target}.")
 
     if method == "combinatorial":
         if num_trials_per_step is not None or decoder_trials is not None:
@@ -123,9 +131,7 @@ def boost_gadget(
             seed=seed,
         )
     if method == "distance":
-        # Validate before the cast, so the rejection quotes the target the caller wrote rather than
-        # the 0 that anything in (0, 1) casts to.
-        if int(target) <= 0:
+        if target < 1:
             raise ValueError(
                 f"target must be at least 1 for method='distance', which casts it with int(), "
                 f"got {target}."
@@ -306,7 +312,7 @@ def _boost_gadget_cheeger_combinatorial(
     if n_V > 26:
         raise ValueError(
             f"|V_0| = {n_V} > 26; exact Cheeger enumeration infeasible. "
-            f"Use boost_gadget(method='distance') (BP+OSD) instead."
+            "For data codes with at least two logical qubits, consider method='distance' instead."
         )
     if n_V < 2:
         # F has at most one column, so there is no cut to improve: rebuild the gadget unchanged.
@@ -437,13 +443,23 @@ def _boost_gadget_distance(
         The first layout that measures only the requested logical operator and passes the screen.
 
     Raises:
-        ValueError: target_distance <= 0 or max_extra_qubits < 0.
+        ValueError: If the target or a trial count is nonpositive, the ancilla budget is negative,
+            or the measurement would leave no logical qubits.
         RuntimeError: No candidate met both requirements within the budget.
     """
     if target_distance <= 0:
         raise ValueError(f"target_distance must be positive, got {target_distance}.")
     if max_extra_qubits < 0:
         raise ValueError(f"max_extra_qubits must be >= 0, got {max_extra_qubits}.")
+    if num_trials_per_step <= 0:
+        raise ValueError(f"num_trials_per_step must be positive, got {num_trials_per_step}.")
+    if decoder_trials <= 0:
+        raise ValueError(f"decoder_trials must be positive, got {decoder_trials}.")
+    if g.code.dimension < 2:
+        raise ValueError(
+            "Distance boosting requires at least two logical qubits in the data code.  "
+            "Measuring the only logical qubit leaves no logical distance to screen."
+        )
 
     rng = np.random.default_rng(seed)
     incidence_base = np.asarray(g.incidence).astype(np.int_)

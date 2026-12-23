@@ -115,9 +115,7 @@ def test_boost_distance_rejects_non_positive_target_distance() -> None:
     from qldpc.experimental.surgery import build_gadget
     from qldpc.experimental.surgery.cheeger import _boost_gadget_distance
 
-    code = codes.SteaneCode()
-    x = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
-    g = build_gadget(code, x, basis=Pauli.X)
+    g = build_gadget(codes.TrivialCode(2), np.array([1, 0]), basis=Pauli.X)
     with pytest.raises(ValueError, match="target_distance must be positive"):
         _boost_gadget_distance(g, target_distance=0)
 
@@ -127,11 +125,32 @@ def test_boost_distance_rejects_negative_max_extra_qubits() -> None:
     from qldpc.experimental.surgery import build_gadget
     from qldpc.experimental.surgery.cheeger import _boost_gadget_distance
 
-    code = codes.SteaneCode()
-    x = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
-    g = build_gadget(code, x, basis=Pauli.X)
+    g = build_gadget(codes.TrivialCode(2), np.array([1, 0]), basis=Pauli.X)
     with pytest.raises(ValueError, match="max_extra_qubits must be >= 0"):
         _boost_gadget_distance(g, target_distance=2, max_extra_qubits=-1)
+
+
+def test_boost_rejects_nonfinite_targets() -> None:
+    """A nonfinite target cannot define a meaningful screen for either method."""
+    from qldpc.experimental.surgery import boost_gadget, build_gadget
+
+    gadget = build_gadget(codes.TrivialCode(2), np.array([1, 0]), basis=Pauli.X)
+    with pytest.raises(ValueError):
+        boost_gadget(gadget, method="combinatorial", target=np.nan)
+    with pytest.raises(ValueError):
+        boost_gadget(gadget, method="distance", target=np.inf)
+
+
+@pytest.mark.parametrize("count", [0, -1])
+def test_boost_distance_rejects_invalid_trial_counts(count: int) -> None:
+    """Check trial counts even when the bare gadget would pass the screen."""
+    from qldpc.experimental.surgery import boost_gadget, build_gadget
+
+    gadget = build_gadget(codes.TrivialCode(2), np.array([1, 0]), basis=Pauli.X)
+    with pytest.raises(ValueError):
+        boost_gadget(gadget, method="distance", target=2, decoder_trials=count)
+    with pytest.raises(ValueError):
+        boost_gadget(gadget, method="distance", target=1, num_trials_per_step=count)
 
 
 def test_boost_gadget_distance_rejects_too_small_a_target_by_its_own_value() -> None:
@@ -142,9 +161,7 @@ def test_boost_gadget_distance_rejects_too_small_a_target_by_its_own_value() -> 
     """
     from qldpc.experimental.surgery import boost_gadget, build_gadget
 
-    code = codes.SteaneCode()
-    x = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
-    g = build_gadget(code, x, basis=Pauli.X)
+    g = build_gadget(codes.TrivialCode(2), np.array([1, 0]), basis=Pauli.X)
     with pytest.raises(ValueError, match=r"got 0\.9"):
         boost_gadget(g, method="distance", target=0.9)
 
@@ -366,38 +383,33 @@ def test_boost_distance_raises_when_target_unreachable_in_budget() -> None:
 def test_boost_distance_accepts_a_bound_equal_to_the_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The screen accepts at equality: a bound of exactly target_distance passes rather than fails.
-
-    Scripting both bounds at the target leaves no augmentation budget, so the bare gadget comes back
-    only if each comparison admits equality.
-    """
-    from qldpc.experimental.surgery.cheeger import _boost_gadget_distance
+    """Both bounds equal the target after rounding down, so the bare gadget passes."""
+    from qldpc.experimental.surgery import boost_gadget
 
     g = _webster0_gadget()
     _stub_distance_bound(monkeypatch, {Pauli.X: 5, Pauli.Z: 5})
-    boosted = _boost_gadget_distance(
-        g, target_distance=5, max_extra_qubits=0, num_trials_per_step=1, seed=0
-    )
+    boosted = boost_gadget(g, method="distance", target=5.9, max_extra_qubits=0, seed=0)
     assert boosted.incidence.shape[0] == g.incidence.shape[0]
 
 
-def test_boost_distance_skips_a_sample_with_no_fresh_pair(monkeypatch: pytest.MonkeyPatch) -> None:
-    """When no sample yields a fresh degree-2 row, the search ends in its own error.
-
-    Steane's F already contains every pair of its 3 support columns, so every sample comes back
-    empty.  With the bound scripted to fail, the search must exhaust its budget and raise.
-    """
-    from qldpc.experimental.surgery import build_gadget
-    from qldpc.experimental.surgery.cheeger import _boost_gadget_distance
+def test_boost_distance_requires_a_remaining_logical_qubit() -> None:
+    """Measuring Steane's only logical qubit leaves no logical distance to screen."""
+    from qldpc.experimental.surgery import boost_gadget, build_gadget
 
     code = codes.SteaneCode()
-    x = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
-    g = build_gadget(code, x, basis=Pauli.X)
-    _stub_distance_bound(monkeypatch, [0])
-    with pytest.raises(RuntimeError, match="could not reach target_distance"):
-        _boost_gadget_distance(
-            g, target_distance=5, max_extra_qubits=1, num_trials_per_step=1, seed=0
-        )
+    gadget = build_gadget(code, code.get_logical_ops(Pauli.X)[0], basis=Pauli.X)
+    with pytest.raises(ValueError):
+        boost_gadget(gadget, method="distance", target=1)
+
+
+def test_boost_distance_skips_a_sample_with_no_fresh_pair() -> None:
+    """The two support columns share a check, and the merged code is too short for a bound of 5."""
+    from qldpc.experimental.surgery import boost_gadget, build_gadget
+
+    code = codes.CSSCode(np.zeros((0, 3), dtype=int), [[1, 1, 0]])
+    gadget = build_gadget(code, np.array([1, 1, 0]), basis=Pauli.X)
+    with pytest.raises(RuntimeError):
+        boost_gadget(gadget, method="distance", target=5, max_extra_qubits=1, num_trials_per_step=1)
 
 
 def test_boost_distance_moves_past_an_empty_sample(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -451,10 +463,10 @@ def test_boost_distance_measures_only_the_product(basis: PauliXZ) -> None:
     assert np.array_equal(measured.row_space(), expected.row_space())
 
 
-def test_boost_combinatorial_single_column_incidence_is_a_no_op() -> None:
-    """A weight-1 support gives a single-column F, which admits no cut, so boost adds nothing."""
-    from qldpc.experimental.surgery import build_gadget
-    from qldpc.experimental.surgery.cheeger import _boost_gadget_cheeger_combinatorial
+@pytest.mark.parametrize("target", [10**20, 1e20])
+def test_boost_combinatorial_single_column_incidence_is_a_no_op(target: float) -> None:
+    """A single column admits no cut, so even a large finite target needs no extra rows."""
+    from qldpc.experimental.surgery import boost_gadget, build_gadget
 
     # A distance-1 code has a weight-1 logical X, which reaches |V_0| = 1.
     code = codes.CSSCode([[1, 1]], np.zeros((0, 2), dtype=int))
@@ -462,7 +474,7 @@ def test_boost_combinatorial_single_column_incidence_is_a_no_op() -> None:
     g = build_gadget(code, x, basis=Pauli.X)
     assert g.incidence.shape[1] == 1, f"expected |V_0| = 1, got {g.incidence.shape}"
 
-    out = _boost_gadget_cheeger_combinatorial(g, target_h=1.0)
+    out = boost_gadget(g, method="combinatorial", target=target)
     assert out.incidence.shape == g.incidence.shape, "single-column boost must add no rows"
 
 
