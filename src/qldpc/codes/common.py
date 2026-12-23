@@ -972,7 +972,7 @@ class ClassicalCode(AbstractCode):
         if len(set(fields)) > 1:
             raise ValueError("Cannot stack codes over different fields")
         matrices = [code.matrix for code in codes]
-        return ClassicalCode(scipy.linalg.block_diag(*matrices), field=fields[0].order)
+        return ClassicalCode(scipy.linalg.block_diag(*matrices), field=fields[0])
 
     def punctured(self, bits: Collection[int]) -> ClassicalCode:
         """Delete the specified bits from a code.

@@ -2785,6 +2785,14 @@ def test_stacking_css_codes() -> None:
     assert len(code) == len(steane_code) * 2
     assert code.dimension == steane_code.dimension * 2
 
+    # Choose X and Z checks that commute in a nondefault representation of GF(8), but not in the
+    # default one.
+    field = galois.GF(8, irreducible_poly="x^3 + x^2 + 1")
+    block = codes.CSSCode(field([[1, 2]]), field([[5, 4]]))
+    stacked = codes.CSSCode.stack([block, block])
+    assert stacked.field is field
+    assert not np.any(stacked.matrix_x @ stacked.matrix_z.T)
+
     # stacking codes over different fields is not supported
     with pytest.raises(ValueError, match="different fields"):
         qudit_code = codes.SurfaceCode(2, field=3)
