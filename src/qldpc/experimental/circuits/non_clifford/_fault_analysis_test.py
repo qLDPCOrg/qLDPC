@@ -845,7 +845,8 @@ def test_residual_test_after_a_projection(num_qubits: int, qubit: int) -> None:
 def test_direct_residual_test() -> None:
     """Check when the measured qubits distinguish the terms of a rotation.
 
-    The prepared state on qubit 0 is that of a T gate about ``P``, which is ``X``, ``Y``, or ``Z``.
+    Qubit 0 starts in |0⟩ for ``P = X`` or |+⟩ for ``P = Y`` or ``Z``, then gets a T gate about
+    ``P``.
     Its logical Z operator is ``Z0``, so ``X0``, ``Y0``, and ``Z0`` have the three nonzero logical
     classes, whatever the logical X operator.  Qubits 1 and 2 are measured, and the detector is the
     outcome of qubit 2.  Each fault is an X error on qubit 1, around the T and T† gates about
@@ -853,13 +854,13 @@ def test_direct_residual_test() -> None:
 
     - Before both gates, the error flips both gates, which still cancel, so the residual weight is
       0.  The two axes of its flip set have the same commutations with the measured Paulis and the
-      logical operators, so the rule decides.
+      logical operators, so the single-label test decides.
     - Between the gates, the error also rotates qubits 0 and 2 by ``(1 ± i X2 P0)/√2``.  The branch
       that flips the outcome of qubit 2 holds a logical error.  So the residual weight is 0 with
-      post-selection on the detector and None without it.  The rule decides in both cases.
+      post-selection on the detector and None without it.  The single-label test decides both cases.
 
     Without ``X2`` in ``A``, each axis commutes with every measured Pauli but anticommutes with a
-    logical operator.  So the rule declines both faults, and ``_restores_output`` decides them.
+    logical operator.  Both faults therefore require the general test in ``_restores_output``.
     """
     for pauli, record in itertools.product("XYZ", ("", "X2*")):
         prepare = "" if pauli == "X" else "H 0\n"
@@ -880,14 +881,14 @@ def test_direct_residual_test() -> None:
         assert weights == {0, None}
         assert restores.called == (not record)
 
-    # In the last circuit, with X2 in A and no post-selection, the proxy outcomes are 0 and 2.
-    # The fault flips the outcome of qubit 1, but the vector 1 is not a supported proxy outcome.
+    # In the last circuit without post-selection, the fault between the gates has proxy outcomes
+    # 0 and 2.  It flips the outcome of qubit 1, but 1 is not a supported proxy outcome.
     entry = unselected._get_flip_set_entry(unselected.aggregate([1]).flip_set)
     assert unselected._get_restoring_class(entry, 1) is None
 
 
 def test_direct_rule_only_for_one_logical_qubit() -> None:
-    """The direct rule declines codes with 0 or 2 logical qubits, even where it would apply.
+    """The single-label test skips codes with 0 or 2 logical qubits, even where it would apply.
 
     A reset qubit has no logical qubits.  Two qubits, each with a T gate about X, have two logical
     qubits.  On the zero branch of the empty flip set, the empty product of axes gives the class 0.

@@ -235,7 +235,7 @@ class FaultAnalyzer:
             axis_words, axis_phases, axis_stabilizer_bits, skeleton
         )
 
-        # The measured and logical commutation bits of each axis, for the direct residual test.
+        # The measured and logical commutation bits of each axis for the single-label test.
         self._axis_bits = (
             tuple(
                 zip(
@@ -449,8 +449,8 @@ class FaultAnalyzer:
         """Whether a correction ``R`` with the given logical class restores the output on a branch.
 
         The branch ``y`` gives the commutation of ``R`` with the ``Z`` of the qubits outside the
-        data qubits and with the ``h_i``.  If the branch does not determine a unique logical
-        label by the direct rule, use the general restoration test.
+        data qubits and with the ``h_i``.  If ``_get_restoring_class`` cannot determine the
+        restoring class, use the general restoration test.
         """
         restoring_class = self._get_restoring_class(entry, branch)
         if restoring_class is not None:
@@ -487,7 +487,7 @@ class FaultAnalyzer:
         if axis_bits is None:
             return None
 
-        # Reduce the measured columns of G, carrying their logical labels from Q.
+        # Reduce the measured columns of G, carrying their logical classes from Q.
         reduced: dict[int, tuple[int, int]] = {}
         for axis in entry.flip_axes.tolist():
             measured_bits, logical_bits = axis_bits[axis]
