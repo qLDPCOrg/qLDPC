@@ -159,8 +159,8 @@ class ResidualWeightHistogram:
     def acceptance_probability(self) -> float:
         """The estimated probability that a shot passes post-selection.
 
-        Shots with more than ``max_fault_weight`` error mechanisms, or with an unsampled fault
-        weight, count as accepted, so this can overstate the probability.
+        Shots above ``max_fault_weight`` count as accepted, as do shots whose fault weight was
+        neither enumerated exactly nor sampled.  This can overstate the probability.
         """
         fractions = self._get_outcome_fractions()
         return float(self.fault_weight_probabilities @ fractions[:, 1:].sum(axis=1)) + float(
@@ -177,11 +177,11 @@ class ResidualWeightHistogram:
 
     @property
     def truncation_error_bound(self) -> float:
-        """The most by which neglected faults can change a conditional probability.
+        """The most by which faults above ``max_fault_weight`` can change a conditional probability.
 
         Faults of fault weight above ``max_fault_weight`` count as accepted with overflow.  This
         bounds the change, in any probability given acceptance that the histogram reports, if they
-        had any other outcome.
+        had any other outcome.  The bound does not cover unsampled rows within the weight limit.
         """
         return self.truncated_probability / self.acceptance_probability
 
@@ -344,11 +344,12 @@ def estimate_residual_weight_histogram(
     and the results that are called exact below are exact for these error mechanisms.
 
     The estimate is stratified by fault weight.  The probability of each fault weight is computed
-    exactly.  Fault weights with few enough faults are listed exactly; the others are sampled from
-    proposal distributions that make more error mechanisms occur and that suppress the error
-    mechanisms that fire a post-selected detector, and importance weights correct for both.  Given
-    its fault weight, a fault has the same distribution under every proposal with the same
-    suppression, so all samples of a fault weight are pooled.
+    exactly.  The lowest fault weights are enumerated up to the limit set by ``max_exact_faults``.
+    For the remaining weights, proposal distributions adjust the odds of the error mechanisms
+    to target different expected fault weights and suppress mechanisms that fire a post-selected
+    detector.  Importance weights correct for both changes.  Given its fault weight, a fault has
+    the same distribution under every proposal with the same suppression, so all samples of a
+    fault weight are pooled.
 
     The residual weight of each fault is computed exactly from the syndrome of its output error.
     For the CSS weight, or the residual weight of one Pauli type, of a CSS state on at most 64
@@ -392,8 +393,11 @@ def estimate_residual_weight_histogram(
             below a billionth of the probability of fault weight ``max_residual_weight + 1``,
             searching no further than ``max_residual_weight + 41``, and in any case at most the
             number of error mechanisms.
-        max_exact_faults: Fault weights with at most this many faults (and every smaller fault
-            weight) are computed exactly rather than sampled.  Default: ``10**6``.
+        max_exact_faults: Starting at weight one, enumerate faults in order of increasing weight
+            until the first weight with more than this many faults.  The proposals target that
+            weight and all higher weights up to ``max_fault_weight``, even if the number of faults
+            decreases.  A targeted weight that receives no samples counts as accepted overflow.
+            Weight zero is always exact.  Default: ``10**6``.
         seed: A seed for the random number generator.  Default: None, for fresh randomness.
         method: The exact search of residual weights where the tables do not apply: ``"auto"``
             (the default), ``"brouwer_zimmermann"``, or ``"connected_cluster"`` (see
@@ -565,10 +569,9 @@ def _get_weight_sums(
 ]:
     """Sum the probabilities of residual weights over faults of each fault weight.
 
-    List every fault of each fault weight up to the largest at which there are at most
-    max_exact_faults faults, and sample num_samples faults of the higher fault weights up to
-    max_fault_weight.  Return the sums and squared sums of the weighted outcomes of each fault
-    weight, the number of faults sampled for each, and whether each was listed exactly.
+    Spread ``num_samples`` across the proposals for weights not enumerated exactly, as described
+    in ``estimate_residual_weight_histogram``.  Return ``weight_sums``, ``squared_weight_sums``,
+    ``num_samples``, and ``exact`` as defined by ``ResidualWeightHistogram``.
     """
     max_residual_weight = oracle.max_residual_weight
     num_columns = max_residual_weight + 3
@@ -746,9 +749,9 @@ def _sample_faults(
 ) -> None:
     """Sample faults from one proposal distribution, and accumulate their importance weights.
 
-    The proposal multiplies the odds of every error mechanism by a common factor, chosen so that the
-    expected fault weight is ``target_fault_weight``, and multiplies the odds of flagged error
-    mechanisms by ``_FLAGGED_ODDS_FACTOR`` on top.  The common factor cancels from the distribution
+    The proposal scales the odds of flagged error mechanisms by ``_FLAGGED_ODDS_FACTOR``.  It then
+    scales all odds by a common factor to target ``target_fault_weight``, subject to the cap in
+    ``_get_proposal_probabilities``.  The common factor cancels from the distribution
     of the faults of a given fault weight, so the importance weight of a fault is
     ``_FLAGGED_ODDS_FACTOR ** -k`` for its number ``k`` of flagged error mechanisms, up to a factor
     that depends only on the fault weight.  Only samples with a fault weight in

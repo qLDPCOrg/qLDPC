@@ -198,7 +198,10 @@ For the built-in consumer, [What a calibration measures](#sec-calibration-measur
 4. **Truncation.**
    The truncation at `G` drops the excesses of fault weights above `G`, so it can move the term of each Pauli type in `Φ` either way, by at most `truncated_probability`, which is `Pr[g > G]`; a large `truncated_probability` indicates that `G` is too small.
    With `max_fault_weight=0`, a calibration keeps only `Pr[g = 0] Δ_s(m, 0)`, which noisy steps beyond [the window](#sec-window) change at first order through `Pr[g = 0]`.
-   Preparation faults heavier than the histogram's largest fault weight, which the histogram counts as overflow, also count as certain failure, like residual weights above the largest residual weight tabulated for their Pauli type and unsampled cells.
+   The preparation histogram counts faults heavier than `max_fault_weight` as accepted overflow.
+   It does the same for a fault weight within the limit if the corresponding row was neither enumerated exactly nor sampled.
+   The histogram's `truncation_error_bound` covers only the first case.
+   Overflow counts as certain failure, as do residual weights beyond the table for their Pauli type and unsampled calibration cells.
    Apart from the statistical error of the baseline, these certain failures can only overstate `Φ`.
    These certain failures and the truncation are biases that no standard error includes, and they can move the difference of two scores either way.
 5. **Rescaling.**
