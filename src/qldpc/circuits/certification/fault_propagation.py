@@ -488,8 +488,13 @@ class _ErrorMechanismDescriber:
             self._errors.append(error)
             self._targets.append(tuple(sorted(targets)))
             classes.setdefault(frozenset(relevant.intersection(targets)), []).append(index)
-        class_of = {index: tuple(members) for members in classes.values() for index in members}
-        self._classes = [class_of[index] for index in range(len(self._errors))]
+
+        # Store each class once, rather than copying all its indices for every member.
+        self._classes: list[tuple[int, ...]] = [()] * len(self._errors)
+        for members in classes.values():
+            indices = tuple(members)
+            for index in indices:
+                self._classes[index] = indices
 
         # The circuit errors that Stim finds for each set of targets.
         self._locations: dict[tuple[str, ...], tuple[stim.CircuitErrorLocation, ...]] = {}
