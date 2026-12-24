@@ -72,8 +72,8 @@ def match_sparse(
     if count < 0:
         return None
 
-    # The first column is already ordered.  End each sort before the first root that
-    # would not fit in it, and refuse if that root cannot fit even on its own.
+    # The first column is already ordered.  Keep rows with the same first index together so
+    # that sorting each block suffices.  Return None if even one such group is too large.
     matches = rows[:count]
     ordered = np.empty_like(matches)
     start = 0

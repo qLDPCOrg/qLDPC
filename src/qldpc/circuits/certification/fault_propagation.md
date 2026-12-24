@@ -3,11 +3,10 @@
 <a name="sec-scope"></a>
 ## Purpose and scope
 
-This guide proves that qLDPC's certifier decides exactly whether a state-preparation circuit has bounded fault propagation.
-It also proves that the certifier, when asked for more than one counterexample, reports one minimal violation of each set of equivalent ones, by increasing fault weight.
-It explains how the certifier searches, and states what a change to its listing on threads must keep.
-It also notes some differences between bounded fault propagation and fault-tolerant preparation.
-It is for contributors who change the certifier.
+This guide explains how qLDPC's certifier searches for violations of the fault propagation bound and what contributors must preserve when changing the parallel enumeration of class codewords.
+It proves that the certifier decides exactly whether a state-preparation circuit has bounded fault propagation.
+It also proves that, when asked for more than one counterexample, the certifier reports minimal violations in order of increasing fault weight, one per equivalence class.
+The guide also explains how bounded fault propagation differs from fault-tolerant preparation.
 
 <a name="sec-definitions"></a>
 ## Definitions
@@ -35,8 +34,9 @@ Let `μ(s)` be the smallest Pauli weight of an error with syndrome `s`, so that 
 ### Relation to fault-tolerant preparation
 
 Definition 3 in Section 4.2 of Daniel Gottesman, "An Introduction to Quantum Error Correction and Fault-Tolerant Quantum Computation", [arXiv:0904.2557](https://arxiv.org/abs/0904.2557) (2009), defines fault-tolerant preparation for a code that corrects `t` errors.
-It asks that a preparation with `s ≤ t` faults output a state within `s` errors of a properly encoded state, and that an ideal decoder decode this state to the intended one.
-Bounded fault propagation is a different property: it bounds, by the fault weight of each accepted fault of the circuit's noise model, the residual weight of the error that the fault leaves relative to the circuit's noiseless output.
+With `s ≤ t` faults, the preparation circuit must output a state within `s` errors of a properly encoded state, and an ideal decoder must decode the output to the intended state.
+Bounded fault propagation instead compares the output with the circuit's noiseless output.
+For each accepted fault in the circuit's noise model, the residual weight of the resulting error must be at most the fault weight.
 So a certificate does not show that the noiseless output is the intended logical state, or relate `K` to the distance of a code.
 Also, an error of CSS weight `s` can act on up to `2 s` qubits, so a residual CSS weight of at most `s` bounds the residual physical weight only by `2 s`.
 
@@ -145,10 +145,10 @@ The experimental Clifford+T search uses the same block and visit limits when it 
 
 When that table would exceed its storage limit, the Clifford+T search instead allows several blocks of at most 2¹⁶ matches each.
 The first index on a path is the smallest index of its match, even if it occurs again.
-The walk finishes each such index before trying the next, so the first column of the matches is already in order.
-Split only between distinct first indices.
+The walk finds all matches that start with one index before moving to the next, so the first column is already in order.
+Keep all matches with the same first index in the same block.
 Every row of one block then precedes every row of the next in lexicographic order, so sorting within each block suffices.
-If one first index alone gives more matches than fit in a block, or any other limit prevents completion, the Clifford+T search raises a resource error before returning any rows.
+If the matches for a single first index cannot fit in one block, or any other limit prevents completion, the Clifford+T search raises a resource error before returning any rows.
 
 The byte budget covers any new capacities and bit index, the stack, all matches, and temporary arrays for indexing and sorting.
 After setup, reserve `3w + 4` eight-byte words per match of weight `w` for the original row, the ordered result, a row in the current block, and sorting scratch.
@@ -186,8 +186,8 @@ For each pair of the pass ending at `j` with start class `i < j`, look up the su
 Equal sums belong to the same pass and have the same hash, and the search checks all flag words on a match.
 Only the split between the second and third classes can list a given codeword, so sorting the rows gives exactly the walk's order.
 
-The search estimates the work left by multiplying the work of the completed roots by the ratio of remaining to completed root weights.
-Each root weighs as much as the number of ways to choose two later classes.
+To estimate the remaining work, assign each root a weight equal to the number of ways to choose two later classes.
+Multiply the work spent on completed roots by the ratio of the total weight of the remaining roots to that of the completed roots.
 For `n` classes left, try the join when the remaining work per thread reaches both `SearchTuning.min_fault_pair_probes` and `n` squared.
 The latter allows one insertion and one lookup per pair.
 The pair table has a separate byte budget, `SearchTuning.max_fault_pair_bytes`; zero disables it.
@@ -315,9 +315,10 @@ If the search finds no violation, no violating accepted fault of fault weight at
 <a name="sec-all-violations"></a>
 ### Listing the minimal violations
 
-Call two faults **equivalent** if the primitive faults of one can be paired one-to-one with those of the other, each with one of the same signature.
-Asked for more than one counterexample, the certifier reports one [minimal violation](#sec-irreducible-faults) of each set of equivalent ones, up to fault weight `K`, so every violating accepted fault of fault weight at most `K` contains a reported fault or one equivalent to it.
-A limit on the number of counterexamples stops the search early, and the guarantee then holds only below the fault weight of the last reported fault.
+Two faults are **equivalent** if their primitive faults can be paired one-to-one so that the two members of each pair have the same signature.
+When asked for more than one counterexample, the certifier reports one [minimal violation](#sec-irreducible-faults) per equivalence class up to fault weight `K`.
+Thus every violating accepted fault of fault weight at most `K` contains a reported fault or one equivalent to it.
+If the search stops at the limit on counterexamples, this guarantee holds only below the fault weight of the last reported fault.
 
 **Every minimal violation is equivalent to one made of kept primitive faults.**
 A minimal violation contains neither a primitive fault of zero signature nor two of the same signature: either is a nonzero accepted fault, so by irreducibility it would be the whole fault, whose zero syndrome satisfies the bound.

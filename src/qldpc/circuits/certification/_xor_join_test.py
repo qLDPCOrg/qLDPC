@@ -62,7 +62,7 @@ def test_sparse_limits(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_partition_limits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Both roots fit separately, but the complete listing must fit one space and work budget."""
+    """Both roots fit in separate blocks, but they share the memory and visit limits."""
     keys = np.zeros((6, 0), dtype=np.uint64)
     expected = list(itertools.combinations(range(6), 5))
     # Five rows start at 0 and one at 1.  Reserve one offset, the stack, and six matches.

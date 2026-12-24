@@ -52,27 +52,27 @@ def certify_bounded_fault_propagation(
     The :guide:`guide to the certifier <circuits/certification/fault_propagation.md>` explains how
     it searches, and why the search is exact.
 
-    Faults are sets of error mechanisms, which are the error instructions of the detector error
-    model (DEM) of the circuit after adding any flag detectors and one noiseless detector for each
-    stabilizer of the prepared state.  The certificate stores this DEM as ``detector_error_model``,
-    and the circuit with those detectors as ``diagnostic_circuit``.  The fault weight of a fault is
-    its number of error mechanisms.  Stim can merge circuit errors that flip the same detectors and
-    observables into one error mechanism; this does not change the result.
+    The certifier adds any flag detectors and one noiseless detector for each stabilizer of the
+    prepared state.  The certificate stores the resulting circuit as ``diagnostic_circuit`` and its
+    detector error model (DEM) as ``detector_error_model``.  Each error instruction in this DEM is
+    an error mechanism.  A fault is a set of error mechanisms, and its fault weight is the number
+    of mechanisms in the set.  Stim can merge circuit errors that flip the same detectors and
+    observables into one error mechanism without changing the result.
 
-    A fault leaves a Pauli error, its output error, on the output qubits that hold the prepared
-    state.  The Pauli weight of a Pauli error is either its physical weight (the number of qubits
-    that it acts on) or its CSS weight ``max(|x|, |z|)``, where ``x`` and ``z`` are its X and Z
-    parts.  Two Pauli errors are equivalent if they differ by a stabilizer of the prepared state,
-    and the residual weight of a fault is the smallest Pauli weight of a Pauli error equivalent to
-    its output error.  Fault propagation is bounded if every fault that passes post-selection
-    satisfies the bound that its residual weight is at most its fault weight.
+    The output error of a fault is the Pauli error it leaves on the qubits that hold the prepared
+    state.  Its Pauli weight is either its physical weight (the number of qubits it acts on) or
+    its CSS weight ``max(|x|, |z|)``, where ``x`` and ``z`` are its X and Z parts.  Two Pauli
+    errors are equivalent if they differ by a stabilizer of the prepared state.  The residual
+    weight of a fault is the smallest Pauli weight among errors equivalent to its output error.
+    Fault propagation is bounded if, for every fault that passes post-selection, the residual
+    weight is at most the fault weight.
 
-    A minimal violation is a fault that passes post-selection and violates the bound, and contains
-    no other such fault.  Two error mechanisms are equivalent if they flip the same post-selection
-    detectors and leave equivalent output errors, and two faults are equivalent if the error
-    mechanisms of one can be paired one-to-one with those of the other, each with an equivalent one.
-    The certificate holds up to ``max_counterexamples`` minimal violations as counterexamples, one
-    of each set of equivalent ones, in order of increasing fault weight.
+    A minimal violation is a fault that passes post-selection, violates the bound, and contains no
+    other such fault.  Two error mechanisms are equivalent if they flip the same post-selection
+    detectors and leave equivalent output errors.  Two faults are equivalent if their mechanisms
+    can be paired one-to-one so that the two mechanisms in each pair are equivalent.
+    The certificate lists up to ``max_counterexamples`` minimal violations as counterexamples in
+    order of increasing fault weight, with one representative per equivalence class.
 
     The certificate covers only the faults of this model: operations without noise are perfect,
     error instructions with probability zero are not faults, and alternatives that exclude each
@@ -246,9 +246,9 @@ class BoundedFaultPropagationCertificate:
         max_weight: The largest fault weight that the certificate covers, or None for no limit.
         css_weight: Whether the certificate chose CSS weight (True) or physical weight (False) as
             the Pauli weight.
-        counterexamples: Minimal violations, one of each set of equivalent ones, in order of
-            increasing fault weight.  The first is a smallest violation, and every minimal violation
-            lighter than the last is equivalent to one of them (see the guide's
+        counterexamples: Minimal violations in order of increasing fault weight, one per equivalence
+            class.  The first has the smallest possible fault weight.  Every minimal violation
+            lighter than the last is equivalent to a listed counterexample (see the guide's
             :guide:`proof <circuits/certification/fault_propagation.md#sec-all-violations>`).
         exhaustive: Whether the search ran to its end rather than stopping at the limit on
             counterexamples.  If it did, every minimal violation within ``max_weight`` is equivalent
@@ -268,7 +268,7 @@ class BoundedFaultPropagationCertificate:
 
     @property
     def counterexample(self) -> BoundedFaultPropagationCounterexample | None:
-        """A smallest violation, the first of ``counterexamples``, or None if there are none."""
+        """The first entry in ``counterexamples``, of minimum fault weight, or None if empty."""
         return self.counterexamples[0] if self.counterexamples else None
 
     @property
