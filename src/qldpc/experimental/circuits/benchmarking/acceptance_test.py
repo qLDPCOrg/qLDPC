@@ -1,0 +1,207 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Tests of the probability that a run of a noisy Clifford circuit passes post-selection."""
+
+from __future__ import annotations
+
+import itertools
+from fractions import Fraction
+from typing import Any
+
+import pytest
+import stim
+
+from qldpc.experimental.circuits.benchmarking import acceptance, evaluate_preparation
+
+
+def test_exclusive_cx_histories() -> None:
+    """Enumerate all fault patterns, including independent flips of both readouts."""
+    circuit = stim.Circuit("""
+        R 0 1
+        X_ERROR(0.10000000000000002) 0
+        CX 0 1
+        DEPOLARIZE2(0.25) 0 1
+        TICK
+        M(0.125) !0 1
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+        DETECTOR rec[-1] rec[-2]
+    """)
+    original = circuit.copy()
+
+    # An X error after reset spreads through the CX to both bits.  The noiseless parities
+    # are 1, 0, and 1.
+    expected = Fraction()
+    p = Fraction(0.10000000000000002)  # Stim prints this probability as 0.1.
+    histories = itertools.product(range(2), "IXYZ", "IXYZ", range(2), range(2))
+    for reset, left, right, a, b in histories:
+        first = 1 ^ reset ^ (left in "XY") ^ a
+        second = reset ^ (right in "XY") ^ b
+        if (first, second) == (1, 0):
+            cx = Fraction(3, 4) if left == right == "I" else Fraction(1, 60)
+            expected += (p if reset else 1 - p) * cx * Fraction(7 ** (2 - a - b), 64)
+
+    result = evaluate_preparation(circuit, post_select=True)
+    assert result == {"acceptance": (expected, expected)}
+    assert all(isinstance(bound, Fraction) for bound in result["acceptance"])
+    assert circuit == original
+    assert evaluate_preparation(circuit, post_select=[-1, 0, 2]) == result
+
+
+def test_selection_and_signed_parity() -> None:
+    """The Bell readouts are random, but inverting the second makes their noiseless XOR one."""
+    circuit = stim.Circuit("""
+        RX 0
+        R 1
+        CX 0 1
+        M(0.25) 0
+        DETECTOR rec[-1]
+        M !1
+        DETECTOR rec[-2] rec[-1]
+        MX(1) 2
+    """)
+    p = Fraction(3, 4)
+    assert evaluate_preparation(circuit, post_select=[-1]) == {"acceptance": (p, p)}
+    assert evaluate_preparation(circuit, post_select=False) == {"acceptance": (1, 1)}
+    with pytest.raises(ValueError, match="deterministic"):
+        evaluate_preparation(circuit, post_select=True)
+    with pytest.raises(ValueError):
+        evaluate_preparation(circuit, post_select=[-3])
+
+
+@pytest.mark.parametrize(
+    ("program", "expected"),
+    [
+        ("X 0\nM 0", 1),
+        ("I 0\nY 0\nZ 0\nM 0", 1),
+        ("X_ERROR(0.25) 0 0\nM 0", Fraction(5, 8)),
+        ("X_ERROR(1) 0\nM 0", 0),
+        ("X_ERROR(1) 0\nM(1) 0", 1),
+        ("RX 0\nZ_ERROR(0.25) 0\nMX 0", Fraction(3, 4)),
+        ("Y_ERROR(1) 0\nM 0", 0),
+        ("H 0\nS 0\nY_ERROR(1) 0\nS_DAG 0\nMX 0", 1),
+        ("X_ERROR(1) 0\nR 0\nM 0", 1),
+        ("X_ERROR(0) 0\nM 0", 1),
+        ("X_ERROR(1) 1\nM 0", 1),  # The output on qubit 1 is wrong but undetected.
+        ("DEPOLARIZE1(1) 0 1\nM 0 1\nDETECTOR rec[-2]", Fraction(1, 9)),
+        ("DEPOLARIZE2(1) 0 1 2 3\nM 0 2\nDETECTOR rec[-2]", Fraction(7, 15) ** 2),
+    ],
+)
+def test_noise_and_ideal_actions(program: str, expected: Fraction | int) -> None:
+    circuit = stim.Circuit(program + "\nDETECTOR rec[-1]")
+    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (expected, expected)}
+
+
+def test_graph_state_parity() -> None:
+    """The measured X0 Z1 parity flips for Y or Z on qubit 0 and flips again for readout error."""
+    circuit = stim.Circuit("""
+        RX 0 1
+        DEPOLARIZE1(0.25) 0
+        CZ 0 1
+        MX(0.125) 0
+        M 1
+        DETECTOR rec[-2] rec[-1]
+    """)
+    p = Fraction(3, 4)  # Both flips or neither: (1/6)(1/8) + (5/6)(7/8).
+    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
+
+
+def test_record_reuse() -> None:
+    """The X changes both readings, the readout error only one.
+
+    Two references to the same measurement cancel in the second detector.
+    """
+    circuit = stim.Circuit("""
+        X_ERROR(1) 0
+        M(0.25) 0
+        M 0
+        DETECTOR rec[-1] rec[-2]
+        DETECTOR rec[-2] rec[-2]
+    """)
+    p = Fraction(3, 4)
+    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
+    assert evaluate_preparation(circuit, post_select=[1]) == {"acceptance": (1, 1)}
+
+
+def test_hidden_records() -> None:
+    """The middle measurement is random and no detector uses it."""
+    circuit = stim.Circuit("""
+        M(1) 0
+        DETECTOR rec[-1]
+        MX 1
+        X_ERROR(0.25) 2
+        M(0.125) 2
+        DETECTOR rec[-1]
+    """)
+    p = Fraction(3 * 7 + 1, 4 * 8)
+    assert evaluate_preparation(circuit, post_select=[1]) == {"acceptance": (p, p)}
+    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (0, 0)}
+
+
+@pytest.mark.parametrize("selection", [None, 0, [True], "0", iter([0])])
+def test_invalid_selection(selection: Any) -> None:
+    with pytest.raises(TypeError):
+        evaluate_preparation(stim.Circuit("DETECTOR"), post_select=selection)
+
+
+def test_invalid_input() -> None:
+    invalid: Any = "M 0"
+    with pytest.raises(TypeError):
+        evaluate_preparation(invalid, post_select=False)
+    for reference in ("rec[-2]", "rec[-0]"):
+        with pytest.raises(ValueError, match="earlier"):
+            evaluate_preparation(stim.Circuit(f"M 0\nDETECTOR {reference}"), post_select=False)
+
+
+@pytest.mark.parametrize(
+    "program",
+    [
+        "S[T] 0",
+        "S_DAG[T:rotation] 0",
+        "TICK[barrier]",
+        "REPEAT 1000000 {\nH 0\n}",
+        "M 0\nCX rec[-1] 1",
+        "E(0.1) X0 Y1",
+        "PAULI_CHANNEL_1(0.1,0.2,0.3) 0",
+    ],
+)
+def test_unsupported_even_without_selection(program: str) -> None:
+    with pytest.raises(NotImplementedError):
+        evaluate_preparation(stim.Circuit(program), post_select=False)
+
+
+@pytest.mark.parametrize(
+    "program",
+    [
+        "TICK\n" * 513,
+        "H 1000000",
+        "M" + " 0" * 129,
+        "DETECTOR\n" * 33,
+        "I" + " 0" * 2049,
+        "X_ERROR(0)" + " 0" * 257,
+        "X_ERROR(1e-300)" + " 0" * 17,
+    ],
+)
+def test_input_limits(program: str) -> None:
+    with pytest.raises(OverflowError):
+        evaluate_preparation(stim.Circuit(program), post_select=True)
+
+
+def test_selection_limits() -> None:
+    """Bound both input counts independently of the number of distinct selected detectors."""
+    with pytest.raises(OverflowError):
+        evaluate_preparation(stim.Circuit("DETECTOR"), post_select=[0] * 2049)
+    with pytest.raises(OverflowError):
+        evaluate_preparation(stim.Circuit("DETECTOR\n" * 129), post_select=False)
+
+
+def test_contraction_limits() -> None:
+    """Keep many independent detector bits live across a cut, then across many successive cuts."""
+    singles = [(0, 1 << i) for i in range(13)]
+    pairs = [(0, (1 << i) | (1 << j)) for i, j in itertools.combinations(range(11), 2)]
+    # Keep a basis of all 12 bits after the pairs: a star and one odd-weight mask.
+    suffix = [(0, (1 << i) | (1 << 11)) for i in range(11)] + [(0, 7)]
+    with pytest.raises(OverflowError, match="entries"):
+        acceptance._plan(singles + [(0, 8191), *suffix])
+    with pytest.raises(OverflowError, match="products"):
+        acceptance._plan(singles[:12] + pairs + suffix)
