@@ -76,7 +76,7 @@ def build_bridge(
             augmented gadget computes separately from its full incidence matrix.
             The default is the largest measured-basis check weight across both data codes, floored
             at 3 because a triangle has no chord.  The port graphs use complementary checks, so
-            consider setting the cap explicitly if the two bases differ in maximum check weight.
+            consider setting the cap explicitly if the X and Z checks differ in maximum weight.
 
     Returns:
         A Bridge of width ``min(|ports_l|, |ports_r|)``.
