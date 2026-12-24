@@ -8,6 +8,7 @@ import dataclasses
 import functools
 import itertools
 import math
+import operator
 import time
 from collections.abc import Sequence
 from typing import Literal
@@ -19,9 +20,14 @@ import scipy.optimize
 import scipy.sparse
 
 from qldpc import codes
-from qldpc._binary import get_kernel, pack_bits, row_reduce_binary, unpack_bits
+from qldpc._binary import (
+    get_independent_rows,
+    get_kernel,
+    pack_bits,
+    row_reduce_binary,
+    unpack_bits,
+)
 from qldpc.codes.distance import count_logical_ops_css
-from qldpc.codes.distance._code_matrices import get_nested_code_basis
 
 from ._sectors import Sector
 from .evaluation import LogicalBasisMetrics, _validate_basis
@@ -31,8 +37,8 @@ from .lightest_basis import _get_min_weight, _get_min_weight_word
 # They are listed from a basis of the class's representative and the trivial operators, reduced on
 # sampled information sets: first the one that reduction in column order finds, then random ones
 # from a fixed seed.  Each set contributes the sums of at most _MAX_ROWS_PER_SAMPLE reduced rows
-# that lie in the class and within the weight limit.  Sampling stops when the list matches the exact
-# count of candidates, or after _MAX_SAMPLES sets.
+# that lie in the class and within the weight limit.  Sampling stops when the list is proven
+# complete or after _MAX_SAMPLES sets.
 _MAX_ROWS_PER_SAMPLE = 3
 _MAX_SAMPLES = 2000
 
@@ -64,9 +70,10 @@ def optimize_logical_rounds(
 
     For each Pauli type, the choice takes two steps.
 
-    1. The candidates of each class are listed by sampling information sets, and a list is proven
-       complete when its length equals an exact count from
-       :func:`qldpc.codes.distance.count_logical_ops_css`.
+    1. The candidates of each class are listed by sampling information sets.  When the weight
+       limit or the dimension of the space spanned by the class is low enough, the first
+       information set suffices to list every candidate.  Otherwise, completeness is checked
+       against the exact count from :func:`qldpc.codes.distance.count_logical_ops_css`.
     2. An integer program for each number of rounds, from a lower bound upward, is solved with
        ``scipy.optimize.milp`` until one has a solution or the time limit runs out.  If no choice
        is found in time, the lightest listed candidates are used, in rounds found by greedy
@@ -284,14 +291,25 @@ def _list_candidates(
 
     Returns the operators found, lightest first, and whether they are all of them.
     """
-    # count the candidates, and list the sets of rows to combine
-    max_weight = min_weight + weight_slack
-    expected = _count_candidates(op, trivial, min_weight, max_weight)
-    basis, labels = get_nested_code_basis(op[None, :], trivial)
+    # Label only the nontrivial row.  A sum belongs to the class exactly when its label is 1
+    # (codes/distance/brouwer_zimmermann.md#sec-quotient-labels).
+    basis = np.vstack([get_independent_rows(trivial), op])
     rank, n = basis.shape
+    labels = np.zeros((rank, 1), dtype=np.uint8)
+    labels[-1, 0] = 1
+
+    # Each selected row contributes a distinct pivot to the sum, so a candidate of weight w
+    # uses at most w rows (codes/distance/brouwer_zimmermann.md#sec-information-sets).
+    # If we cover all such sums, one information set suffices.
+    # Use Python integers to avoid overflow when adding a NumPy integer to the minimum weight.
+    max_weight = min(n, operator.index(min_weight) + operator.index(weight_slack))
+    max_rows = min(rank, max_weight)
+    expected = None
+    if max_rows > _MAX_ROWS_PER_SAMPLE:
+        expected = _count_candidates(op, trivial, min_weight, max_weight)
     combinations = [
-        np.array(list(itertools.combinations(range(rank), size)), dtype=np.int64).reshape(-1, size)
-        for size in range(1, _MAX_ROWS_PER_SAMPLE + 1)
+        np.array(list(itertools.combinations(range(rank), size)), dtype=np.int64)
+        for size in range(1, min(max_rows, _MAX_ROWS_PER_SAMPLE) + 1)
     ]
 
     # combine few rows of the basis reduced on the column-order information set, then on random ones
@@ -308,7 +326,7 @@ def _list_candidates(
             weights = np.bitwise_count(words).sum(axis=1)
             for word in words[in_class & (weights <= max_weight)]:
                 found[word.tobytes()] = word
-        if len(found) == expected:
+        if expected is None or len(found) == expected:
             break
 
     # sampling rarely misses every candidate, but the list must not be empty
@@ -320,7 +338,7 @@ def _list_candidates(
     # sort the words lightest first, and otherwise in an order that does not depend on the sampling
     words = unpack_bits(np.array(list(found.values())), n)
     words = words[np.lexsort((*words.T[::-1], words.sum(axis=1)))]
-    return list(words), len(found) == expected
+    return list(words), expected is None or len(found) == expected
 
 
 def _count_candidates(
@@ -335,7 +353,7 @@ def _count_candidates(
     checks_z = get_kernel(np.vstack([trivial, op]))
     return sum(
         count_logical_ops_css(trivial, checks_z, weight).count_x
-        for weight in range(min_weight, min(max_weight, len(op)) + 1)
+        for weight in range(min_weight, max_weight + 1)
     )
 
 
