@@ -18,7 +18,6 @@ from qldpc.circuits.bookkeeping import DetectorRecord
 _GATES = {"I", "X", "Y", "Z", "H", "S", "S_DAG", "CX", "CZ", "R", "RX", "M", "MX"}
 _NOISE = {"X_ERROR", "Y_ERROR", "Z_ERROR", "DEPOLARIZE1", "DEPOLARIZE2"}
 _Span = tuple[int, ...]  # All detector flip masks in a single channel's span, including zero.
-_Masses = dict[int, int]  # Numerators by flip mask, with a common denominator.
 
 
 def evaluate_preparation(
@@ -153,9 +152,12 @@ def _clifford_acceptance(circuit: stim.Circuit, selected: tuple[int, ...]) -> Fr
 
 def _contract(draws: list[tuple[float, list[int]]]) -> Fraction:
     """Convolve independent channels by XOR, first locally within each distinct span."""
-    # Each draw has m equiprobable alternatives to the identity.  Preserve multiplicities
-    # when different alternatives give the same mask, including the identity's mask.
-    laws: dict[_Span, _Masses] = {}
+    # Each channel has m equiprobable alternatives to the identity.  Including the identity,
+    # the m+1 Pauli labels map linearly onto the span, so each mask has equally many preimages.
+    # Write the law as a linear combination of a point mass at zero and a uniform distribution.
+    # The point-mass coefficients can be negative.  They multiply for channels with the same
+    # span, since XOR with an independent uniform mask on that span gives a uniform mask.
+    laws: dict[_Span, tuple[int, int]] = {}
     denominator = 1
     bits = 0
     for probability, generators in draws:
@@ -169,37 +171,36 @@ def _contract(draws: list[tuple[float, list[int]]]) -> Fraction:
         masks = [0]
         for generator in generators:
             masks += [mask ^ generator for mask in masks]
-        masses: defaultdict[int, int] = defaultdict(int)
-        masses[0] = m * (b - a)
-        for mask in masks[1:]:
-            masses[mask] += a
+        span = tuple(sorted(set(masks)))
+        total, point = laws.get(span, (1, 1))
+        laws[span] = total * (m * b), point * (m * b - (m + 1) * a)
 
-        # At most 16 masks per span, so at most 256 products per draw here.
-        span = tuple(sorted(masses))
-        combined: defaultdict[int, int] = defaultdict(int)
-        for x, weight in laws.get(span, {0: 1}).items():
-            for y, mass in masses.items():
-                combined[x ^ y] += weight * mass
-        laws[span] = combined
-
-    # The remaining channels can cancel a partial XOR only if it lies in their span.
-    # Pair masks with equal remainders modulo that span instead of forming all pairs.
+    # Adding a uniform mask redistributes the mass of each coset evenly among its members.
+    # The remaining channels can cancel the partial mask x combined with a mask y from the
+    # current span only if x and y have the same remainder modulo the suffix span.
     spans = _order_spans(laws)
     suffixes = _plan(spans)
     table = {0: 1}
     for span, suffix in zip(spans, suffixes, strict=True):
-        buckets: defaultdict[int, list[tuple[int, int]]] = defaultdict(list)
-        for y, mass in laws[span].items():
-            buckets[_remainder(y, suffix)].append((y, mass))
-        updated: defaultdict[int, int] = defaultdict(int)
-        for x, weight in table.items():
-            for y, mass in buckets.get(_remainder(x, suffix), ()):
-                updated[x ^ y] += weight * mass
+        total, point = laws[span]
+        uniform = (total - point) // len(span)
+        remainders = [_remainder(y, suffix) for y in span]
+        contained = not any(remainders)
+        updated: dict[int, int] = {}
+        while table:
+            x, first = table.popitem()
+            weights = [table.pop(x ^ y, 0) for y in span]
+            weights[0] = first  # The sorted span starts with zero, so this entry belongs to x.
+            shared = uniform * sum(weights)
+            remainder = 0 if contained else _remainder(x, suffix)
+            for y, weight, r in zip(span, weights, remainders, strict=True):
+                if r == remainder:
+                    updated[x ^ y] = shared + point * weight
         table = updated
     return Fraction(table[0], denominator)
 
 
-def _order_spans(laws: dict[_Span, _Masses]) -> list[_Span]:
+def _order_spans(laws: dict[_Span, tuple[int, int]]) -> list[_Span]:
     """Group spans by detector to keep the intermediate tables small.
 
     At each step choose the detector that shares spans with the fewest other detectors.
@@ -230,8 +231,9 @@ def _plan(spans: Sequence[_Span]) -> list[list[int]]:
     rank = len(suffixes.pop())
     suffixes.reverse()
 
-    # Each new mask has as many decompositions as the size of the intersection of the old
-    # prefix with the current span: any two decompositions differ by an element of both.
+    # Budget one product per decomposition, even when masks in a coset share a product.
+    # The number of decompositions is the size of the intersection of the old prefix and
+    # current spans: any two decompositions differ by an element of both.
     prefix: list[int] = []
     slots = 1
     products = 0
