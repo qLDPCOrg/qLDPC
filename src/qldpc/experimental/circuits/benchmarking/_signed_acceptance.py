@@ -14,6 +14,7 @@ from qldpc.circuits.noise_model.channels import _PAULI_CHANNEL_1_ORDER, _PAULI_C
 from qldpc.experimental.objects import _packed_circuits as packed
 
 from ..transforms import deferred_measurement as deferred
+from . import _commuting_acceptance
 
 _ORDERS = {
     "X_ERROR": ("X",),
@@ -43,25 +44,30 @@ def get_signed_acceptance_probability(circuit: stim.Circuit, selected: tuple[int
     deterministic, even when their selected parity is.  Retaining the record wires accounts for
     dephasing by measurements that no selected detector references.
     """
-    if len(selected) > 12:
-        raise OverflowError("Signed acceptance supports at most 12 selected detectors")
+    if len(selected) > 14:
+        raise OverflowError("Signed acceptance supports at most 14 selected detectors")
     instructions = deferred._get_deferred_measurement_instructions(circuit)
     width = deferred._get_num_qubits(instructions)
     if width > 256:
         raise OverflowError("Signed acceptance supports at most 256 deferred qubits")
     operations, detectors = _get_problem(instructions)
-    _check_work(operations, len(selected))
 
-    # Choose each sign so that a passing run gives eigenvalue +1 for that detector.
+    # Form the selected parities on the deferred record wires.
     checks = []
     for index in selected:
         check = stim.PauliString(width)
         for qubit in detectors[index]:
             check[qubit] = 3 ^ check[qubit]  # Z twice cancels.
+        checks.append(check)
+    if not _fits_direct_budget(operations, len(selected)):
+        return _commuting_acceptance.get_commuting_acceptance_probability(operations, checks)
+
+    # Choose each sign so that a passing run gives eigenvalue +1 for that detector.
+    for position, (index, check) in enumerate(zip(selected, checks, strict=True)):
         rational, radical = _expectation(check, operations, noisy=False)
         if radical or abs(rational) != 1:
             raise ValueError(f"Detector {index} is not deterministic in the ideal circuit")
-        checks.append(int(rational) * check)
+        checks[position] = int(rational) * check
 
     # Expand the product of the commuting projectors (I + check)/2.  Irrational terms in
     # individual expectations can cancel in the sum.
@@ -153,8 +159,8 @@ def _get_channel(
     return [(mass, stim.PauliString(dict(zip(qubits, letters, strict=True)))) for letters in order]
 
 
-def _check_work(operations: list[_Operation], count: int) -> None:
-    """Bound the cost of all ideal checks and noisy characters before branching."""
+def _fits_direct_budget(operations: list[_Operation], count: int) -> bool:
+    """Whether all ideal checks and noisy characters fit the direct branching budget."""
     # Charge for every target of a fused Clifford and every outcome of a channel.  A common
     # denominator per channel divides the largest denominator (binary masses or equal shares).
     steps = 1 + count
@@ -168,5 +174,5 @@ def _check_work(operations: list[_Operation], count: int) -> None:
         else:
             steps += len(op)
             bits += max(p.denominator.bit_length() for p, _ in op)
-    if bits > 8192 or ((count + (1 << count)) << rotations) * steps > 500_000:
-        raise OverflowError("Signed acceptance exceeds the exact propagation budget")
+    work = ((count + (1 << count)) << rotations) * steps
+    return count <= 12 and bits <= 8192 and work <= 500_000
