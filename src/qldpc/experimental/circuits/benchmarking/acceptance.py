@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Compute the exact probability that a noisy Clifford circuit passes post-selection."""
+"""Compute the exact probability that a run of a noisy Clifford circuit passes post-selection."""
 
 from __future__ import annotations
 
@@ -24,7 +24,9 @@ _Masses = dict[int, int]  # Numerators by flip mask, with a common denominator.
 def evaluate_preparation(
     circuit: stim.Circuit, *, post_select: bool | Collection[int]
 ) -> dict[str, tuple[Fraction, Fraction]]:
-    """Compute the probability of passing post-selection.  This API is provisional.
+    """Compute the exact probability that a run of the circuit passes post-selection.
+
+    This API is provisional.
 
     A run passes if every selected detector parity matches its noiseless value, which need not
     be zero.  The parity must be deterministic without noise even if the individual measurements
@@ -32,13 +34,14 @@ def evaluate_preparation(
 
     Set ``post_select`` to True for all detectors, False for none, or a collection of detector
     indices.  Indices count from zero or, if negative, back from the end.  Duplicate indices
-    do not change the probability.  The function adds no flags.
+    do not change the probability.  The function adds no flags.  With no detectors selected,
+    every run passes, but the function still checks the input.
 
     The result under ``"acceptance"`` is a pair of equal bounds.  Both give the exact probability
-    for the noise parameters stored in the circuit, accounting for any number of faults.  Noise
-    acts independently on each target group of each instruction.  For example, a two-qubit
-    depolarizing channel acts independently on each pair, but at most one of the 15 possible
-    Pauli errors occurs on a pair in that application of the channel.
+    for the noise parameters stored in the circuit, accounting for any number of faults.  Each
+    noise instruction acts independently on each target group.  For example, for each pair
+    a two-qubit depolarizing channel applies either the identity or one of the 15 nonidentity
+    Pauli operators.  A single error can flip several detector parities together.
 
     Use a flat, untagged Stim circuit with qubit gates I, X, Y, Z, H, S, S_DAG, CX, CZ, R, RX,
     M, and MX.  Supported annotations are TICK and DETECTOR.  Noise may be inline readout flips,
@@ -46,7 +49,8 @@ def evaluate_preparation(
     counts as noise.
 
     The circuit may use at most 128 qubits, counting gaps in the numbering, and produce at most
-    128 measurement results.  The function tracks parity patterns in tables that can grow
+    128 measurement results.  It may contain at most 128 detectors, of which at most 32 may be
+    selected.  The function tracks parity patterns in tables that can grow
     exponentially with the number of selected detectors.  It raises OverflowError if the input
     counts, integer widths, number of table entries, or number of products needed to combine
     the tables exceed their limits.  These limits do not bound the memory needed to read one
@@ -218,8 +222,8 @@ def _order_spans(laws: dict[_Span, _Masses]) -> list[_Span]:
 
 def _plan(spans: Sequence[_Span]) -> list[list[int]]:
     """Bound the table sizes and work before allocation, and return a basis for each suffix."""
-    # A table is indexed by the intersection of prefix and suffix spans.  Its dimension is
-    # the sum of their ranks less the total rank, even when detector parities are dependent.
+    # The intersection of the prefix and suffix spans indexes the table.  The dimension of
+    # that intersection is the sum of their ranks minus the rank of the combined span.
     suffixes: list[list[int]] = [[]]
     for span in reversed(spans):
         suffixes.append(_basis([*suffixes[-1], *span]))

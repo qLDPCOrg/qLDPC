@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests of the probability that a noisy Clifford circuit passes post-selection."""
+"""Tests of the probability that a run of a noisy Clifford circuit passes post-selection."""
 
 from __future__ import annotations
 
@@ -29,7 +29,8 @@ def test_exclusive_cx_histories() -> None:
     """)
     original = circuit.copy()
 
-    # A reset fault propagates to both bits.  The detector references are 1, 0, and 1.
+    # An X error after reset spreads through the CX to both bits.  The noiseless parities
+    # are 1, 0, and 1.
     expected = Fraction()
     p = Fraction(0.10000000000000002)  # Stim prints this probability as 0.1.
     histories = itertools.product(range(2), "IXYZ", "IXYZ", range(2), range(2))
@@ -48,7 +49,7 @@ def test_exclusive_cx_histories() -> None:
 
 
 def test_selection_and_signed_parity() -> None:
-    """The noiseless Bell readouts are random individually, but their XOR is always one."""
+    """The Bell readouts are random, but inverting the second makes their noiseless XOR one."""
     circuit = stim.Circuit("""
         RX 0
         R 1
