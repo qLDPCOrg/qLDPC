@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Consumer profiles: how the circuits after a state preparation respond to its faults.
+"""Consumer profiles: how errors in a prepared state affect the circuit that uses it.
 
-A prepared state is handed to a consumer, such as a round of Steane-type error correction, which has
-faults of its own.  A ``ConsumerProfile`` gives the probability that the consumer fails, as a
-function of the residual weight of the fault of the preparation circuit (see
-``estimate_residual_weight_histogram``).  ``ResidualWeightHistogram.get_excess_failure_probability``
-averages a profile over the residual weights of a preparation circuit.
+The circuit that uses the state, called the consumer, can have faults of its own.  One example is
+a round of Steane-type error correction.  A ``ConsumerProfile`` gives the consumer's failure
+probability as a function of the residual weight of the error left by the preparation circuit
+(see ``estimate_residual_weight_histogram``).
+``ResidualWeightHistogram.get_excess_failure_probability`` averages the excess failure probability
+over the preparation circuit's distribution of residual weights.
 ``estimate_downstream_fault_weight`` estimates the expected fault weight of a consumer from the
 noise of a circuit, for ``ConsumerProfile.poisson``.
 """
@@ -44,12 +45,12 @@ class ConsumerProfile:
     """Failure probabilities of a consumer of a prepared state, as a function of residual weight.
 
     Entry ``m`` of ``failure_probabilities``, written ``c(m)``, is the probability that the consumer
-    fails when the fault of the preparation circuit has residual weight ``m`` (see
+    fails when the preparation circuit leaves an error of residual weight ``m`` (see
     ``estimate_residual_weight_histogram``).  Every residual weight beyond the last entry is taken
-    to make the consumer fail.  Entry 0 is the failure probability of the consumer when the
-    preparation leaves no Pauli error that a stabilizer cannot remove, so ``c(m) - c(0)`` is the
-    failure that a residual weight ``m`` causes, which
-    ``ResidualWeightHistogram.get_excess_failure_probability`` averages over a preparation circuit.
+    to make the consumer fail.  Entry 0 is the failure probability when the output is error-free up
+    to a stabilizer of the prepared state.  The excess failure probability at residual weight ``m``
+    is therefore ``c(m) - c(0)``.  ``ResidualWeightHistogram.get_excess_failure_probability``
+    averages this excess over the distribution of residual weights.
     This excess is nonnegative if the failure probabilities do not decrease with ``m``, as for every
     profile that the constructors below return; other profiles are accepted as given.
 
@@ -133,7 +134,7 @@ class ConsumerProfile:
         Here ``t`` is ``correctable_weight``, and the fault weight ``g`` of the consumer's own fault
         has the given distribution, so ``c(m) = Pr[g > t - m]``.  The excess failure probability of
         this profile is then the probability that a fault-tolerant consumer, which would otherwise
-        succeed, loses its guarantee because of the residual weight of the preparation.
+        succeed, loses its guarantee because of the error left by the preparation circuit.
 
         Other prepared states that the consumer uses, such as the resource states of Steane-type
         error correction, add their residual weights to ``g``.  To include them, convolve their
@@ -262,9 +263,9 @@ def estimate_downstream_fault_weight(
       resource state is measured transversally.  That makes ``2 n`` two-qubit gates and ``2 n``
       measurements, where ``n`` is the number of data qubits, so the estimate is
       ``2 n (p_2 + p_m)``.  It does not depend on the checks of the code, which suits codes with
-      high-weight checks, such as concatenated codes.  The error mechanisms of the preparations of
-      the resource states are not included; ``ConsumerProfile.from_downstream_fault_weights``
-      explains how to include their residual weights instead.
+      high-weight checks, such as concatenated codes.  The estimate excludes error mechanisms in
+      the circuits that prepare the resource states.  To include the residual weights of errors in
+      those states instead, see ``ConsumerProfile.from_downstream_fault_weights``.
     - ``"syndrome"``: one round of syndrome extraction with one bare ancilla per check of ``code``,
       with ``E`` two-qubit gates for checks of total weight ``E``, and with ``m`` resets and ``m``
       measurements for ``m`` checks.  The estimate is ``E p_2 + m (p_m + p_r)``.

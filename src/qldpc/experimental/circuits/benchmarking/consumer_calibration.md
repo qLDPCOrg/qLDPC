@@ -47,7 +47,8 @@ So `c_s(m)` need not increase with `m`.
 <a name="sec-figure-of-merit"></a>
 ## The figure of merit
 
-The calibrated figure of merit `Φ` of a preparation circuit is the signed change in the failure probability of a consumer that the errors of the circuit cause, relative to an ideal block, conditioned on acceptance.
+The calibrated figure of merit `Φ` measures how errors left by a preparation circuit change the consumer's failure probability.
+The change is signed, relative to an ideal block, and conditioned on acceptance.
 It averages the excess cost of each Pauli type over the marginal residual-weight distribution of that type, and adds the contributions of the Pauli types:
 
 ```text
@@ -148,11 +149,14 @@ Residual weights beyond the table of their Pauli type count as certain failure, 
 
 For each requested Pauli type `s`, calibrated fault weight `g`, and physical error weight `w = 1, ..., min(max_residual_weight + 1, n)`, for `n` block qubits, `Consumer.calibrate` draws `num_samples` samples, each of two parts:
 
-1. A set of exactly `g` error mechanisms of the consumer, from their distribution given that exactly `g` occur, in which a set has probability proportional to the product of the odds `p / (1 - p)` of its mechanisms, which needs `p < 1`.
-   Scaling all odds by a common factor keeps this distribution, so the shots with exactly `g` mechanisms of independent Bernoulli samples with suitably scaled odds are exact samples.
+1. A set of error mechanisms drawn from the consumer's noise model conditional on exactly `g` mechanisms occurring.
+   The probability of a particular set of `g` mechanisms is proportional to the product of their odds `p / (1 - p)`, which requires `p < 1`.
+   Scaling all odds by a common factor preserves this conditional distribution.
+   Independent Bernoulli trials with suitably scaled odds therefore give exact samples if we keep only shots in which exactly `g` mechanisms occur.
 2. A uniformly random type-`s` error of weight `w` on the block, whose residual weight `m` is at most `w`.
 
-Each sample is decoded with and without its block error, which share the consumer's faults, and its paired change in failure is `-1`, `0`, or `1`.
+For each sample, the calibration decodes the shot with and without the block error, using the same consumer faults both times.
+The paired change in failure is `-1`, `0`, or `1`.
 The excess `Δ_s(m, g)` is the mean paired change over the samples whose block errors have residual weight `m`, and the baseline `f(0, g)` is the fraction of all samples of fault weight `g` that fail without their block errors.
 A cell `(m, g)` that no sample reaches counts as certain failure, with the excess `1 - f(0, g)` and a standard error and sample count of zero.
 This is conservative, and changes nothing for a residual weight that no error has; for a reachable one, it calls for more samples, or a smaller `max_residual_weight` or `G`.
@@ -183,13 +187,13 @@ Under the Jeffreys prior `Dirichlet(1/2, 1/2, 1/2, 1/2)` over rejection and the 
 <a name="sec-approximations"></a>
 ## Approximations and uncertainty
 
-`Φ` estimates the change in the failure probability of the calibrated consumer, per accepted preparation, relative to an ideal block, under the approximations below.
+Under the approximations below, `Φ` estimates how much the calibrated consumer's failure probability changes when it uses the output of an accepted shot of the preparation circuit instead of an ideal block.
 How well a consumer stands in for a larger computation is a separate question.
 For the built-in consumer, [What a calibration measures](#sec-calibration-measures) lists the approximations of this second kind.
 `Consumer.estimate_excess_failure_probability` estimates the same change by direct simulation, without approximations 1 to 3.
 
 1. **Independent error mechanisms.**
-   The consumer's and the preparation's noise channels are replaced by independent DEM mechanisms, as described [above](#sec-faults).
+   Independent DEM mechanisms replace the noise channels of both the consumer and the preparation circuit, as described [above](#sec-faults).
 2. **Separate Pauli types.**
    The X and Z contributions are added, which neglects their interaction when both parts of an error occur in one shot.
    Examples are the two parts of a Y error, and X and Z errors that one fault leaves on different qubits.

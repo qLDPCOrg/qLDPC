@@ -306,12 +306,12 @@ def test_hard_threshold_calibration() -> None:
 
 
 def test_excess_failure_matches_brute_force() -> None:
-    """Paired samples match the exact excess failure of a noisy preparation within sampling error.
+    """Paired samples match the exact excess failure probability within sampling error.
 
-    The preparation flips each qubit of logical |0> with probability r, and also applies Z errors,
-    which do not affect the readout consumer.  A correlated error that fires a post-selected flag
-    detector leaves a logical error, which post-selection removes.  The ``pauli`` option keeps one
-    part of each error, and runs with the same seed share their shots.
+    The noisy circuit prepares logical |0>, then flips each qubit with probability r and applies Z
+    errors, which do not affect the readout consumer.  A correlated error leaves a logical error
+    and fires a flag detector, so post-selection discards those shots.  The ``pauli`` option keeps
+    one part of each error, and runs with the same seed share their shots.
     """
     error_rate, preparation_error_rate, num_samples = 0.05, 0.03, 40_000
     consumer = _get_readout_consumer(error_rate)
@@ -347,9 +347,9 @@ def test_excess_failure_matches_brute_force() -> None:
     assert values[None] != 0
     assert values[Pauli.Z] == 0
 
-    # a Steane-swap consumer reacts to Z errors, and these preparations leave only Z errors, so
-    # keeping only the Z part of each error leaves the estimate unchanged; the shots give about 36
-    # failures on average, so that a zero estimate is vanishingly unlikely on any platform
+    # A Steane-swap consumer reacts to Z errors.  The preparation circuit below leaves only Z
+    # errors, so keeping only the Z part of each error leaves the estimate unchanged.  We expect
+    # about 36 failures, so a zero estimate is vanishingly unlikely on any platform.
     steane = get_steane_swap_consumer(_CODE, _WINDOW_NOISE)
     preparation = _get_noisy_preparation(0, 0.01)
     values = {}
@@ -363,14 +363,14 @@ def test_excess_failure_matches_brute_force() -> None:
 
 
 def test_two_call_workflow() -> None:
-    """The two-call workflow scores a preparation in agreement with direct simulation.
+    """The two-call workflow gives a score that agrees with direct simulation.
 
-    The preparation applies a Z error with probability 0.1 to each qubit of logical |0> of the
-    Steane code.  The window decodes these errors twice, so they cause failures only together with
-    faults of the consumer, and the score depends on the calibrated cells of nonzero fault weight.
+    The circuit prepares logical |0> of the Steane code, then applies a Z error to each qubit with
+    probability 0.1.  The window decodes these errors twice, so they cause failures only when the
+    consumer also has faults.  The score thus depends on calibrated cells of nonzero fault weight.
     The consumer's noise of rate 0.01 makes the score large enough to resolve with few samples.  The
-    calibrated score agrees with a direct simulation of the consumer on the errors that the
-    preparation leaves.  The calibration rejects a preparation of logical |1>.
+    direct simulation runs the consumer with the errors left by the preparation circuit.  The
+    calibration rejects a circuit that prepares logical |1>.
     """
     consumer = get_steane_swap_consumer(_CODE, circuits.DepolarizingNoiseModel(1e-2))
     calibration = consumer.calibrate(num_samples=100, seed=0)
@@ -1034,13 +1034,13 @@ def test_invalid_consumers() -> None:
 
 
 def test_fixed_noise_costs() -> None:
-    """Costs at a fixed noise level, in one column, score a preparation exactly.
+    """A single column of costs at a fixed noise level gives the exact score for this circuit.
 
-    A preparation of logical |0> of the Steane code flips each qubit with probability r and applies
-    a Z error to each qubit with probability s.  The X-type residual weight of an error is the least
-    weight of an error with the same syndrome and logical Z value.  The Z-type residual weight is 0
-    for a Z error with a trivial syndrome, and 1 otherwise.  With c(0) = 0.1, X-type residual
-    weights above two cost 1 - c(0) = 0.9.
+    The circuit prepares logical |0> of the Steane code.  It flips each qubit with probability r
+    and applies a Z error to each with probability s.  The X-type residual weight of an error is
+    the least weight of an error with the same syndrome and logical Z value.  The Z-type residual
+    weight is 0 for a Z error with a trivial syndrome, and 1 otherwise.  With c(0) = 0.1, X-type
+    residual weights above two cost 1 - c(0) = 0.9.
     """
     x_rate, z_rate = 0.02, 0.03
     calibration = ConsumerCalibration(
@@ -1062,7 +1062,7 @@ def test_fixed_noise_costs() -> None:
 
 
 def test_state_check() -> None:
-    """A calibration with the stabilizers of its state checks the state of a preparation."""
+    """Check that the noiseless circuit prepares the state defined by the supplied stabilizers."""
     circuit = _get_noisy_preparation(0.02, 0.03)
     stabilizers = circuits.get_state_stabilizers(circuit, _NUM_QUBITS)
     calibration = ConsumerCalibration({"X": [[0.5]]}, [0.1], state_stabilizers=stabilizers)
@@ -1612,7 +1612,7 @@ def _get_numerical_error_terms(
 
 
 def _get_noisy_preparation(x_rate: float, z_rate: float) -> stim.Circuit:
-    """A preparation of logical |0> of the Steane code with X and Z errors on every qubit."""
+    """A circuit that prepares Steane logical |0> and applies X and Z noise to every qubit."""
     qubits = " ".join(map(str, range(_NUM_QUBITS)))
     return circuits.get_encoding_circuit(_CODE, only_zero=True) + stim.Circuit(
         f"X_ERROR({x_rate}) {qubits}\nZ_ERROR({z_rate}) {qubits}"
