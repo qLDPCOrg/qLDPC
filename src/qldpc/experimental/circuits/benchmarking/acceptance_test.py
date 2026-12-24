@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 import stim
 
+from qldpc.codes.distance import _threads, _tuning
+from qldpc.codes.distance import conftest as distance_conftest
 from qldpc.experimental.circuits.benchmarking import acceptance, evaluate_preparation
 from qldpc.experimental.circuits.benchmarking._signed_acceptance import (
     get_signed_acceptance_probability,
@@ -288,3 +290,45 @@ def test_uniform_channel_limit() -> None:
     masks = bits + [1 | bit for bit in bits[1:]] + [sum(bits)]
     with pytest.raises(OverflowError):
         acceptance._contract([(0.5, [mask]) for mask in masks])
+
+
+def test_arithmetic_choice() -> None:
+    """Only large tables of wide integers justify computing the same sum for many moduli."""
+    assert acceptance._use_residues(2**12000, 50000)
+    assert not acceptance._use_residues(2**12000, 100)
+    assert not acceptance._use_residues(2**3500, 80000)
+
+
+def test_exact_arithmetic_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check thread counts and fallback to Python integers.
+
+    See acceptance.md#sec-thread-requirements and acceptance.md#sec-exact-arithmetic.
+    """
+    counts: list[int] = []
+    run_work_items = _threads.run_work_items
+
+    def record_count(num_items: int, num_threads: int, *args: Any, **kwargs: Any) -> None:
+        counts.append(num_threads)
+        run_work_items(num_items, num_threads, *args, **kwargs)
+
+    monkeypatch.setattr(_threads, "run_work_items", record_count)
+    test_exclusive_cx_histories()
+    assert not counts
+    monkeypatch.setattr(acceptance, "_MIN_MODULI", 1)
+    monkeypatch.setattr(acceptance, "_MIN_RESIDUE_ENTRIES", 1)
+
+    def check() -> None:
+        for count in (1, 2, 4, 8):
+            with _tuning.use_tuning(num_threads=count):
+                counts.clear()
+                test_exclusive_cx_histories()
+                assert set(counts) == {min(count, 4)}
+                assert evaluate_preparation(
+                    stim.Circuit("X_ERROR(1) 0\nM 0\nDETECTOR rec[-1]"), post_select=True
+                ) == {"acceptance": (0, 0)}
+
+    distance_conftest.run_on_a_thread(check, timeout=60)
+    counts.clear()
+    monkeypatch.setattr(acceptance._acceptance_threads, "_MAX_CANDIDATES", 1)
+    test_exclusive_cx_histories()
+    assert not counts

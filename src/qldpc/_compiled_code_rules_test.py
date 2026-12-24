@@ -219,7 +219,11 @@ def test_names_imported_from_outside_qldpc_are_found() -> None:
 _COMPILABLE_PACKAGES = {"qldpc", "numpy", "numba"}
 
 # The packages that meet the conditions of ``_compilation`` for functions with ``nogil=True``.
-_PACKAGES_WITH_RULES_ON_THREADS = ("qldpc.codes.distance.", "qldpc.circuits.certification.")
+_PACKAGES_WITH_RULES_ON_THREADS = (
+    "qldpc.codes.distance.",
+    "qldpc.circuits.certification.",
+    "qldpc.experimental.circuits.benchmarking.",
+)
 
 # A program that prints the modules that register compiled-on-request functions.  It first imports
 # every module of qLDPC other than tests, which registers them all.

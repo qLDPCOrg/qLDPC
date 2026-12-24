@@ -5,22 +5,30 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from fractions import Fraction
 from functools import reduce
 from operator import or_
 
+import numpy as np
+import numpy.typing as npt
 import stim
 
 from qldpc.circuits._post_selection import get_selected_detectors
 from qldpc.circuits.bookkeeping import DetectorRecord
 from qldpc.experimental.objects import _packed_circuits as packed
 
+from . import _acceptance_threads
 from ._signed_acceptance import get_signed_acceptance_probability
 
 _GATES = {"I", "X", "Y", "Z", "H", "S", "S_DAG", "CX", "CZ", "R", "RX", "M", "MX"}
 _NOISE = {"X_ERROR", "Y_ERROR", "Z_ERROR", "DEPOLARIZE1", "DEPOLARIZE2"}
 _Span = tuple[int, ...]  # All detector flip masks in a single channel's span, including zero.
+
+# Below either threshold, building the index and reducing coefficients can cost more than
+# computing directly with Python integers.
+_MIN_MODULI = 256
+_MIN_RESIDUE_ENTRIES = 4_000_000
 
 
 def evaluate_preparation(
@@ -68,6 +76,10 @@ def evaluate_preparation(
     number of operations needed for the calculation exceed their limits.  These limits do not
     bound the memory needed to read one Stim instruction.  Unsupported operations raise
     NotImplementedError unless an input check fails first.
+
+    For Clifford circuits, large tables can use up to four threads, subject to the thread count
+    for distance searches.  See
+    :guide:`experimental/circuits/benchmarking/acceptance.md#sec-thread-requirements`.
     """
     if not isinstance(circuit, stim.Circuit):
         raise TypeError("Expected a stim.Circuit")
@@ -189,11 +201,8 @@ def _clifford_acceptance(circuit: stim.Circuit, selected: tuple[int, ...]) -> Fr
 
 def _contract(draws: list[tuple[float, list[int]]]) -> Fraction:
     """Convolve independent channels by XOR, first locally within each distinct span."""
-    # Each channel has m equiprobable alternatives to the identity.  Including the identity,
-    # the m+1 Pauli labels map linearly onto the span, so each mask has equally many preimages.
-    # Write the law as a linear combination of a point mass at zero and a uniform distribution.
-    # The point-mass coefficients can be negative.  They multiply for channels with the same
-    # span, since XOR with an independent uniform mask on that span gives a uniform mask.
+    # Store a denominator and the numerator of the point-mass coefficient for each span.
+    # See acceptance.md#sec-sharing-sums for why the coefficients multiply.
     laws: dict[_Span, tuple[int, int]] = {}
     denominator = 1
     bits = 0
@@ -212,29 +221,94 @@ def _contract(draws: list[tuple[float, list[int]]]) -> Fraction:
         total, point = laws.get(span, (1, 1))
         laws[span] = total * (m * b), point * (m * b - (m + 1) * a)
 
-    # Adding a uniform mask redistributes the mass of each coset evenly among its members.
-    # The remaining channels can cancel the partial mask x combined with a mask y from the
-    # current span only if x and y have the same remainder modulo the suffix span.
+    # Plan before choosing the arithmetic so the same resource limits apply on every thread count.
     spans = _order_spans(laws)
-    suffixes = _plan(spans)
-    table = {0: 1}
-    for span, suffix in zip(spans, suffixes, strict=True):
+    suffixes, entries = _plan(spans)
+    coefficients = []
+    for span in spans:
         total, point = laws[span]
-        uniform = (total - point) // len(span)
-        remainders = [_remainder(y, suffix) for y in span]
-        contained = not any(remainders)
+        coefficients.append(((total - point) // len(span), point))
+    if _use_residues(denominator, entries):
+        moduli = _acceptance_threads.get_moduli(denominator)
+        if moduli:
+            index = _index_cosets(spans, suffixes, entries)
+            numerator = _acceptance_threads.contract(moduli, coefficients, *index)
+            return Fraction(numerator, denominator)
+
+    # Adding a uniform mask redistributes the mass of each coset evenly among its members.
+    table = {0: 1}
+    for span, suffix, (uniform, point) in zip(spans, suffixes, coefficients, strict=True):
         updated: dict[int, int] = {}
-        while table:
-            x, first = table.popitem()
-            weights = [table.pop(x ^ y, 0) for y in span]
-            weights[0] = first  # The sorted span starts with zero, so this entry belongs to x.
+        for weights, outputs in _cosets(table, span, suffix):
             shared = uniform * sum(weights)
-            remainder = 0 if contained else _remainder(x, suffix)
-            for y, weight, r in zip(span, weights, remainders, strict=True):
-                if r == remainder:
-                    updated[x ^ y] = shared + point * weight
+            for mask, weight in outputs:
+                updated[mask] = shared + point * weight
         table = updated
     return Fraction(table[0], denominator)
+
+
+def _use_residues(denominator: int, entries: int) -> bool:
+    """Decide whether to use residues based on denominator width and total table entries."""
+    estimate = (denominator.bit_length() + 28) // 29
+    return estimate >= _MIN_MODULI and estimate * entries >= _MIN_RESIDUE_ENTRIES
+
+
+def _cosets(
+    table: dict[int, int], span: _Span, suffix: list[int]
+) -> Iterator[tuple[list[int], list[tuple[int, int]]]]:
+    """Consume the table one coset at a time, yielding its entries and surviving outputs.
+
+    Entries are weights or their one-based indices.  Zero stands for an absent input in either
+    case.  The remaining channels can cancel a partial mask x combined with a mask y from the
+    current span only if x and y have the same remainder modulo the suffix span.
+    """
+    remainders = [_remainder(y, suffix) for y in span]
+    contained = not any(remainders)
+    while table:
+        x, first = table.popitem()
+        values = [table.pop(x ^ y, 0) for y in span]
+        values[0] = first  # The sorted span starts with zero, so this entry belongs to x.
+        remainder = 0 if contained else _remainder(x, suffix)
+        outputs = [
+            (x ^ y, value)
+            for y, value, r in zip(span, values, remainders, strict=True)
+            if r == remainder
+        ]
+        yield values, outputs
+
+
+def _index_cosets(
+    spans: list[_Span], suffixes: list[list[int]], entries: int
+) -> tuple[npt.NDArray[np.int32], npt.NDArray[np.int32], npt.NDArray[np.int32]]:
+    """Record the same coset traversal for all moduli, with one row per coset and stage end."""
+    # The first and last tables each have one entry.  The total numbers of inputs and outputs
+    # are therefore equal.  Each coset consumes at least one input.
+    ends = np.empty((entries + len(spans), 2), dtype=np.int32)
+    inputs = np.empty(entries, dtype=np.int32)
+    points = np.empty(entries, dtype=np.int32)
+
+    # Each row gives the cumulative ends of a coset's inputs and outputs.  Each output points
+    # to its old weight or to slot zero if absent.  A negative row ends the current stage.
+    row = src = dst = 0
+    table = {0: 1}
+    for span, suffix in zip(spans, suffixes, strict=True):
+        updated: dict[int, int] = {}
+        for values, outputs in _cosets(table, span, suffix):
+            for value in values:
+                if value:
+                    inputs[src] = value
+                    src += 1
+            for mask, value in outputs:
+                points[dst] = value
+                dst += 1
+                updated[mask] = len(updated) + 1
+            ends[row] = src, dst
+            row += 1
+        ends[row] = -1, -1
+        row += 1
+        table = updated
+    assert src == dst == entries and table == {0: 1}
+    return ends[:row], inputs, points
 
 
 def _order_spans(laws: dict[_Span, tuple[int, int]]) -> list[_Span]:
@@ -258,8 +332,8 @@ def _order_spans(laws: dict[_Span, tuple[int, int]]) -> list[_Span]:
     return ordered
 
 
-def _plan(spans: Sequence[_Span]) -> list[list[int]]:
-    """Bound the table sizes and work before allocation, and return a basis for each suffix."""
+def _plan(spans: Sequence[_Span]) -> tuple[list[list[int]], int]:
+    """Return the suffix bases and total output entries after checking the table limits."""
     # The intersection of the prefix and suffix spans indexes the table.  The dimension of
     # that intersection is the sum of their ranks minus the rank of the combined span.
     suffixes: list[list[int]] = [[]]
@@ -273,15 +347,16 @@ def _plan(spans: Sequence[_Span]) -> list[list[int]]:
     # current spans: any two decompositions differ by an element of both.
     prefix: list[int] = []
     slots = 1
-    products = 0
+    products = entries = 0
     for span, suffix in zip(spans, suffixes, strict=True):
         extended = _basis([*prefix, *span])
         new_slots = 1 << (len(extended) + len(suffix) - rank)
-        _limit(slots + new_slots, 8192, "simultaneous table entries")
+        _limit(slots + new_slots, _acceptance_threads.MAX_ENTRIES, "simultaneous table entries")
         products += (new_slots * len(span)) >> (len(extended) - len(prefix))
         _limit(products, 262144, "table products")
+        entries += new_slots
         prefix, slots = extended, new_slots
-    return suffixes
+    return suffixes, entries
 
 
 def _basis(masks: Iterable[int]) -> list[int]:

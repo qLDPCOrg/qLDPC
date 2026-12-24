@@ -18,6 +18,9 @@ Threads.  The costly parts of the following work run on several threads:
 - ``qldpc.circuits.certify_bounded_fault_propagation`` and
   ``qldpc.experimental.circuits.estimate_residual_weight_histogram``.
 
+``qldpc.experimental.circuits.benchmarking.evaluate_preparation`` uses at most four of the
+configured threads for large tables of detector parities.
+
 Brute-force searches run on one thread.  Functions that call these distance searches, such as
 those of ``qldpc.experimental.logical_bases``, use threads too.
 
