@@ -17,11 +17,14 @@ References:
 
 from __future__ import annotations
 
+import math
+from collections.abc import Iterator
 from typing import Literal
 
 import galois
 import numpy as np
 
+from qldpc._binary import row_ints
 from qldpc.codes.common import CSSCode
 from qldpc.objects import Pauli
 
@@ -151,6 +154,24 @@ def boost_gadget(
 # helper methods
 
 
+def _boundary_cuts(incidence: np.ndarray) -> Iterator[tuple[int, int, int]]:
+    """Yield each nonempty subset of at most half the support in Gray-code order.
+
+    Each triple gives the subset mask, its size, and the number of rows with odd overlap.
+    """
+    columns = row_ints(np.asarray(incidence, dtype=np.uint8).T)
+    half = len(columns) // 2
+    mask = boundary = 0
+    for k in range(1, 1 << len(columns)):
+        # The lowest set bit of k marks the one column toggled at this Gray-code step.
+        changed = k & -k
+        mask ^= changed
+        boundary ^= columns[changed.bit_length() - 1]
+        size = mask.bit_count()
+        if size <= half:
+            yield mask, size, boundary.bit_count()
+
+
 def _exact_boundary_cheeger(incidence: galois.FieldArray) -> tuple[float, np.ndarray]:
     """Exact boundary Cheeger constant of F per Webster §II A Definition 1.
 
@@ -174,8 +195,7 @@ def _exact_boundary_cheeger(incidence: galois.FieldArray) -> tuple[float, np.nda
     Raises:
         ValueError: if |V| > 26 (exhaustive enumeration is infeasible).
     """
-    incidence_arr = np.asarray(incidence).astype(np.int8)
-    _n_C, n_V = incidence_arr.shape
+    n_V = incidence.shape[1]
     if n_V < 2:
         return float("inf"), np.zeros(n_V, dtype=np.int8)
     if n_V > 26:
@@ -184,29 +204,13 @@ def _exact_boundary_cheeger(incidence: galois.FieldArray) -> tuple[float, np.nda
             f"Exact boundary-Cheeger enumeration is infeasible beyond this size."
         )
 
-    # Bit-pack F columns: incidence_col_ints[i] is a Python int with bit r set iff F[r, i] = 1.
-    # Boundary as Python int allows O(1) XOR + popcount.
-    incidence_col_ints = [
-        int.from_bytes(np.packbits(incidence_arr[:, i][::-1]).tobytes()[::-1], "little")
-        for i in range(n_V)
-    ]
-    boundary_int = 0
-    subset_mask = 0
-    half = n_V // 2
+    # Keep only the worst cut rather than buffering the subsets.
     best_h = float("inf")
     best_mask = 0
-    total = 1 << n_V
-
-    for k in range(1, total):
-        bit = (k & -k).bit_length() - 1
-        subset_mask ^= 1 << bit
-        boundary_int ^= incidence_col_ints[bit]
-        size = subset_mask.bit_count()
-        if 1 <= size <= half:
-            cut = boundary_int.bit_count()
-            if cut < best_h * size:
-                best_h = cut / size
-                best_mask = subset_mask
+    for mask, size, cut in _boundary_cuts(incidence):
+        if cut < best_h * size:
+            best_h = cut / size
+            best_mask = mask
 
     v_star = np.zeros(n_V, dtype=np.int8)
     for i in range(n_V):
@@ -306,7 +310,7 @@ def _boost_gadget_cheeger_combinatorial(
         raise ValueError(f"max_extra_qubits must be >= 0, got {max_extra_qubits}.")
 
     rng = np.random.default_rng(seed)
-    incidence = np.asarray(g.incidence).astype(np.int_).copy()
+    incidence = np.asarray(g.incidence, dtype=np.uint8)
     n_orig_rows = incidence.shape[0]
     n_V = incidence.shape[1]
     if n_V > 26:
@@ -319,39 +323,23 @@ def _boost_gadget_cheeger_combinatorial(
         # Reached whenever the measured support has weight ≤ 1.
         return g.with_added_ancillas(np.zeros((0, n_V), dtype=np.uint8))
 
-    # visit cuts in Gray-code order and cache boundaries for later edge updates
-    half = n_V // 2
-    incidence_col_ints = [
-        int.from_bytes(np.packbits(incidence[:, i][::-1]).tobytes()[::-1], "little")
-        for i in range(n_V)
-    ]
-    total = 1 << n_V
-    masks_buf: list[int] = []
-    sizes_buf: list[int] = []
-    cuts_buf: list[int] = []
-    boundary_int = 0
-    subset_mask = 0
-    for k in range(1, total):
-        bit = (k & -k).bit_length() - 1
-        subset_mask ^= 1 << bit
-        boundary_int ^= incidence_col_ints[bit]
-        size = subset_mask.bit_count()
-        if 1 <= size <= half:
-            masks_buf.append(subset_mask)
-            sizes_buf.append(size)
-            cuts_buf.append(boundary_int.bit_count())
+    # Keep cuts in traversal order so argmin breaks ties the same way at every step.
+    # With at most 26 columns, masks fit in 32 bits and sizes in one byte.
+    num_cuts = sum(math.comb(n_V, size) for size in range(1, n_V // 2 + 1))
+    masks = np.empty(num_cuts, dtype=np.int32)
+    sizes = np.empty(num_cuts, dtype=np.uint8)
+    cuts = np.empty(num_cuts, dtype=np.int32)
+    for idx, (mask, size, cut) in enumerate(_boundary_cuts(incidence)):
+        masks[idx] = mask
+        sizes[idx] = size
+        cuts[idx] = cut
 
-    masks = np.array(masks_buf, dtype=np.uint64)
-    sizes = np.array(sizes_buf, dtype=np.int32)
-    cuts = np.array(cuts_buf, dtype=np.int32)
-
+    # Add one edge across the worst cut at a time.
     extra = 0
     exhausted_pairs = False
     while True:
-        h_num = cuts.astype(np.int64)
-        h_den = sizes.astype(np.int64)
-        idx = int(np.argmin(h_num / h_den))
-        h = float(h_num[idx] / h_den[idx])
+        idx = int(np.argmin(cuts / sizes))
+        h = float(cuts[idx] / sizes[idx])
         worst_mask = int(masks[idx])
 
         if h >= target_h:
@@ -383,15 +371,14 @@ def _boost_gadget_cheeger_combinatorial(
             exhausted_pairs = True
             break
 
-        new_row = np.zeros(n_V, dtype=np.int_)
+        new_row = np.zeros(n_V, dtype=np.uint8)
         new_row[chosen[0]] = 1
         new_row[chosen[1]] = 1
         incidence = np.vstack([incidence, new_row])
         extra += 1
 
-        bit_i = ((masks >> chosen[0]) & np.uint64(1)).astype(np.int32)
-        bit_j = ((masks >> chosen[1]) & np.uint64(1)).astype(np.int32)
-        cuts += bit_i ^ bit_j
+        # Only subsets containing exactly one endpoint gain a boundary row.
+        cuts += ((masks >> chosen[0]) ^ (masks >> chosen[1])) & 1
 
     if h < target_h:
         if exhausted_pairs:
@@ -408,8 +395,7 @@ def _boost_gadget_cheeger_combinatorial(
         raise RuntimeError(
             f"combinatorial boost could not reach target_h={target_h} (reached h={h}): {reason}."
         )
-    incidence_extra = incidence[n_orig_rows:].astype(np.uint8)
-    return g.with_added_ancillas(incidence_extra)
+    return g.with_added_ancillas(incidence[n_orig_rows:])
 
 
 def _boost_gadget_distance(
