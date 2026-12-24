@@ -70,12 +70,13 @@ def build_bridge(
             Defaults to all of it.
         spanning_tree_root_l: index INTO the left port tuple of the SkipTree root vertex.
         spanning_tree_root_r: index INTO the right port tuple of the SkipTree root vertex.
-        cellulate_max_len: cap on port-subgraph cycle length, enforced by adding chords, which trade
-            qubits for a sparser gauge.  Defaults to the larger of the two data codes' maximum
-            measured-basis stabilizer row weight, floored at 3: a 3-cycle has no chord, so 3 is the
-            smallest cap every port subgraph can meet.  That default reads the measured basis while
-            the cycles it governs come from the complementary one, so pass the cap explicitly for a
-            code whose two check matrices differ in maximum row weight.
+        cellulate_max_len: cap on cycle lengths in the basis that ``networkx.cycle_basis`` selects
+            for each induced port subgraph.  The bridge adds chords to meet the cap.  Other cycles
+            can be longer.  The cap does not bound the weights of the gauge generators, which each
+            augmented gadget computes separately from its full incidence matrix.
+            The default is the largest measured-basis check weight across both data codes, floored
+            at 3 because a triangle has no chord.  The port graphs use complementary checks, so
+            consider setting the cap explicitly if the two bases differ in maximum check weight.
 
     Returns:
         A Bridge of width ``min(|ports_l|, |ports_r|)``.
@@ -84,8 +85,7 @@ def build_bridge(
         ValueError: the two gadgets disagree on basis; the resulting width is < 2; a spanning-tree
             root is out of range; or an explicitly supplied port subset is longer than the width, so
             that requested ports would be dropped.
-        RuntimeError: a port-subgraph cycle has no chord available to meet cellulate_max_len, which
-            a cap below 3 forces.
+        RuntimeError: a basis cycle exceeds ``cellulate_max_len`` and has no available chord.
     """
     if g_l.basis is not g_r.basis:
         raise ValueError(
@@ -299,19 +299,16 @@ def _cellulate_port_subgraph(
     *,
     max_len: int,
 ) -> list[tuple[int, int]]:
-    """Break port-subgraph cycles longer than ``max_len`` by adding chords.
+    """Add chords until each cycle in the port-subgraph basis has length at most ``max_len``.
 
-    SkipTree runs on G_aux.subgraph(ports), so only cycles there enter T_s and only those are
-    cellulated; a long cycle of G_aux threading non-port vertices contributes no basis cycle to the
-    port subgraph and need not admit a port-port chord at all.  Chords are added to ``G_aux``, the
-    full graph, and for a port-subgraph cycle both endpoints are necessarily ports.
+    Recompute the basis with ``networkx.cycle_basis`` on ``G_aux.subgraph(ports)`` after each chord
+    added to ``G_aux``.  Cycles through non-port vertices never enter this basis.
 
     T_s row weight is already ≤ 3 regardless of cycle length (see _skip_tree_fullrank), so this step
     is not load-bearing for correctness.  Capping basis cycle length is the cellulation of Swaroop
     et al. arXiv:2410.03628 §II C.
 
-    Returns the list of added (u, v) edges in insertion order.  Idempotent once all port-subgraph
-    basis cycles fit under the cap.
+    Returns the list of added (u, v) edges in insertion order.
     """
     # Add chords until every basis cycle of the port subgraph fits under the cap.
     added: list[tuple[int, int]] = []
