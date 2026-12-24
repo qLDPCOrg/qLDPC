@@ -80,6 +80,10 @@ def test_optimum(
 
     if callable(objective):
         assert result.lower_bound is None
+        # The objective ignores X, but each X operator must still be lightest in its class.
+        weights_x = get_class_weights(paired_code, Pauli.X, "dressed")
+        for op in result.logical_ops[: paired_code.dimension, : len(paired_code)]:
+            assert op.sum() == weights_x[get_class(paired_code, Pauli.X, op)]
     else:
         assert result.lower_bound == _get_lower_bound(paired_code, "dressed", function)
         assert value > result.lower_bound
