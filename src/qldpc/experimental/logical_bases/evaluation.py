@@ -10,10 +10,10 @@ from typing import Literal
 import galois
 import numpy as np
 import numpy.typing as npt
+import scipy.sparse
 
 from qldpc import codes
 from qldpc._binary import get_rank
-from qldpc.codes.distance._code_matrices import _as_dense
 from qldpc.objects import Pauli, PauliXZLike
 
 from ._sectors import LogicalOpsKind, Sector, get_sector
@@ -215,7 +215,9 @@ def _as_binary_matrix(ops: npt.ArrayLike, shape: tuple[int, int]) -> npt.NDArray
             array over a field other than GF(2) also raises this error, even in a list or tuple.
     """
     _check_binary_field(ops)
-    matrix = np.asarray(_as_dense(ops)).view(np.ndarray)
+    if isinstance(ops, scipy.sparse.sparray | scipy.sparse.spmatrix):
+        ops = ops.toarray()
+    matrix = np.asarray(ops)
     if matrix.shape != shape:
         raise ValueError(f"Expected logical operators with shape {shape}, not {matrix.shape}")
     if not np.isin(matrix, (0, 1)).all():

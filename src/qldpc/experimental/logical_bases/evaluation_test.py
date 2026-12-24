@@ -80,6 +80,7 @@ def test_evaluate_invalid_bases(stabilizer_code: codes.CSSCode) -> None:
     not_binary_ops: list[npt.ArrayLike] = [
         2 * ops,
         -ops.astype(int),
+        scipy.sparse.csr_matrix(ops.astype(int) + 256),  # narrowing to uint8 would recover ops
         galois.GF(4)(ops),
         gf3_rows,
         nested,
