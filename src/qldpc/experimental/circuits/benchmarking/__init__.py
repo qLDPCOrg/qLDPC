@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Benchmarks of noisy state-preparation circuits by the residual weights of their errors.
+"""Acceptance probabilities and residual error weights of noisy state-preparation circuits.
+
+``evaluate_preparation`` computes the exact probability that the chosen detectors of a small
+Clifford preparation match their noiseless parities.
 
 ``estimate_residual_weight_histogram`` estimates, over the shots of a noisy state-preparation
 circuit that pass post-selection, the probability distribution of the residual weight of the fault
@@ -17,6 +20,7 @@ https://github.com/qLDPCOrg/qLDPC/blob/main/src/qldpc/experimental/circuits/benc
 describes the model and its approximations.
 """
 
+from .acceptance import evaluate_preparation
 from .consumer_profiles import ConsumerProfile, estimate_downstream_fault_weight
 from .consumers import Consumer, ConsumerCalibration, get_steane_swap_consumer
 from .residual_weights import ResidualWeightHistogram, estimate_residual_weight_histogram
@@ -28,5 +32,6 @@ __all__ = [
     "ResidualWeightHistogram",
     "estimate_downstream_fault_weight",
     "estimate_residual_weight_histogram",
+    "evaluate_preparation",
     "get_steane_swap_consumer",
 ]
