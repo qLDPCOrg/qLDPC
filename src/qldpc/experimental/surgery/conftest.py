@@ -11,10 +11,12 @@ its names reachable but not supported.
 
 from __future__ import annotations
 
+import collections
 import copy
 from typing import Any
 
 import numpy as np
+import stim
 
 from qldpc.codes.common import CSSCode
 
@@ -226,6 +228,26 @@ def build_generalised_bicycle_code(ell: int, A_set: list[int], B_set: list[int])
     H_Z = np.hstack([B.T, A.T])
 
     return CSSCode(H_X, H_Z, is_subsystem_code=False)
+
+
+def raw_observable_samples(
+    circuit: stim.Circuit, *, shots: int, seed: int | None = None
+) -> dict[int, np.ndarray]:
+    """Read raw observable bits from the measurement records of a noiseless surgery circuit."""
+    measurements = circuit.compile_sampler(seed=seed).sample(shots=shots)
+    columns: dict[int, list[int]] = collections.defaultdict(list)
+    count = 0
+    for op in circuit.flattened():
+        count += op.num_measurements
+        if op.name == "OBSERVABLE_INCLUDE":
+            index = int(op.gate_args_copy()[0])
+            for target in op.targets_copy():
+                assert target.is_measurement_record_target
+                columns[index].append(count + target.value)
+    return {
+        index: np.bitwise_xor.reduce(measurements[:, records], axis=1)
+        for index, records in columns.items()
+    }
 
 
 def _webster_x_bar_operator(

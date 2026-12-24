@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-import stim
 
 from qldpc import codes
 from qldpc.objects import Pauli, PauliXZ
@@ -19,6 +18,7 @@ from ._compiler import (
     _PauliPairMeasurement,
     _SurgeryBackendUnsupportedError,
 )
+from .conftest import raw_observable_samples
 
 
 def _pair_request(
@@ -37,21 +37,16 @@ def _pair_request(
     )
 
 
-def _raw_observable_samples(circuit: stim.Circuit, *, shots: int) -> dict[int, np.ndarray]:
-    """Reconstruct raw observable bits from a circuit's measurement records."""
-    flattened = circuit.flattened()
-    measurements = flattened.compile_sampler().sample(shots=shots).astype(np.uint8)
-    observable_samples: dict[int, np.ndarray] = {}
-    for instruction in flattened:
-        if instruction.name != "OBSERVABLE_INCLUDE":
-            continue
-        observable_index = int(instruction.gate_args_copy()[0])
-        columns = [measurements.shape[1] + target.value for target in instruction.targets_copy()]
-        observable_samples[observable_index] = np.bitwise_xor.reduce(
-            measurements[:, columns],
-            axis=1,
-        )
-    return observable_samples
+def _check_compiled_readouts(compiled: _CompiledPairMeasurement, expected: int) -> None:
+    """Check the delivered parity and both noiseless readouts of the diagnostic circuit."""
+    result = raw_observable_samples(compiled.circuit, shots=8)
+    assert set(result) == {0}
+    assert np.all(result[0] == expected)
+
+    diagnostic = raw_observable_samples(compiled.diagnostic_circuit, shots=8)
+    assert set(diagnostic) == {0, 1}
+    assert np.all(diagnostic[0] == expected)
+    np.testing.assert_array_equal(diagnostic[0], diagnostic[1])
 
 
 @pytest.mark.parametrize(
@@ -77,10 +72,7 @@ def test_compile_interblock_pair_steane_truth_table(
         initial_states={"left": states[0], "right": states[1]},
     )
 
-    raw_observables = _raw_observable_samples(compiled.diagnostic_circuit, shots=8)
-    assert set(raw_observables) == {0, 1}
-    assert np.all(raw_observables[0] == expected)
-    assert np.array_equal(raw_observables[0], raw_observables[1])
+    _check_compiled_readouts(compiled, expected)
     assert not compiled.diagnostic_circuit.compile_detector_sampler().sample(shots=8).any()
 
     logical = tuple(int(value) for value in code.get_logical_ops(basis)[0].tolist())
@@ -183,9 +175,7 @@ def test_compile_interblock_pair_hgp_initialization_binds_logical_index(
     assert expected_left != zero_index
     assert expected_right != zero_index
 
-    raw_observables = _raw_observable_samples(compiled.diagnostic_circuit, shots=8)
-    assert np.all(raw_observables[0] == 1)
-    assert np.array_equal(raw_observables[0], raw_observables[1])
+    _check_compiled_readouts(compiled, expected=1)
 
 
 def test_compiler_rejects_invalid_rounds_and_block_collections() -> None:
