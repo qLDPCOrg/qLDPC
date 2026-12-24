@@ -114,10 +114,7 @@ def test_connect_induced_subgraph_adds_edges_to_disconnected_components() -> Non
 
 
 def test_cellulate_raises_when_port_cycle_has_no_available_chord() -> None:
-    """RuntimeError when a port-subgraph cycle exists but every (i, j) pair is already an edge.
-
-    I.e. the port subgraph is complete on those vertices.
-    """
+    """A basis cycle that exceeds the cap raises RuntimeError if it has no available chord."""
     import networkx as nx
 
     from qldpc.experimental.surgery.bridge import _cellulate_port_subgraph
