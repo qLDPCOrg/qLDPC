@@ -210,33 +210,29 @@ def test_build_gadget_z_basis_dual_matches_x_basis_on_dual_code() -> None:
 
 
 def test_with_added_ancillas_extends_incidence_and_recomputes_gauge() -> None:
-    """Augmenting with one weight-2 row adds a column to merged matrices and recomputes G."""
+    """Adding ancillas preserves row order and gives a gauge basis for the full incidence matrix."""
+    import galois
+
     from qldpc.experimental.surgery.gadget import build_gadget
 
     code = codes.SteaneCode()
-    x = np.asarray(code.get_logical_ops(Pauli.X)[0]).astype(np.uint8)
-    g = build_gadget(code, x, basis=Pauli.X)
-    # Pick two ports in V_0; create one extra weight-2 row connecting them
-    support_a, support_b = g.support[0], g.support[1]
-    extra_incidence = np.zeros((1, len(g.support)), dtype=np.uint8)
-    idx_a = g.support.index(support_a)
-    idx_b = g.support.index(support_b)
-    extra_incidence[0, idx_a] = 1
-    extra_incidence[0, idx_b] = 1
+    g = build_gadget(code, code.get_logical_ops(Pauli.X)[0], basis=Pauli.X)
+    extra = np.zeros((2, len(g.support)), dtype=np.uint8)
+    extra[0, :2] = extra[1, 1:3] = 1
+    augmented = g.with_added_ancillas(extra[:1]).with_added_ancillas(extra[1:])
     assert not g.is_augmented
-    g_aug = g.with_added_ancillas(extra_incidence)
+    assert augmented.is_augmented
+    assert np.array_equal(augmented.added_ancilla_incidence, extra)
+    assert np.array_equal(augmented.incidence, np.vstack([g.incidence, extra]))
 
-    # the augmented incidence stacks extra_incidence below incidence
-    assert g_aug.is_augmented
-    assert np.array_equal(g_aug.added_ancilla_incidence, extra_incidence)
-    assert g_aug.incidence.shape == (g.incidence.shape[0] + 1, g.incidence.shape[1])
-    assert np.array_equal(g_aug.incidence[: g.incidence.shape[0]], g.incidence)
-    assert np.array_equal(g_aug.incidence[g.incidence.shape[0] :], extra_incidence)
-    # HX_merged has one extra column (one extra κ qubit); same number of rows
-    assert g_aug.HX_merged.shape == (g.HX_merged.shape[0], g.HX_merged.shape[1] + 1)
-    # CSS commutation
-    product = (g_aug.HX_merged @ g_aug.HZ_merged.T) % 2
-    assert np.array_equal(product, np.zeros_like(product))
+    # Any basis of the left kernel gives the required gauge constraints.
+    incidence = galois.GF2(augmented.incidence)
+    gauge = galois.GF2(augmented.gauge)
+    assert not np.any(gauge @ incidence)
+    left_nullity = len(incidence) - np.linalg.matrix_rank(incidence)
+    assert np.linalg.matrix_rank(gauge) == len(gauge) == left_nullity
+    assert augmented.HX_merged.shape == (g.HX_merged.shape[0], g.HX_merged.shape[1] + len(extra))
+    assert not np.any(augmented.HX_merged @ augmented.HZ_merged.T % 2)
 
 
 def test_restrict_checks_to_support_rejects_x_shape_mismatch() -> None:
