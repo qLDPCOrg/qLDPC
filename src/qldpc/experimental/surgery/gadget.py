@@ -76,21 +76,24 @@ class GadgetLayout:
                 f"incidence_rows has {width} columns; expected {len(self.support)} (= |support|)"
             )
         combined = np.vstack([self.added_ancilla_incidence, added])
-        return _rebuild_with_added_ancillas(self.code, self.x, combined, basis=self.basis)
+        bad = np.flatnonzero(combined.sum(axis=1) != 2)
+        if bad.size:
+            raise ValueError(
+                f"Added ancilla rows {bad.tolist()} must have weight 2 "
+                "(counting previous additions first)."
+            )
+        x = np.asarray(self.x).astype(np.uint8)
+        return _assemble_gadget(self.code, x, basis=self.basis, extra_rows=combined)
 
     def _get_cone_result(self) -> _CSSConeResult:
         """Derive cone provenance while retaining the stored merged matrices as authoritative."""
-        _, data_checks, base_incidence = _restrict_checks_to_support(
-            self.code, self.x, basis=self.basis
-        )
-        num_extra = self.incidence.shape[0] - base_incidence.shape[0]
-        if num_extra < 0:
+        _, data_checks, _ = _restrict_checks_to_support(self.code, self.x, basis=self.basis)
+        if len(self.incidence) < len(data_checks):
             raise ValueError("layout incidence has fewer rows than the data-code restriction")
-        data_checks_aug = tuple(data_checks) + (None,) * num_extra
         maps = _build_cone_maps(
             self.code,
             self.support,
-            data_checks_aug,
+            data_checks,
             self.incidence,
             self.gauge,
             basis=self.basis,
@@ -173,7 +176,26 @@ def build_gadget(
             f"operator, and the gadget would measure the identity."
         )
 
+    return _assemble_gadget(code, x, basis=basis)
+
+
+####################################################################################################
+# helper methods
+
+
+def _assemble_gadget(
+    code: CSSCode,
+    x: np.ndarray,
+    *,
+    basis: PauliXZ,
+    extra_rows: np.ndarray | None = None,
+) -> GadgetLayout:
+    """Assemble the merged checks from the data-code restriction and any added ancillas."""
     support, data_checks, incidence = _restrict_checks_to_support(code, x, basis=basis)
+    if extra_rows is not None:
+        incidence = np.vstack([incidence, extra_rows]).astype(np.uint8, copy=False)
+
+    # The gauge checks span the left kernel of the full incidence matrix.
     gauge = _compute_gauge_basis(incidence)
     maps = _build_cone_maps(code, support, data_checks, incidence, gauge, basis=basis)
     assert maps.measures_exact_span(code, x.reshape(1, -1)), (
@@ -190,10 +212,6 @@ def build_gadget(
         HZ_merged=np.asarray(result.code.matrix_z, dtype=np.uint8),
         basis=basis,
     )
-
-
-####################################################################################################
-# helper methods
 
 
 def _restrict_checks_to_support(
@@ -242,7 +260,7 @@ def _compute_gauge_basis(incidence: np.ndarray) -> np.ndarray:
 def _build_cone_maps(
     code: CSSCode,
     support: tuple[int, ...],
-    data_checks: tuple[int | None, ...],
+    data_checks: tuple[int, ...],
     incidence: np.ndarray,
     gauge: np.ndarray,
     *,
@@ -254,9 +272,9 @@ def _build_cone_maps(
     measurement_to_data[np.arange(num_measurement_checks), np.asarray(support)] = 1
     num_complement_checks = code.matrix_z.shape[0] if basis is Pauli.X else code.matrix_x.shape[0]
     complement_from_data = np.zeros((num_complement_checks, num_ancillas), dtype=np.uint8)
+    # Added ancillas come last and belong to no data check, so their columns stay zero.
     for column, check in enumerate(data_checks):
-        if check is not None:
-            complement_from_data[check, column] = 1
+        complement_from_data[check, column] = 1
     return _CSSConeMaps(
         basis=basis,
         measurement_to_data=measurement_to_data,
@@ -264,60 +282,4 @@ def _build_cone_maps(
         complement_from_data=complement_from_data,
         complement_boundary=np.asarray(gauge, dtype=np.uint8),
         measurement_groups=np.ones((1, num_measurement_checks), dtype=np.uint8),
-    )
-
-
-def _rebuild_with_added_ancillas(
-    code: CSSCode,
-    x: np.ndarray,
-    incidence_extra: np.ndarray,
-    *,
-    basis: PauliXZ,
-) -> GadgetLayout:
-    """Rebuild a GadgetLayout with incidence augmented by extra weight-2 rows.
-
-    Each row of ``incidence_extra`` has weight 2 and corresponds to a new κ qubit not backed by any
-    original Z-check (basis=X) or X-check (basis=Z).  The function:
-
-    1. Stacks incidence_aug = [incidence; incidence_extra].
-    2. Recomputes G_aug = ker(incidence_aug^T).
-    3. Assembles merged checks with the original V_0 / C_0 plus the new κ rows.  The extra columns
-       of tilde_F are all zero, since no original check sits on the new κ qubits.
-
-    The returned ``incidence`` covers the new κ qubits, whose merged-code qubit indices come after
-    the original ones.
-    """
-    x = np.asarray(x).astype(np.uint8)
-    support, data_checks, incidence = _restrict_checks_to_support(code, x, basis=basis)
-    if incidence_extra.size and not np.all(incidence_extra.sum(axis=1) == 2):
-        bad = np.flatnonzero(incidence_extra.sum(axis=1) != 2).tolist()
-        raise ValueError(f"incidence_extra rows {bad} have weight != 2; required weight 2.")
-
-    incidence_aug = np.vstack([incidence, incidence_extra]).astype(np.uint8)
-    gauge_aug = _compute_gauge_basis(incidence_aug)
-
-    # Added ancillas are not backed by data-code checks, so their tilde_F columns stay zero.
-    n_extra = incidence_extra.shape[0]
-    data_checks_aug = tuple(data_checks) + (None,) * n_extra
-    maps = _build_cone_maps(
-        code,
-        support,
-        data_checks_aug,
-        incidence_aug,
-        gauge_aug,
-        basis=basis,
-    )
-    assert maps.measures_exact_span(code, x.reshape(1, -1)), (
-        "augmented cone maps do not measure the requested logical operator"
-    )
-    result = maps.build(code)
-    return GadgetLayout(
-        code=code,
-        x=x,
-        support=support,
-        incidence=incidence_aug,
-        gauge=gauge_aug,
-        HX_merged=np.asarray(result.code.matrix_x, dtype=np.uint8),
-        HZ_merged=np.asarray(result.code.matrix_z, dtype=np.uint8),
-        basis=basis,
     )
