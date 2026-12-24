@@ -143,8 +143,8 @@ def test_time_limit_shared(monkeypatch: pytest.MonkeyPatch) -> None:
 
     The X-type operators are solved first.
     """
-    # each reading of the clock takes one tick, and each count takes 50
-    count, milp = rounds._count_candidates, scipy.optimize.milp
+    # each reading of the clock takes one tick, and each candidate list takes 50
+    milp = scipy.optimize.milp
     now = [0.0]
     limits: list[float] = []
 
@@ -152,9 +152,9 @@ def test_time_limit_shared(monkeypatch: pytest.MonkeyPatch) -> None:
         now[0] += 1
         return now[0]
 
-    def slow_count(*args: Any) -> int:
+    def slow_listing(*args: Any) -> tuple[list[npt.NDArray[np.uint8]], bool]:
         now[0] += 50
-        return count(*args)
+        return _list_candidates(*args)
 
     def recorded_milp(*args: Any, **kwargs: Any) -> Any:
         limits.append(kwargs["options"]["time_limit"])
@@ -168,7 +168,7 @@ def test_time_limit_shared(monkeypatch: pytest.MonkeyPatch) -> None:
         return recorded_milp(*args, **kwargs)
 
     monkeypatch.setattr(rounds, "time", types.SimpleNamespace(monotonic=tick))
-    monkeypatch.setattr(rounds, "_count_candidates", slow_count)
+    monkeypatch.setattr(rounds, "_list_candidates", slow_listing)
     with mock.patch.object(scipy.optimize, "milp", recorded_milp):
         result = optimize_logical_rounds(codes.CSSCode(*_CHOICE_CHECKS), time_limit=100)
     assert result.optimal
@@ -225,14 +225,43 @@ def test_incomplete_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
     _check_result(code, ops, result, 0, "dressed")
 
 
+@pytest.mark.parametrize("slack", [2, 3, np.uint8(255)])
+def test_candidate_weight_limit(monkeypatch: pytest.MonkeyPatch, slack: int) -> None:
+    """Check completeness at and above the row limit, including when the sum could overflow."""
+    monkeypatch.setattr(rounds, "_MAX_ROWS_PER_SAMPLE", 3)
+    monkeypatch.setattr(rounds, "_MAX_SAMPLES", 1)
+    # The class consists of words of odd parity on the first three qubits, with a free fourth.
+    trivial = np.array([[1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 0, 1]], dtype=np.uint8)
+    op = np.array([1, 0, 0, 0], dtype=np.uint8)
+    words, complete = _list_candidates(op, trivial, 1, slack)
+    assert words
+    limit = 1 + int(slack)
+    expected = {
+        bits
+        for bits in itertools.product((0, 1), repeat=4)
+        if sum(bits[:3]) % 2 and sum(bits) <= limit
+    }
+    found = {tuple(word) for word in words}
+    assert found <= expected
+    assert complete == (found == expected)
+    if limit == 3:
+        assert complete
+
+
 def test_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Random information sets find candidates that need many rows of the column-order basis."""
     monkeypatch.setattr(rounds, "_MAX_ROWS_PER_SAMPLE", 1)
     code = codes.CSSCode(*_CHOICE_CHECKS)
     trivial = code.get_matrix(Pauli.X).view(np.ndarray).astype(np.uint8)
-    weights = get_class_weights(code, Pauli.X, "dressed")
+    classes = get_class_words(code, Pauli.X, "dressed")
     for op in code.get_logical_ops(Pauli.X).view(np.ndarray).astype(np.uint8):
-        assert _list_candidates(op, trivial, weights[get_class(code, Pauli.X, op)], 2)[1]
+        words = classes[get_class(code, Pauli.X, op)]
+        minimum = min(int(word.sum()) for word in words)
+        listed, complete = _list_candidates(op, trivial, minimum, 2)
+        assert complete
+        assert {tuple(word) for word in listed} == {
+            tuple(word) for word in words if word.sum() <= minimum + 2
+        }
 
 
 def test_solver_failures() -> None:
