@@ -4,11 +4,11 @@
 
 Documentation: https://qldpc.readthedocs.io
 
-Two environment variables configure how qLDPC runs its costly work: ``QLDPC_NUM_THREADS`` sets how
-many threads the work listed below uses, and ``NUMBA_CACHE_DIR`` sets where qLDPC caches its
+Two environment variables configure how qLDPC runs its costly work: ``QLDPC_NUM_THREADS`` sets the
+thread limit for the work listed below, and ``NUMBA_CACHE_DIR`` sets where qLDPC caches its
 compiled code.
 
-Threads.  The costly parts of the following work run on several threads:
+Threads.  The costly parts of the following work can run on several threads:
 
 - exact distances of classical binary codes and qubit codes, computed by a code's ``get_distance``
   method or by the distance functions of ``qldpc.codes.distance``;
@@ -18,15 +18,15 @@ Threads.  The costly parts of the following work run on several threads:
 - ``qldpc.circuits.certify_bounded_fault_propagation`` and
   ``qldpc.experimental.circuits.estimate_residual_weight_histogram``.
 
-``qldpc.experimental.circuits.benchmarking.evaluate_preparation`` uses at most four of the
-configured threads for large tables of detector parities.
+``qldpc.experimental.circuits.benchmarking.evaluate_preparation`` can use up to four of the
+configured threads for large Clifford tables and large grouped sums for commuting rotations.
 
 Brute-force searches run on one thread.  Functions that call these distance searches, such as
 those of ``qldpc.experimental.logical_bases``, use threads too.
 
-By default, all of this work uses ``numba.config.NUMBA_NUM_THREADS`` threads: one for each CPU that
-numba counts, unless the environment variable ``NUMBA_NUM_THREADS`` sets another number.  To change
-that number, set the environment variable ``QLDPC_NUM_THREADS`` to a positive integer:
+The default thread limit is ``numba.config.NUMBA_NUM_THREADS``: one thread for each CPU that numba
+counts, unless the environment variable ``NUMBA_NUM_THREADS`` sets another number.  To change
+qLDPC's limit, set the environment variable ``QLDPC_NUM_THREADS`` to a positive integer:
 
 - Set it before Python starts, as in ``QLDPC_NUM_THREADS=1 python my_script.py``, so that every
   process, including each worker, sees it.  qLDPC reads it once, on import.  Setting it later, such

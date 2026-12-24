@@ -81,19 +81,24 @@ def evaluate_preparation(
     The calculation allows up to 256 groups, 256 contributing subsets of rotations per group,
     and 2,097,152 terms overall.
 
-    Each term is a product of noise factors.  If a channel has total error probability p and
-    m equally likely nonidentity outcomes, its factor is 1 if no outcome changes the term's
-    sign and 1 − (m + 1)p/m otherwise.  The exponents of all distinct factors other than one
-    must fit together in 64 bits.  A factor shared by d channels needs ``d.bit_length()`` bits.
-    Further limits apply to the work and storage needed to evaluate the sum exactly.
+    A channel with total error probability p and m equally likely nonidentity outcomes has
+    factor 1 − (m + 1)p/m, whether or not it affects the selected checks.  In each term, the
+    exponent of a factor counts the channels with that factor for which some outcome changes
+    the term's sign.  For each distinct factor other than one, the grouped calculation reserves
+    ``d.bit_length()`` bits for the exponent.  Here d counts all channels with that factor
+    retained after measurement deferral, including those that cannot affect a selected
+    parity.  Deferral drops a noise channel when the next non-noise operation on each
+    of its targets is a reset.
+    These widths must fit together in 64 bits.  Further limits apply to the work and storage
+    needed to evaluate the sum exactly.
 
     The function raises OverflowError if the input counts, integer widths, table sizes, or
     number of operations needed for the calculation exceed their limits.  These limits do not
     bound the memory needed to read one Stim instruction.  Unsupported operations raise
     NotImplementedError unless an input check fails first.
 
-    For Clifford circuits, large tables can use up to four threads, subject to the thread count
-    for distance searches.  See
+    Large Clifford tables and grouped sums for commuting rotations can use up to four
+    threads, subject to the thread count for distance searches.  See
     :guide:`experimental/circuits/benchmarking/acceptance.md#sec-thread-requirements`.
     """
     if not isinstance(circuit, stim.Circuit):
