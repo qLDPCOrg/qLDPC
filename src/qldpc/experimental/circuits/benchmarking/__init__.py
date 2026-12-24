@@ -3,7 +3,7 @@
 """Acceptance probabilities and residual error weights of noisy state-preparation circuits.
 
 ``evaluate_preparation`` computes the exact probability that a run of a small noisy Clifford
-circuit passes post-selection.
+or Clifford+T circuit passes post-selection.
 
 ``estimate_residual_weight_histogram`` estimates, over the shots of a noisy state-preparation
 circuit that pass post-selection, the probability distribution of the residual weight of the fault

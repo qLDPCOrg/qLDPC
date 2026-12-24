@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Compute the exact probability that a run of a noisy Clifford circuit passes post-selection."""
+"""Compute the exact probability that a run of a noisy circuit passes post-selection."""
 
 from __future__ import annotations
 
@@ -14,6 +14,9 @@ import stim
 
 from qldpc.circuits._post_selection import get_selected_detectors
 from qldpc.circuits.bookkeeping import DetectorRecord
+from qldpc.experimental.objects import _packed_circuits as packed
+
+from ._signed_acceptance import get_signed_acceptance_probability
 
 _GATES = {"I", "X", "Y", "Z", "H", "S", "S_DAG", "CX", "CZ", "R", "RX", "M", "MX"}
 _NOISE = {"X_ERROR", "Y_ERROR", "Z_ERROR", "DEPOLARIZE1", "DEPOLARIZE2"}
@@ -43,19 +46,29 @@ def evaluate_preparation(
     a two-qubit depolarizing channel applies either the identity or one of the 15 nonidentity
     Pauli operators.  A single error can flip several detector parities together.
 
-    Use a flat, untagged Stim circuit with qubit gates I, X, Y, Z, H, S, S_DAG, CX, CZ, R, RX,
+    Use a flat Stim circuit with qubit gates I, X, Y, Z, H, S, S_DAG, CX, CZ, R, RX,
     M, and MX.  Supported annotations are TICK and DETECTOR.  Noise may be inline readout flips,
     X_ERROR, Y_ERROR, Z_ERROR, DEPOLARIZE1, or DEPOLARIZE2.  A fault with probability one still
     counts as noise.
 
+    With a ``T`` or ``T:<label>`` tag, S and SPP rotate by π/4 about Z and the specified Pauli
+    product, respectively.  Tagged S_DAG and SPP_DAG apply the inverse rotations.  Each inverted
+    Pauli target negates the axis, as in ``RotatedPauliString``.  A qubit may appear in several
+    products but only once per product.  No other tags or untagged SPP or SPP_DAG are supported.
+
+    With these rotations the probability of passing post-selection can be irrational even when
+    the noise probabilities are rational.  Irrational terms in individual expectations can cancel.
+    If the final joint probability is irrational, the function raises ValueError rather than
+    rounding the result.
+
     The circuit may use at most 128 qubits, counting gaps in the numbering, and produce at most
-    128 measurement results.  It may contain at most 128 detectors, of which at most 32 may be
-    selected.  The function tracks parity patterns in tables that can grow
-    exponentially with the number of selected detectors.  It raises OverflowError if the input
-    counts, integer widths, number of table entries, or number of products needed to combine
-    the tables exceed their limits.  These limits do not bound the memory needed to read one
-    Stim instruction.  Unsupported operations raise NotImplementedError unless an input check
-    fails first.
+    128 measurement results.  It may contain at most 128 detectors.  You can select up to 32
+    detectors for a Clifford circuit or 12 for a circuit with tagged rotations.  The work can
+    grow exponentially with the number of selected detectors and tagged rotations.
+    The function raises OverflowError if the input counts, integer widths, table sizes, or
+    number of operations needed for the calculation exceed their limits.  These limits do not
+    bound the memory needed to read one Stim instruction.  Unsupported operations raise
+    NotImplementedError unless an input check fails first.
     """
     if not isinstance(circuit, stim.Circuit):
         raise TypeError("Expected a stim.Circuit")
@@ -67,7 +80,11 @@ def evaluate_preparation(
     _limit(circuit.num_detectors, 128, "detectors")
     record = DetectorRecord({"prep": range(circuit.num_detectors)})
     selected = get_selected_detectors(post_select, record)
-    probability = _clifford_acceptance(circuit, selected)
+    has_t = _check_circuit(circuit)
+    if has_t:
+        probability = get_signed_acceptance_probability(circuit, selected)
+    else:
+        probability = _clifford_acceptance(circuit, selected)
     return {"acceptance": (probability, probability)}
 
 
@@ -76,30 +93,52 @@ def _limit(count: int, maximum: int, resource: str) -> None:
         raise OverflowError(f"Exact acceptance supports at most {maximum} {resource}")
 
 
+def _check_circuit(circuit: stim.Circuit) -> bool:
+    """Validate the input before either calculation and return whether it has T rotations."""
+    _limit(circuit.num_qubits, 128, "qubits including gaps")
+    _limit(circuit.num_measurements, 128, "measurements")
+    measurements = targets = 0
+    has_t = False
+    for op in circuit:
+        if isinstance(op, stim.CircuitRepeatBlock):
+            raise NotImplementedError("Exact acceptance requires a flat circuit")
+        operands = op.targets_copy()
+        targets += len(operands)
+        _limit(targets, 2048, "targets")
+        if op.tag:
+            if op.name not in packed._ROTATION_SIGNS or not packed._has_t_tag(op):
+                raise NotImplementedError(f"Unsupported tag on {op.name}")
+            for group in op.target_groups():
+                if len({target.value for target in group}) != len(group):
+                    raise NotImplementedError("Repeated qubit in a Pauli product")
+            has_t = True
+        elif op.name == "DETECTOR":
+            if any(not -measurements <= target.value < 0 for target in operands):
+                raise ValueError("Detector must refer to earlier measurements")
+        elif op.name not in _GATES | _NOISE | {"TICK"} or not all(
+            t.is_qubit_target for t in operands
+        ):
+            raise NotImplementedError(f"Unsupported operation or targets for {op.name}")
+        measurements += op.num_measurements
+    return has_t
+
+
 def _clifford_acceptance(circuit: stim.Circuit, selected: tuple[int, ...]) -> Fraction:
     """Sum the probabilities of fault patterns that leave the selected parities unchanged."""
     # Bound the circuit before allocating masks or asking Stim to propagate detectors.
     num_qubits = circuit.num_qubits
-    _limit(num_qubits, 128, "qubits including gaps")
-    _limit(circuit.num_measurements, 128, "measurements")
     _limit(len(selected), 32, "selected detectors")
     record_masks = [0] * circuit.num_measurements
     readout: list[tuple[int, float]] = []
     noise: list[stim.CircuitInstruction] = []
     probe = stim.Circuit()
-    measurements = detectors = targets = channels = 0
+    measurements = detectors = channels = 0
 
     # Keep just the selected detectors.  Record an inline flip's effect on each parity directly,
     # and replace each Pauli noise instruction with a tick at which to query its effect.
     for op in circuit:
-        if isinstance(op, stim.CircuitRepeatBlock) or op.tag:
-            raise NotImplementedError("Exact acceptance requires a flat, untagged circuit")
         operands = op.targets_copy()
-        targets += len(operands)
-        _limit(targets, 2048, "targets")
         if op.name == "DETECTOR":
-            if any(not -measurements <= target.value < 0 for target in operands):
-                raise ValueError("Detector must refer to earlier measurements")
             if detectors in selected:
                 bit = 1 << probe.num_detectors
                 for target in operands:
@@ -108,8 +147,6 @@ def _clifford_acceptance(circuit: stim.Circuit, selected: tuple[int, ...]) -> Fr
             detectors += 1
         elif op.name == "TICK":
             continue
-        elif op.name not in _GATES | _NOISE or not all(t.is_qubit_target for t in operands):
-            raise NotImplementedError(f"Unsupported operation or targets for {op.name}")
         elif op.name in _NOISE:
             channels += len(op.target_groups())
             noise.append(op)
