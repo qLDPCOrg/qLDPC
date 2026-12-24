@@ -12,7 +12,11 @@ import pytest
 import stim
 
 from qldpc import circuits, codes
-from qldpc.experimental.circuits.benchmarking import evaluate_preparation, evaluate_steane_swap
+from qldpc.experimental.circuits.benchmarking import (
+    evaluate_preparation,
+    evaluate_steane_swap,
+    get_steane_swap_consumer,
+)
 
 
 def test_incoming_data_noise() -> None:
@@ -148,3 +152,100 @@ def test_invalid_noise_and_code() -> None:
             output_qubits=range(7),
             post_select=False,
         )
+
+
+@pytest.mark.parametrize(
+    ("fragment", "limit"),
+    [
+        ("X_ERROR(0.25)" + " 0 1" * 4096, "window targets"),
+        ("X_ERROR(0.25)" + " 1" * 513, "noise channels"),
+        # Seven inline readout errors bring the total to 513 channels.
+        ("X_ERROR(0.25)" + " 1" * 506, "noise channels"),
+    ],
+)
+def test_oversized_first_step(fragment: str, limit: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop before building more steps if the first already exceeds the window limit."""
+    code = codes.SteaneCode()
+    rule = circuits.NoiseRule(after=stim.Circuit(fragment))
+    measurements: set[str] = set()
+    remapped = []
+    remap = circuits.with_remapped_qubits
+
+    def record_remap(circuit: stim.Circuit, *args: Any, **kwargs: Any) -> stim.Circuit:
+        if any(op.name == "X_ERROR" for op in circuit):
+            remapped.append(circuit.num_qubits)
+        return remap(circuit, *args, **kwargs)
+
+    def noise(op: stim.CircuitInstruction) -> circuits.NoiseRule | None:
+        if op.name in ("M", "MX"):
+            measurements.add(op.name)
+            return circuits.NoiseRule(readout_error=0.125)
+        if op.name == "CX" and op.targets_copy()[0].value == 0:
+            return rule
+        return None
+
+    monkeypatch.setattr(circuits, "with_remapped_qubits", record_remap)
+    model = circuits.NoiseModel(rule_func=noise)
+    with pytest.raises(OverflowError, match=limit):
+        evaluate_steane_swap(
+            circuits.get_encoding_circuit(code),
+            code,
+            model,
+            output_qubits=range(7),
+            post_select=True,
+        )
+    # The first step measures X and the second measures Z.
+    assert measurements == {"MX"}
+    assert not remapped
+
+    # Sampled consumers do not use the evaluation budget.
+    get_steane_swap_consumer(code, model)
+    assert remapped and measurements == {"M", "MX"}
+
+
+def test_cumulative_step_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Count each pair as one channel, and stop before remapping the step crossing the limit."""
+    code = codes.SteaneCode()
+    circuit = circuits.get_encoding_circuit(code)
+    remap = circuits.with_remapped_qubits
+    noisy_steps: list[int] = []
+
+    def record_remap(step: stim.Circuit, *args: Any, **kwargs: Any) -> stim.Circuit:
+        for op in step:
+            if op.name == "DEPOLARIZE2":
+                noisy_steps.append(len(op.target_groups()))
+        return remap(step, *args, **kwargs)
+
+    def evaluate(pairs: int) -> tuple[Fraction, tuple[Fraction, Fraction] | None]:
+        # Only steps two and four have the fresh block as control.  Noise acts at one
+        # coordinate only, so the decoder corrects it regardless of how many flips occur.
+        rule = circuits.NoiseRule(after=stim.Circuit("DEPOLARIZE2(0.25)" + " 0 1" * pairs))
+        model = circuits.NoiseModel(
+            rule_func=lambda op: (
+                rule if op.name == "CX" and op.targets_copy()[0].value == 7 else None
+            )
+        )
+        return evaluate_steane_swap(circuit, code, model, output_qubits=range(7), post_select=True)
+
+    monkeypatch.setattr(circuits, "with_remapped_qubits", record_remap)
+    assert evaluate(256) == (1, (0, 0))
+    assert noisy_steps == [256, 256]
+    noisy_steps.clear()
+    with pytest.raises(OverflowError, match="noise channels"):
+        evaluate(257)
+    assert noisy_steps == [257]
+
+
+def test_joint_limit_requires_passing_runs() -> None:
+    """The channel limit does not apply when the joint calculation is skipped."""
+    code = codes.SteaneCode()
+    circuit = circuits.get_encoding_circuit(code)
+    circuit += stim.Circuit("M(1) 7\nDETECTOR rec[-1]")
+    rule = circuits.NoiseRule(after=stim.Circuit("X_ERROR(0.25)" + " 1" * 513))
+    model = circuits.NoiseModel(
+        rule_func=lambda op: rule if op.name == "CX" and op.targets_copy()[0].value == 0 else None
+    )
+    assert evaluate_steane_swap(circuit, code, model, output_qubits=range(7), post_select=True) == (
+        0,
+        None,
+    )
