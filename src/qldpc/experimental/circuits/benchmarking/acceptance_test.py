@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests of exact preparation acceptance."""
+"""Tests of the probability that a noisy Clifford circuit passes post-selection."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from qldpc.experimental.circuits.benchmarking import acceptance, evaluate_prepar
 
 
 def test_exclusive_cx_histories() -> None:
-    """Enumerate physical histories forward, including independent flips of both readouts."""
+    """Enumerate all fault patterns, including independent flips of both readouts."""
     circuit = stim.Circuit("""
         R 0 1
         X_ERROR(0.10000000000000002) 0
@@ -123,7 +123,7 @@ def test_record_reuse() -> None:
 
 
 def test_hidden_records() -> None:
-    """An unselected detector and a hidden random record precede the selected readout."""
+    """The middle measurement is random and no detector uses it."""
     circuit = stim.Circuit("""
         M(1) 0
         DETECTOR rec[-1]

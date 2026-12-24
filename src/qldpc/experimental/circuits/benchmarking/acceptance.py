@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Exact acceptance probabilities for noisy Clifford preparations."""
+"""Compute the exact probability that a noisy Clifford circuit passes post-selection."""
 
 from __future__ import annotations
 
@@ -26,24 +26,30 @@ def evaluate_preparation(
 ) -> dict[str, tuple[Fraction, Fraction]]:
     """Compute the probability of passing post-selection.  This API is provisional.
 
-    ``post_select`` selects detectors in the given circuit: True selects all, False none, and
-    integer indices count from zero or, if negative, back from the end.  Duplicates have no effect.
-    No flags are added.  Each selected parity must be deterministic without noise.  Acceptance
-    means that all match their noiseless values, which need not be zero.  It says nothing about
-    errors on the output state.
+    A run passes if every selected detector parity matches its noiseless value, which need not
+    be zero.  The parity must be deterministic without noise even if the individual measurements
+    are random.  Passing does not guarantee an error-free output state.
 
-    The lower and upper bounds under ``"acceptance"`` are equal and exact for the probabilities
-    stored in the circuit, including faults of all orders.  Each noise target group is a separate
-    draw.  In particular, the 15 errors of a two-qubit depolarizing channel are mutually exclusive.
+    Set ``post_select`` to True for all detectors, False for none, or a collection of detector
+    indices.  Indices count from zero or, if negative, back from the end.  Duplicate indices
+    do not change the probability.  The function adds no flags.
+
+    The result under ``"acceptance"`` is a pair of equal bounds.  Both give the exact probability
+    for the noise parameters stored in the circuit, accounting for any number of faults.  Noise
+    acts independently on each target group of each instruction.  For example, a two-qubit
+    depolarizing channel acts independently on each pair, but at most one of the 15 possible
+    Pauli errors occurs on a pair in that application of the channel.
 
     Use a flat, untagged Stim circuit with qubit gates I, X, Y, Z, H, S, S_DAG, CX, CZ, R, RX,
     M, and MX.  Supported annotations are TICK and DETECTOR.  Noise may be inline readout flips,
     X_ERROR, Y_ERROR, Z_ERROR, DEPOLARIZE1, or DEPOLARIZE2.  A fault with probability one still
     counts as noise.
 
-    This calculation is for small circuits.  It raises OverflowError on exceeding limits on input
-    counts, integer widths, or contraction size.  Contraction size can grow exponentially in the
-    number of selected detectors.  These limits do not bound the memory to read an individual
+    The circuit may use at most 128 qubits, counting gaps in the numbering, and produce at most
+    128 measurement results.  The function tracks parity patterns in tables that can grow
+    exponentially with the number of selected detectors.  It raises OverflowError if the input
+    counts, integer widths, number of table entries, or number of products needed to combine
+    the tables exceed their limits.  These limits do not bound the memory needed to read one
     Stim instruction.  Unsupported operations raise NotImplementedError unless an input check
     fails first.
     """
@@ -67,7 +73,7 @@ def _limit(count: int, maximum: int, resource: str) -> None:
 
 
 def _clifford_acceptance(circuit: stim.Circuit, selected: tuple[int, ...]) -> Fraction:
-    """Sum histories with zero net deviation from the selected reference parities."""
+    """Sum the probabilities of fault patterns that leave the selected parities unchanged."""
     # Bound the circuit before allocating masks or asking Stim to propagate detectors.
     num_qubits = circuit.num_qubits
     _limit(num_qubits, 128, "qubits including gaps")
@@ -190,7 +196,10 @@ def _contract(draws: list[tuple[float, list[int]]]) -> Fraction:
 
 
 def _order_spans(laws: dict[_Span, _Masses]) -> list[_Span]:
-    """Group spans affecting the same detector, starting with the least coupled detector."""
+    """Group spans by detector to keep the intermediate tables small.
+
+    At each step choose the detector that shares spans with the fewest other detectors.
+    """
     pending = {span: reduce(or_, span) for span in laws}
     ordered = []
     while pending:
@@ -208,7 +217,7 @@ def _order_spans(laws: dict[_Span, _Masses]) -> list[_Span]:
 
 
 def _plan(spans: Sequence[_Span]) -> list[list[int]]:
-    """Bound the contraction before allocating tables, and return each remaining span's basis."""
+    """Bound the table sizes and work before allocation, and return a basis for each suffix."""
     # A table is indexed by the intersection of prefix and suffix spans.  Its dimension is
     # the sum of their ranks less the total rank, even when detector parities are dependent.
     suffixes: list[list[int]] = [[]]
