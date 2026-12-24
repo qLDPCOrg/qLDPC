@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests of the probability that a run of a noisy Clifford circuit passes post-selection."""
+"""Tests of the probability that a run of a noisy circuit passes post-selection."""
 
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ import pytest
 import stim
 
 from qldpc.experimental.circuits.benchmarking import acceptance, evaluate_preparation
+from qldpc.experimental.circuits.benchmarking._signed_acceptance import (
+    get_signed_acceptance_probability,
+)
 
 
 def test_exclusive_cx_histories() -> None:
@@ -43,6 +46,7 @@ def test_exclusive_cx_histories() -> None:
 
     result = evaluate_preparation(circuit, post_select=True)
     assert result == {"acceptance": (expected, expected)}
+    assert get_signed_acceptance_probability(circuit, (0, 1, 2)) == expected
     assert all(isinstance(bound, Fraction) for bound in result["acceptance"])
     assert circuit == original
     assert evaluate_preparation(circuit, post_select=[-1, 0, 2]) == result
@@ -62,6 +66,7 @@ def test_selection_and_signed_parity() -> None:
     """)
     p = Fraction(3, 4)
     assert evaluate_preparation(circuit, post_select=[-1]) == {"acceptance": (p, p)}
+    assert get_signed_acceptance_probability(circuit, (1,)) == p
     assert evaluate_preparation(circuit, post_select=False) == {"acceptance": (1, 1)}
     with pytest.raises(ValueError, match="deterministic"):
         evaluate_preparation(circuit, post_select=True)
@@ -79,6 +84,7 @@ def test_selection_and_signed_parity() -> None:
         ("X_ERROR(1) 0\nM(1) 0", 1),
         ("RX 0\nZ_ERROR(0.25) 0\nMX 0", Fraction(3, 4)),
         ("Y_ERROR(1) 0\nM 0", 0),
+        ("RX 0\nX_ERROR(1) 0\nZ_ERROR(1) 1\nMX 0\nM 1\nDETECTOR rec[-2]", 1),
         ("H 0\nS 0\nY_ERROR(1) 0\nS_DAG 0\nMX 0", 1),
         ("X_ERROR(1) 0\nR 0\nM 0", 1),
         ("X_ERROR(0) 0\nM 0", 1),
@@ -104,6 +110,49 @@ def test_graph_state_parity() -> None:
     """)
     p = Fraction(3, 4)  # Both flips or neither: (1/6)(1/8) + (5/6)(7/8).
     assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
+
+
+def test_signed_rotations() -> None:
+    """Half the runs with an X fault pass.  All fault-free runs pass, giving 7/8 overall."""
+    circuit = stim.Circuit("""
+        H 0
+        S[T:forward] 0
+        X_ERROR(0.25) 0
+        SPP_DAG[T] Z0
+        MX 0
+        DETECTOR rec[-1]
+    """)
+    p = Fraction(7, 8)
+    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
+    assert evaluate_preparation(circuit, post_select=False) == {"acceptance": (1, 1)}
+
+
+def test_tagged_selection() -> None:
+    """Checking the control rules out an irrational probability of passing on the target."""
+    controlled_h = "SPP[T] Y0\nCX 1 0\nSPP_DAG[T] Y0"
+    circuit = stim.Circuit(f"""
+        X_ERROR(0.25) 1
+        {controlled_h}
+        S_DAG[T:inverse] 0
+        {controlled_h}
+        M 0 1
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    with pytest.raises(ValueError, match="irrational"):
+        evaluate_preparation(circuit, post_select=[0])
+    for selection in ([1], [1, 0]):
+        bounds = evaluate_preparation(circuit, post_select=selection)["acceptance"]
+        assert all(isinstance(bound, Fraction) for bound in bounds)
+        assert bounds == (Fraction(3, 4), Fraction(3, 4))
+
+
+def test_repeated_rotation_targets() -> None:
+    """Distinct rotations can share a qubit, but one product cannot repeat it."""
+    circuit = stim.Circuit("H 0\nSPP[T] Z0 !Z0\nMX 0\nDETECTOR rec[-1]")
+    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (1, 1)}
+    with pytest.raises(NotImplementedError):
+        evaluate_preparation(stim.Circuit("SPP[T] X0*X0*X1"), post_select=False)
 
 
 def test_record_reuse() -> None:
@@ -138,7 +187,7 @@ def test_hidden_records() -> None:
     assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (0, 0)}
 
 
-@pytest.mark.parametrize("selection", [None, 0, [True], "0", iter([0])])
+@pytest.mark.parametrize("selection", [None, 0, [True], "0" * 2049, iter([0])])
 def test_invalid_selection(selection: Any) -> None:
     with pytest.raises(TypeError):
         evaluate_preparation(stim.Circuit("DETECTOR"), post_select=selection)
@@ -156,8 +205,10 @@ def test_invalid_input() -> None:
 @pytest.mark.parametrize(
     "program",
     [
-        "S[T] 0",
-        "S_DAG[T:rotation] 0",
+        "H[T] 0",
+        "S[T] 0\nS_DAG[other] 0",
+        "S[T] 0\nM[T:rotation] 0",
+        "SPP X0",
         "TICK[barrier]",
         "REPEAT 1000000 {\nH 0\n}",
         "M 0\nCX rec[-1] 1",
