@@ -106,30 +106,6 @@ def test_graph_state_parity() -> None:
     assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
 
 
-def test_overlapping_channels() -> None:
-    """Check two equal spans, a partially overlapping span, and a repeated physical target."""
-    circuit = stim.Circuit("""
-        DEPOLARIZE2(1) 0 1 0 1
-        DEPOLARIZE2(0.75) 1 2
-        X_ERROR(0.125) 0
-        M 0 1 2
-        DETECTOR rec[-3]
-        DETECTOR rec[-2]
-        DETECTOR rec[-1]
-    """)
-    # On two measured qubits, three nonidentity Paulis leave both bits alone.  Each nonzero
-    # flip pattern occurs for four Paulis.  Enumerate the observed bit flips in circuit order.
-    first = [3, 4, 4, 4]
-    last = [5 + 3, 4, 4, 4]
-    accepted = sum(
-        first[a] * first[b] * last[c] * (1 if d else 7)
-        for a, b, c, d in itertools.product(range(4), range(4), range(4), range(2))
-        if a ^ b ^ (c << 1) ^ d == 0
-    )
-    p = Fraction(accepted, 15 * 15 * 20 * 8)
-    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
-
-
 def test_record_reuse() -> None:
     """The X changes both readings, the readout error only one.
 
@@ -217,6 +193,30 @@ def test_selection_limits() -> None:
         evaluate_preparation(stim.Circuit("DETECTOR"), post_select=[0] * 2049)
     with pytest.raises(OverflowError):
         evaluate_preparation(stim.Circuit("DETECTOR\n" * 129), post_select=False)
+
+
+def test_overlapping_channels() -> None:
+    """Check two equal spans, a partially overlapping span, and a repeated physical target."""
+    circuit = stim.Circuit("""
+        DEPOLARIZE2(1) 0 1 0 1
+        DEPOLARIZE2(0.75) 1 2
+        X_ERROR(0.125) 0
+        M 0 1 2
+        DETECTOR rec[-3]
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    # On two measured qubits, three nonidentity Paulis leave both bits alone.  Each nonzero
+    # flip pattern occurs for four Paulis.  Enumerate the observed bit flips in circuit order.
+    first = [3, 4, 4, 4]
+    last = [5 + 3, 4, 4, 4]
+    accepted = sum(
+        first[a] * first[b] * last[c] * (1 if d else 7)
+        for a, b, c, d in itertools.product(range(4), range(4), range(4), range(2))
+        if a ^ b ^ (c << 1) ^ d == 0
+    )
+    p = Fraction(accepted, 15 * 15 * 20 * 8)
+    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
 
 
 def test_contraction_limits() -> None:
