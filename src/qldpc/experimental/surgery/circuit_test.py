@@ -17,6 +17,7 @@ from .conftest import (
     _webster_x_bar_operator,
     build_generalised_bicycle_code,
     load_webster_seed_set,
+    raw_observable_samples,
 )
 
 
@@ -494,7 +495,7 @@ def test_single_ppm_data_init_zero_random_outcome() -> None:
     coords = circuit.get_detector_coordinates().values()
     assert sum(time == 0 and lane == 4 for time, lane, _ in coords) == len(code.matrix_z)
 
-    # Stim builds no detector error model for a circuit with random observables.
+    # The random X̄ readout prevents Stim from building this circuit's detector error model.
     with pytest.raises(ValueError, match="non-deterministic observables"):
         circuit.detector_error_model()
 
@@ -1354,7 +1355,7 @@ def test_keep_only_observable_preserves_tagged_repeats_and_observable_id() -> No
     from qldpc.experimental.surgery.circuit import keep_only_observable
 
     circuit = stim.Circuit("""
-        M 0 1
+        M !0 1
         OBSERVABLE_INCLUDE(0) rec[-1]
         OBSERVABLE_INCLUDE(2) rec[-2]
         REPEAT[batch] 2 {
@@ -1367,8 +1368,10 @@ def test_keep_only_observable_preserves_tagged_repeats_and_observable_id() -> No
     """)
     kept = keep_only_observable(circuit, keep_idx=2)
     assert kept.num_observables == 3
+    # Only the first contribution is 1.  Later measurements must not shift or replace it.
+    assert raw_observable_samples(kept, shots=1)[2].item() == 1
     assert kept[:2] == stim.Circuit("""
-        M 0 1
+        M !0 1
         OBSERVABLE_INCLUDE(2) rec[-2]
     """)
     (batch,) = kept[2:]
@@ -1456,66 +1459,12 @@ def test_intrablock_ppm_rejects_non_positive_rounds() -> None:
         build_intrablock_ppm_circuit(build_bridge(left, right), rounds=0)
 
 
-def _sample_ppm_parity(circuit: stim.Circuit, *, shots: int, seed: int | None = None) -> np.ndarray:
-    """Check that both noiseless readouts agree and return the raw parity on each shot."""
-    raw = circuit.compile_sampler(seed=seed).sample(shots=shots)
-    columns: dict[int, list[int]] = collections.defaultdict(list)
-    count = 0
-    for op in circuit.flattened():
-        count += op.num_measurements
-        if op.name == "OBSERVABLE_INCLUDE":
-            idx = int(op.gate_args_copy()[0])
-            columns[idx].extend(count + target.value for target in op.targets_copy())
-    assert columns[0] and columns[1]
-    obs0 = np.bitwise_xor.reduce(raw[:, columns[0]], axis=1)
-    obs1 = np.bitwise_xor.reduce(raw[:, columns[1]], axis=1)
-    np.testing.assert_array_equal(obs0, obs1)
-    return obs0
-
-
-def _lightest_undetectable_logical_fault(circuit: stim.Circuit) -> int | None:
-    """Weight of the lightest undetectable fault flipping observable 0, when that weight is 1 or 2.
-
-    Returns None when every undetectable observable-flipping fault has weight 3 or more.
-
-    A fault goes undetected exactly when the detector flips of its error mechanisms cancel.  One
-    error mechanism qualifies when it flips no detector at all; two qualify when they flip the same
-    detectors.  Grouping the detector error model's error mechanisms by their detector column
-    therefore settles weights 1 and 2 in a single pass, without enumerating pairs.
-    """
-    from qldpc.decoders.dems import DetectorErrorModelArrays
-    from qldpc.experimental.surgery.circuit import keep_only_observable
-
-    arrays = DetectorErrorModelArrays(keep_only_observable(circuit, 0))
-    detector_flips, observable_flips, _ = arrays.get_arrays()
-    flips = np.asarray(observable_flips.todense()).astype(np.uint8)[0]
-    columns = np.asarray(detector_flips.todense()).astype(np.uint8)
-
-    groups: dict[bytes, list[int]] = collections.defaultdict(list)
-    for index in range(columns.shape[1]):
-        groups[columns[:, index].tobytes()].append(index)
-
-    silent = np.zeros(columns.shape[0], dtype=np.uint8).tobytes()
-    if any(flips[index] for index in groups.get(silent, ())):
-        return 1
-    for members in groups.values():
-        if any(flips[index] for index in members) and any(not flips[index] for index in members):
-            return 2
-    return None
-
-
 @pytest.mark.parametrize("basis", [Pauli.X, Pauli.Z])
 def test_repeated_rounds_close_the_single_fault_readout_path(basis: PauliXZ) -> None:
-    """One error mechanism flips the PPM outcome undetectably at rounds=1, but never at rounds=3.
+    """A single error mechanism can flip the Steane readout silently in one round but not in three.
 
-    obs0 is the XOR of the last QEC round's meas-check (S'_meas) outcomes, so at rounds=1 nothing
-    compares that round against another and a single error mechanism on the readout suffices.  The
-    repeated rounds are what supply the detector redundancy, which is the circuit's whole
-    fault-tolerance argument; this pins that they deliver it.
-
-    The weight-2 search is exhaustive, so a rounds=3 result of 2 is a genuine pair and None means
-    the fault distance is at least 3.  Steane's Z̄ gadget reaches only 2, so distance preservation
-    is not asserted here -- see ``cheeger_constant`` for what is and is not established.
+    Repeated rounds let detectors compare the last round's check outcomes with earlier ones.
+    Ruling out single error mechanisms does not rule out pairs or establish distance preservation.
     """
     from qldpc.circuits.noise_model import DepolarizingNoiseModel
     from qldpc.experimental.surgery.circuit import build_single_ppm_circuit
@@ -1527,11 +1476,26 @@ def test_repeated_rounds_close_the_single_fault_readout_path(basis: PauliXZ) -> 
     noise = DepolarizingNoiseModel(p=1e-3)
 
     single_round = build_single_ppm_circuit(gadget, rounds=1, noise_model=noise)
-    assert _lightest_undetectable_logical_fault(single_round) == 1, (
-        "rounds=1 should admit a single-fault readout path; the contrast below is otherwise vacuous"
-    )
+    assert _has_silent_readout_error(single_round)
 
     repeated = build_single_ppm_circuit(gadget, rounds=3, noise_model=noise)
-    assert _lightest_undetectable_logical_fault(repeated) != 1, (
-        "no single fault may flip the PPM outcome undetectably once the rounds repeat"
-    )
+    assert not _has_silent_readout_error(repeated)
+
+
+def _sample_ppm_parity(circuit: stim.Circuit, *, shots: int, seed: int | None = None) -> np.ndarray:
+    """Check that both noiseless readouts agree and return the raw parity on each shot."""
+    samples = raw_observable_samples(circuit, shots=shots, seed=seed)
+    assert set(samples) == {0, 1}
+    np.testing.assert_array_equal(samples[0], samples[1])
+    return samples[0]
+
+
+def _has_silent_readout_error(circuit: stim.Circuit) -> bool:
+    """Can one error mechanism flip observable 0 without triggering a detector?"""
+    from qldpc.decoders.dems import DetectorErrorModelArrays
+    from qldpc.experimental.surgery.circuit import keep_only_observable
+
+    arrays = DetectorErrorModelArrays(keep_only_observable(circuit, 0))
+    detector_flips, observable_flips, _ = arrays.get_arrays()
+    silent = detector_flips.getnnz(axis=0) == 0
+    return bool(observable_flips[0, silent].nnz)
