@@ -620,6 +620,18 @@ def test_steane_swap_noise() -> None:
         assert np.allclose(dem.error_probs, probability)
 
 
+def test_steane_swap_data_noise() -> None:
+    """Incoming noise acts after recording the initial logical values, before the first step."""
+    noise = stim.Circuit("X_ERROR(0.125) 0")
+    _, window, _, _ = consumers._get_steane_swap_window(
+        _CODE, circuits.DepolarizingNoiseModel(0), Pauli.Z, 2, 2, data_noise=noise
+    )
+    index = next(i for i, op in enumerate(window) if op.name == "X_ERROR")
+    assert window[:index].num_observables == 2
+    first_step = next(i for i, op in enumerate(window) if op.name == "MX")
+    assert any(op.name == "CX" for op in window[index:first_step])
+
+
 def test_steane_swap_window_length() -> None:
     """The window holds every step whose error mechanisms have a first-order effect on block errors.
 
