@@ -129,6 +129,23 @@ def test_signed_rotations() -> None:
     assert evaluate_preparation(circuit, post_select=False) == {"acceptance": (1, 1)}
 
 
+def test_large_signed_selection() -> None:
+    """Repeated detectors give one constraint even beyond the direct calculation's limit."""
+    circuit = stim.Circuit("""
+        H 0
+        S[T] 0
+        X_ERROR(0.25) 0
+        S_DAG[T] 0
+        MX !0
+    """)
+    circuit += stim.Circuit("DETECTOR rec[-1]\n" * 13)
+    p = Fraction(7, 8)
+    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
+    for extra in ("I 128", "M" + " 0" * 128):
+        with pytest.raises(OverflowError):
+            evaluate_preparation(circuit + stim.Circuit(extra), post_select=True)
+
+
 def test_tagged_selection() -> None:
     """Checking the control rules out an irrational probability of passing on the target."""
     controlled_h = "SPP[T] Y0\nCX 1 0\nSPP_DAG[T] Y0"
@@ -270,6 +287,39 @@ def test_overlapping_channels() -> None:
     )
     p = Fraction(accepted, 15 * 15 * 20 * 8)
     assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
+
+
+def test_detector_coordinates_and_rotation_labels() -> None:
+    """The calculation needs the signed rotations and records, not their labels or coordinates."""
+    circuit = stim.Circuit("""
+        H 0
+        S[T:forward] 0
+        X_ERROR(0.25) 0
+        SPP[T:inverse] !Z0
+        MX 0
+        DETECTOR(3, 5, 7) rec[-1]
+    """)
+    original = circuit.copy()
+    checked, has_t = acceptance._check_circuit(circuit)
+    assert has_t
+    assert checked == stim.Circuit("""
+        H 0
+        S[T] 0
+        X_ERROR(0.25) 0
+        SPP[T] !Z0
+        MX 0
+        DETECTOR rec[-1]
+    """)
+    p = Fraction(7, 8)
+    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
+    assert circuit == original
+
+
+def test_overlapping_draws() -> None:
+    """Independent fair flips keep the joint distribution uniform after adjacent pair flips."""
+    singles = [(0.5, [1 << i]) for i in range(14)]
+    pairs = [(0.25, [3 << i]) for i in range(13)]
+    assert acceptance._contract(singles + pairs) == Fraction(1, 2**14)
 
 
 def test_contraction_limits() -> None:

@@ -70,8 +70,23 @@ def evaluate_preparation(
 
     The circuit may use at most 128 qubits, counting gaps in the numbering, and produce at most
     128 measurement results.  It may contain at most 128 detectors.  You can select up to 32
-    detectors for a Clifford circuit or 12 for a circuit with tagged rotations.  The work can
-    grow exponentially with the number of selected detectors and tagged rotations.
+    detectors for a Clifford circuit.  With tagged rotations the direct calculation supports
+    up to 12 selected detectors.  Its work can grow exponentially with both the number of
+    selected detectors and the number of rotations.
+
+    For larger circuits the function groups products of detector parities that depend on the
+    same rotations.  This calculation supports up to 14 selected detectors and 32 tagged
+    rotations.  The axes must commute when propagated to the same point through the Clifford
+    gates.  Each selected parity must also be deterministic with the tagged rotations omitted.
+    The calculation allows up to 256 groups, 256 contributing subsets of rotations per group,
+    and 2,097,152 terms overall.
+
+    Each term is a product of noise factors.  If a channel has total error probability p and
+    m equally likely nonidentity outcomes, its factor is 1 if no outcome changes the term's
+    sign and 1 − (m + 1)p/m otherwise.  The exponents of all distinct factors other than one
+    must fit together in 64 bits.  A factor shared by d channels needs ``d.bit_length()`` bits.
+    Further limits apply to the work and storage needed to evaluate the sum exactly.
+
     The function raises OverflowError if the input counts, integer widths, table sizes, or
     number of operations needed for the calculation exceed their limits.  These limits do not
     bound the memory needed to read one Stim instruction.  Unsupported operations raise
@@ -91,7 +106,7 @@ def evaluate_preparation(
     _limit(circuit.num_detectors, 128, "detectors")
     record = DetectorRecord({"prep": range(circuit.num_detectors)})
     selected = get_selected_detectors(post_select, record)
-    has_t = _check_circuit(circuit)
+    circuit, has_t = _check_circuit(circuit)
     if has_t:
         probability = get_signed_acceptance_probability(circuit, selected)
     else:
@@ -104,10 +119,13 @@ def _limit(count: int, maximum: int, resource: str) -> None:
         raise OverflowError(f"Exact acceptance supports at most {maximum} {resource}")
 
 
-def _check_circuit(circuit: stim.Circuit) -> bool:
-    """Validate the input before either calculation and return whether it has T rotations."""
+def _check_circuit(circuit: stim.Circuit) -> tuple[stim.Circuit, bool]:
+    """Return the validated circuit without metadata and whether it has T rotations."""
     _limit(circuit.num_qubits, 128, "qubits including gaps")
     _limit(circuit.num_measurements, 128, "measurements")
+    # Neither the number of targets nor the number of instructions bounds the size of
+    # detector coordinates or tag labels.  Discard them before retaining any instructions.
+    checked = stim.Circuit()
     measurements = targets = 0
     has_t = False
     for op in circuit:
@@ -122,16 +140,20 @@ def _check_circuit(circuit: stim.Circuit) -> bool:
             for group in op.target_groups():
                 if len({target.value for target in group}) != len(group):
                     raise NotImplementedError("Repeated qubit in a Pauli product")
+            checked.append(op.name, operands, tag="T")
             has_t = True
         elif op.name == "DETECTOR":
             if any(not -measurements <= target.value < 0 for target in operands):
                 raise ValueError("Detector must refer to earlier measurements")
+            checked.append("DETECTOR", operands)
         elif op.name not in _GATES | _NOISE | {"TICK"} or not all(
             t.is_qubit_target for t in operands
         ):
             raise NotImplementedError(f"Unsupported operation or targets for {op.name}")
+        else:
+            checked.append(op)
         measurements += op.num_measurements
-    return has_t
+    return checked, has_t
 
 
 def _clifford_acceptance(circuit: stim.Circuit, selected: tuple[int, ...]) -> Fraction:

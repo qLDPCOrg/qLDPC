@@ -144,7 +144,7 @@ def test_exact_arguments() -> None:
 
 def test_resource_refusal() -> None:
     with pytest.raises(OverflowError, match="selected"):
-        acceptance(stim.Circuit("DETECTOR\n" * 13), tuple(range(13)))
+        acceptance(stim.Circuit("DETECTOR\n" * 15), tuple(range(15)))
     with pytest.raises(OverflowError, match="qubits"):
         acceptance(stim.Circuit("S[T] 0\nM 256"), ())
     for text in ("S[T]" + " 0" * 40, "X_ERROR(1e-200)" + " 0" * 32):
