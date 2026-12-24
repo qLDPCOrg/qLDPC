@@ -46,6 +46,24 @@ def test_cheeger_constant_steane() -> None:
     assert g_noop.incidence.shape[0] == g.incidence.shape[0]
 
 
+def test_cheeger_boost_with_a_weight_four_check() -> None:
+    """A check meeting both vertices of a pair does not contribute to its boundary."""
+    from qldpc.experimental.surgery import boost_gadget, build_gadget, cheeger_constant
+
+    # Only edge (1, 2) contributes to the boundary of {0, 1}.  The weight-four check
+    # rules out the other end pair {3, 4} as a second minimum.
+    path = np.eye(4, 5, dtype=int) + np.eye(4, 5, k=1, dtype=int)
+    checks = np.vstack([path, [1, 1, 1, 1, 0]])
+    code = codes.CSSCode(np.zeros((0, 5), dtype=int), checks)
+    gadget = build_gadget(code, np.ones(5, dtype=int), basis=Pauli.X)
+    assert cheeger_constant(gadget) == 0.5
+
+    # Either new edge from {0, 1} to vertex 4 raises the minimum to 1.
+    boosted = boost_gadget(gadget, method="combinatorial", target=1, max_extra_qubits=1, seed=0)
+    assert boosted.added_ancilla_incidence.shape == (1, 5)
+    assert cheeger_constant(boosted) == 1
+
+
 def test_boost_gadget_distance_returns_a_commuting_layout() -> None:
     """The distance method returns a layout whose merged checks commute.
 
