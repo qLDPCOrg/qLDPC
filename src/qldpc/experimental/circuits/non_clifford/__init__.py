@@ -7,11 +7,11 @@ A Pauli error that occurs in a Clifford+T circuit propagates to the end of the c
 rotations.  Circuits are ``stim.Circuit`` objects in which T gates are encoded as described in the
 docstring of ``RotatedPauliString``, following tsim.
 
-``get_circuit_error_propagation_table`` computes a ``CircuitErrorPropagationTable`` of a noisy
-Clifford+T circuit: the commutation bits that determine how its circuit errors, the non-identity
-outcomes of its noise channels, propagate to the end of the circuit, for all circuit errors at once.
-The table also groups interchangeable circuit errors, and gives output signatures, which determine
-the states that faults leave.
+``get_circuit_error_propagation_table`` builds a ``CircuitErrorPropagationTable`` for a noisy
+Clifford+T circuit.  A circuit error is a nonidentity outcome that occurs with positive probability
+in a noise channel.  For each circuit error, the table records the commutation bits that determine
+how it propagates to the end of the circuit.  The table also groups interchangeable errors and
+gives their output signatures, which determine the state that a fault leaves.
 
 ``get_output_code`` takes such a table and finds the code of the noiseless output of the circuit,
 if the end-frame axes of the circuit commute.  These are the axes of its T gates, pushed to the end
@@ -20,12 +20,13 @@ of the detectors, which must be deterministic.  On the data qubits, the qubits t
 prepared state, it finds the stabilizer group of that state, with signs, and a logical basis of its
 code.  It uses linear algebra over GF(2) on Pauli strings, with no state vector.
 
-``certify_bounded_fault_propagation`` decides exactly whether every accepted fault of such a
-circuit, up to a given number of circuit errors, leaves an error on the prepared state whose
-residual weight is at most the number of circuit errors in the fault.  It returns a
-``BoundedFaultPropagationCertificate``, with counterexamples located in the input circuit.  The
-module ``fault_analysis`` defines the syndrome sectors of these counterexamples and the errors of
-the analysis of faults; the certifier also raises the errors of ``get_output_code``.
+``certify_bounded_fault_propagation`` checks whether every accepted fault up to a given weight
+leaves a residual error on the prepared state no heavier than the fault itself.  A fault's weight
+is the number of circuit errors it contains.  The result is an exact decision, reported in a
+``BoundedFaultPropagationCertificate`` that locates any counterexamples in the input circuit.
+The module ``fault_analysis`` defines the syndrome sectors that counterexamples reach and the
+exceptions that fault analysis can raise.  The certifier can also raise the exceptions of
+``get_output_code``.
 """
 
 from .circuit_error_propagation import (

@@ -566,7 +566,7 @@ def _move_measurements_to_end(
 
 
 def _get_records(instruction: _CircuitInstruction, num_records: int) -> list[int]:
-    """The absolute indices of the records that the record targets of an instruction refer to.
+    """Convert an instruction's measurement record offsets to absolute indices.
 
     ``num_records`` is the number of records before the instruction.  Raise a ValueError if a
     target refers to a record that no earlier measurement produced, such as ``rec[-0]``, which Stim
@@ -817,10 +817,10 @@ def _get_channel_sources(
     readout probability.  Sources are as in ``_to_deferred_measurement_form_with_sources``.  The
     walk finds the sources of each ``REPEAT`` body once, and repeats them for each iteration, so
     that the cost of a body without sources does not grow with its repeat count.  It keeps a stack
-    of bodies rather than recursing, since stim nests ``REPEAT`` blocks deeper than Python's
-    recursion limit.  The stack holds only the unvisited items of each body, not a copy of the
-    whole body: such a copy would hold the block that the walk is in, so the memory of the walk
-    would grow with the square of the depth of nesting.
+    of bodies rather than recursing, since the nesting depth of Stim's ``REPEAT`` blocks can exceed
+    Python's recursion limit.  The stack holds only the unvisited items of each body.
+    Keeping the entire body at each level would retain a copy of the current block at every
+    enclosing level, so memory use would grow quadratically with nesting depth.
     """
     # Each level of the walk visits one circuit: the input circuit, or the body of a REPEAT block,
     # with the index and repeat count of the block.  It collects the paths, relative to its circuit,
