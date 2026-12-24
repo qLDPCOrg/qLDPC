@@ -48,7 +48,7 @@ def test_exclusive_cx_histories() -> None:
 
 
 def test_selection_and_signed_parity() -> None:
-    """Both Bell readouts are random, but their XOR is fixed, including its sign."""
+    """The noiseless Bell readouts are random individually, but their XOR is always one."""
     circuit = stim.Circuit("""
         RX 0
         R 1
@@ -60,7 +60,7 @@ def test_selection_and_signed_parity() -> None:
         MX(1) 2
     """)
     p = Fraction(3, 4)
-    assert evaluate_preparation(circuit, post_select=[-1, 1]) == {"acceptance": (p, p)}
+    assert evaluate_preparation(circuit, post_select=[-1]) == {"acceptance": (p, p)}
     assert evaluate_preparation(circuit, post_select=False) == {"acceptance": (1, 1)}
     with pytest.raises(ValueError, match="deterministic"):
         evaluate_preparation(circuit, post_select=True)
@@ -195,7 +195,7 @@ def test_selection_limits() -> None:
 
 
 def test_contraction_limits() -> None:
-    """Keep many independent flags live across a cut, then across many successive cuts."""
+    """Keep many independent detector bits live across a cut, then across many successive cuts."""
     singles = [(0, 1 << i) for i in range(13)]
     pairs = [(0, (1 << i) | (1 << j)) for i, j in itertools.combinations(range(11), 2)]
     # Keep a basis of all 12 bits after the pairs: a star and one odd-weight mask.
