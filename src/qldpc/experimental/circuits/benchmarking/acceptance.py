@@ -101,6 +101,18 @@ def evaluate_preparation(
     threads, subject to the thread count for distance searches.  See
     :guide:`experimental/circuits/benchmarking/acceptance.md#sec-thread-requirements`.
     """
+    circuit, selected, has_t = _prepare(circuit, post_select)
+    if has_t:
+        probability = get_signed_acceptance_probability(circuit, selected)
+    else:
+        probability = _clifford_acceptance(circuit, selected)
+    return {"acceptance": (probability, probability)}
+
+
+def _prepare(
+    circuit: stim.Circuit, post_select: bool | Collection[int]
+) -> tuple[stim.Circuit, tuple[int, ...], bool]:
+    """Validate the original circuit and resolve the selection before appending any operations."""
     if not isinstance(circuit, stim.Circuit):
         raise TypeError("Expected a stim.Circuit")
     if isinstance(post_select, str) or not isinstance(post_select, (bool, Collection)):
@@ -112,11 +124,7 @@ def evaluate_preparation(
     record = DetectorRecord({"prep": range(circuit.num_detectors)})
     selected = get_selected_detectors(post_select, record)
     circuit, has_t = _check_circuit(circuit)
-    if has_t:
-        probability = get_signed_acceptance_probability(circuit, selected)
-    else:
-        probability = _clifford_acceptance(circuit, selected)
-    return {"acceptance": (probability, probability)}
+    return circuit, selected, has_t
 
 
 def _limit(count: int, maximum: int, resource: str) -> None:
@@ -163,9 +171,15 @@ def _check_circuit(circuit: stim.Circuit) -> tuple[stim.Circuit, bool]:
 
 def _clifford_acceptance(circuit: stim.Circuit, selected: tuple[int, ...]) -> Fraction:
     """Sum the probabilities of fault patterns that leave the selected parities unchanged."""
-    # Bound the circuit before allocating masks or asking Stim to propagate detectors.
-    num_qubits = circuit.num_qubits
     _limit(len(selected), 32, "selected detectors")
+    return _contract(_clifford_draws(circuit, selected, 256))
+
+
+def _clifford_draws(
+    circuit: stim.Circuit, selected: tuple[int, ...], channel_limit: int
+) -> list[tuple[float, list[int]]]:
+    """Return independent noise draws, with flip masks for selected detectors then observables."""
+    num_qubits = circuit.num_qubits
     record_masks = [0] * circuit.num_measurements
     readout: list[tuple[int, float]] = []
     noise: list[stim.CircuitInstruction] = []
@@ -176,13 +190,18 @@ def _clifford_acceptance(circuit: stim.Circuit, selected: tuple[int, ...]) -> Fr
     # and replace each Pauli noise instruction with a tick at which to query its effect.
     for op in circuit:
         operands = op.targets_copy()
-        if op.name == "DETECTOR":
-            if detectors in selected:
+        if op.name in ("DETECTOR", "OBSERVABLE_INCLUDE"):
+            if op.name == "DETECTOR":
+                detectors += 1
+                if detectors - 1 not in selected:
+                    continue
                 bit = 1 << probe.num_detectors
-                for target in operands:
+            else:
+                bit = 1 << (len(selected) + int(op.gate_args_copy()[0]))
+            for target in operands:
+                if target.is_measurement_record_target:
                     record_masks[measurements + target.value] ^= bit
-                probe.append(op)
-            detectors += 1
+            probe.append(op)
         elif op.name == "TICK":
             continue
         elif op.name in _NOISE:
@@ -195,22 +214,25 @@ def _clifford_acceptance(circuit: stim.Circuit, selected: tuple[int, ...]) -> Fr
                 channels += op.num_measurements
                 readout.extend((measurements + i, args[0]) for i in range(op.num_measurements))
             measurements += op.num_measurements
-        _limit(channels, 256, "noise channels")
+        _limit(channels, channel_limit, "noise channels")
 
     # Stim checks determinism of the parities, not the individual records.  A Pauli fault
     # changes a parity exactly when it anticommutes with its detecting region at that tick.
     try:
         regions = probe.without_noise().detecting_regions()
     except ValueError as error:
-        raise ValueError("Selected detectors must be deterministic without noise") from error
+        raise ValueError(
+            "Selected detectors and observables must be deterministic without noise"
+        ) from error
     x_masks = [[0] * num_qubits for _ in noise]
     z_masks = [[0] * num_qubits for _ in noise]
     for detector, region in regions.items():
+        bit = 1 << (detector.val + (len(selected) if detector.is_logical_observable_id() else 0))
         for tick, pauli in region.items():
             for qubit in pauli.pauli_indices("YZ"):
-                x_masks[tick][qubit] |= 1 << detector.val
+                x_masks[tick][qubit] |= bit
             for qubit in pauli.pauli_indices("XY"):
-                z_masks[tick][qubit] |= 1 << detector.val
+                z_masks[tick][qubit] |= bit
 
     # Supply one generator for a binary fault, or X and Z on each depolarized qubit.
     draws = [(p, [record_masks[i]]) for i, p in readout]
@@ -223,7 +245,7 @@ def _clifford_acceptance(circuit: stim.Circuit, selected: tuple[int, ...]) -> Fr
                 draws.append((p, [mask]))
             else:
                 draws.append((p, [m for t in group for m in (xs[t.value], zs[t.value])]))
-    return _contract(draws)
+    return draws
 
 
 def _contract(draws: list[tuple[float, list[int]]]) -> Fraction:

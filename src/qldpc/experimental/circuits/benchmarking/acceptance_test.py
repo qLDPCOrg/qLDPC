@@ -114,6 +114,20 @@ def test_graph_state_parity() -> None:
     assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
 
 
+def test_observable_flip_masks() -> None:
+    """A readout flip affects its detector and observable but not the post-measurement state."""
+    circuit = stim.Circuit("""
+        X_ERROR(0.25) 0
+        M(0.125) 0
+        DETECTOR rec[-1]
+        OBSERVABLE_INCLUDE(0) rec[-1]
+        OBSERVABLE_INCLUDE(1) Z0
+    """)
+    assert sorted(acceptance._clifford_draws(circuit, (0,), 2)) == [(0.125, [3]), (0.25, [7])]
+    with pytest.raises(NotImplementedError):
+        evaluate_preparation(circuit, post_select=True)
+
+
 def test_signed_rotations() -> None:
     """Half the runs with an X fault pass.  All fault-free runs pass, giving 7/8 overall."""
     circuit = stim.Circuit("""
