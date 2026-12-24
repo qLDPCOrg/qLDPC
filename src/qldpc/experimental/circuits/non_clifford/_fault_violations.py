@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Search up to a fault weight for the lightest faults that violate bounded fault propagation.
+"""Search for the lightest violations of bounded fault propagation up to a given fault weight.
 
 The notation is that of ``_fault_analysis`` and ``_fault_enumeration``.  A fault of ``w`` circuit
 errors on distinct channels *violates* bounded fault propagation if a ``FaultAnalyzer`` accepts it
 with positive probability and some syndrome sector that it reaches has residual weight above ``w``.
-For a requested bound ``T``, ``find_violations`` analyzes the candidates of ``FaultEnumerator`` of
-the fault weights 1 to ``T`` in turn, and stops at the first fault weight with a violation.  It
-checks no fault heavier than ``T``.
+For a requested bound ``T``, ``find_violations`` analyzes candidates from ``FaultEnumerator`` in
+order of increasing fault weight from 1 to ``T``.  It stops at the first weight with a violation.
 
 As in the enumerator, a fault applies one circuit error on each of its channels and none on the
 others.  Its acceptance probability is over the outcomes of measurements with only these errors
@@ -39,8 +38,8 @@ class Violation:
     """A fault that violates bounded fault propagation.
 
     Attributes:
-        circuit_errors: One circuit error of each class of ``FaultEnumerator`` of the fault, on
-            distinct channels, in increasing order, from ``FaultEnumerator.get_circuit_errors``.
+        circuit_errors: One circuit error from each class in the fault, on distinct channels.
+            ``FaultEnumerator.get_circuit_errors`` returns them in increasing order.
         acceptance_probability: The probability that the analyzer accepts the fault, with only its
             circuit errors applied.
         sectors: The syndrome sectors that the fault reaches, from ``FaultAnalyzer.analyze``.  A
@@ -54,7 +53,7 @@ class Violation:
 
 @dataclasses.dataclass(frozen=True)
 class FaultViolations:
-    """The violations of the least fault weight up to a bound, and the coverage of the search.
+    """The lightest violations found and how far the search ran.
 
     Attributes:
         violations: Violations of fault weight ``checked_weight``, no two with the same classes, in
@@ -78,7 +77,7 @@ class FaultViolations:
 def find_violations(
     analyzer: FaultAnalyzer, max_fault_weight: int, *, max_count: int | None = 1
 ) -> FaultViolations:
-    """Find the violations of bounded fault propagation of the least fault weight up to a bound.
+    """Find the lightest violations of bounded fault propagation up to ``max_fault_weight``.
 
     The search checks the fault weights 1 to ``max_fault_weight`` in turn, with the post-selected
     detectors, data qubits, and physical or CSS weight of the analyzer.  At the first fault weight
@@ -114,7 +113,8 @@ def find_violations(
             f" {analyzer.max_weight}"
         )
 
-    # Share representatives between acceptance probes and analysis, not witness selection.
+    # Use the same representatives to test acceptance and analyze faults.  Choose the errors to
+    # report from the original classes so that they come from distinct channels.
     enumerator = FaultEnumerator(analyzer)
     representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
     enumerator._use_representatives(representatives)

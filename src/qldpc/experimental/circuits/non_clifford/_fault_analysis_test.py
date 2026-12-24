@@ -195,7 +195,7 @@ def get_points(analyzer: FaultAnalyzer, flip_set: int) -> set[int]:
 
 
 def get_steane_preparation_with_more_detectors() -> stim.Circuit:
-    """The noisy Steane preparation, with 64 deterministic detectors before its own detector."""
+    """The noisy Steane circuit with 64 deterministic detectors before the original detector."""
     circuit = stim.Circuit()
     for instruction in get_noisy_steane_t_state_preparation():
         # the measurement of qubit 12 shifts the earlier records by one
@@ -525,7 +525,7 @@ def test_automatic_weight_follows_the_stabilizer_group() -> None:
 
 @pytest.mark.parametrize("method", ["brouwer_zimmermann", "connected_cluster"])
 def test_methods(method: CosetMethod) -> None:
-    """Each method of the searches of light Pauli strings gives the analyses of the default."""
+    """Both methods for finding light Pauli strings give the same results as the default."""
     table = get_circuit_error_propagation_table(get_noisy_steane_t_state_preparation())
     for css_weight in (False, True):
         default = FaultAnalyzer(table, 1, css_weight=css_weight)

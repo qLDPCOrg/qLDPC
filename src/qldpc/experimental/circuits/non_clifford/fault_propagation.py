@@ -45,12 +45,12 @@ def certify_bounded_fault_propagation(
     max_counterexamples: int | None = 1,
     method: CosetMethod = "auto",
 ) -> BoundedFaultPropagationCertificate:
-    """Certify bounded fault propagation up to a fault weight in a noisy Clifford+T circuit.
+    """Certify bounded fault propagation in a noisy Clifford+T state-preparation circuit.
 
     Fault-tolerant state preparation requires that a few faults cannot leave an error on the
-    prepared state that is too heavy for later error correction.  This function decides exactly
-    whether every accepted fault of at most ``max_weight`` circuit errors leaves an error whose
-    residual weight is at most the number of circuit errors in the fault.  It is the counterpart of
+    prepared state that is too heavy for later error correction.  This function checks accepted
+    faults of up to ``max_weight`` circuit errors.  It decides exactly whether each such fault
+    leaves a residual error no heavier than the fault itself.  It is the counterpart of
     ``qldpc.circuits.certify_bounded_fault_propagation`` for circuits with π/4 rotations, encoded
     as described in ``circuit_error_propagation``.  The :guide:`guide to the certifier
     <experimental/circuits/non_clifford/certification.md>` proves that its search is exact.
@@ -65,8 +65,8 @@ def certify_bounded_fault_propagation(
     including a logical stabilizer state, the certifier skips this distance check.
 
     **Faults.**  Circuit errors and channels are those of ``get_circuit_error_propagation_table``.
-    A fault of fault weight ``w`` is a set of ``w`` circuit errors on distinct channels.  It applies
-    these errors, and no error on any other channel.
+    A fault of weight ``w`` consists of ``w`` circuit errors on distinct channels.  The analysis
+    applies these errors and no others.
 
     **Branches.**  The analysis works on the deferred-measurement form of the circuit (see
     ``get_circuit_error_propagation_table``), in which measurement records are held by qubits that
@@ -78,22 +78,21 @@ def certify_bounded_fault_propagation(
     acceptance probability is their total probability, which is not the probability of the fault
     under the noise model.  A fault is accepted if it has a branch.
 
-    **Residual weight.**  The Pauli weight of a Pauli string is either its physical weight (the
-    number of qubits that it acts on) or its CSS weight ``max(|x|, |z|)``, where ``x`` and ``z`` are
+    **Residual weight.**  We use either the physical weight of a Pauli string (the number of
+    qubits it acts on nontrivially) or its CSS weight ``max(|x|, |z|)``, where ``x`` and ``z`` are
     its X and Z parts.  Let ``|ψ>`` be the noiseless state of the output qubits, and ``V_r`` the
     span of the states ``E|ψ>`` for Pauli strings ``E`` of Pauli weight at most ``r``.  The residual
     weight of an accepted fault is the least ``r`` such that the projected state of the output
     qubits on each branch lies in ``V_r``.  Fault propagation is bounded up to ``max_weight`` if
-    every accepted fault of fault weight ``w <= max_weight`` has residual weight at most ``w``.
+    every accepted fault of weight ``w <= max_weight`` has residual weight at most ``w``.
 
     **Counterexamples.**  A violation is an accepted fault whose residual weight exceeds its fault
-    weight.  The circuit errors of a class of
-    ``CircuitErrorPropagationTable.get_merged_circuit_errors`` are interchangeable, and two faults
-    are equivalent if their circuit errors pair up one to one, each with an interchangeable one.
-    The search checks the fault weights 1 to ``max_weight`` in turn, and keeps one violation of each
-    set of equivalent ones.  It stops as soon as it has kept ``max_counterexamples`` violations.
-    Otherwise, it finishes searching the first fault weight with a violation, and stops there.
-    The certificate holds the violations that it kept.
+    weight.  ``CircuitErrorPropagationTable.get_merged_circuit_errors`` groups interchangeable
+    circuit errors into classes.  Two faults are equivalent if they contain the same number of
+    errors from each class.  The search checks fault weights in increasing order from 1 to
+    ``max_weight``.  At the first weight with a violation, the search reports only one example
+    from each group of equivalent violations it finds.  It stops as soon as it has found
+    ``max_counterexamples`` inequivalent violations or has finished checking that weight.
 
     **Requirements.**  The circuit must meet these requirements:
 
@@ -106,10 +105,9 @@ def certify_bounded_fault_propagation(
     - For a nonstabilizer state, the certifier computes the distance of the code defined by the
       state's Pauli stabilizer group.  This distance must exceed twice ``max_weight``.
 
-    The time of the search can grow exponentially with ``max_weight``.  The certifier raises an
-    error, rather than returning a partial result, if an accepted fault that the search analyzes
-    has more than ``2**10`` branches, or if listing the faults of a fault weight that it checks
-    would take too much memory.
+    The search time can grow exponentially with ``max_weight``.  The certifier raises an error
+    rather than returning a partial result if an accepted fault that it analyzes has more than
+    ``2**10`` branches or if listing candidates at a given weight would take too much memory.
 
     Args:
         state_prep_circuit: Noisy Stim Clifford+T circuit starting in Stim's all-zero state.
@@ -135,7 +133,7 @@ def certify_bounded_fault_propagation(
             never measures, in increasing order.
         max_counterexamples: The largest number of counterexamples to report, a positive integer,
             or None for all violations of the first fault weight that has any.  Default: 1.
-        method: The exact search of residual weights: ``"auto"`` (the default),
+        method: The algorithm for finding residual weights exactly: ``"auto"`` (the default),
             ``"brouwer_zimmermann"``, or ``"connected_cluster"`` (see
             :data:`~qldpc.codes.distance.CosetMethod`).  It does not change the result.
 
@@ -291,12 +289,12 @@ class BoundedFaultPropagationCertificate:
         max_weight: The largest fault weight that the certifier was asked to check.
         css_weight: Whether the certifier used CSS weight (True) or physical weight (False) as
             the Pauli weight, as requested or as it chose by default.
-        counterexamples: Violations of fault weight ``checked_weight``, one of each set of
-            equivalent ones, in an order that is deterministic and otherwise unspecified.
-        complete: Whether the search exhausted the listing of fault weight ``checked_weight``, so
-            that every violation of that fault weight is equivalent to one of ``counterexamples``.
-            It is False if the search stopped at ``max_counterexamples`` violations, even if the
-            last of them was the final one, and True if the circuit is certified.
+        counterexamples: Inequivalent violations of weight ``checked_weight``, in an order that
+            is deterministic and otherwise unspecified.
+        complete: True if the circuit is certified or the search finished checking all candidates
+            at ``checked_weight`` without reaching ``max_counterexamples``.  In that case, every
+            violation at that weight is equivalent to a reported counterexample.  Reaching the
+            limit sets ``complete`` to False even if there are no more violations to find.
     """
 
     output_qubits: tuple[int, ...]

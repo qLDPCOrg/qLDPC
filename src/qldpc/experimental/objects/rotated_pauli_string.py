@@ -216,9 +216,9 @@ class RotatedPauliString:
     def is_in_pauli_form(self) -> bool:
         """Whether the simplified representation contains only the Pauli core.
 
-        In Clifford form, the representation is in Pauli form exactly when the operator is a Pauli
-        string up to a global phase.  A representation with π/4 rotations can also represent a
-        Pauli string.
+        If the simplified representation contains no π/4 rotations, this test identifies exactly
+        the Pauli strings up to a global phase.  If any π/4 rotations remain, the test returns
+        False even if the operator is a Pauli string up to a global phase.
         """
         return not len(self._s_axes) and not len(self._t_axes)
 

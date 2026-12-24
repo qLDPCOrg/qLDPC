@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Syndrome sectors and errors of the exact analysis of faults in Clifford+T circuits.
+"""Syndrome sectors and exceptions in the exact analysis of faults in Clifford+T circuits.
 
-``certify_bounded_fault_propagation`` reports the syndrome sectors that its counterexamples reach,
-and raises these errors if it cannot analyze or list the faults of a circuit.  Its docstring defines
+``certify_bounded_fault_propagation`` reports the syndrome sectors that its counterexamples reach
+and raises these exceptions if it cannot list or analyze faults.  Its docstring defines
 faults, branches, output qubits, and ``V_r``.
 """
 
@@ -31,7 +31,7 @@ class SyndromeSector:
 
 
 class FaultAnalysisError(ValueError):
-    """The faults of a circuit, or one of them, cannot be analyzed exactly."""
+    """Exact analysis is not possible for the circuit or for a particular fault."""
 
 
 class NonCssCodeError(FaultAnalysisError):
@@ -55,4 +55,4 @@ class TooManyBranchesError(FaultAnalysisError):
 
 
 class FaultEnumerationLimitError(RuntimeError):
-    """Listing a fault weight exceeds the limits on table space or matching work."""
+    """Listing faults at a given weight exceeds the limits on table space or matching work."""

@@ -1,19 +1,20 @@
-# Certifying bounded fault propagation in Clifford+T preparations
+# Certifying bounded fault propagation in Clifford+T state-preparation circuits
 
-This guide proves the guarantee of `qldpc.experimental.circuits.non_clifford.certify_bounded_fault_propagation`.
-When the certifier returns, it certifies the circuit exactly when no accepted fault within the requested weight violates the bound.
-Otherwise it reports a lightest violation.
-It is for contributors who change how the certifier analyzes a fault or decides which faults to analyze.
+This guide proves that `qldpc.experimental.circuits.non_clifford.certify_bounded_fault_propagation` gives an exact answer whenever it returns.
+The certifier checks whether every accepted fault up to the requested weight leaves a residual error no heavier than the fault itself.
+If so, it certifies the circuit.
+If not, it reports a violation of minimum fault weight.
 
 The proof has two parts.
 For [one fault](#sec-analysis), the certifier uses the [noiseless output code](#sec-output-code) to test the residual weight on every accepted branch.
-For [the search](#sec-lightest), it suffices to show that **every lightest violation** survives the restrictions on the listing.
+For [the search](#sec-lightest), it suffices to show that the rules for selecting candidates retain **every lightest violation**.
 The search need not visit every accepted fault.
 
 <a name="sec-bound"></a>
 ## The bound on the prepared state
 
-The quantum outputs are the qubits that the preparation hands to the rest of the algorithm.
+The quantum outputs are the qubits that the circuit passes to the rest of the algorithm.
+We call these the **data qubits**.
 Write $|\psi\rangle$ for their noiseless state.
 A certificate concerns this state, not whether it is the intended logical state.
 
@@ -71,14 +72,14 @@ The reset erases the initial error on qubit 3, so that channel contributes no ci
 Without faults the rotations cancel and the data end in $|000\rangle$.
 A single Z error in the loop anticommutes with the rotation axis.
 Moving it past the second rotation reverses the angle, so the rotations now add rather than cancel.
-The resulting $\pi/2$ rotation gives $|000\rangle$ and $|111\rangle$ equal amplitude magnitudes.
-The CX copies the distinguishing bit to qubit 3.
+The resulting $\pi/2$ rotation produces a superposition of $|000\rangle$ and $|111\rangle$ with amplitudes of equal magnitude.
+The CX maps the two terms to states with opposite values of qubit 3, so the readout distinguishes them.
 
 With an accurate readout, only $|000\rangle$ is accepted.
 With a readout flip as well, only $|111\rangle$ is accepted.
 Both faults have acceptance probability $1/2$, but their residual weights are 0 and 3: reaching $|111\rangle$ requires X support on all three data qubits.
 The readout flip alone is rejected.
-Thus the circuit passes through weight one and fails at two.
+Thus the circuit passes the test at fault weight one and fails at weight two.
 Without post-selection it fails at one.
 
 <a name="sec-propagation"></a>
@@ -268,7 +269,7 @@ Thus membership in $V_r$ can be tested on each accepted branch separately, inclu
 
 Let the code defined by the **full** Pauli stabilizer group of $|\psi\rangle$ have $k$ logical qubits.
 For $k\gt 0$ the certifier computes its distance $d$ and requires $2w_{\max}\lt d$.
-For $k=0$ there is no distance check, even if the preparation was designed to encode a logical stabilizer state in another code.
+For $k=0$ there is no distance check, even if the circuit was designed to prepare a logical stabilizer state in another code.
 
 Two Paulis of weight at most $w_{\max}$ with the same syndrome differ by a stabilizer up to phase.
 For physical weight their product has zero syndrome and weight at most $2w_{\max}$, too small to be a nontrivial logical operator.
@@ -347,8 +348,8 @@ The code also falls back to the general test if the reduction cannot express $y$
 <a name="sec-phase"></a>
 ### Resolving two logical labels
 
-For an ambiguous branch, the certifier determines which labels survive cancellation and, if both survive, their relative phase.
-We still require a supported full branch and a light correction.
+When the commutation bits alone do not determine a unique logical label, the certifier checks which labels survive cancellation and, if both survive, their relative phase.
+As in the single-label test, the full set of outcomes on the branch must have nonzero probability, and a light correction must exist.
 To bound the extra work, the certifier uses this test only for at most 512 axes in the circuit and 8192 measured Paulis.
 Otherwise it uses the [general test](#sec-restoration).
 
@@ -364,10 +365,14 @@ So $A_u A_v=A_{u+v}$ on their span, and distinct sums give orthogonal states sin
 
 Products with zero measured bits act by I or Z outside the data, so their data parts commute with one another and with the data stabilizers.
 On one logical qubit distinct nonidentity Pauli labels anticommute.
-Thus there is only one possible nonzero invisible difference $z$ between joint sums on the same branch, and the ambiguity ensures it occurs.
+Thus two joint sums on the same branch can differ by only one nonzero vector $z$.
+We call $z$ **invisible** because it changes the logical label but none of the measured bits.
+The ambiguity ensures that such a pair exists.
 Reduce all measured columns in fixed order, carrying their logical bits.
-Reducing the full outcome $y$ in this basis selects a fixed linear lift $u$; the only other candidate is $u+z$.
-Failure to express $y$ calls for the general test, not a verdict.
+Reducing the full outcome $y$ in this basis gives a joint sum $u$ whose measured bits are $y$.
+This choice of $u$ is a fixed linear lift of $y$.
+The only other candidate is $u+z$.
+If the reduction cannot express $y$, the certifier falls back to the general test.
 
 **Restricting the coordinates.**
 Let $P$ keep the measured pivot coordinates and both logical bits.
@@ -403,7 +408,7 @@ Solve $Hv=z$ by binary elimination.
 If inconsistent, a combination of rows giving a contradiction supplies $v$ with $Hv=0$ and $z\cdot v=1$ by symmetry.
 Then $s(v)$ is even since its parity is $v^\mathsf{T}Hv$.
 The recurrence allows only $u+t z$ with $t=u\cdot v+s(v)/2\bmod 2$ to have nonzero amplitude.
-Support ensures it does, so use its logical label.
+Since the branch has nonzero probability, this amplitude must be nonzero, so we use its logical label.
 
 Otherwise both terms occur, with ratio $\eta=\mathrm{i}^{s(v)}(-1)^{u\cdot v}$.
 Before applying $P_F$ the branch is proportional to $A_u(I+\eta A_z)|\Psi\rangle$.
@@ -441,7 +446,7 @@ Adding the rows whose pivots are set in $L$ clears those pivots, since each row 
 The result is the unique pivot-free flip set in the coset of $L$ modulo the row space: every nonzero vector in that space has a pivot bit set.
 This reduction is linear, so we may reduce each circuit error once and add its representative to those of the other errors in a fault.
 It need not decrease the number of flipped T gates.
-The violation search uses these representatives for analysis and for [acceptance probes](#sec-closing), not to group classes or choose channels for a counterexample.
+The search uses these representatives to analyze faults and [test for acceptance](#sec-closing), not to group classes or choose channels for a counterexample.
 
 A fault passes the residual weight test if it is rejected or if every sector it reaches has residual weight at most the fault weight $w$.
 After checking that the classes admit distinct channels, the search can reuse a pass if the sums of the representatives agree in all three fields: flip set, measured bits, and logical bits.
@@ -563,20 +568,20 @@ This follows directly from $\pi(f)\in o_L+B_L$.
 All choices in the last bin already give the required total remainder, so the test can use coordinates in $\Gamma$ alone.
 Indexing the last bin by these reduced coordinates finds exactly the values that close the sequence.
 
-Using [representatives](#sec-representatives) in the violation search lets more probes share an accepted coset.
+Using [representatives](#sec-representatives) lets the search reuse the same coset of accepted detector bits for more acceptance tests.
 Clearing the pivots of a flip set adds the same skeleton stabilizer to every class in a bin, so each bin still has a single flip set and each value a single detector shift.
 The shift lies in $\Gamma$: every detector product with parity in $\Gamma^\perp$ commutes with all the rotations and stabilizes the noiseless state.
 It therefore stabilizes the skeleton state and commutes with the added stabilizer.
-Thus the shift leaves the remainder unchanged, and the same bin sequences reach the probes.
+Thus the shift leaves the remainder unchanged, so the search tests the same bin sequences for acceptance.
 Compute the coset from the representative flip sets.
 Use the shifted detector coordinates for both the first $w-1$ values and the last bin's index.
 This tests the same physical acceptance because the proxy outcomes and detector bits shift together.
 Keep the original bins, values, and their order even when their representatives agree.
 
 Within each repeated bin take values in increasing order.
-At $w\ge3$ a repeated value would give a proper zero subset of two classes, since their extended flags agree.
+At $w\ge3$ two classes with the same value would form a proper subset whose extended flags sum to zero.
 At $w=2$ the pair is the entire fault, so equal values must be allowed, using two distinct classes in increasing order.
-At every weight above one exclude classes with zero extended flags, since a singleton would be a proper zero subset.
+At every weight above one exclude classes with zero extended flags, since such a class alone would form a proper subset with zero sum.
 At weight one keep them: $C_\varnothing=\lbrace 0\rbrace$.
 Apply the rank test to the **original full extended flags** and expand each surviving choice into its classes.
 Representative flags can vanish even when the original flags are independent.
@@ -599,7 +604,7 @@ On failure it is the first failing weight $w$; all lighter weights passed.
 With `max_counterexamples=None`, the search exhausts that weight, reporting one realization per violating class set, not every physical realization.
 Reaching a finite report cap stops the analysis and sets `complete=False`, even if the last report happened to be the last violation.
 No heavier weight is then checked.
-If analyzing a fault or listing a weight exceeds a limit, the certifier raises rather than issuing a partial certificate.
+If the search exceeds a limit while analyzing a fault or listing candidates at a given weight, the certifier raises an exception rather than issuing a partial certificate.
 
 In the [readout example](#sec-example), `max_weight=2` suffices to prove a violation: `SyndromeSector.residual_weight` is `None`, meaning **above two**, so the counterexample's `residual_weight_lower_bound` is three.
 With `max_weight=3` the same sector has exact weight three, still from a pair of errors.
