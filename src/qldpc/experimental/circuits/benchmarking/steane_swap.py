@@ -13,7 +13,7 @@ from qldpc import circuits, codes
 from qldpc.objects import Pauli
 
 from . import acceptance, consumers
-from ._steane_swap import evaluate_window
+from ._steane_swap import MAX_CHANNELS, check_window_part, evaluate_window
 
 
 def evaluate_steane_swap(
@@ -64,8 +64,10 @@ def evaluate_steane_swap(
     mass as failure for the upper bound and success for the lower bound.  Even with bounds,
     the function can raise OverflowError for other limits, including 128 qubits in the six
     blocks, 2,048 input code checks including redundant rows, 512 noise channels in total,
-    and 32,768 bits in the joint denominator.  These limits do not bound the memory needed
-    to build the noisy steps.  Unsupported noise instructions raise NotImplementedError.
+    and 32,768 bits in the joint denominator.  The function checks each noisy step before
+    remapping its qubits.  The limits do not bound the memory the noise model uses to generate
+    a step or the memory needed to read a single Stim instruction.  Unsupported noise
+    instructions raise NotImplementedError.
 
     Example:
         A noiseless Steane circuit supplies an error-free block::
@@ -88,10 +90,25 @@ def evaluate_steane_swap(
     if data_noise is not None:
         _check_data_noise(data_noise, len(code))
 
-    # Build the same five steps as the sampled consumer, with the data noise at the input.
+    # Reject an oversized step before remapping its targets and building the remaining steps.
+    channels = 0
+
+    def add_noise(step: stim.Circuit) -> stim.Circuit:
+        nonlocal channels
+        noisy = noise_model.noisy_circuit(step)
+        previous = channels
+        channels += check_window_part(noisy)
+        if previous <= MAX_CHANNELS < channels:
+            # Check acceptance early only when the steps alone exceed the joint channel limit.
+            # If no run passes, we still validate the window and state but need no joint sum.
+            checked, selected, has_t = acceptance._prepare(circuit, post_select)
+            if not has_t and acceptance._clifford_acceptance(checked, selected):
+                acceptance._limit(channels, MAX_CHANNELS, "noise channels")
+        return noisy
+
     ideal, steps, block, bases = consumers._get_steane_swap_window(
         code,
-        noise_model,
+        add_noise,
         Pauli.Z,
         consumers._NUM_STEPS_BEFORE_ENTRY,
         consumers._NUM_STEPS_AFTER_ENTRY,

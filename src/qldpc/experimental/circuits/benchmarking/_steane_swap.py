@@ -21,6 +21,7 @@ from .residual_weights import _validate_indices
 # A stage combines at most 256 retained patterns with 16 outcomes.  The combined limits of
 # 512 channels and 32,768 denominator bits cap the work and the size of each integer.
 _MAX_PATTERNS = 256
+MAX_CHANNELS = 512
 
 
 def evaluate_window(
@@ -83,8 +84,38 @@ def evaluate_window(
     mapping.update((q, start + i) for i, q in enumerate(rest))
     combined = circuits.with_remapped_qubits(circuit, mapping) + window.circuit
     indices = selected + tuple(range(circuit.num_detectors, combined.num_detectors))
-    draws = acceptance._clifford_draws(combined, indices, 512)
+    draws = acceptance._clifford_draws(combined, indices, MAX_CHANNELS)
     return passed, _conditional_failure(draws, len(selected), decoder, passed, allow_bounds)
+
+
+def check_window_part(part: stim.Circuit) -> int:
+    """Check a step, ideal block circuit, or assembled window and count its noise channels."""
+    acceptance._limit(len(part), 2048, "window instructions")
+    acceptance._limit(part.num_qubits, 128, "window qubits")
+    acceptance._limit(part.num_measurements, 128, "window measurements")
+    supported = (
+        acceptance._GATES | acceptance._NOISE | {"TICK", "DETECTOR", "OBSERVABLE_INCLUDE", "MPP"}
+    )
+    targets = measurements = channels = 0
+    for op in part:
+        if isinstance(op, stim.CircuitRepeatBlock) or op.tag or op.name not in supported:
+            raise NotImplementedError("Unsupported operation in Steane-swap window")
+        operands = op.targets_copy()
+        if op.name in acceptance._GATES and not all(t.is_qubit_target for t in operands):
+            raise NotImplementedError("The window cannot use feedback or sweep bits")
+        # A window reference must not reach back into the original circuit.
+        if any(
+            t.is_measurement_record_target and not -measurements <= t.value < 0 for t in operands
+        ):
+            raise ValueError("A record reference must name an earlier measurement in the window")
+        measurements += op.num_measurements
+        targets += len(operands)
+        acceptance._limit(targets, 8192, "window targets")
+        if op.name in acceptance._NOISE:
+            channels += len(op.target_groups())
+        elif op.num_measurements and op.gate_args_copy():
+            channels += op.num_measurements
+    return channels
 
 
 def _check_window(window: Consumer) -> _SteaneSwapDecoder:
@@ -103,33 +134,8 @@ def _check_window(window: Consumer) -> _SteaneSwapDecoder:
     ):
         raise ValueError("Expected a five-step window for a single logical zero")
 
-    # Bound both circuits before copying or propagating them.  The window also contains the
-    # logical observables and the noiseless final check measurements.
-    supported = (
-        acceptance._GATES | acceptance._NOISE | {"TICK", "DETECTOR", "OBSERVABLE_INCLUDE", "MPP"}
-    )
-    for part in (window.block_preparation, window.circuit):
-        acceptance._limit(len(part), 2048, "window instructions")
-        acceptance._limit(part.num_qubits, 128, "window qubits")
-        acceptance._limit(part.num_measurements, 128, "window measurements")
-        targets = measurements = 0
-        for op in part:
-            if isinstance(op, stim.CircuitRepeatBlock) or op.tag or op.name not in supported:
-                raise NotImplementedError("Unsupported operation in Steane-swap window")
-            operands = op.targets_copy()
-            if op.name in acceptance._GATES and not all(t.is_qubit_target for t in operands):
-                raise NotImplementedError("The window cannot use feedback or sweep bits")
-            # A window reference must not reach back into the original circuit.
-            if any(
-                t.is_measurement_record_target and not -measurements <= t.value < 0
-                for t in operands
-            ):
-                raise ValueError(
-                    "A record reference must name an earlier measurement in the window"
-                )
-            measurements += op.num_measurements
-            targets += len(operands)
-            acceptance._limit(targets, 8192, "window targets")
+    check_window_part(window.block_preparation)
+    check_window_part(window.circuit)
     return decoder
 
 

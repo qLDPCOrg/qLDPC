@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal, cast
 
 import numpy as np
@@ -1137,7 +1137,7 @@ def get_steane_swap_consumer(
 
     # build the window
     block_preparation, circuit, block_qubits, measured_bases = _get_steane_swap_window(
-        code, noise_model, basis, _NUM_STEPS_BEFORE_ENTRY, _NUM_STEPS_AFTER_ENTRY
+        code, noise_model.noisy_circuit, basis, _NUM_STEPS_BEFORE_ENTRY, _NUM_STEPS_AFTER_ENTRY
     )
 
     # choose the decoder, and then the correctable weight; a table that is too large then fails
@@ -1335,7 +1335,7 @@ class _SteaneSwapDecoder:
 
 def _get_steane_swap_window(
     code: codes.CSSCode,
-    noise_model: circuits.NoiseModel,
+    add_noise: Callable[[stim.Circuit], stim.Circuit],
     basis: PauliXZ,
     num_before: int,
     num_after: int,
@@ -1352,6 +1352,7 @@ def _get_steane_swap_window(
 
     ``data_noise`` acts on the incoming data just after the initial logical observables and
     before the first step.  It uses qubit indices local to the first block.
+    ``add_noise`` acts on each step before its qubits are remapped into the window.
 
     Returns:
         A preparation of the block under test, the rest of the window, the qubits of the block
@@ -1380,7 +1381,7 @@ def _get_steane_swap_window(
 
     # run the noisy steps
     for current, fresh, measured_basis in zip(blocks, blocks[1:], measured_bases):
-        circuit += _get_teleportation_step(code, noise_model, current, fresh, measured_basis)
+        circuit += _get_teleportation_step(code, add_noise, current, fresh, measured_basis)
 
     # measure the X-type and then the Z-type checks of the last block without noise, as rows of
     # [X|Z] form, and include its logical operators in the observables
@@ -1400,7 +1401,7 @@ def _get_steane_swap_window(
 
 def _get_teleportation_step(
     code: codes.CSSCode,
-    noise_model: circuits.NoiseModel,
+    add_noise: Callable[[stim.Circuit], stim.Circuit],
     current_qubits: Sequence[int],
     fresh_qubits: Sequence[int],
     measured_basis: PauliXZ,
@@ -1425,9 +1426,7 @@ def _get_teleportation_step(
     step.append("CX", [qubit for pair in zip(controls, targets) for qubit in pair])
     step.append("TICK")
     step.append("MX" if measured_basis is Pauli.X else "M", local_current)
-    circuit = circuits.with_remapped_qubits(
-        noise_model.noisy_circuit(step), [*current_qubits, *fresh_qubits]
-    )
+    circuit = circuits.with_remapped_qubits(add_noise(step), [*current_qubits, *fresh_qubits])
 
     # the last measurements are those of the current block
     records = [stim.target_rec(qubit - num_qubits) for qubit in range(num_qubits)]
