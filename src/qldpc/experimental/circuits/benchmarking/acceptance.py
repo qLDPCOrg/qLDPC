@@ -129,7 +129,7 @@ def _prepare(
 
 def _limit(count: int, maximum: int, resource: str) -> None:
     if count > maximum:
-        raise OverflowError(f"Exact acceptance supports at most {maximum} {resource}")
+        raise OverflowError(f"The calculation supports at most {maximum} {resource}")
 
 
 def _check_circuit(circuit: stim.Circuit) -> tuple[stim.Circuit, bool]:

@@ -1120,16 +1120,7 @@ def get_steane_swap_consumer(
     """
     # check the arguments
     basis = Pauli.coerce_xz(basis)
-    if (
-        not isinstance(code, codes.CSSCode)
-        or code.field.order != 2
-        or code.is_subsystem_code
-        or not code.dimension
-    ):
-        raise ValueError(
-            "A Steane-swap consumer needs a CSS stabilizer code on qubits with at least one logical"
-            " qubit"
-        )
+    _check_steane_swap_code(code)
     reject_prebuilt_decoder(decoder, "get_steane_swap_consumer builds the circuit to decode")
     if decoder is not None and not isinstance(decoder, decoders.DecoderSpec):
         raise TypeError(
@@ -1204,6 +1195,19 @@ def get_steane_swap_consumer(
             f" {decoding_name} and {type(noise_model).__name__}"
         ),
     )
+
+
+def _check_steane_swap_code(code: codes.CSSCode) -> None:
+    if (
+        not isinstance(code, codes.CSSCode)
+        or code.field.order != 2
+        or code.is_subsystem_code
+        or not code.dimension
+    ):
+        raise ValueError(
+            "A Steane-swap consumer needs a CSS stabilizer code on qubits with at least one logical"
+            " qubit"
+        )
 
 
 class _SteaneSwapDecoder:
@@ -1335,6 +1339,8 @@ def _get_steane_swap_window(
     basis: PauliXZ,
     num_before: int,
     num_after: int,
+    *,
+    data_noise: stim.Circuit | None = None,
 ) -> tuple[stim.Circuit, stim.Circuit, list[int], list[PauliXZ]]:
     """The window of ``get_steane_swap_consumer``, with given numbers of steps around the entry.
 
@@ -1343,6 +1349,9 @@ def _get_steane_swap_window(
     ``num_after`` noisy steps after it.  The block under test therefore enters by the step with
     index ``num_before``, counting from zero.  ``consumer_calibration.md#sec-built-in-consumer``
     describes the window.
+
+    ``data_noise`` acts on the incoming data just after the initial logical observables and
+    before the first step.  It uses qubit indices local to the first block.
 
     Returns:
         A preparation of the block under test, the rest of the window, the qubits of the block
@@ -1366,6 +1375,8 @@ def _get_steane_swap_window(
         if step != num_before:
             circuit += _get_ideal_preparation(code, blocks[step + 1], measured_basis.swap_xz())
     circuit += circuits.get_observables(code, blocks[0])
+    if data_noise is not None:
+        circuit += data_noise
 
     # run the noisy steps
     for current, fresh, measured_basis in zip(blocks, blocks[1:], measured_bases):
