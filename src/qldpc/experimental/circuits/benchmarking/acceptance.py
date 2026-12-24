@@ -37,17 +37,19 @@ def evaluate_preparation(
     draw.  In particular, the 15 errors of a two-qubit depolarizing channel are mutually exclusive.
 
     Use a flat, untagged Stim circuit with qubit gates I, X, Y, Z, H, S, S_DAG, CX, CZ, R, RX,
-    M, and MX, TICKs, and DETECTORs.  Noise may be inline readout flips, X_ERROR, Y_ERROR,
-    Z_ERROR, DEPOLARIZE1, or DEPOLARIZE2.  Even a certain fault counts as noise.
+    M, and MX.  Supported annotations are TICK and DETECTOR.  Noise may be inline readout flips,
+    X_ERROR, Y_ERROR, Z_ERROR, DEPOLARIZE1, or DEPOLARIZE2.  A fault with probability one still
+    counts as noise.
 
-    Unsupported operations raise NotImplementedError.  This calculation is for small circuits:
-    it raises OverflowError on exceeding limits on input counts, integer widths, or contraction
-    size.  The latter can grow exponentially in the number of selected detectors.  These limits
-    do not bound the memory to read an individual Stim instruction.
+    This calculation is for small circuits.  It raises OverflowError on exceeding limits on input
+    counts, integer widths, or contraction size.  Contraction size can grow exponentially in the
+    number of selected detectors.  These limits do not bound the memory to read an individual
+    Stim instruction.  Unsupported operations raise NotImplementedError unless an input check
+    fails first.
     """
     if not isinstance(circuit, stim.Circuit):
         raise TypeError("Expected a stim.Circuit")
-    if not isinstance(post_select, (bool, Collection)):
+    if isinstance(post_select, str) or not isinstance(post_select, (bool, Collection)):
         raise TypeError("post_select must be a bool or a collection of detector indices")
     if not isinstance(post_select, bool):
         _limit(len(post_select), 2048, "selection entries")
@@ -170,7 +172,7 @@ def _contract(draws: list[tuple[float, list[int]]]) -> Fraction:
                 combined[x ^ y] += weight * mass
         laws[span] = combined
 
-    # A partial XOR can close to zero only if it lies in the span of the remaining channels.
+    # The remaining channels can cancel a partial XOR only if it lies in their span.
     # Pair masks with equal remainders modulo that span instead of forming all pairs.
     spans = _order_spans(laws)
     suffixes = _plan(spans)
@@ -188,7 +190,7 @@ def _contract(draws: list[tuple[float, list[int]]]) -> Fraction:
 
 
 def _order_spans(laws: dict[_Span, _Masses]) -> list[_Span]:
-    """Close one detector at a time, preferring those coupled to few other detectors."""
+    """Group spans affecting the same detector, starting with the least coupled detector."""
     pending = {span: reduce(or_, span) for span in laws}
     ordered = []
     while pending:

@@ -18,7 +18,7 @@ def test_exclusive_cx_histories() -> None:
     """Enumerate physical histories forward, including independent flips of both readouts."""
     circuit = stim.Circuit("""
         R 0 1
-        X_ERROR(0.1) 0
+        X_ERROR(0.10000000000000002) 0
         CX 0 1
         DEPOLARIZE2(0.25) 0 1
         TICK
@@ -31,8 +31,7 @@ def test_exclusive_cx_histories() -> None:
 
     # A reset fault propagates to both bits.  The detector references are 1, 0, and 1.
     expected = Fraction()
-    p = Fraction(0.1)
-    assert p != Fraction(1, 10)
+    p = Fraction(0.10000000000000002)  # Stim prints this probability as 0.1.
     histories = itertools.product(range(2), "IXYZ", "IXYZ", range(2), range(2))
     for reset, left, right, a, b in histories:
         first = 1 ^ reset ^ (left in "XY") ^ a
@@ -73,6 +72,8 @@ def test_selection_and_signed_parity() -> None:
     ("program", "expected"),
     [
         ("X 0\nM 0", 1),
+        ("I 0\nY 0\nZ 0\nM 0", 1),
+        ("X_ERROR(0.25) 0 0\nM 0", Fraction(5, 8)),
         ("X_ERROR(1) 0\nM 0", 0),
         ("X_ERROR(1) 0\nM(1) 0", 1),
         ("RX 0\nZ_ERROR(0.25) 0\nMX 0", Fraction(3, 4)),
@@ -90,8 +91,25 @@ def test_noise_and_ideal_actions(program: str, expected: Fraction | int) -> None
     assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (expected, expected)}
 
 
+def test_graph_state_parity() -> None:
+    """The measured X0 Z1 parity flips for Y or Z on qubit 0 and flips again for readout error."""
+    circuit = stim.Circuit("""
+        RX 0 1
+        DEPOLARIZE1(0.25) 0
+        CZ 0 1
+        MX(0.125) 0
+        M 1
+        DETECTOR rec[-2] rec[-1]
+    """)
+    p = Fraction(3, 4)  # Both flips or neither: (1/6)(1/8) + (5/6)(7/8).
+    assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
+
+
 def test_record_reuse() -> None:
-    """The first X changes both readings, the readout error only one.  Duplicates cancel."""
+    """The X changes both readings, the readout error only one.
+
+    Two references to the same measurement cancel in the second detector.
+    """
     circuit = stim.Circuit("""
         X_ERROR(1) 0
         M(0.25) 0
@@ -101,6 +119,7 @@ def test_record_reuse() -> None:
     """)
     p = Fraction(3, 4)
     assert evaluate_preparation(circuit, post_select=True) == {"acceptance": (p, p)}
+    assert evaluate_preparation(circuit, post_select=[1]) == {"acceptance": (1, 1)}
 
 
 def test_hidden_records() -> None:
@@ -156,7 +175,6 @@ def test_unsupported_even_without_selection(program: str) -> None:
         "TICK\n" * 513,
         "H 1000000",
         "M" + " 0" * 129,
-        "DETECTOR\n" * 129,
         "DETECTOR\n" * 33,
         "I" + " 0" * 2049,
         "X_ERROR(0)" + " 0" * 257,
@@ -166,6 +184,14 @@ def test_unsupported_even_without_selection(program: str) -> None:
 def test_input_limits(program: str) -> None:
     with pytest.raises(OverflowError):
         evaluate_preparation(stim.Circuit(program), post_select=True)
+
+
+def test_selection_limits() -> None:
+    """Bound both input counts independently of the number of distinct selected detectors."""
+    with pytest.raises(OverflowError):
+        evaluate_preparation(stim.Circuit("DETECTOR"), post_select=[0] * 2049)
+    with pytest.raises(OverflowError):
+        evaluate_preparation(stim.Circuit("DETECTOR\n" * 129), post_select=False)
 
 
 def test_contraction_limits() -> None:
