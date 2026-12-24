@@ -16,7 +16,7 @@ from qldpc.codes.distance import _threads, _tuning
 
 MAX_ENTRIES = 8192  # Combined entry limit on adjacent tables in the serial and threaded paths.
 _MAX_CANDIDATES = 8192
-_MAX_THREADS = 4
+MAX_THREADS = 4
 
 
 def get_moduli(bound: int) -> list[int]:
@@ -62,7 +62,7 @@ def contract(
     factors.flags.writeable = False
     divisors = np.array(moduli, dtype=np.int64)
     result = np.empty(len(moduli), dtype=np.int64)
-    num_threads = min(_MAX_THREADS, _threads.get_num_threads(_tuning.get_tuning().num_threads))
+    num_threads = min(MAX_THREADS, _threads.get_num_threads(_tuning.get_tuning().num_threads))
 
     def start_worker(stop: threading.Event) -> Callable[[int, int], None]:
         # One extra slot holds zero for masks absent from the preceding table.

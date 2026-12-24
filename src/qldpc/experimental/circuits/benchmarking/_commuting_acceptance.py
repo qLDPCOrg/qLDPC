@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Compute the probability of passing post-selection for commuting π/4 rotations."""
+"""Compute the probability of passing post-selection for commuting π/4 rotations.
+
+See ``acceptance.md#sec-grouped-sums`` for the signed weights and their evaluation.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +16,8 @@ import numpy.typing as npt
 import stim
 
 from qldpc._binary import get_kernel
+
+from . import _signed_threads
 
 if TYPE_CHECKING:
     from ._signed_acceptance import _Operation
@@ -135,17 +140,13 @@ def _get_branches(
     if not active:
         return [(0, _MAX_SUBSETS)]
 
-    # For commuting axes, choosing an axis cannot change which later pullbacks split.  A
-    # detector product P therefore gives i**|B| A_B P / sqrt(2)**n for each subset B of its
-    # n active axes.  Since P is diagonal at the input, precisely the B with zero X part
-    # contribute.  Their sizes are even: A_B commutes with P and every factor anticommutes.
+    # Find a basis for the subsets whose axis products are diagonal.
     indices = [i for i in range(len(axes)) if active >> i & 1]
     xs = np.array([axes[i].to_numpy()[0] for i in indices], dtype=np.uint8)
     kernel = get_kernel(xs.T)
     _limit(1 << len(kernel), _MAX_SUBSETS, "compatible axis subsets per active set")
 
-    # Multiply signed Paulis only for a basis.  Its products are diagonal, so their signs
-    # multiply without further phases.  Track the subset too, for the independent power of i.
+    # Combine basis signs and noise masks, tracking each subset for its power of i.
     subsets = [(0, 0, 1)]
     for row in kernel:
         subset = mask = 0
@@ -159,8 +160,7 @@ def _get_branches(
         subsets += [(b ^ subset, m ^ mask, s * sign) for b, m, s in subsets]
     terms = [(m, -s if b.bit_count() % 4 else s) for b, m, s in subsets]
 
-    # Check the full signed sum, allowing cancellation.  Multiplying by its ideal sign makes
-    # the passing eigenvalue +1.  The skeleton sign of P occurs twice and cancels.
+    # Check determinism and normalize by the signed ideal sum.
     total = sum(s for _, s in terms)
     if total * total != 1 << len(indices):
         raise ValueError("Selected detectors must be deterministic without noise")
@@ -235,7 +235,7 @@ def _evaluate(
     # Close every prefix after the last key, including when bit 63 is in use.
     widths = [d.bit_length() for _, d in degrees]
     changes = np.empty_like(keys)
-    changes[:-1] = keys[:-1] ^ keys[1:]
+    np.bitwise_xor(keys[:-1], keys[1:], out=changes[:-1])
     changes[-1] = np.uint64(1 << (sum(widths) - 1))
 
     # Count distinct prefixes at each exponent boundary to bound the work of evaluating the sum.
@@ -245,6 +245,11 @@ def _evaluate(
         prefixes.append(int(np.count_nonzero(changes >= np.uint64(1 << shift))))
         shift += width
     _check_evaluation_cost(degrees, prefixes)
+
+    # Both arithmetic routes must pass the same work and power-table checks.
+    result = _signed_threads.try_evaluate(keys, weights, degrees, changes, sum(prefixes))
+    if result is not None:
+        return result
 
     # Tabulate a**k b**(d-k) at the common denominator b**d for each factor separately.
     powers = []

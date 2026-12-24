@@ -146,6 +146,22 @@ def test_large_signed_selection() -> None:
             evaluate_preparation(circuit + stim.Circuit(extra), post_select=True)
 
 
+def test_irrelevant_channel_width() -> None:
+    """The grouped calculation reserves bits even for channels on an unmeasured qubit."""
+    circuit = stim.Circuit("S[T]" + " 0" * 16)
+    for i in range(1, 65):
+        circuit.append("X_ERROR", [1], i / 256)
+    readout = stim.Circuit("M 0\nDETECTOR rec[-1]")
+    assert evaluate_preparation(circuit + readout, post_select=True) == {"acceptance": (1, 1)}
+    circuit.append("X_ERROR", [1], 65 / 256)
+    with pytest.raises(OverflowError, match="packed exponent bits"):
+        evaluate_preparation(circuit + readout, post_select=True)
+    with pytest.raises(OverflowError, match="packed exponent bits"):
+        evaluate_preparation(circuit + stim.Circuit("H 1\nR 1") + readout, post_select=True)
+    circuit.append("R", [1])
+    assert evaluate_preparation(circuit + readout, post_select=True) == {"acceptance": (1, 1)}
+
+
 def test_tagged_selection() -> None:
     """Checking the control rules out an irrational probability of passing on the target."""
     controlled_h = "SPP[T] Y0\nCX 1 0\nSPP_DAG[T] Y0"

@@ -6,10 +6,11 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import stim
 
-from . import _commuting_acceptance
+from . import _acceptance_threads, _commuting_acceptance, _signed_threads
 from ._signed_acceptance import get_signed_acceptance_probability as acceptance
 
 
@@ -89,7 +90,10 @@ def test_hidden_records_and_reset() -> None:
     ("start", "axis", "readout"), [("H 0 1", "Z0*Z1", "MX"), ("", "X0*X1", "M")]
 )
 def test_depolarizing_characters(p: float, start: str, axis: str, readout: str) -> None:
-    """The same factor scales the expectation of either Pauli and of their product."""
+    """Two-qubit depolarization scales three expectations by the same factor.
+
+    These are the expectations of the two single-qubit readout observables and of their product.
+    """
     circuit = stim.Circuit(f"{start}\nSPP[T] {axis}")
     circuit.append("DEPOLARIZE2", [0, 1], p)
     circuit += stim.Circuit(f"SPP_DAG[T] {axis}")
@@ -190,6 +194,31 @@ def test_prefix_work_limit() -> None:
     prefixes = [2**19, 2**19, *(2**k for k in range(19, 0, -1))]
     with pytest.raises(OverflowError, match="weighted prefix operations"):
         _commuting_acceptance._check_evaluation_cost(degrees, prefixes)
+
+
+def test_arithmetic_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both routes sum the same polynomial and enforce the Python power-table limit."""
+    keys = np.array([0, 1, 2], dtype=np.uint64)
+    weights = np.array([1, 3, -2], dtype=np.int32)
+    factor = Fraction(-1, 1 << 80)
+    expected = 1 + 3 * factor - 2 * factor**2
+    degrees = [(factor, 2)]
+    assert _commuting_acceptance._evaluate(keys, weights, degrees) == expected
+
+    # Let even this short sum use residues.  A nonzero key outside the degree is an error,
+    # not a reason to retry the Python calculation.
+    monkeypatch.setattr(_signed_threads, "_ENABLED", True)
+    monkeypatch.setattr(_signed_threads, "_MIN_PREFIXES", 1)
+    monkeypatch.setattr(_signed_threads, "_MIN_BITS", 0)
+    assert _commuting_acceptance._evaluate(keys, weights, degrees) == expected
+    with pytest.raises(ValueError, match="exponent"):
+        _commuting_acceptance._evaluate(keys + np.uint64(1), weights, degrees)
+    with pytest.raises(OverflowError, match="power table"):
+        _commuting_acceptance._evaluate(keys, weights, [(Fraction(1, 1 << 30), 2048)])
+
+    # Exhaust the shared modulus search before launch.
+    monkeypatch.setattr(_acceptance_threads, "_MAX_CANDIDATES", 1)
+    assert _commuting_acceptance._evaluate(keys, weights, degrees) == expected
 
 
 def test_total_work_limit() -> None:
