@@ -21,9 +21,6 @@ _MAX_MATCHES = 2**16
 # Split the pairs among 64 passes and reuse one table.
 _PAIR_BITS = 6
 
-# Refuse a single crowded pass even when the caller can store many passes of matches.
-_MAX_PASS_ROWS = 2**16
-
 
 ####################################################################################################
 # Matching by set bits
@@ -230,7 +227,7 @@ def match_four(
 
     Each row starts with the linear hash of its key, followed by the key itself.  Only the first
     ``roots`` indices may start a quadruple.  The rows of ``out`` are in pass order, not sorted.
-    Each pass may write at most ``_MAX_PASS_ROWS`` matches, even if ``out`` has more room.
+    Each pass can use all the space left in ``out`` by earlier passes.
     A result of None means the join exceeded a limit on pair indices, table storage (``budget``
     bytes), chain visits, or output.  Discard all rows in that case.  For the pass partition and
     table bound, see ``fault_propagation.md#sec-pair-join``.
@@ -274,7 +271,7 @@ def match_four(
             chain_heads,
             right_pairs,
             visits_left,
-            out[count : count + _MAX_PASS_ROWS],
+            out[count:],
         )
         if added < 0:
             return None
