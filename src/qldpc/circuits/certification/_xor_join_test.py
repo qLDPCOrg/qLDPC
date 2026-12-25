@@ -152,7 +152,7 @@ def test_crowded_pass() -> None:
     # in the same pass.
     keys = np.arange(256, dtype=np.uint64)
     keys[128:] <<= 7
-    rows = np.column_stack((keys << 6, keys))
+    rows = np.stack((keys << 6, keys), axis=1, dtype=np.uint64)
 
     # Any three distinct seven-bit keys determine a fourth.  Each match contains four triples.
     count = math.comb(128, 3) // 4
