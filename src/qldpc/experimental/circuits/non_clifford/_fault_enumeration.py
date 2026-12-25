@@ -335,12 +335,17 @@ class FaultEnumerator:
             )
         )
 
-    def _use_representatives(self, representatives: tuple[tuple[int, int, int], ...]) -> None:
-        """Use the representatives of ``first_circuit_errors`` for acceptance probes only.
+    def _use_representatives(
+        self, representatives: tuple[tuple[int, int, int], ...], *, for_search: bool = False
+    ) -> None:
+        """Use representatives for acceptance probes, preserving the original bins and values.
 
-        The violation search already has these representatives.  Their flip sets can coincide
-        more often, so more probes can share a coset.  Keep the original bins, values, and flags
-        for ordering and the rank test (see ``certification.md#sec-closing``).
+        Supply one triple per class, in the order of ``first_circuit_errors``.
+        Only the increasing-weight violation search may set ``for_search=True``.  This configures
+        the rank test above weight one to use the representatives' extended flags, excluding
+        candidates ruled out by lighter faults (see ``certification.md#sec-search-rank``).
+        Setting ``for_search=False`` does not restore the original columns.  Use a fresh
+        enumerator to list all candidates after configuring a search.
         """
         # A change of flip set also shifts the selected detector bits.  Use the shifted
         # coordinates on both sides of the lookup, including the closing index.
@@ -349,13 +354,26 @@ class FaultEnumerator:
         flags = _to_words([r[1] & mask for r in representatives], self._num_detectors)
         gammas = _pack(unpack_bits(flags, self._num_detectors)[:, self._gamma_pivots])
 
-        def for_probes(bins: _Bins) -> _Bins:
-            """Take each value's coordinates and each bin's flip set from its first class."""
+        def reduced(bins: _Bins, *, reduce_rank: bool) -> _Bins:
+            """Replace the probe coordinates and, if requested, the rank-test columns."""
+            # Classes of one value have the same flip set and hence the same detector shift.
             value_firsts = bins.classes[bins.class_starts[:-1]]
             bin_firsts = value_firsts[bins.value_starts[:-1]]
-            return dataclasses.replace(bins, flips=flips[bin_firsts], gammas=gammas[value_firsts])
+            extended_flags = bins.extended_flags
+            if reduce_rank:
+                # A subset need not have zero remainder, so its gamma coordinates do not suffice.
+                extended_flags = np.concatenate((flags[value_firsts], flips[value_firsts]), axis=1)
+            return dataclasses.replace(
+                bins,
+                flips=flips[bin_firsts],
+                gammas=gammas[value_firsts],
+                extended_flags=extended_flags,
+            )
 
-        self._bins = (for_probes(self._bins[0]), for_probes(self._bins[1]))
+        self._bins = (
+            reduced(self._bins[0], reduce_rank=False),
+            reduced(self._bins[1], reduce_rank=for_search),
+        )
 
     def _list_faults(
         self, fault_weight: int, bins: _Bins, batches: Iterator[npt.NDArray[np.int64]]
@@ -495,8 +513,8 @@ class _Bins:
     ``value_starts[b + 1] - 1``, and the classes of value ``v``, in increasing order, are
     ``classes[class_starts[v] : class_starts[v + 1]]``.  ``rhos`` and ``flips`` hold ``ρ`` and the
     flip set of each bin, and ``gammas`` and ``extended_flags`` hold ``γ(f)`` and the extended flags
-    of each value, all as rows of words.  For probes with representatives, only ``flips`` and
-    ``gammas`` refer to the representatives.
+    of each value, all as rows of words.  Probing with representatives replaces ``flips`` and
+    ``gammas``.  The violation search also replaces ``extended_flags`` above weight one.
     """
 
     value_starts: npt.NDArray[np.int64]

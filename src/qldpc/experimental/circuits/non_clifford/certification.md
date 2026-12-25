@@ -446,7 +446,8 @@ Adding the rows whose pivots are set in $L$ clears those pivots, since each row 
 The result is the unique pivot-free flip set in the coset of $L$ modulo the row space: every nonzero vector in that space has a pivot bit set.
 This reduction is linear, so we may reduce each circuit error once and add its representative to those of the other errors in a fault.
 It need not decrease the number of flipped T gates.
-The search uses these representatives to analyze faults and [test for acceptance](#sec-closing), not to group classes or choose channels for a counterexample.
+The search uses these representatives to analyze faults, [test for acceptance](#sec-closing), and [rule out faults using lighter ones](#sec-search-rank).
+It does not use them to group classes or choose channels for a counterexample.
 
 A fault passes the residual weight test if it is rejected or if every sector it reaches has residual weight at most the fault weight $w$.
 After checking that the classes admit distinct channels, the search can reuse a pass if the sums of the representatives agree in all three fields: flip set, measured bits, and logical bits.
@@ -583,14 +584,50 @@ At $w\ge3$ two classes with the same value would form a proper subset whose exte
 At $w=2$ the pair is the entire fault, so equal values must be allowed, using two distinct classes in increasing order.
 At every weight above one exclude classes with zero extended flags, since such a class alone would form a proper subset with zero sum.
 At weight one keep them: $C_\varnothing=\lbrace 0\rbrace$.
-Apply the rank test to the **original full extended flags** and expand each surviving choice into its classes.
-Representative flags can vanish even when the original flags are independent.
+To list every candidate, apply the rank test to the original extended flags, even when using representatives for acceptance.
+Expand each surviving choice into its classes.
 Sorting by bin, then value, then class gives every eligible class set exactly one sequence.
 
 Finally require a matching from the $w$ classes to distinct channels containing their members.
 By Hall's theorem this is possible exactly when each subset of classes has at least as many available channels as classes.
 Keeping only the first $w$ distinct channels per class preserves that test: a subset containing a truncated class still has at least $w$ channels, and every other subset keeps all its channels.
 The search can [analyze representatives](#sec-representatives) of the first members of the classes even if their channels collide, but the reported errors must come from an actual matching.
+
+<a name="sec-search-rank"></a>
+### Ruling out candidates using lighter faults
+
+When looking for the lightest violations, we can sometimes discard a whole choice of values before expanding it into classes.
+Above weight one, the search applies the rank test to the [representatives](#sec-representatives) **instead of** the original columns.
+The **reduced extended flags** in each column consist of the reduced flip set and **all** the shifted selected detector bits.
+Keeping only the detector bits at the pivots of the [basis of $\Gamma$](#sec-remainders) would not suffice: a proper subset can have nonzero remainder even though the whole fault has zero remainder.
+For example, without rotations $\Gamma$ is trivial, but two errors that flip the same detector can together pass selection and violate the bound.
+
+For each set pivot bit of the original flip set, the reduction adds a fixed row to the flip set and a fixed shift to the detector bits.
+The reduction is therefore linear over $\mathbb F_2$.
+Every original zero sum stays zero, so the test can only remove candidates.
+It leaves the original bins, value order, channel choices, and weight bound intact.
+
+We show by induction that every candidate the search skips this way satisfies the residual-weight bound.
+The search skips no singles this way.
+Suppose it reaches weight $w$ and removes an original candidate $F$ because a nonempty proper subset $G$ has reduced columns summing to zero.
+All lighter original candidates satisfy the bound: the search found no lighter violation, and the induction hypothesis covers the candidates it skipped.
+
+Restrict a realization of $F$ to $G$ and to its complement $H$ in $F$.
+Neither part contains a nonempty subset with original sum zero, since $F$ passed the original test.
+In the representative description, $G$ acts as a Pauli after the rotations and preserves selection.
+Thus $G$ is accepted, and $H$ is accepted because it has the same reduced extended flags as $F$.
+Both are lighter original candidates, so both satisfy the residual-weight bound.
+The [Pauli argument](#sec-zero-subsets) now bounds the residual weight of $F$ by $|G|+|H|=w$ in either metric.
+
+The exclusion cannot hide an analysis limit.
+If the search also omits $H$, repeat the split and take the complement again.
+Weight strictly decreases until we reach a retained candidate with the same reduced extended flags as $F$.
+These determine the [acceptance probability and number of accepted branches](#sec-branches), though not the residual weight.
+If the positive probability rounded to zero or the branch count exceeded the limit, that lighter analysis would already have raised an error.
+If the search reused a cached pass for the retained candidate, the earlier analysis agreed with that candidate in all three [representative fields](#sec-representatives).
+
+The surviving candidates retain their order, so the search reports the same violations up to any cap.
+Filling a chunk can require looking farther into the current weight, but the search does not analyze past the cap or change the limits on joining bins.
 
 <a name="sec-certificate"></a>
 ## What the certificate establishes
