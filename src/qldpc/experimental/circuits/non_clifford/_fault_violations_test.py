@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any, cast
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import stim
 
@@ -15,9 +17,11 @@ from qldpc.experimental.circuits.non_clifford import get_circuit_error_propagati
 from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     FaultAggregate,
     FaultAnalysis,
+    FaultAnalysisError,
     FaultAnalyzer,
     SyndromeSector,
     TooManyBranchesError,
+    _add_error_bits,
 )
 from qldpc.experimental.circuits.non_clifford._fault_enumeration import (
     FaultEnumerationLimitError,
@@ -29,6 +33,22 @@ from qldpc.experimental.circuits.non_clifford._fault_violations import (
     find_violations,
 )
 from qldpc.experimental.circuits.non_clifford.conftest import _STEANE_T_STATE
+
+# Reduction rules out the pair (0, 1) but keeps the triple (2, 3, 4).
+_PAIR_AND_TRIPLE = """
+    E(0.1) Z0 X1
+    E(0.1) Z0 X2
+    SPP[T] X0
+    SPP_DAG[T] X0
+    SPP[T] X3 X4
+    E(0.1) Z3 X5
+    E(0.1) Z4 X6
+    E(0.1) X5 X6
+    SPP_DAG[T] X3 X4
+    M 5 6
+    DETECTOR rec[-2]
+    DETECTOR rec[-1]
+"""
 
 ####################################################################################################
 # helpers
@@ -114,6 +134,174 @@ def test_order_and_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert find_violations(analyzer, 1) == FaultViolations(violations[:1], 1, False)
     assert events == ["chunk", "analysis"]
+
+
+@pytest.mark.parametrize("css_weight", [False, True])
+def test_search_rank_needs_all_detector_bits(css_weight: bool) -> None:
+    """Only detector 64 fires on each single.  The pair is accepted but violates the bound.
+
+    The pair flips all three data bits.  Without rotations the detector shifts span a space
+    of dimension zero, so projecting onto its pivot coordinates would lose detector 64.
+    """
+    analyzer = get_analyzer(
+        "M 4\n"
+        + "DETECTOR rec[-1]\n" * 64
+        + """
+        X_ERROR(0.1) 3
+        E(0.1) X0 X1 X2 X3
+        M 3
+        DETECTOR rec[-1]
+        """,
+        2,
+        data_qubits=range(3),
+        css_weight=css_weight,
+    )
+    violation = Violation((0, 1), 1.0, get_sectors(analyzer, ("XXX", None)))
+    assert find_violations(analyzer, 2) == FaultViolations((violation,), 2, False)
+    assert find_violations(analyzer, 2, max_count=None) == FaultViolations((violation,), 2, True)
+
+
+def test_order_after_reducing_flags() -> None:
+    """After skipping the pair (0, 1), the search reports (2, 4) before (2, 3).
+
+    Errors 2, 3, and 4 flip the detector.  Only error 3 flips the rotations, so errors 2 and 4
+    share the earlier bin even though all three columns reduce to the same detector bit.
+    Pairing error 2 with error 3 or 4 cancels the detector bit but flips three data bits.
+    Errors 3 and 4 together flip just two.
+    """
+    analyzer = get_analyzer(
+        """
+        E(0.1) Z0 X1
+        E(0.1) Z0 X2
+        X_ERROR(0.1) 7
+        E(0.1) Z0 X4 X5 X6 X7
+        E(0.1) X3 X4 X5 X7
+        SPP[T] X0
+        SPP_DAG[T] X0
+        M 7
+        DETECTOR rec[-1]
+        """,
+        2,
+    )
+    violations = (
+        Violation((2, 4), 1.0, get_sectors(analyzer, ("___XXX", None))),
+        Violation((2, 3), 1.0, get_sectors(analyzer, ("____XXX", None))),
+    )
+    for cap in (1, 2, None):
+        assert find_violations(analyzer, 2, max_count=cap) == FaultViolations(
+            violations[:cap], 2, cap is None
+        )
+
+
+@pytest.mark.parametrize("css_weight", [False, True])
+def test_branch_limit_after_reducing_flags(
+    monkeypatch: pytest.MonkeyPatch, css_weight: bool
+) -> None:
+    """The search skips a realizable pair at weight two but analyzes the triple at weight three.
+
+    Each proper nonempty subset of the last three errors flips a detector.  Together the errors
+    pass both detectors and split qubits 3 and 4 independently, giving four branches.
+    """
+    # Other values can repeat at weight two but have only one class each.  Watch for the
+    # repeated value that can actually supply the pair of classes 0 and 1.
+    expand = enumeration._expand_hits
+    saw_pair = False
+
+    def observe(
+        hits: npt.NDArray[np.int64],
+        class_starts: npt.NDArray[np.int64],
+        classes: npt.NDArray[np.int64],
+        *args: Any,
+    ) -> int:
+        nonlocal saw_pair
+        if hits.shape[1] == 2:
+            for left, right in hits:
+                if left == right:
+                    start, end = class_starts[left : left + 2]
+                    if classes[start:end].tolist() == [0, 1]:
+                        saw_pair = True
+        return expand(hits, class_starts, classes, *args)
+
+    # Check the observer against the exact listing before watching the searches.
+    monkeypatch.setattr(enumeration, "_expand_hits", observe)
+    analyzer = get_analyzer(_PAIR_AND_TRIPLE, 3, css_weight=css_weight, max_branches=4)
+    pairs = FaultEnumerator(analyzer).list_faults(2)
+    assert [row.tolist() for chunk in pairs for row in chunk] == [[0, 1]]
+    assert saw_pair
+
+    # The triple is accepted and each of its four branches satisfies the bound.
+    triple = analyzer.analyze(analyzer.aggregate((2, 3, 4)))
+    assert triple.acceptance_probability == 1
+    assert triple.sectors == get_sectors(analyzer, ("", 0), ("___X", 1), ("____X", 1), ("___XX", 2))
+
+    # Both searches skip the pair.  Only the smaller limit rules out analyzing the triple.
+    saw_pair = False
+    assert find_violations(analyzer, 3) == FaultViolations((), 3, True)
+    limited = get_analyzer(_PAIR_AND_TRIPLE, 3, css_weight=css_weight, max_branches=1)
+    with pytest.raises(TooManyBranchesError):
+        find_violations(limited, 3)
+    assert not saw_pair
+
+
+def test_probability_limit_after_reducing_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip (0, 1) but raise if the acceptance probability of (2, 3, 4) rounds to zero."""
+    analyzer = get_analyzer(_PAIR_AND_TRIPLE, 3)
+    representatives = analyzer._get_representatives((2, 3, 4))
+    triple = _add_error_bits(representatives, (0, 1, 2))
+    assert triple.flip_set != 0
+    assert analyzer.get_acceptance_probability(triple) == 1
+
+    # Record the fault that reaches the analyzer, without replacing the probability check.
+    analyze = FaultAnalyzer.analyze
+    analyzed: list[FaultAggregate] = []
+
+    def record(analyzer: FaultAnalyzer, aggregate: FaultAggregate) -> FaultAnalysis:
+        analyzed.append(aggregate)
+        return analyze(analyzer, aggregate)
+
+    monkeypatch.setattr(FaultAnalyzer, "analyze", record)
+
+    # Set the cached probability as for 1074 or 1075 random detectors without building them.
+    entries = analyzer.cache._flip_sets
+    entry = entries[triple.flip_set]
+    entries[triple.flip_set] = dataclasses.replace(entry, acceptance_probability=2.0**-1074)
+    assert find_violations(analyzer, 3) == FaultViolations((), 3, True)
+    assert triple in analyzed
+    analyzed.clear()
+    entries[triple.flip_set] = dataclasses.replace(entry, acceptance_probability=2.0**-1075)
+    with pytest.raises(FaultAnalysisError, match="rounds to zero"):
+        find_violations(analyzer, 3)
+    assert analyzed[-1] == triple
+
+
+def test_enumeration_limit_after_reducing_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Even at reduced rank zero, the search must admit the original four bins at weight four.
+
+    Each error flips a different pair of cancelling rotations but acts as just X4 on the input.
+    The original columns are independent, so the search reaches weight four on four channels.
+    """
+    analyzer = get_analyzer(
+        """
+        E(0.1) Z0 X4
+        E(0.1) Z1 X4
+        E(0.1) Z2 X4
+        E(0.1) Z3 X4
+        SPP[T] X0 X1 X2 X3
+        SPP_DAG[T] X0 X1 X2 X3
+        """,
+        4,
+    )
+    errors = FaultEnumerator(analyzer).first_circuit_errors
+    assert len(errors) == 4
+    assert all(flips == 0 for flips, _, _ in analyzer._get_representatives(errors))
+    assert find_violations(analyzer, 4) == FaultViolations((), 4, True)
+
+    # With one padded word per remainder the half table needs 64 bytes through weight three
+    # and 240 at weight four.  The alternative four-bin join also needs more than 80 bytes.
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 80)
+    assert find_violations(analyzer, 3) == FaultViolations((), 3, True)
+    with pytest.raises(FaultEnumerationLimitError):
+        find_violations(analyzer, 4)
 
 
 def test_first_violating_fault_weight(monkeypatch: pytest.MonkeyPatch) -> None:

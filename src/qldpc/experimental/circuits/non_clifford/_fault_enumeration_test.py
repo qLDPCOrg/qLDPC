@@ -329,6 +329,20 @@ def get_random_circuit(rng: np.random.Generator) -> stim.Circuit:
     return circuit
 
 
+def observe_expansion_weights(monkeypatch: pytest.MonkeyPatch) -> set[int]:
+    """Record the weights of value tuples that reach class expansion."""
+    expand = enumeration._expand_hits
+    weights = set[int]()
+
+    def observe(hits: npt.NDArray[np.int64], *args: Any) -> int:
+        if len(hits):
+            weights.add(hits.shape[1])
+        return expand(hits, *args)
+
+    monkeypatch.setattr(enumeration, "_expand_hits", observe)
+    return weights
+
+
 @pytest.fixture
 def small_constants(monkeypatch: pytest.MonkeyPatch) -> None:
     """One bin sequence per batch, and one row per chunk."""
@@ -352,7 +366,7 @@ def test_fixed_circuits(name: str) -> None:
 
 @pytest.mark.parametrize("detectors", [[0, 1], [1], []])
 def test_representative_probes(detectors: list[int]) -> None:
-    """Equal representatives must not merge classes or replace the flags in the rank test.
+    """Probing with representatives alone preserves the exact listing.
 
     The first two errors flip different pairs of rotations.  Clearing those flips also clears
     their detector bits, leaving the same representative as the third error.  The first two
@@ -382,6 +396,86 @@ def test_representative_probes(detectors: list[int]) -> None:
     assert [check_listing(enumerator, analyzer, w) for w in (1, 2)] == expected
 
 
+def test_search_rank_before_expansion(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Z component of each error flips both rotations but stabilizes the input.
+
+    The two classes share a nonzero value, so the exact listing includes their pair.  In the
+    search each class has zero extended flags after reduction.  Only the singles reach expansion.
+    """
+    enumerator, analyzer = get_enumerator(
+        """
+        E(0.1) Z0 X1
+        E(0.1) Z0 X2
+        SPP[T] X0
+        SPP_DAG[T] X0
+        """
+    )
+    representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
+    assert check_listing(enumerator, analyzer, 2) == [(0, 1)]
+    enumerator._use_representatives(representatives)
+    assert check_listing(enumerator, analyzer, 2) == [(0, 1)]
+
+    weights = observe_expansion_weights(monkeypatch)
+    enumerator._use_representatives(representatives, for_search=True)
+    assert get_rows(enumerator, 1) == [(0,), (1,)]
+    assert get_rows(enumerator, 2) == []
+    assert weights == {1}
+
+
+def test_search_rank_nonzero_subset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first two columns cancel only after reduction, ruling out the triple but not the pair.
+
+    The first two errors flip different pairs of cancelling rotations and the same detector.
+    Clearing those rotation bits leaves just the detector bit in each column.  The last error
+    flips only one of the two rotations on qubit 4, so one rotation bit survives reduction.
+    """
+    enumerator, analyzer = get_enumerator(
+        """
+        E(0.1) Z0 X2 X5
+        E(0.1) Z1 X3 X5
+        SPP[T] X0 X1 X4
+        Z_ERROR(0.1) 4
+        SPP_DAG[T] X0 X1 X4
+        M 5
+        DETECTOR rec[-1]
+        """
+    )
+    assert check_listing(enumerator, analyzer, 2) == [(0, 1)]
+    assert check_listing(enumerator, analyzer, 3) == [(0, 1, 2)]
+    representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
+    columns = [(flips, measured & 1) for flips, measured, _ in representatives]
+    assert columns[:2] == [(0, 1), (0, 1)]
+    assert columns[2] in [(1 << 2, 0), (1 << 5, 0)]
+
+    # Observe the original triple reaching expansion, then only the pair in search mode.
+    weights = observe_expansion_weights(monkeypatch)
+    enumerator._use_representatives(representatives)
+    assert get_rows(enumerator, 3) == [(0, 1, 2)]
+    assert weights == {3}
+    weights.clear()
+    enumerator._use_representatives(representatives, for_search=True)
+    assert get_rows(enumerator, 2) == [(0, 1)]
+    assert get_rows(enumerator, 3) == []
+    assert weights == {2}
+
+
+def test_search_rank_keeps_high_flip_bit() -> None:
+    """Each reduced column has a single rotation bit above bit 63.
+
+    Both errors flip rotation 65.  Reduction can exchange bits 64 and 65.  The columns sum
+    to zero, but neither is zero unless the rank test loses the high word.
+    """
+    enumerator, analyzer = get_enumerator(
+        "S[T] 1\nS_DAG[T] 1\n" * 32 + "SPP[T] X0\nZ_ERROR(0.1) 0\nY_ERROR(0.1) 0\nSPP_DAG[T] X0"
+    )
+    assert get_class_bits(enumerator, analyzer) == [(1 << 65, 0)] * 2
+    representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
+    first, second = (flips for flips, _, _ in representatives)
+    assert first == second and first in (1 << 64, 1 << 65)
+    enumerator._use_representatives(representatives, for_search=True)
+    assert get_rows(enumerator, 2) == [(0, 1)]
+
+
 def test_shifted_closing_coordinates() -> None:
     """The shifted detector bit of the second error must match that of the third, not zero.
 
@@ -404,8 +498,11 @@ def test_shifted_closing_coordinates() -> None:
     )
     expected = [[(0,)], [(1, 2)]]
     assert [check_listing(enumerator, analyzer, w) for w in (1, 2)] == expected
-    enumerator._use_representatives(analyzer._get_representatives(enumerator.first_circuit_errors))
+    representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
+    enumerator._use_representatives(representatives)
     assert [check_listing(enumerator, analyzer, w) for w in (1, 2)] == expected
+    enumerator._use_representatives(representatives, for_search=True)
+    assert [get_rows(enumerator, w) for w in (1, 2)] == expected
 
 
 @pytest.mark.parametrize("weight", [5, 6])

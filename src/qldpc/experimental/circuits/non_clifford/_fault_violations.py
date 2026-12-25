@@ -13,10 +13,11 @@ others.  Its acceptance probability is over the outcomes of measurements with on
 applied, not the probability of the fault under the noise model.  A fault counts even if some
 channel outside it always applies an error.
 
-Every lightest violation is a candidate (``certification.md#sec-lightest``).  The search analyzes
-representatives of the first members of each candidate's classes, but reports a realization on
-distinct channels.  See ``certification.md#sec-representatives`` for why the analysis agrees and
-``certification.md#sec-certificate`` for what the result guarantees.
+Every lightest violation is a candidate (``certification.md#sec-lightest``).  Above weight one
+the search uses representatives to exclude candidates already ruled out by lighter weights
+(``certification.md#sec-search-rank``).  For each surviving candidate, the search uses the
+representative of each class's first member for analysis, but reports a realization on distinct
+channels.  See ``certification.md#sec-certificate`` for the guarantees of the search.
 """
 
 from __future__ import annotations
@@ -117,7 +118,8 @@ def find_violations(
     # report from the original classes so that they come from distinct channels.
     enumerator = FaultEnumerator(analyzer)
     representatives = analyzer._get_representatives(enumerator.first_circuit_errors)
-    enumerator._use_representatives(representatives)
+    last_weight = min(max_fault_weight, enumerator.max_fault_weight)
+    enumerator._use_representatives(representatives, for_search=last_weight > 1)
 
     # Bound the aggregate bits by 8 MiB and the overhead of Python objects and set slots by
     # limiting the number of keys to at most 2**16, even for narrow aggregates.
@@ -128,7 +130,7 @@ def find_violations(
     passed: set[FaultAggregate] = set()
 
     # A pass still holds at any higher fault weight (certification.md#sec-representatives).
-    for fault_weight in range(1, min(max_fault_weight, enumerator.max_fault_weight) + 1):
+    for fault_weight in range(1, last_weight + 1):
         violations = []
         for chunk in enumerator.list_faults(fault_weight):
             for classes in chunk:
