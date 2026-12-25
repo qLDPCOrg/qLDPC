@@ -42,6 +42,9 @@ four steps:
    yields each nondecreasing sequence of ``w`` bins with ``Σ ρ = 0`` once
    (``certification.md#sec-bin-joins``).
 
+   At weight three, the listing can use a set bit of the first remainder to cut down the
+   number of lookups in the same table (``certification.md#sec-three-bins``).
+
    If the table is too large at weight four, ``_join_four_bins`` handles two cases instead.
    It finds four distinct remainders whose XOR is zero and also combines two pairs of equal
    remainders, including four copies of one remainder.  It lists the bins in the same order,
@@ -150,13 +153,14 @@ class FaultEnumerator:
     matrix ``Φ`` of the ``ε_c`` of all classes, and ``w`` is at most the number ``C`` of channels
     that the members of classes use.
 
-    When using a half table, the listing stores all nondecreasing sequences of
-    ``s = max(1, floor(w / 2))`` bins and streams those of ``w - s`` bins.  The cost of joining
-    them grows with both counts.  At weight four, if the table is too large, the listing instead
-    indexes combinations of remainders as described in the module docstring.  At higher weights
-    it first tries matching by set bits to avoid building the table.  In each case, each
-    resulting sequence of ``w`` bins requires one probe of the closing index for each choice of
-    values of its first ``w - 1`` bins.
+    The ordinary half-table join stores all nondecreasing sequences of
+    ``s = max(1, floor(w / 2))`` bins and streams those of ``w - s`` bins.  Its cost grows with
+    both counts.  At weight three, the listing can instead use a bit index to probe the same
+    singleton table without scanning every pair of bins.  At weight four, if the table is too
+    large, the listing instead indexes combinations of remainders as described in the module
+    docstring.  At higher weights it first tries matching by set bits to avoid building the table.
+    In each case, each resulting sequence of ``w`` bins requires one probe of the closing index
+    for each choice of values of its first ``w - 1`` bins.
 
     Args:
         analyzer: The analyzer whose propagation table, post-selected detectors, and acceptance
@@ -905,6 +909,15 @@ def _join_bins(
     halves, keys = halves[order], keys[order]
     del order  # which the generator would otherwise keep
     batch = np.empty((_BATCH, weight), dtype=np.int64)
+
+    # At weight three, try indexing the bins by set bit before scanning every pair.
+    if weight == 3:
+        plan = _plan_three_bins(rhos, halves, keys)
+        if plan is not None:
+            yield from _join_three_bins(rhos, halves, keys, batch, *plan)
+            return
+
+    # Stream the ordinary prefixes, retaining the same table and batch on fallback.
     state = np.zeros(2 + weight - half_length, dtype=np.int64)
     while state[0] != _DONE:
         count = _join_halves(halves, keys, rhos, state, batch)
@@ -1006,6 +1019,175 @@ def _find_half(
         else:
             high = middle
     return low
+
+
+####################################################################################################
+# joining three bins by a shared bit
+
+
+def _plan_three_bins(
+    rhos: npt.NDArray[np.uint64], halves: npt.NDArray[np.int64], keys: npt.NDArray[np.uint64]
+) -> tuple[npt.NDArray[np.int64], int] | None:
+    """Plan the chosen set bit, its suffix frequency, and the next bin with the same remainder.
+
+    For a zero remainder, store the suffix length instead of a frequency.  Return the plan and
+    pair buffer size, or None if space is insufficient or the estimated work exceeds half the
+    ordinary join's number of prefixes.
+    See ``certification.md#sec-three-bins`` for the work estimate and the storage bounds.
+    """
+    n, words = rhos.shape
+    bits = 64 * words
+    work = n * (n + 1) // 4 - 3 * n * (words + 1) - 2 * bits
+
+    # Count 64-bit entries: singleton table, batch, plan, multiplicities, bit frequencies,
+    # offsets and cursors for the bit index, and a temporary lookup key.
+    space = _MAX_HALF_BYTES // 8 - halves.size - keys.size - 3 * _BATCH
+    space -= 4 * n + 3 * bits + 1 + words
+    if work <= 0 or space <= 0:
+        return None
+
+    # The admitted singleton table bounds n and n * words by 2**25.  In particular n**2,
+    # every packed pair, and the total number of set bits all fit in signed 64-bit integers.
+    plan = np.empty((n, 3), dtype=np.int64)
+    size = _size_three_bins(rhos, halves, keys, plan, work, space)
+    return None if size < 0 else (plan, size)
+
+
+@always_compiled
+def _size_three_bins(
+    rhos: npt.NDArray[np.uint64],
+    halves: npt.NDArray[np.int64],
+    keys: npt.NDArray[np.uint64],
+    plan: npt.NDArray[np.int64],
+    work: int,
+    space: int,
+) -> int:
+    """Plan the join in reverse bin order, returning -1 if either budget runs out."""
+    # The table orders equal keys by bin index.  Count each bin and its equal-key successors.
+    n, words = rhos.shape
+    multiplicity = np.ones(n, dtype=np.int64)
+    plan[:, 2] = -1
+    for pos in range(n - 2, -1, -1):
+        if _is_equal(keys[pos], keys[pos + 1]):
+            i, j = halves[pos, 0], halves[pos + 1, 0]
+            plan[i, 2] = j
+            multiplicity[i] += multiplicity[j]
+
+    # Each set bit costs one visit here and two to build the index.  Choose the least
+    # frequent set bit among bins at or after i, counting i itself.
+    frequencies = np.zeros(64 * words, dtype=np.int64)
+    equal_pairs = largest = size = 0
+    for i in range(n - 1, -1, -1):
+        equal_pairs += multiplicity[i]
+        largest = max(largest, multiplicity[i])
+        pivot, count = -1, n + 1
+        for word in range(words):
+            remaining = rhos[i, word]
+            while remaining:
+                work -= 3
+                space -= 1
+                if work < 0 or space < 0:
+                    return -1
+                bit = 64 * word + int(trailing_zeros_word(remaining))
+                frequencies[bit] += 1
+                if frequencies[bit] < count:
+                    pivot, count = bit, int(frequencies[bit])
+                remaining &= remaining - np.uint64(1)
+
+        # Charge lookups and possible outputs.  Reserve space once for the largest pair
+        # buffer needed by any first bin, including sorting space.  Subtract as we go
+        # rather than summing cubic bounds.
+        if pivot < 0:
+            count, bound = n - i, equal_pairs
+        else:
+            bound = count * min(n - i - count, largest)
+        plan[i, 0], plan[i, 1] = pivot, count
+        size = max(size, bound)
+        work -= count + bound
+        if work < 0 or 3 * size > space:
+            return -1
+    return int(size)
+
+
+def _join_three_bins(
+    rhos: npt.NDArray[np.uint64],
+    halves: npt.NDArray[np.int64],
+    keys: npt.NDArray[np.uint64],
+    batch: npt.NDArray[np.int64],
+    plan: npt.NDArray[np.int64],
+    size: int,
+) -> Iterator[npt.NDArray[np.int64]]:
+    """Stream triples in lexicographic order, buffering pairs for one first bin at a time."""
+    # Reuse the same lookup key and pair buffer for every first bin.
+    offsets, indices = _xor_join.get_bit_index(rhos)
+    target = np.empty(rhos.shape[1], dtype=np.uint64)
+    pairs = np.empty(size, dtype=np.int64)
+    n = len(rhos)
+
+    # A batch can span several first bins, and one first bin can fill several batches.
+    used = 0
+    emitted = False
+    for i in range(n):
+        count = _three_bin_pairs(i, rhos, halves, keys, plan, offsets, indices, target, pairs)
+        start = 0
+        while start < count:
+            take = min(count - start, len(batch) - used)
+            out = batch[used : used + take]
+            out[:, 0] = i
+            out[:, 1], out[:, 2] = np.divmod(pairs[start : start + take], n)
+            start += take
+            used += take
+            if used == len(batch):
+                yield batch
+                emitted = True
+                used = 0
+
+    # Yield an empty batch only if there were no triples.
+    if used or not emitted:
+        yield batch[:used]
+
+
+@always_compiled
+def _three_bin_pairs(
+    i: int,
+    rhos: npt.NDArray[np.uint64],
+    halves: npt.NDArray[np.int64],
+    keys: npt.NDArray[np.uint64],
+    plan: npt.NDArray[np.int64],
+    offsets: npt.NDArray[np.int64],
+    indices: npt.NDArray[np.int64],
+    target: npt.NDArray[np.uint64],
+    pairs: npt.NDArray[np.int64],
+) -> int:
+    """Write the ordered suffixes of triples starting at i, encoding (j, k) as j*n + k."""
+    n = len(rhos)
+    pivot, count = plan[i, 0], plan[i, 1]
+    used = 0
+    if pivot < 0:
+        # A zero first remainder needs equal partners, including a bin paired with itself.
+        for j in range(i, n):
+            k = j
+            while k >= 0:
+                pairs[used] = j * n + k
+                used += 1
+                k = plan[k, 2]
+        return used
+
+    # Exactly one partner has the pivot bit.  It can be the last bin, so the lower bound
+    # for the other partner is i, not j.  The bit index lists bins in increasing order.
+    end = offsets[pivot + 1]
+    for pos in range(end - count, end):
+        j = indices[pos]
+        for word in range(len(target)):
+            target[word] = rhos[i, word] ^ rhos[j, word]
+        match = _find_half(halves, keys, target, i)
+        while match < n and _is_equal(keys[match], target):
+            k = halves[match, 0]
+            pairs[used] = min(j, k) * n + max(j, k)
+            used += 1
+            match += 1
+    pairs[:used].sort()
+    return used
 
 
 ####################################################################################################

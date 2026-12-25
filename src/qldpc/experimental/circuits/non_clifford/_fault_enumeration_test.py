@@ -791,6 +791,78 @@ def test_get_circuit_errors() -> None:
     assert enumerator.get_circuit_errors([2, 0]) == (0, 15 + 4)
 
 
+@pytest.fixture
+def index_calls(monkeypatch: pytest.MonkeyPatch) -> list[None]:
+    """Record calls to the bit index builder in the three-bin join."""
+    calls: list[None] = []
+    get_index = _xor_join.get_bit_index
+
+    def observe(
+        keys: npt.NDArray[np.uint64],
+    ) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+        result = get_index(keys)
+        calls.append(None)
+        return result
+
+    monkeypatch.setattr(_xor_join, "get_bit_index", observe)
+    return calls
+
+
+def test_three_bins(index_calls: list[None], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Match triples in order, even when only the last partner has the chosen bit."""
+    # In (0, 1, 2), the high bit of bin 0 belongs to bin 2, not bin 1.  Repeated keys
+    # on either side of a zero key also allow triples such as (0, 0, 3) and (3, 5, 5).
+    # Before sorting, the high bit in bin 6 gives (0, 1, 6) after (0, 4, 5).
+    high = 1 << 127
+    keys = [high, 1, high + 1, 0, high, 0, high + 1, *(1 << i for i in range(3, 124))]
+    rhos = np.array([[key % 2**64, key >> 64] for key in keys], dtype=np.uint64)
+    expected = [
+        [i, j, k]
+        for i, j, k in itertools.combinations_with_replacement(range(len(keys)), 3)
+        if keys[i] ^ keys[j] ^ keys[k] == 0
+    ]
+
+    # Split the six triples starting with bin 0 across batches, then test an exact boundary.
+    for size in (5, len(expected)):
+        monkeypatch.setattr(enumeration, "_BATCH", size)
+        batches = enumeration._join_bins(rhos, 3, 1, len(keys))
+        assert [batch.tolist() for batch in batches] == [
+            expected[i : i + size] for i in range(0, len(expected), size)
+        ]
+        assert index_calls
+        index_calls.clear()
+
+
+def test_three_bin_routes(index_calls: list[None]) -> None:
+    """Return one empty batch for sparse, crowded, and dense keys with no zero sum."""
+    for keys, sparse in (
+        ([1 << i for i in range(64)], True),
+        ([1] * 128, False),
+        ([2**64 - 1] * 128, False),
+    ):
+        rhos = np.array(keys, dtype=np.uint64).reshape(-1, 1)
+        batches = enumeration._join_bins(rhos, 3, 1, len(keys))
+        assert [batch.shape for batch in batches] == [(0, 3)]
+        assert bool(index_calls) == sparse
+        index_calls.clear()
+
+
+def test_three_bin_limits(index_calls: list[None], monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tight scratch budget selects the ordinary join without losing any triples."""
+    # The first zero pairs every bin with itself, filling a buffer of 64 suffixes.
+    keys = [0, *(1 << i for i in range(63))]
+    rhos = np.array(keys, dtype=np.uint64).reshape(-1, 1)
+    monkeypatch.setattr(enumeration, "_BATCH", 8)
+    for kib, sparse in ((16, True), (6, False), (1, False)):
+        monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", kib * 1024)
+        batches = enumeration._join_bins(rhos, 3, 1, len(keys))
+        assert [row for batch in batches for row in batch.tolist()] == [
+            [0, i, i] for i in range(64)
+        ]
+        assert bool(index_calls) == sparse
+        index_calls.clear()
+
+
 def test_four_bins(monkeypatch: pytest.MonkeyPatch) -> None:
     """Expand exact keys in bin order, including double pairs and repetitions across the split."""
     # The pair 0, 1 can cancel with either of two other pairs of distinct keys.
