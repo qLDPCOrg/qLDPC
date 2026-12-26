@@ -775,6 +775,42 @@ def test_search_rank_keeps_high_flip_bit() -> None:
     assert get_rows(enumerator, 2) == [(0, 1)]
 
 
+def test_signed_coset_in_pivot_coordinates(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A repeated detector adds no coordinate.  Both flips on qubit 1 fix its detector bit."""
+    # A padded word alone cannot distinguish zero coordinates from one constant coordinate.
+    get_coset = enumeration._get_coset
+    widths: list[int] = []
+
+    def observe(*args: Any) -> npt.NDArray[np.uint64]:
+        widths.append(args[-1])
+        return get_coset(*args)
+
+    monkeypatch.setattr(enumeration, "_get_coset", observe)
+    circuit = """
+        H 0 1 2
+        S[T] 0 1 2
+        S[T] 0 1 2
+        S_DAG 0 1 2
+        H 0 1 2
+        M 0 1 2 3
+        DETECTOR rec[-1]
+        DETECTOR rec[-2]
+        DETECTOR rec[-2]
+        DETECTOR rec[-4]
+        DETECTOR rec[-3]
+    """
+    # The pivot detectors measure qubits 2, 0, 1 in that order.  Flip one rotation each on
+    # qubits 2 and 0, giving free bits, and both on qubit 1, giving a fixed one.
+    flips = np.array([0b010111], dtype=np.uint64)
+    enumerator, _ = get_enumerator(circuit)
+    assert enumerator._get_accepted_coset(flips).tolist() == [[4], [1], [2]]
+
+    # With only the constant detector, the offset occupies one word but has no bits.
+    constant, _ = get_enumerator(circuit, [0])
+    assert constant._get_accepted_coset(flips).tolist() == [[0]]
+    assert widths == [3, 0]
+
+
 def test_shifted_closing_coordinates() -> None:
     """The shifted detector bit of the second error must match that of the third, not zero.
 

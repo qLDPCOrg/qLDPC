@@ -585,6 +585,15 @@ This follows directly from $\pi(f)\in o_L+B_L$.
 All choices in the last bin already give the required total remainder, so the test can use coordinates in $\Gamma$ alone.
 Indexing the last bin by these reduced coordinates finds exactly the values that close the sequence.
 
+Compute $C_L$ directly in the pivot coordinates of the reduced basis of $\Gamma$, in increasing detector order.
+Each parity on these coordinates extends by zeros on the other detectors, so the [signed parity formula](#sec-branches) gives the projected support, including its offset.
+These coordinates determine every point of $C_L$ because [the entire coset lies in $\Gamma$](#sec-remainders).
+Write any nonzero vector in $\Gamma$ as a sum of basis rows.
+The least pivot among those rows survives in the sum because no other row has that bit set.
+It is the lowest set bit of the sum, so projection preserves the order of the pivots of $B_L$.
+The offset reduced modulo $B_L$ is zero at those pivots and remains so after projection.
+The [extended-flag rank test](#sec-zero-subsets) still needs all selected detector bits because a proper subset can have nonzero remainder.
+
 Using [representatives](#sec-representatives) lets the search reuse the same coset of accepted detector bits for more acceptance tests.
 Clearing the pivots of a flip set adds the same skeleton stabilizer to every class in a bin, so each bin still has a single flip set and each value a single detector shift.
 The shift lies in $\Gamma$: every detector product with parity in $\Gamma^\perp$ commutes with all the rotations and stabilizes the noiseless state.
