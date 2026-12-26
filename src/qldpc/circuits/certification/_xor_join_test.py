@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 import operator
 from functools import reduce
 from typing import Any
@@ -143,6 +144,27 @@ def test_match_four() -> None:
             assert _xor_join.match_four(rows, roots, 1024, out[:-1]) is None
 
 
+def test_crowded_pass() -> None:
+    """One pass can fill an output buffer of more than 65,536 rows."""
+    # Only the first 128 keys can start a match.  The extra keys raise the visit limit.
+    # Their shared high bit requires exactly two in any match containing them, but the other
+    # two keys would then have distinct low seven bits.  Shift the hash so all pairs land
+    # in the same pass.
+    keys = np.arange(256, dtype=np.uint64)
+    keys[128:] <<= 7
+    rows = np.stack((keys << 6, keys), axis=1, dtype=np.uint64)
+
+    # Any three distinct seven-bit keys determine a fourth.  Each match contains four triples.
+    count = math.comb(128, 3) // 4
+    out = np.empty((count, 4), dtype=np.uint16)
+    assert _xor_join.match_four(rows, 128, 2**20, out) == count
+    assert np.all(out[:, :-1] < out[:, 1:])
+    assert np.all(out[:, 3] < 128)
+    assert not np.bitwise_xor.reduce(out, axis=1).any()
+    assert len(np.unique(out, axis=0)) == count
+    assert _xor_join.match_four(rows, 128, 2**20, out[:-1]) is None
+
+
 def test_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     """A skewed table needs both its heads and its links, and visits have a separate limit."""
     assert _xor_join.pair_indices_fit(46340)
@@ -169,8 +191,6 @@ def test_limits(monkeypatch: pytest.MonkeyPatch) -> None:
 
     # Nine equal keys need 126 visits, more than the limit of 84.
     assert _xor_join.match_four(rows[:9], 9, 1024, out) is None
-    monkeypatch.setattr(_xor_join, "_MAX_PASS_ROWS", 34)
-    assert _xor_join.match_four(rows[:7], 7, size, out) is None
 
 
 def test_visit_limit_across_passes() -> None:
