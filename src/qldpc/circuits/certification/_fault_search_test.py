@@ -1790,6 +1790,106 @@ def test_css_listing_with_overlapping_sectors(monkeypatch: pytest.MonkeyPatch) -
     assert {tuple(sorted(v.fault_indices)) for v in listed} == {(0, 1), (2, 3)}
 
 
+def test_css_least_flag_mask(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tied syndrome forces both flags, then flag-only signatures force two more."""
+    checks = _z_state(5)
+    flags = [1, 2, 6, 12, 8, 16]
+    syndromes = [31, 31, 0, 0, 0, 0]
+    signatures = {(p, s): i for i, (p, s) in enumerate(zip(flags, syndromes, strict=True))}
+    valid = [
+        mask
+        for mask in range(32)
+        if all((p & mask, s) in signatures or not (p & mask or s) for p, s in signatures)
+    ]
+    for order in (signatures, dict(reversed(signatures.items()))):
+        sectors = _fault_search._project_css_faults(order, checks)
+        assert sectors and sectors[0].flag_mask == functools.reduce(operator.and_, valid)
+
+    # Both searches use the projection.  The flags 2, 6, 12, and 8 cancel.
+    lift = mock.Mock(wraps=_fault_search._lift_violation)
+    monkeypatch.setattr(_fault_search, "_lift_violation", lift)
+    expected = _all_violations(flags, syndromes, 4)
+    first = _fault_search.find_smallest_violation(flags, syndromes, checks, 4, True)
+    assert first and tuple(sorted(first.fault_indices)) == expected[0]
+    lift.assert_called()
+    lift.reset_mock()
+    listed = _fault_search.find_all_violations(flags, syndromes, checks, 4, True)
+    assert [tuple(sorted(hit.fault_indices)) for hit in listed] == expected
+    lift.assert_called()
+
+
+@pytest.mark.parametrize(
+    "flags, syndromes",
+    [
+        # A light exception (7, 0) needs a partner (6, 0) with zero projection.
+        ([1, 7, 6], [15, 0, 0]),
+        # The clean pair beats the triple that contains the exception.
+        ([1, 1, 7, 6], [8, 15, 0, 0]),
+        # Both (2, 7) and (4, 7) lack a lift of (0, 7).  Only the latter has a partner.
+        ([1, 2, 4, 4], [7, 7, 7, 0]),
+    ],
+)
+def test_css_sparse_exceptions(
+    flags: list[int], syndromes: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Closing the mask would restore every flag, but few faults need the full flags."""
+    checks = _z_state(4)
+    # Once the second bit is kept, the missing (2, 0) forces 10, then 24, 48, and so on.
+    flags = flags + [10] + [24 << i for i in range(19)]
+    syndromes = syndromes + [0] * 20
+    expected = _all_violations(flags, syndromes, 3)
+    lift = mock.Mock(wraps=_fault_search._lift_violation)
+    monkeypatch.setattr(_fault_search, "_lift_violation", lift)
+
+    # The single-counterexample search lifts a projected hit even with tiny tables.
+    for limit in (1, 65536):
+        first = _fault_search.find_smallest_violation(flags, syndromes, checks, 3, True, limit)
+        assert first and tuple(sorted(first.fault_indices)) == expected[0]
+        lift.assert_called()
+        lift.reset_mock()
+    # Listing stays joint.
+    listed = _fault_search.find_all_violations(flags, syndromes, checks, 3, True)
+    assert sorted(tuple(sorted(hit.fault_indices)) for hit in listed) == expected
+    lift.assert_not_called()
+
+
+def test_css_full_flag_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start from the smaller of the exception and heavy sets, taking exceptions on ties."""
+    lister = mock.Mock(wraps=_fault_search.FaultLister)
+    monkeypatch.setattr(_fault_search, "FaultLister", lister)
+
+    def full_starts(flags: list[int], syndromes: list[int]) -> list[int]:
+        """Observe the start flags of the lister that keeps all the primitive faults."""
+        lister.reset_mock()
+        result = _fault_search.find_smallest_violation(flags, syndromes, _z_state(4), 3, True)
+        assert (len(result.fault_indices) if result else None) == _smallest_violation(
+            flags, syndromes, 3
+        )
+        assert any(len(call.args[0]) < len(flags) for call in lister.call_args_list)
+        (full,) = [call.args for call in lister.call_args_list if len(call.args[0]) == len(flags)]
+        ordered_flags, *_, num_starts, _ = full
+        return list(ordered_flags[:num_starts])
+
+    # Only the light exception starts, not its three heavy partners with flag 1.
+    flags = [1, 1, 1, 7, 6, 10] + [24 << i for i in range(19)]
+    assert full_starts(flags, [15, 7, 11] + [0] * (len(flags) - 3)) == [7]
+
+    # Flag 1 is heavy and isolated.  Starting at either light exception (6 or 10) would
+    # explore cycles through the complete graph on the other bits, all of whose edges are light.
+    edges = [a | b for a, b in itertools.combinations([4 << i for i in range(8)], 2)]
+    flags = [1, 2, 6, 10] + edges
+    assert full_starts(flags, [3, 1] + [0] * (len(flags) - 2)) == [1]
+
+
+def test_css_dense_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With two exceptions among four signatures the single-counterexample search stays joint."""
+    lift = mock.Mock(wraps=_fault_search._lift_violation)
+    monkeypatch.setattr(_fault_search, "_lift_violation", lift)
+    first = _fault_search.find_smallest_violation([1, 2, 4, 4], [7, 7, 7, 0], _z_state(3), 3, True)
+    assert first and set(first.fault_indices) == {2, 3}
+    lift.assert_not_called()
+
+
 def test_css_detector_lifts_are_required() -> None:
     """Ignoring a missing lift can invent a violation or hide an accepted pair."""
     checks = _z_state(3)
@@ -1800,7 +1900,7 @@ def test_css_detector_lifts_are_required() -> None:
     assert _fault_search._project_css_faults(signatures, checks) is None
     assert _fault_search.find_smallest_violation(flags, syndromes, checks, 3, True) is None
 
-    # Only flag bit 0 is retained.  With flags 3, fault 2 lacks a lift (1, 0).  With flags 2,
+    # The seed retains only bit 0.  With flags 3, fault 2 lacks a lift (1, 0).  With flags 2,
     # fault 1 lacks a lift (0, 7).  Omitting either signature loses the only violating pair.
     for flags in ([1, 3, 3], [1, 2, 2]):
         failure = _fault_search.find_smallest_violation(flags, [7, 7, 0], checks, 3, True)

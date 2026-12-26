@@ -112,11 +112,14 @@ Two members of one class form an irreducible accepted fault of fault weight two,
 Call classes **independent** if their flags are linearly independent, and call `m ≥ 3` distinct classes a **class codeword** if their flags sum to zero and every proper nonempty subset of them is independent.
 Choosing one member of each class of a class codeword gives each irreducible accepted fault of fault weight `m ≥ 3` exactly once.
 
-Since only a fault that [contains a heavy primitive fault](#sec-heavy-primitive-fault) can violate the bound, the search orders the kept primitive faults with nonzero flags heavy first, lists the members of each class in this order, and orders the classes by their first members.
-So the classes that contain a heavy primitive fault, the **start classes**, come first, and their heavy members, which the code calls the **start members**, come first in them.
-The search lists only the class codewords that start with a start class, chooses one member of each of their classes in turn, and skips the rest of a class as soon as every member chosen so far is light and every member that it could still choose, in this class or a later one, is light.
-For fault weight two, it chooses two members of a start class in order, the first of them heavy.
-This lists each irreducible accepted fault that contains a heavy primitive fault once, and nothing else.
+The search designates some members as **start members**.
+Normally these are the [heavy primitive faults](#sec-heavy-primitive-fault), but a [CSS search](#sec-sector-lift) can instead start at exceptions to a projection.
+Order the members with start members first, and the classes by their first members.
+Then the classes with a start member, the **start classes**, come first.
+The search lists only the class codewords that start with a start class and chooses one member of each class in turn.
+It skips the remaining members of a class only if none chosen so far is a start member and none can be chosen later.
+For fault weight two, it chooses two members of a start class in order, the first of them a start member.
+This lists each irreducible accepted fault with a start member once, and nothing else.
 The search can replace the [walk by shared flags](#sec-shared-flags) with a [join of pairs](#sec-pair-join) at weight four or [matching by set bits](#sec-sparse-matching) at higher weights.
 
 <a name="sec-sparse-matching"></a>
@@ -258,8 +261,8 @@ The walk finds `z` by looking up a linear hash of `σ(A) + f(x)` in the **map of
 ### Skipping faults whose syndromes are listed
 
 The search skips some faults that the table of syndromes would leave out ([Checking one fault](#sec-checking-one-fault), case 2) without looking them up.
-Take two choices `U` and `U'` of members of the first `ℓ < m` classes of a class codeword, where the search chooses `U` first, and either both or neither contain a heavy primitive fault.
-The rule that skips the rest of a class depends only on the member, the later classes, and whether a heavy member came before, so the search completes both by the same choices `R`.
+Take two choices `U` and `U'` of members of the first `ℓ < m` classes of a class codeword, where the search chooses `U` first, and either both or neither contain a start member.
+The rule that skips the rest of a class depends only on the member, the later classes, and whether a start member came before, so the search completes both by the same choices `R`.
 If `S U = S U'`, each fault `U' + R` has the syndrome of the earlier fault `U + R`, so the search skips them when it has remembered the syndrome of `U`, as it does for a limited number of choices of each class codeword.
 
 The search skips only while the table has had room for every syndrome.
@@ -278,34 +281,77 @@ A fault violates the bound exactly when at least one minimum exceeds the fault w
 Each **sector** keeps just one set of checks and sets the other syndrome bits to zero.
 The omitted part of the error can then be zero, so the same oracle decides whether the sector's minimum exceeds the fault weight.
 
-Each sector can also drop some flags to reduce the number of distinct signatures.
-For each distinct nonzero projected syndrome of a primitive fault, choose a primitive fault that gives that projection and flips as few flags as possible.
-Try keeping just the flags flipped by at least one of these choices.
-Verify that every resulting nonzero signature has a **lift**: an original primitive fault with that projected signature that flips **none** of the dropped flags.
-This test includes signatures with zero projected syndrome or zero retained flags.
-Ignoring a signature without a lift can hide a violation: even a primitive fault with zero projected syndrome may cancel the flags of another fault.
-Keeping it without a lift can instead admit a fault that the dropped flags would reject.
+**The least flag mask.**
+In each sector, keeping only a subset `M` of the flags can reduce the number of distinct signatures.
+Write a projected signature as `(p ∩ M, t)`, where `p` is the set of flags flipped by a primitive fault and `t` is its syndrome in this sector.
+Call `M` valid if every nonzero projected signature has a **clean lift**: an original primitive fault with that projection that flips no dropped flag.
+This includes signatures with only flags or only syndrome.
 
+Start with `M` empty.
+For each current nonzero signature, choose a primitive fault with that projection that flips as few flags as possible, breaking ties in DEM order.
+Add all flags flipped by these choices to `M` and repeat until nothing changes.
+Each nonfinal round adds at least one flag, and when the process stops the choices are clean lifts.
+
+Every added flag is necessary.
+Suppose a valid mask `N` contains the current `M`, and a choice flips `p`.
+Its projection onto `N` is still nonzero, so some primitive fault flips exactly `p ∩ N` with the same `t`.
+That clean lift was also eligible at `M`, so `p ∩ N` cannot be smaller than `p`.
+Thus `N` contains `p`, and by induction the final mask is contained in every valid mask.
+It also minimizes the number of distinct nonzero projected signatures among valid masks: dropping more coordinates can only merge signatures or send them to zero.
+
+**Preserving the minimum.**
 An accepted violation projects to a violation in a sector whose minimum exceeds the fault weight.
 Indeed, the retained flags still sum to zero, and dropping zero signatures and cancelling equal projected signatures in pairs preserves the projected syndrome without increasing the fault weight.
 Conversely, distinct projected signatures lift to distinct original DEM indices.
 An accepted projected fault therefore lifts to an accepted fault of the same weight: the retained flags sum to zero and each lift leaves the dropped flags zero.
 Its syndrome in the sector is unchanged, so a projected violation lifts to a violation.
 
-Thus the smallest violation across the sectors gives a smallest original violation.
-The search checks both sectors at each fault weight before moving to the next.
-The [fault weight bound](#sec-fault-weight-bound) for the original flags suffices in both sectors, since deleting rows and columns cannot increase rank.
-Before reporting a projected violation, the search checks the lifted fault against the original flags and calls the oracle on the full original syndrome for the reported bound and representative.
+**Sparse exceptions for a single counterexample.**
+A few missing lifts after the first round can force many more flags in later rounds.
+Instead of closing the first mask, called the seed, one can run two searches in the sector:
 
-The search skips this reduction when the fault weight bound is at most two.
-It uses the ordinary search if a generator is mixed, a lift is missing, or the two sectors together do not reduce the number of signatures.
+1. Search only the nonzero seed signatures with clean lifts.
+2. Call a primitive fault an **exception** if its seed projection is nonzero but lacks a clean lift.
+   Keep the full flags and the sector syndrome, retaining one primitive fault per distinct signature with nonzero flags.
+   Even a zero seed projection can be needed as a partner to cancel dropped flags.
+   A primitive fault with zero full flags is never an exception and cannot belong to a larger irreducible accepted fault.
+
+Take a smallest original violation and a sector in which it violates.
+
+- **No exception:** Its seed projection gives a violation in the first search after dropping zeros and cancelling pairs.
+  It cannot have become lighter or reducible, since a smaller violation would lift to a smaller original violation.
+- **At least one exception:** In the second search it still has distinct signatures: cancelling a repeated pair would give a smaller violation with the full flags.
+  Replacing each primitive fault by the retained one preserves the flags, the sector syndrome, and exception membership.
+  It therefore preserves irreducibility and gives a violation containing both an exception and a [heavy primitive fault](#sec-heavy-primitive-fault), not necessarily the same member.
+
+Thus the full-flag search may start at all retained exceptions, including light ones, or at all retained heavy primitive faults.
+It uses the smaller set, preferring exceptions on ties.
+Starting at heavy faults when they are scarce avoids listing cycles made entirely of light faults.
+Both searches lift their hits without changing the fault weight, so neither can report a spurious violation.
+This argument needs only one lift per hit; [listing all lightest violations](#sec-minimum-listing) instead uses valid masks or the original joint search.
+
+**Choosing the searches.**
+The search skips projection for mixed generators or a fault weight bound of at most two.
+It uses the least masks if the two sectors together reduce the number of signatures.
+Otherwise, for a single counterexample, it uses the seeds if both conditions hold:
+
+- The clean signatures plus the retained exceptions are fewer than the original signatures.
+- The number of retained exceptions is at most one eighth of the original count.
+
+This heuristic discounts partners but limits starts that may need to try the full set of partners.
+In all other cases it searches the original signatures.
+
+The search checks all projections at each fault weight before moving to the next.
+The [fault weight bound](#sec-fault-weight-bound) for the original flags suffices throughout, since deleting rows and columns cannot increase rank.
+In particular, the rank of the seed projection need not bound that of the search with full flags.
+Before reporting a projected violation, the search checks the lifted fault against the original flags and calls the oracle on the full original syndrome for the reported bound and representative.
 The ordinary and projected searches can break ties differently, so the memory limit never enters this choice.
-For a single counterexample, the sectors split the limit equally between their syndrome tables, with at least one row per table even if its share is smaller.
+For a single counterexample, the searches split the limit equally between their independent syndrome tables, with at least one row per table even if its share is smaller.
 
 <a name="sec-first-violation"></a>
 ### The first violation has the smallest fault weight
 
-When the [CSS projections](#sec-sector-lift) apply, the following argument applies to each projected search separately.
+With [CSS projections](#sec-sector-lift), it suffices that one search lists a smallest violation, as proved above.
 
 The search checks the kept primitive faults with zero flags, then the [listed faults](#sec-listing-once) of fault weight 2, 3, and so on, up to `min(K, rank(P) + 1)`, and reports the first violation, which is accepted.
 A violating accepted fault of the smallest fault weight is [irreducible](#sec-irreducible-faults), stays such a fault when each primitive fault is replaced by the [kept primitive fault](#sec-dropped-signatures) of its signature, and is a primitive fault with zero flags or [contains a heavy one](#sec-heavy-primitive-fault), with [fault weight at most `rank(P) + 1`](#sec-fault-weight-bound).
