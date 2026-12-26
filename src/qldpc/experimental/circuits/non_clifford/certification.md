@@ -339,7 +339,17 @@ Both $R$ and $a_t$ have the commutations specified by $y$ with the outside Z ope
 Their product restores the state exactly when the logical label of $R$ equals $Qt$.
 A nontrivial logical Pauli cannot stabilize the data ray because the $h_i$ generate its full Pauli stabilizer group.
 
-The certifier reduces the columns of $G$ while carrying those of $Q$.
+To reuse work across flip sets, the certifier can build one linear map $T$ from measured bits to logical labels.
+In circuit order, take the first linearly independent measured columns among **all** axis occurrences and assign each its logical label.
+To extend this assignment linearly, represent each output bit as a parity mask on the measured bits.
+Set the free coefficients of each mask to zero.
+Mark every occurrence $\ell$ for which $T(g_\ell)$ differs from its logical label.
+If $L$ avoids all marked occurrences, then $TG=Q$, even when the active columns are dependent.
+On a supported branch, every solution of $Gt=y$ therefore gives $Qt=T(y)$.
+The map does not determine whether the branch has nonzero probability.
+
+The certifier limits the number and width of the columns used to build this map.
+If the dimensions exceed these limits or the flip set contains a marked occurrence, the certifier reduces the columns of $G$ while carrying those of $Q$.
 Each dependent column gives a kernel relation involving that column and earlier independent ones.
 These relations form a basis of $\ker G$, so any nonzero label among them signals an ambiguity.
 If every relation has zero label, reducing $y$ with the same columns gives the unique label $Qt$.
