@@ -78,6 +78,20 @@ def get_sectors(
     return tuple(sorted(sectors, key=lambda sector: sector.syndrome))
 
 
+def observe_probes(monkeypatch: pytest.MonkeyPatch, weight: int) -> list[list[int]]:
+    """Record the bin sequences reaching acceptance probes at the given weight."""
+    probe = FaultEnumerator._get_probe_data
+    probed: list[list[int]] = []
+
+    def observe(self: FaultEnumerator, tuples: npt.NDArray[np.int64], *args: Any) -> Any:
+        if tuples.shape[1] == weight:
+            probed.extend(tuples.tolist())
+        return probe(self, tuples, *args)
+
+    monkeypatch.setattr(FaultEnumerator, "_get_probe_data", observe)
+    return probed
+
+
 ####################################################################################################
 # tests
 
@@ -159,6 +173,100 @@ def test_search_rank_needs_all_detector_bits(css_weight: bool) -> None:
     violation = Violation((0, 1), 1.0, get_sectors(analyzer, ("XXX", None)))
     assert find_violations(analyzer, 2) == FaultViolations((violation,), 2, False)
     assert find_violations(analyzer, 2, max_count=None) == FaultViolations((violation,), 2, True)
+
+
+@pytest.mark.parametrize("css_weight", [False, True])
+def test_pair_exclusions_before_probing(monkeypatch: pytest.MonkeyPatch, css_weight: bool) -> None:
+    """Only the first repeated bin always shortens, to the single X0 outside both bins.
+
+    In the second bin the same replacement works for the first two classes, but pairing either
+    with the third violates.  Observe the sequences reaching the probe, not just the analyses.
+    """
+    analyzer = get_analyzer(
+        """
+        X_ERROR(0.1) 0 4
+        E(0.1) X0 X4
+        X_ERROR(0.1) 5
+        E(0.1) X0 X5
+        E(0.1) X1 X2 X3 X5
+        M 4 5
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+        """,
+        2,
+        css_weight=css_weight,
+    )
+    probed = observe_probes(monkeypatch, 2)
+    with monkeypatch.context() as patch:
+        patch.setattr(enumeration, "_MAX_PAIR_LOOKUPS", 0)
+        baseline = find_violations(analyzer, 2, max_count=None)
+    assert probed == [[0, 0], [1, 1]]
+    assert [v.circuit_errors for v in baseline.violations] == [(3, 5), (4, 5)]
+    probed.clear()
+    assert find_violations(analyzer, 2, max_count=None) == baseline
+    assert probed == [[1, 1]]
+    for cap in (1, 2, 3):
+        expected = FaultViolations(baseline.violations[:cap], 2, cap > 2)
+        assert find_violations(analyzer, 2, max_count=cap) == expected
+
+
+def test_nonadjacent_pair_before_probing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only nonadjacent pairs in the weight-four candidate shorten, to a rejected single.
+
+    The five detector masks are 1, 2, 4, 7, and 5.  The first four sum to zero without a
+    proper zero subset.  Both 1 and 4 together and 2 and 7 together give 5.
+    """
+    analyzer = get_analyzer(
+        """
+        X_ERROR(0.1) 1 2 3
+        E(0.1) X1 X2 X3
+        E(0.1) X1 X3
+        M 1 2 3
+        DETECTOR rec[-3]
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+        """,
+        4,
+    )
+    probed = observe_probes(monkeypatch, 4)
+    with monkeypatch.context() as patch:
+        patch.setattr(enumeration, "_MAX_PAIR_LOOKUPS", 0)
+        baseline = find_violations(analyzer, 4, max_count=None)
+    assert baseline == FaultViolations((), 4, True)
+    assert [0, 1, 2, 3] in probed
+    probed.clear()
+    assert find_violations(analyzer, 4, max_count=None) == baseline
+    assert [0, 1, 2, 3] not in probed
+    chunks = FaultEnumerator(analyzer).list_faults(4)
+    assert [row.tolist() for chunk in chunks for row in chunk] == [[0, 1, 2, 3]]
+
+
+def test_pair_exclusion_before_late_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A shortened pair precedes a violation and then a two-branch fault at the same weight."""
+    analyzer = get_analyzer(
+        """
+        X_ERROR(0.1) 0 3
+        E(0.1) X0 X3
+        X_ERROR(0.1) 4
+        E(0.1) X0 X1 X2 X4
+        X_ERROR(0.1) 5
+        SPP[T] X0*X1*X2
+        E(0.1) Y0 X5
+        SPP_DAG[T] X0*X1*X2
+        M 3 4 5
+        DETECTOR rec[-3]
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+        """,
+        2,
+        max_branches=1,
+    )
+    violation = Violation((3, 4), 1.0, get_sectors(analyzer, ("XXX", None)))
+    for budget in (enumeration._MAX_PAIR_LOOKUPS, 0):
+        monkeypatch.setattr(enumeration, "_MAX_PAIR_LOOKUPS", budget)
+        assert find_violations(analyzer, 2) == FaultViolations((violation,), 2, False)
+        with pytest.raises(TooManyBranchesError):
+            find_violations(analyzer, 2, max_count=None)
 
 
 def test_order_after_reducing_flags() -> None:

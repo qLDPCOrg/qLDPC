@@ -589,7 +589,8 @@ Using [representatives](#sec-representatives) lets the search reuse the same cos
 Clearing the pivots of a flip set adds the same skeleton stabilizer to every class in a bin, so each bin still has a single flip set and each value a single detector shift.
 The shift lies in $\Gamma$: every detector product with parity in $\Gamma^\perp$ commutes with all the rotations and stabilizes the noiseless state.
 It therefore stabilizes the skeleton state and commutes with the added stabilizer.
-Thus the shift leaves the remainder unchanged, so the search tests the same bin sequences for acceptance.
+Thus the shift leaves the remainder unchanged, so the join produces the same bin sequences.
+The search tests only those that survive [pair exclusions](#sec-search-rank) for acceptance.
 Compute the coset from the representative flip sets.
 Use the shifted detector coordinates for both the first $w-1$ values and the last bin's index.
 This tests the same physical acceptance because the proxy outcomes and detector bits shift together.
@@ -612,7 +613,36 @@ The search can [analyze representatives](#sec-representatives) of the first memb
 <a name="sec-search-rank"></a>
 ### Ruling out candidates using lighter faults
 
-When looking for the lightest violations, we can sometimes discard a whole choice of values before expanding it into classes.
+Only the increasing-weight search can discard candidates on the strength of lighter faults.
+It keeps the original bins, value order, channel choices, and weight bound, and applies the same limits to the original [bin joins](#sec-bin-joins).
+
+**Shortening pairs.**
+Let the label of a class be its complete [representative](#sec-representatives): reduced flip set, all shifted measured bits, and logical bits.
+The retained classes are all those with [nonzero output signature](#sec-classes).
+They include classes rejected as singles and classes absent from the bins above weight one.
+Two classes shorten if their labels sum to zero or to the label of any retained class.
+First require that every two distinct retained classes with a common channel shorten.
+If any fail this test, the search does not shorten pairs.
+
+After joining bins but before testing acceptance, the search can discard a sequence containing two bins if **every** choice of distinct classes from them shortens.
+This includes two occurrences of one bin.
+To find such pairs, let $x$ be the label of the first class of a bin and choose one of its least frequent set bits, if any.
+If $y$ labels the first class of a partner bin and $z=x\oplus y$ is a replacement label or zero, exactly one of $y$ and $z$ has that bit.
+For each label with the bit, look up its sum with $x$ and try both the label and the sum as $y$.
+For each partner found, check every class pair using the full labels.
+The search needs only a subset of the exclusions: hash collisions can lose matches, but every retained match compares the full labels and the lookup checks both bin indices.
+
+All bin pairs share one table with 32 times as many slots as bins.
+Before packing, the search budgets the packed rows, hashing workspace, and bit offsets together, and bounds the total number of set bits separately.
+The shared hash cache can retain tables even if the common-channel test fails.
+The search therefore skips pair indexing above 128 words per label, limiting each table it requests to 2 MiB.
+During construction, each lookup of a sum of labels counts against both a lookup limit and a work limit that charges the full label width.
+If storage does not fit or the common-channel test cannot finish, the search probes without the index.
+If work runs out later, the search uses only fully checked bin pairs.
+Checking a joined sequence against the finished table compares only bin indices and does not spend the construction budget.
+None of these budgets changes which joins the search admits.
+
+**Reducing the rank test.**
 Above weight one, the search applies the rank test to the [representatives](#sec-representatives) **instead of** the original columns.
 The **reduced extended flags** in each column consist of the reduced flip set and **all** the shifted selected detector bits.
 Keeping only the detector bits at the pivots of the [basis of $\Gamma$](#sec-remainders) would not suffice: a proper subset can have nonzero remainder even though the whole fault has zero remainder.
@@ -621,26 +651,29 @@ For example, without rotations $\Gamma$ is trivial, but two errors that flip the
 For each set pivot bit of the original flip set, the reduction adds a fixed row to the flip set and a fixed shift to the detector bits.
 The reduction is therefore linear over $\mathbb F_2$.
 Every original zero sum stays zero, so the test can only remove candidates.
-It leaves the original bins, value order, channel choices, and weight bound intact.
 
-We show by induction that every candidate the search skips this way satisfies the residual-weight bound.
-The search skips no singles this way.
-Suppose it reaches weight $w$ and removes an original candidate $F$ because a nonempty proper subset $G$ has reduced columns summing to zero.
-All lighter original candidates satisfy the bound: the search found no lighter violation, and the induction hypothesis covers the candidates it skipped.
+**Why both exclusions are safe.**
+Suppose the search reaches weight $w$.
+Induct on weight for all accepted realizations of retained classes, including those that are not original candidates.
+At each lighter weight the bound holds and neither analysis limit applies: the search checked the survivors, and the induction covers the omissions.
+Neither exclusion skips singles.
+A zero total label gives the ideal analysis, with acceptance one, one branch, and residual weight zero.
 
-Restrict a realization of $F$ to $G$ and to its complement $H$ in $F$.
-Neither part contains a nonempty subset with original sum zero, since $F$ passed the original test.
+If the search discards a sequence because of an indexed pair, the common-channel test passed and the two chosen classes shorten.
+Delete both errors if their labels sum to zero.
+Otherwise replace them by one error of a retained class with that sum.
+Cancel repeated classes, and whenever two remaining errors use the same channel, shorten that pair using the common-channel test.
+Each step strictly decreases weight and preserves the complete sum, so this ends with a lighter realization on distinct channels or the empty fault.
+The lighter bound therefore suffices, and the analysis has the same acceptance probability and branch count.
+
+Otherwise, if a nonempty proper subset $G$ has zero reduced extended flags, restrict the realization to $G$ and its complement $H$.
+This covers both a failed original rank test and a zero subset detected only after reduction.
 In the representative description, $G$ acts as a Pauli after the rotations and preserves selection.
-Thus $G$ is accepted, and $H$ is accepted because it has the same reduced extended flags as $F$.
-Both are lighter original candidates, so both satisfy the residual-weight bound.
-The [Pauli argument](#sec-zero-subsets) now bounds the residual weight of $F$ by $|G|+|H|=w$ in either metric.
-
-The exclusion cannot hide an analysis limit.
-If the search also omits $H$, repeat the split and take the complement again.
-Weight strictly decreases until we reach a retained candidate with the same reduced extended flags as $F$.
-These determine the [acceptance probability and number of accepted branches](#sec-branches), though not the residual weight.
-If the positive probability rounded to zero or the branch count exceeded the limit, that lighter analysis would already have raised an error.
-If the search reused a cached pass for the retained candidate, the earlier analysis agreed with that candidate in all three [representative fields](#sec-representatives).
+Thus $G$ is accepted, and $H$ is accepted because it has the same reduced extended flags as the whole fault.
+Both parts satisfy their lighter bounds, so the [Pauli argument](#sec-zero-subsets) bounds the original residual weight by $|G|+|H|=w$ in either metric.
+The shared reduced extended flags determine the [acceptance probability and number of accepted branches](#sec-branches), though not the residual weight.
+Thus a positive probability rounding to zero or a branch count exceeding the limit would already have prevented the search from passing the lighter weight of $H$.
+A cached pass also requires agreement in all three representative fields.
 
 The surviving candidates retain their order, so the search reports the same violations up to any cap.
 Filling a chunk can require looking farther into the current weight, but the search does not analyze past the cap or change the limits on joining bins.

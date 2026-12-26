@@ -131,6 +131,8 @@ def find_violations(
 
     # A pass still holds at any higher fault weight (certification.md#sec-representatives).
     for fault_weight in range(1, last_weight + 1):
+        if fault_weight == 2:
+            enumerator._exclude_shortenable_pairs(representatives)
         violations = []
         for chunk in enumerator.list_faults(fault_weight):
             for classes in chunk:
