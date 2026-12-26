@@ -52,8 +52,9 @@ four steps:
    It uses the remainders as keys and the numbers of values as capacities.  See
    ``certification.md#sec-bin-joins`` for when the listing falls back to the half table and
    ``circuits/certification/fault_propagation.md#sec-sparse-matching`` for the matching rule.
-2. The sum of the flip sets of the bins is ``L``.  ``_get_coset`` gives ``γ(o_L)`` and a reduced
-   basis of ``γ(B_L)``, by which a *closing index* reduces ``γ(f)`` for each value of the last bin.
+2. The sum of the flip sets of the bins is ``L``.  ``_get_coset`` computes the accepted coset
+   directly in the pivot coordinates ``γ``.  A *closing index* reduces ``γ(f)`` for each value
+   of the last bin modulo the resulting basis of ``γ(B_L)``.
 3. Each choice of values of the first ``w - 1`` bins, increasing within each bin, probes the closing
    index for the values that make ``γ(f_F) ⊕ γ(o_L)`` lie in ``γ(B_L)``.  If the last two bins
    agree, it keeps only values after the previous one, or equal to it at ``w = 2``.
@@ -194,13 +195,16 @@ class FaultEnumerator:
 
         # Γ, the span of the π_S(g_l), in reduced row echelon form, and ρ and γ of the flags
         axis_bits = unpack_bits(analyzer._axis_measured_words, num_detectors)
-        self._axis_detector_words = _pack(axis_bits)
+        axis_words = _pack(axis_bits)
         reduced, _, pivots = row_reduce_packed(
-            self._axis_detector_words,
+            axis_words,
             np.empty((num_t_gates, 0), dtype=np.uint64),
             np.arange(num_detectors),
         )
         self._gamma_pivots = pivots
+        self._axis_gamma_words = (
+            axis_words if len(pivots) == num_detectors else _pack(axis_bits[:, pivots])
+        )
         gamma_words = _pack(unpack_bits(flag_words, num_detectors)[:, pivots])
         rho_words = flag_words ^ multiply_packed(gamma_words, reduced[: len(pivots)])
         self._axis_stabilizer_words = analyzer._axis_stabilizer_words
@@ -564,10 +568,9 @@ class FaultEnumerator:
         return _get_coset(
             axes,
             self._axis_stabilizer_words,
-            self._axis_detector_words,
+            self._axis_gamma_words,
             self._flipped_axes,
-            self._num_detectors,
-            self._gamma_pivots,
+            len(self._gamma_pivots),
         )
 
 
@@ -681,42 +684,31 @@ def _to_words(values: list[int], num_bits: int) -> npt.NDArray[np.uint64]:
 def _get_coset(
     axes: npt.NDArray[np.int64],
     axis_stabilizer_words: npt.NDArray[np.uint64],
-    axis_detector_words: npt.NDArray[np.uint64],
+    axis_gamma_words: npt.NDArray[np.uint64],
     flipped_axes: npt.NDArray[np.uint8],
-    num_detectors: int,
-    gamma_pivots: npt.NDArray[np.int64],
+    num_pivots: int,
 ) -> npt.NDArray[np.uint64]:
     """The accepted coset of the flip set with the given axes, in the coordinates ``γ``.
 
-    The arguments other than ``gamma_pivots``, the pivots of ``Γ`` in increasing order, are those
-    of ``_get_affine_space``, with the ``π_S(g_l)`` as the bits of the axes.  Its rows span ``B_L``,
-    which lies in ``Γ``.  A vector of ``Γ`` is a sum of rows of the basis of ``Γ``, so its lowest
-    set bit is the least of their pivots.  So ``γ`` keeps the lowest set bit of each row of
-    ``B_L``, its pivot, which stays set in no other row.  The offset is zero at these pivots.
+    ``axes``, ``axis_stabilizer_words``, and ``flipped_axes`` have the meanings given in
+    ``_get_affine_space``.
+    Each row of ``axis_gamma_words`` holds the detector bits of one axis at the pivots of ``Γ``,
+    in increasing order.  ``num_pivots`` can be zero even though each row occupies at least one
+    word.  See ``certification.md#sec-closing``.
 
     Returns:
-        ``γ(o_L)`` reduced modulo ``γ(B_L)``, followed by the basis of ``γ(B_L)`` in reduced row
-        echelon form, whose pivots are the lowest set bits of its rows, in increasing order of the
-        pivots, as rows of words.
+        Rows of packed words.  The first row is ``γ(o_L)`` reduced modulo ``γ(B_L)``.  The
+        remaining rows form a reduced basis of ``γ(B_L)``, ordered by increasing pivot.  Each
+        pivot is the lowest set bit of its row.
     """
     offset, rows, pivots = _get_affine_space(
-        axes, axis_stabilizer_words, axis_detector_words, flipped_axes, num_detectors
+        axes, axis_stabilizer_words, axis_gamma_words, flipped_axes, num_pivots
     )
-    one = np.uint64(1)
-
-    # the bits at the pivots of Γ: the offset in row 0, and the rows after it, ordered by pivots
-    order = np.argsort(pivots)
-    num_words = max(1, (len(gamma_pivots) + 63) // 64)
-    projected = np.zeros((1 + len(rows), num_words), dtype=np.uint64)
-    for index in range(len(gamma_pivots)):
-        word, shift = gamma_pivots[index] // 64, np.uint64(gamma_pivots[index] % 64)
-        bit = one << np.uint64(index % 64)
-        if offset[word] >> shift & one:
-            projected[0, index // 64] |= bit
-        for row in range(len(rows)):
-            if rows[order[row], word] >> shift & one:
-                projected[1 + row, index // 64] |= bit
-    return projected
+    coset = np.empty((1 + len(rows), len(offset)), dtype=np.uint64)
+    coset[0] = offset
+    for index, row in enumerate(np.argsort(pivots)):
+        coset[1 + index] = rows[row]
+    return coset
 
 
 @always_compiled
