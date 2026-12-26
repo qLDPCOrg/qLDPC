@@ -896,8 +896,9 @@ def test_direct_residual_test() -> None:
     assert unselected._get_restoring_class(entry, 1) is None
 
 
+@pytest.mark.parametrize("extra_pairs", [0, _MAX_PHASE_AXES // 2])
 @pytest.mark.parametrize(("css_weight", "frame"), [(False, ""), (True, "H 0\n")])
-def test_signed_restoration(css_weight: bool, frame: str) -> None:
+def test_signed_restoration(css_weight: bool, frame: str, extra_pairs: int) -> None:
     """Test both lifts, both imaginary phases, and projections outside the Pauli orbit.
 
     The ideal state is T|+⟩ on qubit 0.  Flipping a positive or negative Z rotation alone
@@ -907,10 +908,14 @@ def test_signed_restoration(css_weight: bool, frame: str) -> None:
     exchanges X and Z to exercise both logical bits.
     """
     # Put the first active detector beyond the low word and repeat it to give a dropped bit.
+    # The extra inverse pairs cancel in the ideal circuit.  Flip each sign of the last pair
+    # separately to check both labels beyond the first 512 axes.
     padding = 64
     circuit = stim.Circuit(
         "H 0\nS[T] 0\nS[T] 0\nS_DAG[T] 0\nSPP[T] Z0*X1\nSPP_DAG[T] Z0*X1\n"
-        f"SPP[T] X1\nSPP_DAG[T] X1\n{frame}M 1\n"
+        "SPP[T] X1\nSPP_DAG[T] X1\n"
+        + "S[T] 0\nS_DAG[T] 0\n" * extra_pairs
+        + f"{frame}M 1\n"
         + "DETECTOR\n" * padding
         + "DETECTOR rec[-1]\n" * 2
     )
@@ -930,6 +935,10 @@ def test_signed_restoration(css_weight: bool, frame: str) -> None:
         (0b101000, 0, None),
         (0b100001, changed, x),
     ]
+    if extra_pairs:
+        positive = 1 << (table.num_t_gates - 2)
+        cases.extend([(positive, 0, x), (positive << 1, 0, y)])
+
     # Calibrate first on a translated branch, then in reverse order after clearing.  Evicting
     # individual verdicts and flip sets must not require another calibration.
     for order in (cases, cases[::-1]):
@@ -940,7 +949,8 @@ def test_signed_restoration(css_weight: bool, frame: str) -> None:
                     result = analyzer.analyze(FaultAggregate(flips, record, requested))
                     weight = 0 if requested == label else None
                     assert result.sectors == (SyndromeSector(0, weight),)
-                    assert result.acceptance_probability == (1 if flips < 8 else 0.5)
+                    # Only rotations 3 through 6 act on the record qubit.
+                    assert result.acceptance_probability == (0.5 if flips & 0b1111000 else 1)
             assert general.call_count == 4
 
     # The measured pivot agrees, but a dropped record bit does not.  Also check cancellation
@@ -973,31 +983,115 @@ def test_empty_phase_calibration() -> None:
         assert general.call_count == 4
 
 
-def test_phase_limits() -> None:
-    """Pad with inactive axes and zero measured bits, leaving a cancelling flip set."""
+@pytest.mark.parametrize(
+    ("num_axes", "num_measured", "rank", "fits"),
+    [
+        (512, 8192, 509, True),  # full allowance, even above the low-rank limit
+        (513, 8192, 192, True),
+        (513, 8192, 320, False),  # the work fits, but the rank is too high
+        (512, 8193, 1, True),
+        (1024, 8192, 96, True),
+        (1024, 8192, 192, False),  # more axes make rank 192 too expensive
+        (1024, 16384, 32, True),
+        (1024, 16384, 96, False),  # doubling the measured width rules out rank 96
+        (200, 16384, 96, True),
+        (200, 16384, 192, False),  # charge at least 512 axes, even for a narrow input
+    ],
+)
+def test_phase_limits(num_axes: int, num_measured: int, rank: int, fits: bool) -> None:
+    """Both active pairs cancel and share the same setup, even when setup fails."""
+    circuit = stim.Circuit("H 0\nS[T] 0\nS_DAG[T] 0\nS[T] 0")
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
+    first = analyzer._get_flip_set_entry(0b011)
+    second = analyzer._get_flip_set_entry(0b110)
+    assert first.contains(0) and second.contains(0)
+    axes = analyzer._axis_bits
+    assert axes is not None
+
+    # Introduce the last independent column last, with its pivot in the highest position.
+    padding = num_axes - len(axes)
+    independent = tuple((1 << i, 0) for i in range(num_measured - rank, num_measured))
+    analyzer._axis_bits = axes + ((0, 0),) * (padding - rank) + independent
+    analyzer._flipped_axes = np.pad(analyzer._flipped_axes, (0, padding))
+    analyzer._num_measured = num_measured
+    with (
+        mock.patch.object(_PhaseTest, "build", wraps=_PhaseTest.build) as build,
+        mock.patch.object(
+            type(first), "contains", autospec=True, side_effect=type(first).contains
+        ) as contains,
+        mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general,
+    ):
+        # Reuse a successful setup or skip a failed one before checking support again.
+        assert analyzer._test_correction(first, 0, 0)
+        assert analyzer._test_correction(second, 0, 0)
+        assert build.call_count == 1
+        assert contains.call_count == (2 if fits else 1)
+        assert general.call_count == (0 if fits else 2)
+        analyzer.cache.clear()
+        assert analyzer._test_correction(first, 0, 0)
+        assert build.call_count == 2
+
+
+def test_phase_setup_stops_at_excess_pivot() -> None:
+    """The 257th independent column rules out setup before the remaining columns are read."""
+    visited = []
+
+    class Columns(list[tuple[int, int]]):
+        def __iter__(self) -> Iterator[tuple[int, int]]:
+            for column in super().__iter__():
+                visited.append(column)
+                yield column
+
+    # The first column supplies the invisible logical label.  The next 257 supply pivots.
+    prefix = [(0, 1)] + [(1 << i, 0) for i in range(257)]
+    axes = Columns(prefix + [(0, 0)] * (513 - len(prefix)))
+    with mock.patch.object(
+        _PhaseTest, "_project", autospec=True, side_effect=_PhaseTest._project
+    ) as project:
+        assert _PhaseTest.build(axes, np.zeros(len(axes), dtype=np.uint8), 257) is None
+        assert visited == prefix
+        assert not project.called
+
+
+def test_phase_dimension_limits() -> None:
+    """Reject oversized circuits before scanning even one branch."""
     circuit = stim.Circuit("H 0\nS[T] 0\nS_DAG[T] 0\nS[T] 0")
     analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
     entry = analyzer._get_flip_set_entry(3)
     axes = analyzer._axis_bits
     assert axes is not None
-    for extra_axes, extra_bits in ((0, 0), (1, 0), (0, 1)):
-        padding = _MAX_PHASE_AXES + extra_axes - len(axes)
+    with mock.patch.object(type(entry), "contains", wraps=entry.contains) as contains:
+        analyzer._num_measured = 2 * _MAX_PHASE_MEASURED + 1
+        assert analyzer._test_phase(entry, 0, 0) is None
         analyzer.cache.clear()
-        analyzer._axis_bits = axes + ((0, 0),) * padding
-        analyzer._flipped_axes = np.pad(analyzer._flipped_axes[: len(axes)], (0, padding))
-        analyzer._num_measured = _MAX_PHASE_MEASURED + extra_bits
-        oversized = bool(extra_axes or extra_bits)
-        with (
-            mock.patch(f"{FaultAnalyzer.__module__}._PhaseTest", wraps=_PhaseTest) as construct,
-            mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general,
-        ):
-            assert analyzer._test_correction(entry, 0, 0)
-            assert general.called == oversized
-            assert construct.called == (not oversized)
+        analyzer._num_measured = 1
+        analyzer._axis_bits = axes + ((0, 0),) * (2 * _MAX_PHASE_AXES + 1 - len(axes))
+        assert analyzer._test_phase(entry, 0, 0) is None
+        assert not contains.called
 
     # Even an entry claiming support cannot supply a lift outside the full measured span.
-    analyzer._num_measured = 1
+    analyzer.cache.clear()
+    analyzer._axis_bits = axes
     assert analyzer._test_phase(dataclasses.replace(entry, offset=1), 1, 0) is None
+    assert analyzer._test_phase(entry, 0, 0)
+
+
+def test_phase_active_limit() -> None:
+    """A large flip set neither disables a later setup nor uses or evicts a completed one."""
+    circuit = stim.Circuit("H 0\n" + "S[T] 0\nS_DAG[T] 0\n" * (_MAX_PHASE_AXES // 2) + "S[T] 0")
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
+    pairs = analyzer._get_flip_set_entry((1 << _MAX_PHASE_AXES) - 1)
+    extra = analyzer._get_flip_set_entry((1 << (_MAX_PHASE_AXES + 1)) - 1)
+    with (
+        mock.patch.object(_PhaseTest, "build", wraps=_PhaseTest.build) as build,
+        mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general,
+    ):
+        # The inverse pairs cancel.  Flipping the last T too changes T|+⟩ to T†|+⟩.
+        for _ in range(2):
+            assert not analyzer._test_correction(extra, 0, 0)
+            assert analyzer._test_correction(pairs, 0, 0)
+        assert build.call_count == 1
+        assert general.call_count == 2
 
 
 def test_direct_rule_only_for_one_logical_qubit() -> None:

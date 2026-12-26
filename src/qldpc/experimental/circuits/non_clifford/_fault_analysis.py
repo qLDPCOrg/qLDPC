@@ -36,9 +36,10 @@ from __future__ import annotations
 
 import dataclasses
 import operator
+import sys
 from collections import OrderedDict
 from collections.abc import Iterable, Sequence
-from typing import TypeVar
+from typing import Literal, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -82,9 +83,13 @@ from .output_code import (
 _Key = TypeVar("_Key")
 _Value = TypeVar("_Value")
 
-# Bound the section on full measured bits and the phase solve on at most 512 + 2 bits.
+# The phase test accepts these dimensions at any rank.  At lower rank it can use up to
+# twice either dimension, but the number of active axes must obey the same bound.
 _MAX_PHASE_AXES = 512
 _MAX_PHASE_MEASURED = 8192
+_PHASE_DIGIT_BITS = sys.int_info.bits_per_digit
+_PHASE_DIGITS = (_MAX_PHASE_MEASURED + _PHASE_DIGIT_BITS - 1) // _PHASE_DIGIT_BITS
+_MAX_PHASE_WORK = _PHASE_DIGITS * _MAX_PHASE_AXES * (_MAX_PHASE_AXES + 1) // 2
 
 ####################################################################################################
 # analysis of faults
@@ -531,13 +536,22 @@ class FaultAnalyzer:
         """
         axes = self._axis_bits
         assert axes is not None
-        if len(axes) > _MAX_PHASE_AXES or self._num_measured > _MAX_PHASE_MEASURED:
+        # Only the limit on active axes depends on the flip set.  Check the circuit dimensions
+        # before scanning a full branch, even if the flip set is small.
+        state = self._cache._phase
+        if state is False or len(entry.flip_axes) > _MAX_PHASE_AXES:
+            return None
+        if len(axes) > 2 * _MAX_PHASE_AXES or self._num_measured > 2 * _MAX_PHASE_MEASURED:
+            self._cache._phase = False
             return None
         if not entry.contains(branch):
             return None
-        state = self._cache._phase
         if state is None:
-            self._cache._phase = state = _PhaseTest(axes, self._flipped_axes)
+            state = _PhaseTest.build(axes, self._flipped_axes, self._num_measured)
+            if state is None:
+                self._cache._phase = False
+                return None
+            self._cache._phase = state
         lift = state.lift(branch)
         if lift is None:
             return None
@@ -636,7 +650,8 @@ class FaultAnalysisCache:
         self._flip_sets: OrderedDict[int, _FlipSetEntry] = OrderedDict()
         self._syndromes: OrderedDict[int, tuple[int, int] | None] = OrderedDict()
         self._verdicts: OrderedDict[tuple[int, int, int], bool] = OrderedDict()
-        self._phase: _PhaseTest | None = None
+        # None before the first attempt, False if the circuit exceeds a setup limit.
+        self._phase: _PhaseTest | Literal[False] | None = None
 
     @property
     def max_entries(self) -> int:
@@ -709,29 +724,55 @@ class _PhaseTest:
     The low two bits are the logical label.  Only the section uses full measured coordinates.
     """
 
-    def __init__(self, axes: Sequence[tuple[int, int]], flipped: npt.NDArray[np.uint8]) -> None:
-        # Reduce in axis order, carrying logical labels.  The only nonzero remainder with no
-        # measured bits is the invisible logical label common to all ambiguous flip sets.
-        self.section: dict[int, tuple[int, int]] = {}
-        self.invisible = 0
-        for measured, label in axes:
-            while measured:
-                pivot = measured & -measured
-                if pivot not in self.section:
-                    self.section[pivot] = measured, label
-                    break
-                row, other = self.section[pivot]
-                measured ^= row
-                label ^= other
-            else:
-                assert not self.invisible or label in (0, self.invisible)
-                self.invisible |= label
-        assert self.invisible
+    def __init__(
+        self,
+        section: dict[int, tuple[int, int]],
+        invisible: int,
+        axes: Sequence[tuple[int, int]],
+        flipped: npt.NDArray[np.uint8],
+    ) -> None:
+        self.section = section
+        self.invisible = invisible
         self.columns = tuple(
             (self._project(measured) | label, 1 - 2 * int(sign))
             for (measured, label), sign in zip(axes, flipped)
         )
         self.templates: dict[int, int | None] = {}
+
+    @staticmethod
+    def build(
+        axes: Sequence[tuple[int, int]], flipped: npt.NDArray[np.uint8], num_measured: int
+    ) -> _PhaseTest | None:
+        """Reduce measured columns, returning ``None`` if the next pivot exceeds a setup limit."""
+        # Charge each visit at the full width, including for sparse, high-position pivots.
+        # See certification.md#sec-phase for the bound on visits at each prospective rank.
+        bounded_rank = len(axes) > _MAX_PHASE_AXES or num_measured > _MAX_PHASE_MEASURED
+        num_axes = max(len(axes), _MAX_PHASE_AXES)
+        digits = max(_PHASE_DIGITS, (num_measured + _PHASE_DIGIT_BITS - 1) // _PHASE_DIGIT_BITS)
+
+        # Reduce in axis order, carrying logical labels.  The only nonzero remainder with no
+        # measured bits is the invisible logical label common to all ambiguous flip sets.
+        section: dict[int, tuple[int, int]] = {}
+        invisible = 0
+        for measured, label in axes:
+            while measured:
+                pivot = measured & -measured
+                if pivot not in section:
+                    if bounded_rank:
+                        rank = len(section) + 1
+                        visits = (rank + 1) * (2 * num_axes - rank) // 2
+                        if rank > _MAX_PHASE_AXES // 2 or visits * digits > _MAX_PHASE_WORK:
+                            return None
+                    section[pivot] = measured, label
+                    break
+                row, other = section[pivot]
+                measured ^= row
+                label ^= other
+            else:
+                assert not invisible or label in (0, invisible)
+                invisible |= label
+        assert invisible
+        return _PhaseTest(section, invisible, axes, flipped)
 
     def lift(self, branch: int) -> int | None:
         """Lift the full branch by the fixed section, or decline if it is outside the span."""
