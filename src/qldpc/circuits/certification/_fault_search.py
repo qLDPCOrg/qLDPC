@@ -147,8 +147,8 @@ def find_smallest_violation(
     # (``fault_propagation.md#sec-sector-lift``).  Choose independently of the memory limit.
     sectors = None
     if css_weight and max_fault_weight >= 3:
-        sectors = _project_css_faults(signatures, np.asarray(stabilizers))
-    searches = [sector.signatures for sector in sectors] if sectors else [signatures]
+        sectors = _project_css_faults(signatures, np.asarray(stabilizers), allow_exceptions=True)
+    searches = [(s.signatures, s.anchors) for s in sectors] if sectors else [(signatures, None)]
     violation = _search_irreducible_faults(searches, max_fault_weight, oracle, memory_limit)
     if sectors is None or violation is None:
         return violation
@@ -212,11 +212,12 @@ def find_all_violations(
 
 
 class _Sector(NamedTuple):
-    """A verified CSS projection and the masks that produce its signatures."""
+    """A CSS search with clean lifts and optional exception indices for the full flags."""
 
     signatures: _Signatures
     flag_mask: int
     syndrome_mask: int
+    anchors: set[int] | None = None
 
 
 def _list_at_weight(
@@ -375,12 +376,15 @@ def _prepare_search(
 
 
 def _project_css_faults(
-    signatures: _Signatures, stabilizers: npt.NDArray[np.generic]
+    signatures: _Signatures,
+    stabilizers: npt.NDArray[np.generic],
+    *,
+    allow_exceptions: bool = False,
 ) -> list[_Sector] | None:
-    """Find two smaller searches with verified lifts (``fault_propagation.md#sec-sector-lift``).
+    """Find smaller searches with verified lifts (``fault_propagation.md#sec-sector-lift``).
 
-    Return two sectors, each with the masks for its flags and syndrome and a map from projected
-    signatures to original DEM indices.  Return None to use the ordinary search.
+    Return two complete projections or None for the ordinary search.  For a single counterexample,
+    ``allow_exceptions`` also permits incomplete projections with extra searches on the full flags.
     """
     # Use the supplied coordinates only for a matrix of pure X and pure Z generators.
     if stabilizers.ndim != 2:
@@ -394,33 +398,78 @@ def _project_css_faults(
     if np.any(x & z):
         return None
 
-    # Guess which flags to keep from one primitive fault per nonzero projected syndrome.
+    # Grow each mask from the empty set to the least one with lifts for every nonzero key.
+    # Save the first step in case closing the mask costs too many extra signatures.
     sectors = []
+    seeds = []
     for rows in (z, x):
         mask = sum(1 << int(i) for i in np.flatnonzero(rows))
-        lightest: dict[int, int] = {}
-        for flags, syndrome in signatures:
-            part = syndrome & mask
-            if part and (part not in lightest or flags.bit_count() < lightest[part].bit_count()):
-                lightest[part] = flags
-        keep = 0
-        for flags in lightest.values():
-            keep |= flags
-
-        # Each nonzero projected signature must have a lift that flips no dropped flag.
-        lifted: _Signatures = {}
-        for (flags, syndrome), index in signatures.items():
-            part = syndrome & mask
-            if flags & keep == flags and (flags or part):
-                lifted.setdefault((flags, part), index)
-        for flags, syndrome in signatures:
-            key = flags & keep, syndrome & mask
-            if any(key) and key not in lifted:
-                return None
-        sectors.append(_Sector(lifted, keep, mask))
-    if sum(len(sector.signatures) for sector in sectors) >= len(signatures):
+        keep = _extend_css_mask(signatures, mask, 0)
+        seeds.append(keep)
+        while (extended := _extend_css_mask(signatures, mask, keep)) != keep:
+            keep = extended
+        sectors.append(_clean_sector(signatures, mask, keep))
+    if sum(len(sector.signatures) for sector in sectors) < len(signatures):
+        return sectors
+    if not allow_exceptions:
         return None
-    return sectors
+
+    # A few missing lifts can force many more flags.  Search the clean part of each seed
+    # separately from faults containing an exception.
+    searches = []
+    num_anchors = 0
+    for sector, seed in zip(sectors, seeds, strict=True):
+        if seed == sector.flag_mask:
+            searches.append(sector)
+            continue
+        mask = sector.syndrome_mask
+        clean = _clean_sector(signatures, mask, seed)
+        searches.append(clean)
+
+        # Keep all flagged partners, even those whose projection onto the seed is zero.
+        full: _Signatures = {}
+        for (flags, syndrome), index in signatures.items():
+            if flags:
+                full.setdefault((flags, syndrome & mask), index)
+        anchors = set()
+        for (flags, part), index in full.items():
+            key = flags & seed, part
+            if any(key) and key not in clean.signatures:
+                anchors.add(index)
+        searches.append(_Sector(full, -1, mask, anchors))
+        num_anchors += len(anchors)
+
+    # Count possible starts rather than partners.  Require sparse anchors as each can
+    # combine with the full set of partners, not just those in the smaller projection.
+    num_clean = sum(len(s.signatures) for s in searches if s.anchors is None)
+    if 8 * num_anchors <= len(signatures) and num_clean + num_anchors < len(signatures):
+        return searches
+    return None
+
+
+def _extend_css_mask(signatures: _Signatures, mask: int, keep: int) -> int:
+    """Include a lightest flag support for each current nonzero key, breaking ties in DEM order.
+
+    Every added flag is necessary (``fault_propagation.md#sec-sector-lift``).
+    """
+    lightest: dict[tuple[int, int], int] = {}
+    for flags, syndrome in signatures:
+        key = flags & keep, syndrome & mask
+        if any(key) and (key not in lightest or flags.bit_count() < lightest[key].bit_count()):
+            lightest[key] = flags
+    for flags in lightest.values():
+        keep |= flags
+    return keep
+
+
+def _clean_sector(signatures: _Signatures, mask: int, keep: int) -> _Sector:
+    """Keep the first lift of each nonzero key that flips no dropped flag."""
+    lifted: _Signatures = {}
+    for (flags, syndrome), index in signatures.items():
+        part = syndrome & mask
+        if flags & keep == flags and (flags or part):
+            lifted.setdefault((flags, part), index)
+    return _Sector(lifted, keep, mask)
 
 
 def _lift_violation(
@@ -441,29 +490,29 @@ def _lift_violation(
 
 
 def _search_irreducible_faults(
-    searches: list[_Signatures],
+    searches: Sequence[tuple[_Signatures, set[int] | None]],
     max_fault_weight: int,
     oracle: CosetLeaderSearch,
     memory_limit: int,
 ) -> Violation | None:
     """Check the irreducible accepted faults that can violate the bound, by increasing fault weight.
 
-    Search the original signatures or both CSS projections, up to ``max_fault_weight``.  Return a
+    Search the original signatures or the CSS projections, up to ``max_fault_weight``.  Return a
     smallest violation in the coordinates of the search that found it, or None if there is none.
     See ``fault_propagation.md#sec-sector-lift`` for why the sectors share a fault weight bound.
     """
     # Check all single faults before preparing any larger ones.
     groups = []
-    for signatures in searches:
+    for signatures, anchors in searches:
         failures, flagged = _check_unflagged(signatures, oracle)
         if failures:
             return failures[0]
-        groups.append(flagged)
+        groups.append((flagged, anchors))
 
     # Share the memory limit between the independent tables of listed syndromes.
     listers = []
-    for flagged in groups:
-        prepared = _get_fault_lister(flagged, oracle, memory_limit // len(groups))
+    for flagged, anchors in groups:
+        prepared = _get_fault_lister(flagged, oracle, memory_limit // len(groups), anchors)
         if prepared is not None:
             listers.append(prepared)
     if not listers:
@@ -493,12 +542,14 @@ def _get_fault_lister(
     flagged: list[tuple[int, int, int]],
     oracle: CosetLeaderSearch,
     memory_limit: int | None,
+    anchors: set[int] | None = None,
 ) -> tuple[list[tuple[int, int, int, int]], FaultLister] | None:
     """Order the primitive faults with nonzero flags, and build a ``FaultLister`` of them.
 
     ``flagged`` holds the (flags, syndrome, DEM index) of each kept primitive fault with nonzero
-    flags.  Return the primitive faults as (flags, syndrome, DEM index, representative), in the
-    order of the lister's positions, and the lister, or None if no primitive fault is heavy.
+    flags.  If given, ``anchors`` supplies the DEM indices of the exceptions, an alternative
+    start set.  Return the primitive faults as (flags, syndrome, DEM index, representative),
+    in the order of the lister's positions, and the lister, or None if no primitive fault is heavy.
     """
     # Split the primitive faults into heavy and light ones.  A fault that contains no heavy
     # primitive fault satisfies the bound (see ``fault_propagation.md#sec-heavy-primitive-fault``),
@@ -544,9 +595,13 @@ def _get_fault_lister(
         for flag, syndrome, index, error in heavy
     ]
 
-    # Order the primitive faults with the heavy ones first, and each group in DEM order, so that the
-    # faults to check are the ones that contain one of the first ``len(heavy)`` primitive faults.
+    # Either start set suffices (``fault_propagation.md#sec-sector-lift``).  Prefer exceptions
+    # on ties and include even the light ones when starting at exceptions.
     primitives = heavy + light
+    num_starts = len(heavy)
+    if anchors is not None and len(anchors) <= len(heavy):
+        primitives.sort(key=lambda primitive: primitive[2] not in anchors)
+        num_starts = len(anchors)
 
     # The oracle needs only small tables, so the lister may use its whole share of the memory limit.
     # Use the active tuning for the walk's thread count and the pair join.
@@ -556,7 +611,7 @@ def _get_fault_lister(
         [representative for _, _, _, representative in primitives],
         oracle.num_qubits,
         oracle.css_weight,
-        len(heavy),
+        num_starts,
         memory_limit,
         num_threads=None,
     )
@@ -603,7 +658,7 @@ class FaultLister:
 
     The lister refers to each primitive fault by its position in the arguments.  Every primitive
     fault must have nonzero flags, and the first ``num_starts`` are the start members.  The search
-    passes its heavy primitive faults first, as the start members.
+    starts at heavy primitive faults or at exceptions (``fault_propagation.md#sec-sector-lift``).
     ``fault_propagation.md#sec-listing-once`` defines flag classes, start classes, and class
     codewords, and proves that each such fault is listed once.  The classes are numbered in the
     order of their first members.  A class tuple is a row of classes from which the lister expands
