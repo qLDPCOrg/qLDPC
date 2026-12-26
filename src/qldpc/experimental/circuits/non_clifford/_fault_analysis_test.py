@@ -46,7 +46,6 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     NonCssCodeError,
     SyndromeSector,
     TooManyBranchesError,
-    _get_error_measurements,
     _PhaseTest,
     _restores_output,
 )
@@ -713,7 +712,7 @@ def test_error_measurements(
     with mock.patch.object(
         _fault_analysis, "multiply_packed", wraps=_fault_analysis.multiply_packed
     ) as product:
-        actual = _get_error_measurements(error_words, measured_words)
+        actual = _fault_analysis._get_error_measurements(error_words, measured_words)
     assert actual == tuple(itertools.islice(itertools.cycle(expected), num_errors))
     assert product.called == use_product
 
