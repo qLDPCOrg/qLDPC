@@ -98,6 +98,10 @@ _PHASE_DIGIT_BITS = sys.int_info.bits_per_digit
 _PHASE_DIGITS = (_MAX_PHASE_MEASURED + _PHASE_DIGIT_BITS - 1) // _PHASE_DIGIT_BITS
 _MAX_PHASE_WORK = _PHASE_DIGITS * _MAX_PHASE_AXES * (_MAX_PHASE_AXES + 1) // 2
 
+# Bound the single-label map's elimination to 1,024 columns of at most 16,384 bits each.
+_MAX_LABEL_AXES = 1024
+_MAX_LABEL_MEASURED = 16384
+
 ####################################################################################################
 # analysis of faults
 
@@ -428,10 +432,27 @@ class FaultAnalyzer:
         key = (flip_set, branch, logical_class)
         verdict = cache._verdicts.get(key)
         if verdict is None:
-            verdict = cache._store(
-                cache._verdicts, key, self._test_correction(entry, branch, logical_class)
-            )
+            label = self._get_mapped_class(entry, flip_set, branch)
+            if label is None:
+                verdict = self._test_correction(entry, branch, logical_class)
+            else:
+                verdict = label == logical_class
+            cache._store(cache._verdicts, key, verdict)
         return weight if verdict else None
+
+    def _get_mapped_class(self, entry: _FlipSetEntry, flip_set: int, branch: int) -> int | None:
+        """The restoring class from the shared map, or None to solve for this flip set."""
+        axes = self._axis_bits
+        if axes is None or len(axes) > _MAX_LABEL_AXES or self._num_measured > _MAX_LABEL_MEASURED:
+            return None
+        cache = self._cache
+        if cache._flip_sets.get(flip_set) is not entry or not entry.contains(branch):
+            return None
+        if cache._label_map is None:
+            cache._label_map = _SingleLabelMap(axes)
+        if flip_set & cache._label_map.exceptions:
+            return None
+        return cache._label_map.label(branch)
 
     def _get_flip_set_entry(self, flip_set: int) -> _FlipSetEntry:
         """The affine space ``A_L`` of a flip set."""
@@ -658,6 +679,7 @@ class FaultAnalysisCache:
         self._flip_sets: OrderedDict[int, _FlipSetEntry] = OrderedDict()
         self._syndromes: OrderedDict[int, tuple[int, int] | None] = OrderedDict()
         self._verdicts: OrderedDict[tuple[int, int, int], bool] = OrderedDict()
+        self._label_map: _SingleLabelMap | None = None
         # None before the first attempt, False if the circuit exceeds a setup limit.
         self._phase: _PhaseTest | Literal[False] | None = None
 
@@ -686,6 +708,7 @@ class FaultAnalysisCache:
         self._flip_sets.clear()
         self._syndromes.clear()
         self._verdicts.clear()
+        self._label_map = None
         self._phase = None
 
     def _store(self, table: OrderedDict[_Key, _Value], key: _Key, value: _Value) -> _Value:
@@ -724,6 +747,46 @@ class _FlipSetEntry:
             if remaining & (row & -row):
                 remaining ^= row
         return not remaining
+
+
+class _SingleLabelMap:
+    """A shared map from measured bits to logical labels (``certification.md#sec-single-label``)."""
+
+    def __init__(self, axes: Sequence[tuple[int, int]]) -> None:
+        # Keep the first independent measured columns, carrying their logical labels.
+        basis: dict[int, tuple[int, int]] = {}
+        for measured, label in axes:
+            while measured:
+                pivot = measured & -measured
+                if pivot not in basis:
+                    basis[pivot] = measured, label
+                    break
+                row, other = basis[pivot]
+                measured ^= row
+                label ^= other
+
+        # Solve for both parity masks by back substitution, leaving free bits zero.
+        self._low = self._high = 0
+        for pivot in sorted(basis, reverse=True):
+            measured, label = basis[pivot]
+            delta = label ^ self.label(measured)
+            if delta & 1:
+                self._low |= pivot
+            if delta & 2:
+                self._high |= pivot
+
+        # Check every occurrence, including dependent and zero columns.
+        self.exceptions = sum(
+            1 << index
+            for index, (measured, label) in enumerate(axes)
+            if self.label(measured) != label
+        )
+
+    def label(self, branch: int) -> int:
+        """Apply the two parity masks to a full branch."""
+        low = (branch & self._low).bit_count() & 1
+        high = (branch & self._high).bit_count() & 1
+        return low | (high << 1)
 
 
 class _PhaseTest:

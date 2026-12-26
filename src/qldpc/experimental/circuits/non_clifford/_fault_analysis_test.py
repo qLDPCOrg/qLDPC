@@ -51,6 +51,7 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     _get_affine_space,
     _PhaseTest,
     _restores_output,
+    _SingleLabelMap,
 )
 from qldpc.experimental.circuits.non_clifford.conftest import (
     embed,
@@ -912,6 +913,76 @@ def test_residual_test_after_a_projection(num_qubits: int, qubit: int) -> None:
         )
 
 
+def test_single_label_map() -> None:
+    """The map recovers both label bits and flags inconsistent dependent columns."""
+    high = 1 << 70
+    axes = [(high | 1, 3), (1, 1), (high, 2), (0, 3)] + [(0, 0)] * 64 + [(high, 0)]
+    labels = _SingleLabelMap(axes)
+    assert [labels.label(y) for y in (0, 1, high, high | 1)] == [0, 1, 2, 3]
+    assert labels.exceptions == (1 << 3) | (1 << 68)
+
+
+def test_mapped_restoration() -> None:
+    """Skip the shared map for unsupported branches and flip sets with a marked occurrence."""
+    circuit = stim.Circuit(
+        "H 0\nS[T] 0\nSPP[T] Z0*X1\nSPP_DAG[T] Z0*X1\n"
+        "SPP[T] X1\nSPP_DAG[T] X1\nM 1\nDETECTOR rec[-1]"
+    )
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0, max_cache_entries=1)
+    logicals = (*analyzer.code.logical_xs, *analyzer.code.logical_zs)
+    z = get_anticommuting_bits(stim.PauliString("Z"), logicals)
+    with (
+        mock.patch(f"{FaultAnalyzer.__module__}._SingleLabelMap", wraps=_SingleLabelMap) as build,
+        mock.patch.object(
+            analyzer, "_get_restoring_class", wraps=analyzer._get_restoring_class
+        ) as solve,
+    ):
+        # A single flipped Z0 X1 needs Z on outcome 1.  Flipping both cancels the rotations.
+        assert analyzer.analyze(FaultAggregate(2, 1, z)).sectors == (SyndromeSector(0, 0),)
+        assert analyzer.analyze(FaultAggregate(2, 1, 0)).sectors == (SyndromeSector(0, None),)
+        assert analyzer.analyze(FaultAggregate(6, 0, 0)).sectors == (SyndromeSector(0, 0),)
+        assert not solve.called and build.call_count == 1
+
+        # Outcome 1 sets both the detector and record bits.  This branch is in the measured
+        # span but has no signed support for the pair.
+        accepted = analyzer._accept(FaultAggregate(6, 0, 0))
+        assert accepted is not None
+        entry, _ = accepted
+        assert analyzer._get_mapped_class(entry, 6, 0b11) is None
+        # The pair's entry cannot verify a branch for a different flip set.
+        assert analyzer._get_mapped_class(entry, 2, 0) is None
+
+        # X1 has the same measured column but not the Z label.  Solve for this flip set.
+        assert analyzer.analyze(FaultAggregate(8, 1, 0)).sectors == (SyndromeSector(0, 0),)
+        assert solve.call_count == 1
+        analyzer.cache.clear()
+        assert analyzer.analyze(FaultAggregate(2, 1, z)).sectors == (SyndromeSector(0, 0),)
+        assert build.call_count == 2 and solve.call_count == 1
+
+
+def test_label_map_limits() -> None:
+    """Oversized circuits use the per-flip-set solver without building the map."""
+    table = get_circuit_error_propagation_table(stim.Circuit("H 0\nS[T] 0"))
+    for wide in (False, True):
+        analyzer = FaultAnalyzer(table, 0)
+        fault = analyzer.aggregate([])
+        assert analyzer.get_acceptance_probability(fault) == 1
+        if wide:
+            analyzer._num_measured = 32768
+        else:
+            analyzer._axis_bits = ((0, 0),) * 2048
+        with (
+            mock.patch(
+                f"{FaultAnalyzer.__module__}._SingleLabelMap", wraps=_SingleLabelMap
+            ) as build,
+            mock.patch.object(
+                analyzer, "_get_restoring_class", wraps=analyzer._get_restoring_class
+            ) as solve,
+        ):
+            assert analyzer.analyze(fault).sectors == (SyndromeSector(0, 0),)
+            assert solve.called and not build.called
+
+
 def test_direct_residual_test() -> None:
     """Check when the measured qubits distinguish the terms of a rotation.
 
@@ -1172,9 +1243,14 @@ def test_direct_rule_only_for_one_logical_qubit() -> None:
         assert analyzer.code.num_logical_qubits != 1
         entry = analyzer._get_flip_set_entry(0)
         assert analyzer._get_restoring_class(entry, 0) is None
-        with mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general:
-            assert analyzer._test_correction(entry, 0, 0)
-            assert general.called
+        with (
+            mock.patch(
+                f"{FaultAnalyzer.__module__}._SingleLabelMap", wraps=_SingleLabelMap
+            ) as build,
+            mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general,
+        ):
+            assert analyzer.analyze(analyzer.aggregate([])).sectors == (SyndromeSector(0, 0),)
+            assert general.called and not build.called
 
 
 def test_distance_only_for_a_positive_bound() -> None:
