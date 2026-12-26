@@ -350,8 +350,24 @@ The code also falls back to the general test if the reduction cannot express $y$
 
 When the commutation bits alone do not determine a unique logical label, the certifier checks which labels survive cancellation and, if both survive, their relative phase.
 As in the single-label test, the full set of outcomes on the branch must have nonzero probability, and a light correction must exist.
-To bound the extra work, the certifier uses this test only for at most 512 axes in the circuit and 8192 measured Paulis.
-Otherwise it uses the [general test](#sec-restoration).
+The certifier limits the work of setting up common coordinates and solving for the phase on each flip set.
+If either limit rules out the phase test, it uses the [general test](#sec-restoration) instead.
+These limits do not exclude faults or branches.
+
+**Work limits.**
+The phase test allows up to 512 axes and 8192 measured Paulis at any rank.
+For larger circuits it allows up to twice each dimension if the measured columns of **all** axes have rank at most 256 and the reduction fits the budget below.
+Each flip set may contain at most 512 active axes, counting repeated occurrences separately.
+Exceeding this last limit rules out only that flip set, not the common coordinates.
+
+Let $N$ be the number of axes or 512, whichever is larger.
+At rank $r$, the first $r$ independent columns require at most $0,1,\ldots,r-1$ column additions respectively, and each other column requires at most $r$.
+Count one visit per column addition and one more per column, for at most $U(N,r)=(r+1)(N-r/2)$ visits.
+Charge each visit for the full measured width in Python integer digits, using at least the width of 8192 bits, even for sparse columns.
+The budget is $U(512,512)$ visits at that minimum width.
+For larger circuits, the certifier checks the charge at the proposed rank before storing each new pivot.
+Even if setup stops at that pivot, the work so far fits the previous rank's bound: the rejected column has used only the pivots already stored.
+The certifier projects the columns only after setup succeeds and remembers a failed setup until the analysis cache is cleared.
 
 **A common basis for all flip sets.**
 For every axis in the circuit combine its measured and logical bits into a column $b_\ell$.
@@ -641,7 +657,8 @@ On failure it is the first failing weight $w$; all lighter weights passed.
 With `max_counterexamples=None`, the search exhausts that weight, reporting one realization per violating class set, not every physical realization.
 Reaching a finite report cap stops the analysis and sets `complete=False`, even if the last report happened to be the last violation.
 No heavier weight is then checked.
-If the search exceeds a limit while analyzing a fault or listing candidates at a given weight, the certifier raises an exception rather than issuing a partial certificate.
+If a limit rules out a shortcut, the certifier falls back to the general method.
+If a limit prevents it from completing fault analysis or candidate enumeration, it raises an exception rather than issuing a partial certificate.
 
 In the [readout example](#sec-example), `max_weight=2` suffices to prove a violation: `SyndromeSector.residual_weight` is `None`, meaning **above two**, so the counterexample's `residual_weight_lower_bound` is three.
 With `max_weight=3` the same sector has exact weight three, still from a pair of errors.
