@@ -626,17 +626,34 @@ If any fail this test, the search does not shorten pairs.
 
 After joining bins but before testing acceptance, the search can discard a sequence containing two bins if **every** choice of distinct classes from them shortens.
 This includes two occurrences of one bin.
-To find such pairs, let $x$ be the label of the first class of a bin and choose one of its least frequent set bits, if any.
+To find such pairs, let $x$ be the label of the first class of a bin.
+If $x$ has any indexed set bits, choose one of the least frequent as the **pivot**.
 If $y$ labels the first class of a partner bin and $z=x\oplus y$ is a replacement label or zero, exactly one of $y$ and $z$ has that bit.
 For each label with the bit, look up its sum with $x$ and try both the label and the sum as $y$.
 For each partner found, check every class pair using the full labels.
 The search needs only a subset of the exclusions: hash collisions can lose matches, but every retained match compares the full labels and the lookup checks both bin indices.
 
 All bin pairs share one table with 32 times as many slots as bins.
-Before packing, the search budgets the packed rows, hashing workspace, and bit offsets together, and bounds the total number of set bits separately.
+The two 16-bit indices in an entry limit the number of bins, not the number of classes.
+Before packing, the search budgets 32 MiB for the packed rows, hashing workspace, and bit offsets together, and bounds the total number of set bits separately.
 The shared hash cache can retain tables even if the common-channel test fails.
-The search therefore skips pair indexing above 128 words per label, limiting each table it requests to 2 MiB.
-During construction, each lookup of a sum of labels counts against both a lookup limit and a work limit that charges the full label width.
+The search therefore packs at most 128 words per label, limiting each table it requests to 2 MiB.
+
+If packing exceeds any of these limits, the search can instead look up sums in a set that shares the original triples.
+The same 32 MiB limit then covers one remainder key per bin and the integer digits of two simultaneous sums.
+A pivot sum can remain live while the search forms the next sum or checks a class pair.
+For each sum, the search rounds the maximum bit length of each field up to whole Python integer digits, at least one per field, and charges their size in bytes.
+This limit counts width-dependent payload, not object headers, container overhead, or total memory.
+
+The alternative search tries bins with equal remainders first, since the two remainders cancel and can close a weight-two join.
+For other pairs it samples only selected detector bits, retiring dense columns as it builds the index.
+Limiting both the number of columns and the length of each list bounds the number of stored incidences even for dense labels.
+These choices affect discovery only: both the common-channel test and each bin-pair test still use all three fields.
+
+During construction, each lookup of a sum costs one unit against the lookup limit and the full label width in 64-bit words against the work limit.
+The width is the sum of the three maximum field widths in bits, rounded up to whole words, with a minimum of one word.
+The alternative charges at the same rate for each class added to the target set, each bin added to the partner index, and each attempted bin pair, even when its slot is occupied.
+For each pivot match it reserves three lookups: one to test the sum and two to find partner bins for the two possible roles.
 If storage does not fit or the common-channel test cannot finish, the search probes without the index.
 If work runs out later, the search uses only fully checked bin pairs.
 Checking a joined sequence against the finished table compares only bin indices and does not spend the construction budget.

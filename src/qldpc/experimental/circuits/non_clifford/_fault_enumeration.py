@@ -73,6 +73,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import operator
+import sys
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
 from typing import TypeVar
@@ -96,6 +97,7 @@ from ._fault_analysis import FaultAnalyzer, _get_affine_space
 from .fault_analysis import FaultEnumerationLimitError
 
 _Value = TypeVar("_Value")
+_Label = tuple[int, int, int]
 
 # The accepted cosets and closing indices of a batch of bin sequences (see ``_get_probe_data``).
 _ProbeData = tuple[
@@ -126,6 +128,9 @@ _MAX_PAIR_WORD_TESTS = 2**31
 # Each word adds 8 tables of 256 eight-byte entries to a cached hash table.  Limit this
 # search to 2 MiB per table, or 16 MiB across the eight entries shared with other joins.
 _MAX_PAIR_WORDS = 128
+
+# For wider labels, sample at most this many classes per detector and drop denser columns.
+_MAX_PIVOT_CLASSES = 512
 
 # The largest numbers of accepted cosets and of closing indices that a listing keeps.
 _MAX_COSETS = 2**16
@@ -391,22 +396,50 @@ class FaultEnumerator:
         # Bin IDs fit in 16 bits.  Bound the channel arrays independently of the label widths.
         bins = self._bins[1]
         n = len(representatives)
-        if not len(bins.classes) or not _pair_ids_fit(n) or len(self._channels) > 2**19:
+        num_bins = len(bins.rhos)
+        if not num_bins or not _pair_ids_fit(num_bins) or len(self._channels) > 2**19:
             return
 
         # Charge the triples with a zero row, hash scratch, and both bit-index offset arrays
         # before packing.  Each lookup may compare every word, even for sparse labels.
-        widths = [max(x.bit_length() for x in field) for field in zip(*representatives)]
+        widths = [max(label[i].bit_length() for label in representatives) for i in range(3)]
         num_words = max(1, (sum(widths) + 63) // 64)
-        if num_words > _MAX_PAIR_WORDS:
-            return
         packed_bytes = 8 * (n + 1) * num_words
         offset_bytes = 8 * (2 * 64 * num_words + 1)
-        if packed_bytes + offset_bytes + _xor_join.hash_table_bytes(num_words) > _MAX_PAIR_BYTES:
-            return
-        if sum(x.bit_count() for triple in representatives for x in triple) > _MAX_PAIR_BITS:
-            return
         budget = min(_MAX_PAIR_LOOKUPS, _MAX_PAIR_WORD_TESTS // num_words)
+        workspace = packed_bytes + offset_bytes + _xor_join.hash_table_bytes(num_words)
+        pack = (
+            num_words <= _MAX_PAIR_WORDS
+            and workspace <= _MAX_PAIR_BYTES
+            and sum(x.bit_count() for triple in representatives for x in triple) <= _MAX_PAIR_BITS
+        )
+
+        # The pivot sum can coexist with its successor or a sum in try_pair.  Count Python
+        # integer digits separately for each field, even when the field is always zero.
+        if not pack:
+            bits = sys.int_info.bits_per_digit
+            digits = sum(max(1, (width + bits - 1) // bits) for width in widths)
+            sum_bytes = digits * sys.int_info.sizeof_digit
+            if bins.rhos.nbytes + 2 * sum_bytes > _MAX_PAIR_BYTES or n > budget:
+                return
+
+        # All bin pairs share one table of 32 times the bin count.  Collisions only lose pairs.
+        channel_classes = np.repeat(np.arange(n), np.diff(self._channel_starts))
+        order = np.argsort(self._channels)
+        pairs = np.full(32 * num_bins, -1, dtype=np.int64)
+        if not pack:
+            _index_wide_pairs(
+                representatives,
+                self._channels[order],
+                channel_classes[order],
+                bins,
+                self._num_detectors,
+                pairs,
+                budget - n,
+            )
+            if np.any(pairs >= 0):
+                self._excluded_pairs = pairs
+            return
 
         # Pack one complete triple at a time, including singles absent from these bins.
         shift = widths[0] + widths[1]
@@ -415,11 +448,6 @@ class FaultEnumerator:
             value = flips | (measured << widths[0]) | (logical << shift)
             words[row] = int_to_words(value, num_words)
         hashes = _xor_join.hash_words(words).view(np.int64)
-        channel_classes = np.repeat(np.arange(n), np.diff(self._channel_starts))
-        order = np.argsort(self._channels)
-
-        # All bin pairs share one table of 32 times the bin count.  Collisions only lose pairs.
-        pairs = np.full(32 * len(bins.rhos), -1, dtype=np.int64)
         if _index_pairs(
             words,
             hashes,
@@ -750,9 +778,130 @@ def _reduce(vector: npt.NDArray[np.uint64], basis: npt.NDArray[np.uint64]) -> No
 # search-only bin pair exclusions
 
 
-def _pair_ids_fit(num_classes: int) -> bool:
-    """Can 16 bits index every bin even if each class has its own bin?"""
-    return num_classes <= 2**16
+def _pair_ids_fit(num_bins: int) -> bool:
+    """Can 16 bits index every bin?"""
+    return num_bins <= 2**16
+
+
+def _label_sum(x: _Label, y: _Label) -> _Label:
+    """Add all three fields, including the measured bits outside the selected detectors."""
+    return x[0] ^ y[0], x[1] ^ y[1], x[2] ^ y[2]
+
+
+def _index_wide_pairs(
+    labels: tuple[_Label, ...],
+    channels: npt.NDArray[np.int64],
+    channel_classes: npt.NDArray[np.int64],
+    bins: _Bins,
+    num_detectors: int,
+    pairs: npt.NDArray[np.int64],
+    budget: int,
+) -> None:
+    """Index verified pairs without repacking the labels (``certification.md#sec-search-rank``).
+
+    Entries for each channel must be contiguous, with ``channel_classes`` in matching order.
+    """
+    # The caller charged one pass over the labels.  Share the original integer triples.
+    targets = set(labels)
+    targets.add((0, 0, 0))
+    for i, channel in enumerate(channels):
+        x = labels[channel_classes[i]]
+        for j in range(i - 1, -1, -1):
+            if channels[j] != channel:
+                break
+            budget -= 1
+            if budget < 0 or _label_sum(x, labels[channel_classes[j]]) not in targets:
+                return
+
+    # Charge even occupied slots: a label may identify many bins.  Publish a pair only
+    # after checking the entire product, including all values of a repeated bin.
+    starts = bins.class_starts[bins.value_starts]
+    members = bins.classes
+
+    def try_pair(a: int, b: int) -> bool:
+        """Try one ordered pair.  Return False if the work budget runs out."""
+        nonlocal budget
+        budget -= 1
+        if budget < 0:
+            return False
+        slot = _pair_slot(a, b, len(pairs))
+        if pairs[slot] >= 0:
+            return True
+        for i in members[starts[a] : starts[a + 1]]:
+            for j in members[starts[b] : starts[b + 1]]:
+                budget -= 1
+                if budget < 0:
+                    return False
+                if _label_sum(labels[i], labels[j]) not in targets:
+                    return True
+        pairs[slot] = _pack_pair(a, b)
+        return True
+
+    # Give priority to equal remainders, including bins without a usable detector bit.
+    prior: dict[bytes, list[int]] = {}
+    for b, rho in enumerate(bins.rhos):
+        group = prior.setdefault(rho.tobytes(), [])
+        for a in group:
+            if not try_pair(a, b):
+                return
+        if starts[b + 1] - starts[b] >= 2 and not try_pair(b, b):
+            return
+        group.append(b)
+    del prior
+
+    # Charge one insertion per bin, then reserve a target test and both partner lookups
+    # for each pivot match.  Keep the bin lists, not a reference to a previous sum.
+    budget -= len(starts) - 1
+    if budget < 0:
+        return
+    first = [labels[i] for i in members[starts[:-1]]]
+    partners: dict[_Label, list[int]] = {}
+    for a, x in enumerate(first):
+        partners.setdefault(x, []).append(a)
+    for a, y in _pivot_matches(labels, first, num_detectors):
+        budget -= 3
+        if budget < 0:
+            return
+        z = _label_sum(first[a], y)
+        if z in targets:
+            for candidates in (partners.get(y, ()), partners.get(z, ())):
+                for b in candidates:
+                    if a != b and not try_pair(min(a, b), max(a, b)):
+                        return
+
+
+def _pivot_matches(
+    labels: tuple[_Label, ...], first: list[_Label], num_detectors: int
+) -> Iterator[tuple[int, _Label]]:
+    """Yield bins with labels sharing their pivot (``certification.md#sec-search-rank``)."""
+    # Retire dense columns as we go, bounding visits as well as stored incidences.
+    width = min(num_detectors, _MAX_PAIR_BITS // _MAX_PIVOT_CLASSES)
+    mask = (1 << width) - 1
+    columns: list[list[_Label]] = [[] for _ in range(width)]
+    for label in labels:
+        bits = label[1] & mask
+        while bits:
+            bit = bits & -bits
+            bits ^= bit
+            column = columns[bit.bit_length() - 1]
+            if len(column) == _MAX_PIVOT_CLASSES:
+                mask ^= bit
+                column.clear()
+            else:
+                column.append(label)
+
+    # Choose the least frequent remaining bit of each first class.
+    for a, x in enumerate(first):
+        bits = x[1] & mask
+        pivot: list[_Label] = []
+        while bits:
+            bit = bits & -bits
+            bits ^= bit
+            column = columns[bit.bit_length() - 1]
+            if not pivot or len(column) < len(pivot):
+                pivot = column
+        for y in pivot:
+            yield a, y
 
 
 @always_compiled
@@ -766,7 +915,10 @@ def _index_pairs(
     pairs: npt.NDArray[np.int64],
     budget: int,
 ) -> bool:
-    """Return whether the index contains any verified pairs after checking every channel."""
+    """Return whether the index contains any verified pairs after checking every channel.
+
+    Entries for each channel must be contiguous, with ``channel_classes`` in matching order.
+    """
     # Check all distinct classes on each channel, including those outside the higher-weight bins.
     targets = {hashes[i]: i for i in range(len(words))}
     for i in range(len(channels)):
