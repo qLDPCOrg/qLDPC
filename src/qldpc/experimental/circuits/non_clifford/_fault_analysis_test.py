@@ -16,6 +16,7 @@ import numpy.typing as npt
 import pytest
 import stim
 
+from qldpc._binary import pack_bits
 from qldpc.circuits import get_encoding_circuit, with_remapped_qubits
 from qldpc.codes import (
     C4Code,
@@ -45,6 +46,8 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     NonCssCodeError,
     SyndromeSector,
     TooManyBranchesError,
+    _affine_skeleton_words,
+    _get_affine_space,
     _PhaseTest,
     _restores_output,
 )
@@ -728,6 +731,35 @@ def test_rewritten_circuit_with_custom_data_qubits() -> None:
         itertools.combinations(range(num_errors), 2)
     )
     check_against_state_vectors(table, [default, custom], faults)
+
+
+def test_affine_skeleton_words() -> None:
+    """The first independent columns preserve a signed offset and unsorted pivot order."""
+    bits = np.zeros((4, 130), dtype=np.uint8)
+    bits[:, 1] = [1, 1, 0, 0]
+    bits[:, 65] = [0, 0, 1, 0]
+    bits[:, 66] = bits[:, 1] ^ bits[:, 65]
+    bits[:, 129] = [0, 0, 0, 1]
+    bits.flags.writeable = False
+    reduced = _affine_skeleton_words(bits)
+    assert reduced.tolist() == [[1], [1], [2], [4]]
+
+    # The first two axes fix bit 0 to one.  The other axes free bits 2 and 1 in that order.
+    measured = np.array([[1], [1], [4], [2]], dtype=np.uint64)
+    signs = np.zeros(4, dtype=np.uint8)
+    for words in (pack_bits(bits), reduced):
+        offset, rows, pivots = _get_affine_space(np.arange(4), words, measured, signs, 3)
+        assert offset.tolist() == [1]
+        assert rows.tolist() == [[4], [2]]
+        assert pivots.tolist() == [2, 1]
+
+
+def test_affine_skeleton_limits() -> None:
+    """Keep nonzero single-word inputs intact.  Allow zero words at rank zero."""
+    for shape in ((0, 128), (3, 0), (2048, 128), (2, 16384), (3, 32)):
+        bits = np.ones(shape, dtype=np.uint8)
+        assert np.array_equal(_affine_skeleton_words(bits), pack_bits(bits))
+    assert _affine_skeleton_words(np.zeros((2, 128), dtype=np.uint8)).shape == (2, 0)
 
 
 def test_more_than_64_data_qubits() -> None:

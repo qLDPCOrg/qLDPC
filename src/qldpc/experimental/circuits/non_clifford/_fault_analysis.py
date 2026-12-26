@@ -45,6 +45,7 @@ import numpy as np
 import numpy.typing as npt
 
 from qldpc._binary import (
+    get_num_words,
     int_to_words,
     pack_bits,
     popcount_word,
@@ -82,6 +83,10 @@ from .output_code import (
 
 _Key = TypeVar("_Key")
 _Value = TypeVar("_Value")
+
+# Bound the optional elimination to at most 1 MiB of packed rows and 1,024 pivots.
+_MAX_SKELETON_AXES = 1024
+_MAX_SKELETON_COORDINATES = 8192
 
 # The phase test accepts these dimensions at any rank.  At lower rank it can use up to
 # twice either dimension, but the number of active axes must obey the same bound.
@@ -235,10 +240,11 @@ class FaultAnalyzer:
         self._num_measured = len(measured_words)
         self._syndrome_shift = self._num_detectors + len(code.other_qubits)
 
-        # the vectors κ_l and g_l of each axis, packed, and the axes with χ_l = -1
+        # Only the affine spaces use selected skeleton coordinates.  The signs and proxies
+        # need the full commutations of each axis with the skeleton stabilizers.
         skeleton = _PauliGroup(skeleton_words, skeleton_phases, num_qubits)
         axis_stabilizer_bits = _get_anticommutation(axis_words, skeleton_words)
-        self._axis_stabilizer_words = pack_bits(axis_stabilizer_bits)
+        self._axis_stabilizer_words = _affine_skeleton_words(axis_stabilizer_bits)
         self._axis_measured_words = pack_bits(_get_anticommutation(axis_words, measured_words))
         self._flipped_axes = _get_flipped_axes(
             axis_words, axis_phases, axis_stabilizer_bits, skeleton
@@ -931,6 +937,31 @@ class _Corrections:
         return logical_class, int(weights[light[0]])
 
 
+def _affine_skeleton_words(bits: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint64]:
+    """Pack the axis commutations with skeleton stabilizers for ``_get_affine_space``.
+
+    Each column gives one stabilizer's commutations with all axes.  Within the setup limits,
+    keep the first independent columns if doing so saves whole words.  Otherwise keep all
+    columns.  See ``certification.md#sec-branches``.
+    """
+    num_axes, width = bits.shape
+    words = pack_bits(bits)
+    if (
+        not num_axes
+        or not width
+        or num_axes > _MAX_SKELETON_AXES
+        or width > _MAX_SKELETON_COORDINATES
+    ):
+        return words
+
+    _, _, pivots = row_reduce_packed(
+        words, np.empty((num_axes, 0), dtype=np.uint64), np.arange(width)
+    )
+    if get_num_words(len(pivots)) == words.shape[1]:
+        return words
+    return pack_bits(bits[:, pivots])
+
+
 def _add_error_bits(
     error_bits: Sequence[tuple[int, int, int]], circuit_errors: Iterable[int]
 ) -> FaultAggregate:
@@ -997,8 +1028,9 @@ def _get_affine_space(
     By ``certification.md#sec-branches``, ``M_L = Σ_{l ∈ L} κ_l g_lᵀ``, where ``κ_l`` and ``g_l``
     mark the ``S_i`` and the measured Paulis that anticommute with ``a_l``.  On the kernel ``U_L``
     of ``M_L``, ``v_L · u = |B|/2 + |{l ∈ B : χ_l = -1}|`` modulo 2 for the axes ``B`` of ``L`` with
-    ``g_l · u = 1``.  Row ``l`` of ``axis_stabilizer_words`` and of ``axis_measured_words`` holds
-    ``κ_l`` and ``g_l``, packed, and ``flipped_axes[l]`` is 1 if ``χ_l = -1``.
+    ``g_l · u = 1``.  Row ``l`` of ``axis_stabilizer_words`` holds the packed coordinates of
+    ``κ_l`` retained by ``_affine_skeleton_words``.  Row ``l`` of ``axis_measured_words`` holds
+    ``g_l``, packed, and ``flipped_axes[l]`` is 1 if ``χ_l = -1``.
 
     Returns:
         The offset, the rows of ``M_L`` reduced so that the lowest set bit of each, its pivot, is
@@ -1009,7 +1041,7 @@ def _get_affine_space(
     num_axes = len(axes)
     one = np.uint64(1)
 
-    # the rows of M_L: row i is the sum of the g_l of the axes l of L that anticommute with S_i
+    # Sum the g_l of the active axes that anticommute with each retained skeleton stabilizer.
     matrix = np.zeros((64 * axis_stabilizer_words.shape[1], num_words), dtype=np.uint64)
     for axis in axes:
         for word in range(axis_stabilizer_words.shape[1]):
