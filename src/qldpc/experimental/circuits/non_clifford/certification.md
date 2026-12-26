@@ -252,6 +252,13 @@ $$
 These fixed parities specify the coset, and every other parity is unbiased, giving the uniform distribution.
 Dropping the offset can change whether a fault is accepted.
 
+To form $M_L$ for many flip sets, we can select skeleton coordinates once for all of them.
+Read the rows of the matrix with columns $\kappa_\ell$ in skeleton order, keeping each row that is independent of the earlier rows.
+Every omitted row is a sum of earlier rows, even after restricting to the axes in $L$ and multiplying by the matrix with rows $g_\ell^\mathsf{T}$.
+The corresponding row of $M_L$ therefore reduces to zero when we process the rows in order.
+Skipping it preserves the pivot order and the kernel of $M_L$.
+The sets $B$ and the signs $\chi_\ell$ are unchanged, so the same fixed parities determine the offset.
+
 Let $\pi$ keep just the selected detector coordinates, and write $C_L=\pi(A_L)=o_L+B_L$, with $B_L$ a linear space of detector outcome vectors.
 The fault is accepted exactly when $\pi(f)\in C_L$.
 If so, the probability is $2^{-\dim B_L}$, since every point of $C_L$ has the same number of preimages.
