@@ -132,6 +132,20 @@ Project maintainers remain responsible for accepting contributions and communica
 
 ## ⚓ Attribution
 
-If you use qLDPC in your work, please cite it as [`CITATION.cff`](https://github.com/qLDPCOrg/qLDPC/blob/main/CITATION.cff) describes.
+If you use qLDPC in your work, please cite it as in [`CITATION.cff`](https://github.com/qLDPCOrg/qLDPC/blob/main/CITATION.cff), or with the following:
+
+```bibtex
+@misc{qLDPC,
+  author       = {Perlin, Michael A.},
+  title        = {{qLDPC}},
+  year         = {2023},
+  howpublished = {GitHub},
+  url          = {https://github.com/qLDPCOrg/qLDPC}
+}
+```
+
+```text
+Perlin, M. A. (2023). qLDPC. GitHub. https://github.com/qLDPCOrg/qLDPC
+```
 
 qLDPC is distributed under the [Apache License 2.0](https://github.com/qLDPCOrg/qLDPC/blob/main/LICENSE).
