@@ -396,6 +396,200 @@ def test_representative_probes(detectors: list[int]) -> None:
     assert [check_listing(enumerator, analyzer, w) for w in (1, 2)] == expected
 
 
+def test_pair_exclusion_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip the pair only if setup fits and every pair sharing a channel can shorten."""
+    singles, analyzer = get_enumerator("X_ERROR(0.1) 0 1")
+    singles._exclude_shortenable_pairs(analyzer._get_representatives(singles.first_circuit_errors))
+    assert get_rows(singles, 1) == [(0,), (1,)]
+
+    circuit = "X_ERROR(0.1) 0 1\nE(0.1) X0 X1\nM 1\nDETECTOR rec[-1]"
+
+    def search(extra: str = "") -> list[tuple[int, ...]]:
+        enumerator, analyzer = get_enumerator(extra + circuit)
+        reps = analyzer._get_representatives(enumerator.first_circuit_errors)
+        expected = [(len(reps) - 2, len(reps) - 1)]
+        assert check_listing(enumerator, analyzer, 2) == expected
+        enumerator._use_representatives(reps)
+        assert get_rows(enumerator, 2) == expected
+        enumerator._use_representatives(reps, for_search=True)
+        original = get_rows(enumerator, 1)
+        enumerator._exclude_shortenable_pairs(reps)
+        assert get_rows(enumerator, 1) == original
+        return get_rows(enumerator, 2)
+
+    assert search() == []
+    # IX and XI share a channel, but XX is missing.  Neither alternative enters a higher bin.
+    assert search("PAULI_CHANNEL_2(0.1,0,0,0.1,0,0,0,0,0,0,0,0,0,0,0) 2 3\n") == [(3, 4)]
+    with monkeypatch.context() as patch:
+        patch.setattr(enumeration, "_MAX_PAIR_BITS", 0)
+        assert search() == [(1, 2)]
+    for budget in (0, 1):
+        monkeypatch.setattr(enumeration, "_MAX_PAIR_LOOKUPS", budget)
+        assert search() == [(1, 2)]
+
+
+def test_pair_exclusion_full_triples() -> None:
+    """A high measured or logical bit can prevent shortening even with identical flags."""
+    circuit = "X_ERROR(0.1) 0 1\nE(0.1) X0 X1\nM 1\nDETECTOR rec[-1]"
+    for measured, logical in [(0, 0), (1 << 80, 0), (0, 1 << 80), (0, 1 << 4096)]:
+        enumerator, _ = get_enumerator(circuit)
+        reps = ((0, 2, 0), (0, 1, 0), (0, 3 | measured, logical))
+        enumerator._exclude_shortenable_pairs(reps)
+        assert get_rows(enumerator, 2) == ([(1, 2)] if measured or logical else [])
+
+
+def test_sparse_wide_pairs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sparse high bit fits, unless the workspace or full-word comparison budget runs out."""
+    circuit = "X_ERROR(0.1) 0 1\nE(0.1) X0 X1\nM 1\nDETECTOR rec[-1]"
+
+    def search(width: int = 4608) -> list[tuple[int, ...]]:
+        high = 1 << (width - 1)
+        reps = ((0, high, 0), (0, 1, 0), (0, high | 1, 0))
+        enumerator, _ = get_enumerator(circuit)
+        enumerator._exclude_shortenable_pairs(reps)
+        return get_rows(enumerator, 2)
+
+    assert search() == []
+    # Even for three classes, skip a width that would cache a 4 MiB hash table.
+    assert search(16384) == [(1, 2)]
+    # The four packed rows alone fit in 4 KiB, but the hash scratch and offsets do not.
+    with monkeypatch.context() as patch:
+        patch.setattr(enumeration, "_MAX_PAIR_BYTES", 4096)
+        assert search() == [(1, 2)]
+    monkeypatch.setattr(enumeration, "_MAX_PAIR_WORD_TESTS", 72)
+    assert search() == [(1, 2)]
+
+
+def test_partial_pair_index() -> None:
+    """Stopping during the channel test disables pruning.  Later stops retain verified pairs."""
+    words = np.array([1, 1] + [2] * 12 + [0], dtype=np.uint64)[:, None]
+    channels = np.array([0, 0, 1, 1, *range(2, 12)], dtype=np.int64)
+    classes = np.arange(14)
+    starts = np.array([0, 2, 14], dtype=np.int64)
+    sequences = np.array([[0, 0], [1, 1]], dtype=np.int64)
+
+    def build(budget: int) -> list[bool] | None:
+        pairs = np.full(64, -1, dtype=np.int64)
+        enabled = enumeration._index_pairs(
+            words,
+            words[:, 0].view(np.int64),
+            channels,
+            classes,
+            starts,
+            classes,
+            pairs,
+            budget,
+        )
+        if not enabled:
+            return None
+        return list(enumeration._keep_sequences(sequences, pairs).tolist())
+
+    # The two channel checks must finish first.  Testing a repeated bin then costs at least
+    # the square of its size: 4 class pairs in the first bin, 144 in the second.
+    assert build(1) is None
+    assert build(32) == [False, True]
+    assert build(1000) == [False, False]
+
+
+def test_pair_id_limit() -> None:
+    """A bin ID can use all 16 bits, but one more class can require a seventeenth bit."""
+    assert enumeration._pair_ids_fit(65536)
+    assert not enumeration._pair_ids_fit(65537)
+    key = enumeration._pack_pair(65535, 65535)
+    assert key == 0xFFFFFFFF
+    pairs = np.array([key], dtype=np.int64)
+    sequences = np.array([[65535, 65535], [0, 65535], [32767, 65535]], dtype=np.int64)
+    assert enumeration._keep_sequences(sequences, pairs).tolist() == [False, True, True]
+
+
+def test_pair_exclusion_across_values() -> None:
+    """A repeated bin can shorten for its first value but violate for its second.
+
+    The rotations span only detector 1.  Each error in classes 1 and 2 has detector mask 001,
+    and each in classes 3 and 4 has mask 011.  Both values belong to the same bin.  The first
+    pair shortens to X0, but the second flips three data qubits.  The pair in the separate bin
+    on detector 2 always shortens.
+    """
+    circuit = stim.Circuit("""
+        X_ERROR(0.1) 0 3
+        E(0.1) X0 X3
+        E(0.1) X3 X4
+        E(0.1) X0 X1 X2 X3 X4
+        X_ERROR(0.1) 5
+        E(0.1) X0 X5
+        SPP[T] X4
+        SPP_DAG[T] X4
+        M 3 4 5
+        DETECTOR rec[-3]
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 2)
+    enumerator = FaultEnumerator(analyzer)
+    assert check_listing(enumerator, analyzer, 2) == [(5, 6), (1, 2), (3, 4)]
+    reps = analyzer._get_representatives(enumerator.first_circuit_errors)
+    enumerator._use_representatives(reps, for_search=True)
+    enumerator._exclude_shortenable_pairs(reps)
+    assert get_rows(enumerator, 2) == [(1, 2), (3, 4)]
+    assert analyzer.analyze(analyzer.aggregate((3, 4))).sectors[0].residual_weight is None
+
+
+def test_pair_slot_collision() -> None:
+    """A single occupied slot excludes only its own pair, even with colliding label hashes."""
+    # The first bin has equal labels.  In the second bin only the low words agree, so their
+    # sum hashes to zero but differs from zero in the high word.
+    words = np.array([[1, 0], [1, 0], [2, 0], [2, 1], [0, 0]], dtype=np.uint64)
+    classes = np.arange(4)
+    starts = np.array([0, 2, 4], dtype=np.int64)
+    pairs = np.full(1, -1, dtype=np.int64)
+    assert enumeration._index_pairs(
+        words, words[:, 0].view(np.int64), classes, classes, starts, classes, pairs, 100
+    )
+    sequences = np.array([[0, 0], [0, 1], [1, 1]], dtype=np.int64)
+    assert enumeration._keep_sequences(sequences, pairs).tolist() == [False, True, True]
+
+
+def test_nonadjacent_channel_alternatives() -> None:
+    """On one channel, 1 and 2 shorten to 3, and 2 and 4 to 6, but 1 and 4 require 5."""
+    for labels in ([1, 2, 4, 3, 6], [1, 2, 4, 3, 6, 5]):
+        words = np.array([*labels, 0], dtype=np.uint64)[:, None]
+        classes = np.arange(len(labels))
+        channels = np.array([0, 0, 0, *range(1, len(labels) - 2)], dtype=np.int64)
+        pairs = np.full(64, -1, dtype=np.int64)
+        enabled = enumeration._index_pairs(
+            words,
+            words[:, 0].view(np.int64),
+            channels,
+            classes,
+            np.arange(4),
+            classes[:3],
+            pairs,
+            100,
+        )
+        assert enabled == (5 in labels)
+
+
+def test_pair_index() -> None:
+    """Discover both partners of a sum, including repeated bins."""
+    # The first bin's bit is set in 3 but not 2.  The next two classes have equal labels.
+    words = np.array([[1], [2], [3], [3], [0], [0]], dtype=np.uint64)
+    pairs = np.full(128, -1, dtype=np.int64)
+    channels = np.array([0, 0, 1, 2, 3], dtype=np.int64)
+    starts = np.array([0, 1, 2, 4, 5], dtype=np.int64)
+    members = np.arange(5)
+    sequences = np.array([[0, 1], [0, 2], [2, 2]], dtype=np.int64)
+    assert enumeration._index_pairs(
+        words, words[:, 0].view(np.int64), channels, members, starts, members, pairs, 100
+    )
+    assert not enumeration._keep_sequences(sequences, pairs).any()
+
+    # A zero hash for every label cannot justify replacing 1 and 2 by zero.
+    hashes = np.zeros(len(words), dtype=np.int64)
+    assert not enumeration._index_pairs(
+        words, hashes, channels, members, starts, members, pairs, 100
+    )
+
+
 def test_search_rank_before_expansion(monkeypatch: pytest.MonkeyPatch) -> None:
     """The Z component of each error flips both rotations but stabilizes the input.
 

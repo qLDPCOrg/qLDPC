@@ -117,6 +117,16 @@ _BATCH = 2**12
 # The largest number of rows of a chunk of a listing, and of value tuples that it expands at once.
 _CHUNK_ROWS = 2**12
 
+# Width-dependent workspace, set-bit incidences, and work limits for the optional pair index.
+_MAX_PAIR_BYTES = 2**25
+_MAX_PAIR_BITS = 2**21
+_MAX_PAIR_LOOKUPS = 2**25
+_MAX_PAIR_WORD_TESTS = 2**31
+
+# Each word adds 8 tables of 256 eight-byte entries to a cached hash table.  Limit this
+# search to 2 MiB per table, or 16 MiB across the eight entries shared with other joins.
+_MAX_PAIR_WORDS = 128
+
 # The largest numbers of accepted cosets and of closing indices that a listing keeps.
 _MAX_COSETS = 2**16
 _MAX_INDICES = 2**16
@@ -218,6 +228,7 @@ class FaultEnumerator:
         nonzero = np.flatnonzero(extended_flags.any(axis=1))
         words = (rho_words, flip_words, flag_words, gamma_words)
         self._bins = (_Bins.build(np.arange(num_classes), *words), _Bins.build(nonzero, *words))
+        self._excluded_pairs: npt.NDArray[np.int64] | None = None
 
     @property
     def first_circuit_errors(self) -> npt.NDArray[np.int64]:
@@ -375,6 +386,52 @@ class FaultEnumerator:
             reduced(self._bins[1], reduce_rank=for_search),
         )
 
+    def _exclude_shortenable_pairs(self, representatives: tuple[tuple[int, int, int], ...]) -> None:
+        """After singles pass, exclude bin pairs as in ``certification.md#sec-search-rank``."""
+        # Bin IDs fit in 16 bits.  Bound the channel arrays independently of the label widths.
+        bins = self._bins[1]
+        n = len(representatives)
+        if not len(bins.classes) or not _pair_ids_fit(n) or len(self._channels) > 2**19:
+            return
+
+        # Charge the triples with a zero row, hash scratch, and both bit-index offset arrays
+        # before packing.  Each lookup may compare every word, even for sparse labels.
+        widths = [max(x.bit_length() for x in field) for field in zip(*representatives)]
+        num_words = max(1, (sum(widths) + 63) // 64)
+        if num_words > _MAX_PAIR_WORDS:
+            return
+        packed_bytes = 8 * (n + 1) * num_words
+        offset_bytes = 8 * (2 * 64 * num_words + 1)
+        if packed_bytes + offset_bytes + _xor_join.hash_table_bytes(num_words) > _MAX_PAIR_BYTES:
+            return
+        if sum(x.bit_count() for triple in representatives for x in triple) > _MAX_PAIR_BITS:
+            return
+        budget = min(_MAX_PAIR_LOOKUPS, _MAX_PAIR_WORD_TESTS // num_words)
+
+        # Pack one complete triple at a time, including singles absent from these bins.
+        shift = widths[0] + widths[1]
+        words = np.zeros((n + 1, num_words), dtype=np.uint64)
+        for row, (flips, measured, logical) in enumerate(representatives):
+            value = flips | (measured << widths[0]) | (logical << shift)
+            words[row] = int_to_words(value, num_words)
+        hashes = _xor_join.hash_words(words).view(np.int64)
+        channel_classes = np.repeat(np.arange(n), np.diff(self._channel_starts))
+        order = np.argsort(self._channels)
+
+        # All bin pairs share one table of 32 times the bin count.  Collisions only lose pairs.
+        pairs = np.full(32 * len(bins.rhos), -1, dtype=np.int64)
+        if _index_pairs(
+            words,
+            hashes,
+            self._channels[order],
+            channel_classes[order],
+            bins.class_starts[bins.value_starts],
+            bins.classes,
+            pairs,
+            budget,
+        ):
+            self._excluded_pairs = pairs
+
     def _list_faults(
         self, fault_weight: int, bins: _Bins, batches: Iterator[npt.NDArray[np.int64]]
     ) -> Iterator[npt.NDArray[np.int64]]:
@@ -393,9 +450,18 @@ class FaultEnumerator:
             OrderedDict()
         )
         hits = np.empty((_CHUNK_ROWS, fault_weight), dtype=np.int64)
-        rows = np.empty((_CHUNK_ROWS, fault_weight), dtype=np.int64)
+        pairs = self._excluded_pairs if fault_weight > 1 else None
+        # Limit lookahead to fill the first chunk when many sequences disappear.
+        chunk_size = _CHUNK_ROWS if pairs is None else min(128, _CHUNK_ROWS)
+        rows = np.empty((chunk_size, fault_weight), dtype=np.int64)
         num_rows = 0
         for tuples in batches:
+            if pairs is not None:
+                keep = _keep_sequences(tuples, pairs)
+                if not keep.any():
+                    continue
+                if not keep.all():
+                    tuples = tuples[keep]
             probe_data = self._get_probe_data(tuples, bins, cosets, indices)
             hit_state = np.zeros(2 + fault_weight - 1, dtype=np.int64)
             hit_state[1] = -1
@@ -421,7 +487,8 @@ class FaultEnumerator:
                         num_rows,
                     )
                     if num_rows == len(rows):
-                        yield rows.copy()
+                        yield rows
+                        rows = np.empty((_CHUNK_ROWS, fault_weight), dtype=np.int64)
                         num_rows = 0
         if num_rows:
             yield rows[:num_rows].copy()
@@ -677,6 +744,153 @@ def _reduce(vector: npt.NDArray[np.uint64], basis: npt.NDArray[np.uint64]) -> No
         if vector[word] >> shift & np.uint64(1):
             for index in range(len(vector)):
                 vector[index] ^= basis[row, index]
+
+
+####################################################################################################
+# search-only bin pair exclusions
+
+
+def _pair_ids_fit(num_classes: int) -> bool:
+    """Can 16 bits index every bin even if each class has its own bin?"""
+    return num_classes <= 2**16
+
+
+@always_compiled
+def _index_pairs(
+    words: npt.NDArray[np.uint64],
+    hashes: npt.NDArray[np.int64],
+    channels: npt.NDArray[np.int64],
+    channel_classes: npt.NDArray[np.int64],
+    starts: npt.NDArray[np.int64],
+    bin_classes: npt.NDArray[np.int64],
+    pairs: npt.NDArray[np.int64],
+    budget: int,
+) -> bool:
+    """Return whether the index contains any verified pairs after checking every channel."""
+    # Check all distinct classes on each channel, including those outside the higher-weight bins.
+    targets = {hashes[i]: i for i in range(len(words))}
+    for i in range(len(channels)):
+        for j in range(i - 1, -1, -1):
+            if channels[i] != channels[j]:
+                break
+            budget -= 1
+            x, y = channel_classes[i], channel_classes[j]
+            if budget < 0 or _target(x, y, words, hashes, targets) < 0:
+                return False
+
+    # Only first classes can identify a partner bin, but any class can supply a replacement.
+    indexed = False
+    first_class_to_bin = np.full(len(words), -1, dtype=np.int64)
+    first_class_to_bin[bin_classes[starts[:-1]]] = np.arange(len(starts) - 1)
+    offsets, indices = _xor_join.get_bit_index(words)
+    for a in range(len(starts) - 1):
+        # Choose a least frequent set bit of the first class as the pivot.
+        x = bin_classes[starts[a]]
+        pivot, least = -1, len(words) + 1
+        for column in range(words.shape[1]):
+            bits = words[x, column]
+            while bits:
+                bit = 64 * column + int(trailing_zeros_word(bits))
+                count = offsets[bit + 1] - offsets[bit]
+                if count < least:
+                    pivot, least = bit, count
+                bits &= bits - np.uint64(1)
+        if pivot < 0:
+            continue
+
+        # Exactly one of the partner and the replacement has the pivot.  Try both roles.
+        for y in indices[offsets[pivot] : offsets[pivot + 1]]:
+            budget -= 1
+            if budget < 0:
+                return indexed
+            z = _target(x, y, words, hashes, targets)
+            if z < 0:
+                continue
+
+            # Verify every cross product, including within one repeated bin.  Pairing a
+            # class with itself always gives zero.  Charge the whole product before testing.
+            for b in (first_class_to_bin[y], first_class_to_bin[z]):
+                if b < a:
+                    continue
+                budget -= (starts[a + 1] - starts[a]) * (starts[b + 1] - starts[b])
+                if budget < 0:
+                    return indexed
+                left = bin_classes[starts[a] : starts[a + 1]]
+                right = bin_classes[starts[b] : starts[b + 1]]
+                if _all_shorten(left, right, words, hashes, targets):
+                    pairs[_pair_slot(a, b, len(pairs))] = _pack_pair(a, b)
+                    indexed = True
+    return indexed
+
+
+@always_compiled
+def _all_shorten(
+    left: npt.NDArray[np.int64],
+    right: npt.NDArray[np.int64],
+    words: npt.NDArray[np.uint64],
+    hashes: npt.NDArray[np.int64],
+    targets: dict[np.int64, int],
+) -> bool:
+    """Can every choice of one class from each bin be replaced by at most one class?"""
+    for i in left:
+        for j in right:
+            if _target(i, j, words, hashes, targets) < 0:
+                return False
+    return True
+
+
+@always_compiled
+def _target(
+    i: int,
+    j: int,
+    words: npt.NDArray[np.uint64],
+    hashes: npt.NDArray[np.int64],
+    targets: dict[np.int64, int],
+) -> int:
+    """Return the row equal to the sum, or -1 if none is found.
+
+    The final row represents zero, so a match there deletes the pair.  A hash collision can
+    hide a match but cannot produce a false one.
+    """
+    key = hashes[i] ^ hashes[j]
+    if key not in targets:
+        return -1
+    k = targets[key]
+    for column in range(words.shape[1]):
+        if words[i, column] ^ words[j, column] != words[k, column]:
+            return -1
+    return k
+
+
+@always_compiled(inline=True)
+def _pack_pair(a: int, b: int) -> int:
+    """Pack two 16-bit bin indices into one key."""
+    return (a << 16) | b
+
+
+@always_compiled(inline=True)
+def _pair_slot(a: int, b: int, size: int) -> int:
+    """Mix the two bin indices before reducing to a slot in the pair table."""
+    return ((a * 73856093) ^ (b * 19349663)) % size
+
+
+@always_compiled
+def _keep_sequences(
+    tuples: npt.NDArray[np.int64], pairs: npt.NDArray[np.int64]
+) -> npt.NDArray[np.bool_]:
+    """Keep the nondecreasing bin sequences with no indexed pair."""
+    keep = np.ones(len(tuples), dtype=np.bool_)
+    for row, bins in enumerate(tuples):
+        for j in range(1, len(bins)):
+            b = bins[j]
+            for i in range(j):
+                a = bins[i]
+                if pairs[_pair_slot(a, b, len(pairs))] == _pack_pair(a, b):
+                    keep[row] = False
+                    break
+            if not keep[row]:
+                break
+    return keep
 
 
 ####################################################################################################
