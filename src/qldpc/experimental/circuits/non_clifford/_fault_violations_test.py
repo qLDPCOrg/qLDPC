@@ -176,7 +176,10 @@ def test_search_rank_needs_all_detector_bits(css_weight: bool) -> None:
 
 
 @pytest.mark.parametrize("css_weight", [False, True])
-def test_pair_exclusions_before_probing(monkeypatch: pytest.MonkeyPatch, css_weight: bool) -> None:
+@pytest.mark.parametrize("wide", [False, True])
+def test_pair_exclusions_before_probing(
+    monkeypatch: pytest.MonkeyPatch, css_weight: bool, wide: bool
+) -> None:
     """Only the first repeated bin always shortens, to the single X0 outside both bins.
 
     In the second bin the same replacement works for the first two classes, but pairing either
@@ -196,6 +199,8 @@ def test_pair_exclusions_before_probing(monkeypatch: pytest.MonkeyPatch, css_wei
         2,
         css_weight=css_weight,
     )
+    if wide:
+        monkeypatch.setattr(enumeration, "_MAX_PAIR_WORDS", 0)
     probed = observe_probes(monkeypatch, 2)
     with monkeypatch.context() as patch:
         patch.setattr(enumeration, "_MAX_PAIR_LOOKUPS", 0)
@@ -210,7 +215,8 @@ def test_pair_exclusions_before_probing(monkeypatch: pytest.MonkeyPatch, css_wei
         assert find_violations(analyzer, 2, max_count=cap) == expected
 
 
-def test_nonadjacent_pair_before_probing(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("wide", [False, True])
+def test_nonadjacent_pair_before_probing(monkeypatch: pytest.MonkeyPatch, wide: bool) -> None:
     """Only nonadjacent pairs in the weight-four candidate shorten, to a rejected single.
 
     The five detector masks are 1, 2, 4, 7, and 5.  The first four sum to zero without a
@@ -228,6 +234,8 @@ def test_nonadjacent_pair_before_probing(monkeypatch: pytest.MonkeyPatch) -> Non
         """,
         4,
     )
+    if wide:
+        monkeypatch.setattr(enumeration, "_MAX_PAIR_WORDS", 0)
     probed = observe_probes(monkeypatch, 4)
     with monkeypatch.context() as patch:
         patch.setattr(enumeration, "_MAX_PAIR_LOOKUPS", 0)
@@ -262,11 +270,13 @@ def test_pair_exclusion_before_late_limit(monkeypatch: pytest.MonkeyPatch) -> No
         max_branches=1,
     )
     violation = Violation((3, 4), 1.0, get_sectors(analyzer, ("XXX", None)))
-    for budget in (enumeration._MAX_PAIR_LOOKUPS, 0):
-        monkeypatch.setattr(enumeration, "_MAX_PAIR_LOOKUPS", budget)
-        assert find_violations(analyzer, 2) == FaultViolations((violation,), 2, False)
-        with pytest.raises(TooManyBranchesError):
-            find_violations(analyzer, 2, max_count=None)
+    for limit in ("_MAX_PAIR_LOOKUPS", "_MAX_PAIR_WORDS", None):
+        with monkeypatch.context() as patch:
+            if limit:
+                patch.setattr(enumeration, limit, 0)
+            assert find_violations(analyzer, 2) == FaultViolations((violation,), 2, False)
+            with pytest.raises(TooManyBranchesError):
+                find_violations(analyzer, 2, max_count=None)
 
 
 def test_order_after_reducing_flags() -> None:

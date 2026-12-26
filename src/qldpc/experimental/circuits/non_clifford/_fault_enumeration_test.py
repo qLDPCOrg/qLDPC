@@ -422,7 +422,9 @@ def test_pair_exclusion_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     assert search("PAULI_CHANNEL_2(0.1,0,0,0.1,0,0,0,0,0,0,0,0,0,0,0) 2 3\n") == [(3, 4)]
     with monkeypatch.context() as patch:
         patch.setattr(enumeration, "_MAX_PAIR_BITS", 0)
-        assert search() == [(1, 2)]
+        # Equal remainders need no pivot, even if no bit incidences fit.
+        assert search() == []
+        assert search("PAULI_CHANNEL_2(0.1,0,0,0.1,0,0,0,0,0,0,0,0,0,0,0) 2 3\n") == [(3, 4)]
     for budget in (0, 1):
         monkeypatch.setattr(enumeration, "_MAX_PAIR_LOOKUPS", budget)
         assert search() == [(1, 2)]
@@ -431,7 +433,7 @@ def test_pair_exclusion_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_pair_exclusion_full_triples() -> None:
     """A high measured or logical bit can prevent shortening even with identical flags."""
     circuit = "X_ERROR(0.1) 0 1\nE(0.1) X0 X1\nM 1\nDETECTOR rec[-1]"
-    for measured, logical in [(0, 0), (1 << 80, 0), (0, 1 << 80), (0, 1 << 4096)]:
+    for measured, logical in [(0, 0), (1 << 80, 0), (0, 1 << 80), (0, 1 << 16384), (1 << 16384, 0)]:
         enumerator, _ = get_enumerator(circuit)
         reps = ((0, 2, 0), (0, 1, 0), (0, 3 | measured, logical))
         enumerator._exclude_shortenable_pairs(reps)
@@ -441,23 +443,109 @@ def test_pair_exclusion_full_triples() -> None:
 def test_sparse_wide_pairs(monkeypatch: pytest.MonkeyPatch) -> None:
     """A sparse high bit fits, unless the workspace or full-word comparison budget runs out."""
     circuit = "X_ERROR(0.1) 0 1\nE(0.1) X0 X1\nM 1\nDETECTOR rec[-1]"
+    hash_words = _xor_join.hash_words
+    hashed_widths = set[int]()
+
+    def observe(words: npt.NDArray[np.uint64]) -> npt.NDArray[np.uint64]:
+        hashed_widths.add(words.shape[1])
+        return hash_words(words)
 
     def search(width: int = 4608) -> list[tuple[int, ...]]:
         high = 1 << (width - 1)
         reps = ((0, high, 0), (0, 1, 0), (0, high | 1, 0))
         enumerator, _ = get_enumerator(circuit)
-        enumerator._exclude_shortenable_pairs(reps)
+        hashed_widths.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(_xor_join, "hash_words", observe)
+            enumerator._exclude_shortenable_pairs(reps)
         return get_rows(enumerator, 2)
 
-    assert search() == []
-    # Even for three classes, skip a width that would cache a 4 MiB hash table.
-    assert search(16384) == [(1, 2)]
+    # Pack short labels but avoid caching a 4 MiB hash table even for three wide labels.
+    assert search(64) == []
+    assert hashed_widths == {1}
+    assert search(16384) == []
+    assert not hashed_widths
+
     # The four packed rows alone fit in 4 KiB, but the hash scratch and offsets do not.
+    # At 1200 bytes even two packed rows fit, but two sums of Python integers do not.
     with monkeypatch.context() as patch:
         patch.setattr(enumeration, "_MAX_PAIR_BYTES", 4096)
+        assert search() == []
+        assert not hashed_widths
+        patch.setattr(enumeration, "_MAX_PAIR_BYTES", 1200)
         assert search() == [(1, 2)]
+
+        # The budget allows 100 digits for measured bits and one for each other field per sum.
+        # The single bin's remainder key needs another eight bytes.
+        width = 100 * sys.int_info.bits_per_digit
+        two_sums = 2 * 102 * sys.int_info.sizeof_digit
+        patch.setattr(enumeration, "_MAX_PAIR_BYTES", two_sums)
+        assert search(width) == [(1, 2)]
+        patch.setattr(enumeration, "_MAX_PAIR_BYTES", two_sums + 8)
+        assert search(width) == []
+
+    # Three target insertions, one slot check, and four class pairs in the repeated bin.
+    with monkeypatch.context() as patch:
+        patch.setattr(enumeration, "_MAX_PAIR_LOOKUPS", 7)
+        assert search(16384) == [(1, 2)]
+        patch.setattr(enumeration, "_MAX_PAIR_LOOKUPS", 8)
+        assert search(16384) == []
     monkeypatch.setattr(enumeration, "_MAX_PAIR_WORD_TESTS", 72)
     assert search() == [(1, 2)]
+    assert search(16384) == [(1, 2)]
+
+
+def test_wide_pair_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Bins 0, 1, and 2 contain labels {1}, {2}, and {4, 3, 6}, respectively.
+
+    Bins 0 and 1 have equal remainders.  Excluding pair (1, 2) needs a pivot.  Pairs (0, 2)
+    and (2, 2) cannot shorten: both 1 XOR 6 and 4 XOR 3 require the missing label 7.
+    Label 5 occurs outside the bins but matters to the common-channel test.
+    """
+    rhos = np.array([[1], [1], [2], [2], [2]], dtype=np.uint64)
+    flips = np.array([[1], [2], [0], [0], [0]], dtype=np.uint64)
+    bins = enumeration._Bins.build(np.arange(5), rhos, flips, rhos, rhos)
+    channels = np.array([0, 0, 0, 1, 2, 3])
+    sequences = np.array([[0, 1], [0, 2], [1, 2], [2, 2]])
+
+    def keep(budget: int, *, missing: bool = False, slots: int = 96) -> list[bool]:
+        # The nonadjacent labels 1 and 4 on channel 0 require label 5 with no logical bit.
+        labels = tuple((0, m, 0) for m in (1, 2, 4, 3, 6)) + ((0, 5, int(missing) << 9000),)
+        pairs = np.full(slots, -1, dtype=np.int64)
+        enumeration._index_wide_pairs(labels, channels, np.arange(6), bins, 3, pairs, budget)
+        return list(enumeration._keep_sequences(sequences, pairs).tolist())
+
+    assert keep(100, missing=True) == [True] * 4
+    assert keep(100) == [False, True, False, True]
+    assert keep(100, slots=1).count(False) == 1
+    # Channel 0 costs three sum lookups before pair (0, 1) costs a slot check and a sum lookup.
+    assert keep(4) == [True] * 4
+    assert keep(5) == [False, True, True, True]
+    # Keep pairs (0, 2) and (2, 2) even if the budget runs out midway through a class product.
+    partial = [keep(budget) for budget in range(40)]
+    assert all(row[1] and row[3] for row in partial)
+    monkeypatch.setattr(enumeration, "_MAX_PIVOT_CLASSES", 1)
+    assert keep(100) == [False, True, True, True]
+
+
+def test_wide_pair_lookup_budget() -> None:
+    """A pivot match can lead to both an occupied slot and a new exclusion."""
+    rhos = np.array([[1], [1], [2]], dtype=np.uint64)
+    flips = np.array([[0], [1], [0]], dtype=np.uint64)
+    classes = np.arange(3)
+    bins = enumeration._Bins.build(classes, rhos, flips, rhos, rhos)
+    labels = ((0, 1, 0), (0, 3, 0), (0, 2, 0))
+
+    def keep(budget: int) -> list[bool]:
+        pairs = np.full(96, -1, dtype=np.int64)
+        enumeration._index_wide_pairs(labels, classes, classes, bins, 2, pairs, budget)
+        return list(enumeration._keep_sequences(np.array([[0, 1], [0, 2]]), pairs).tolist())
+
+    # The equal remainders cost two units and the partner index costs three.  Bin 0 tries
+    # labels 1 and 3 at three lookups each.  Label 3 leads back to the occupied slot for
+    # bins 0 and 1 (one unit), then its sum with label 1 identifies bin 2 (two more units).
+    assert keep(13) == [False, True]
+    assert keep(14) == [False, False]
 
 
 def test_partial_pair_index() -> None:
@@ -492,7 +580,7 @@ def test_partial_pair_index() -> None:
 
 
 def test_pair_id_limit() -> None:
-    """A bin ID can use all 16 bits, but one more class can require a seventeenth bit."""
+    """A bin ID can use all 16 bits, but one more bin requires a seventeenth bit."""
     assert enumeration._pair_ids_fit(65536)
     assert not enumeration._pair_ids_fit(65537)
     key = enumeration._pack_pair(65535, 65535)
@@ -502,7 +590,22 @@ def test_pair_id_limit() -> None:
     assert enumeration._keep_sequences(sequences, pairs).tolist() == [False, True, True]
 
 
-def test_pair_exclusion_across_values() -> None:
+def test_wide_class_ids() -> None:
+    """A replacement outside the bins can have a class ID that needs more than 16 bits."""
+    circuit = "X_ERROR(0.1) 0 1\nE(0.1) X0 X1\nM 1\nDETECTOR rec[-1]"
+    enumerator, _ = get_enumerator(circuit)
+    assert get_rows(enumerator, 2) == [(1, 2)]
+    high = 1 << 9000
+    labels = ((0, 2, 0), (0, 1, 0), (0, high | 1, 0)) + ((0, 2, 0),) * (65536 - 3)
+    labels += ((0, high, 0),)
+    enumerator._channels = np.arange(len(labels))
+    enumerator._channel_starts = np.arange(len(labels) + 1)
+    enumerator._exclude_shortenable_pairs(labels)
+    assert get_rows(enumerator, 2) == []
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_pair_exclusion_across_values(monkeypatch: pytest.MonkeyPatch, wide: bool) -> None:
     """A repeated bin can shorten for its first value but violate for its second.
 
     The rotations span only detector 1.  Each error in classes 1 and 2 has detector mask 001,
@@ -529,6 +632,8 @@ def test_pair_exclusion_across_values() -> None:
     assert check_listing(enumerator, analyzer, 2) == [(5, 6), (1, 2), (3, 4)]
     reps = analyzer._get_representatives(enumerator.first_circuit_errors)
     enumerator._use_representatives(reps, for_search=True)
+    if wide:
+        monkeypatch.setattr(enumeration, "_MAX_PAIR_WORDS", 0)
     enumerator._exclude_shortenable_pairs(reps)
     assert get_rows(enumerator, 2) == [(1, 2), (3, 4)]
     assert analyzer.analyze(analyzer.aggregate((3, 4))).sectors[0].residual_weight is None
