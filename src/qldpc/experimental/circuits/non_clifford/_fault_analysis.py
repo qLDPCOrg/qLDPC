@@ -46,11 +46,13 @@ import numpy.typing as npt
 
 from qldpc._binary import (
     int_to_words,
+    multiply_packed,
     pack_bits,
     popcount_word,
     row_ints,
     row_reduce_packed,
     trailing_zeros_word,
+    unpack_bits,
     words_to_int,
 )
 from qldpc._compilation import always_compiled
@@ -282,7 +284,7 @@ class FaultAnalyzer:
         self._error_bits = tuple(
             zip(
                 map(words_to_int, table._packed_flip_sets()),
-                row_ints(_get_anticommutation(error_paulis, measured_words)),
+                _get_error_measurements(error_paulis, measured_words),
                 row_ints(_get_anticommutation(error_paulis, logical_words)),
             )
         )
@@ -942,6 +944,29 @@ def _add_error_bits(
         measured_bits ^= error_measured_bits
         logical_bits ^= error_logical_bits
     return FaultAggregate(flip_set, measured_bits, logical_bits)
+
+
+def _get_error_measurements(
+    errors: npt.NDArray[np.uint64], measured: npt.NDArray[np.uint64]
+) -> tuple[int, ...]:
+    """For each error, set bit j if the error anticommutes with measured Pauli j."""
+    # Use packed multiplication only for at least 512 errors and 64 measured Paulis.  This
+    # spreads the cost of building the 256-entry tables over many errors and fills at least one
+    # output word.  Limit the unpacked transpose input to half the size of the pairwise method's
+    # byte matrix, leaving room for the packed copies.
+    width = 64 * errors.shape[1]
+    if len(errors) < max(512, 2 * width) or len(measured) < 64:
+        return row_ints(_get_anticommutation(errors, measured))
+
+    # Swapping the X and Z halves turns the symplectic product into a binary dot product.
+    # Keep the padding of each half so that the bits line up with the packed errors.
+    half = measured.shape[1] // 2
+    swapped = np.concatenate((measured[:, half:], measured[:, :half]), axis=1)
+    columns = pack_bits(unpack_bits(swapped, width).T)
+    product = multiply_packed(errors, columns)
+
+    # Read each row as little-endian bytes to avoid a Python loop over its words.
+    return tuple(int.from_bytes(row, "little") for row in product.astype("<u8", copy=False))
 
 
 def _embed(

@@ -31,6 +31,7 @@ from qldpc.experimental.circuits.non_clifford import (
     NoncommutingAxesError,
     NondeterministicDetectorError,
     OutputCode,
+    _fault_analysis,
     get_circuit_error_propagation_table,
     get_output_code,
 )
@@ -680,6 +681,40 @@ def test_post_selection_detectors() -> None:
     assert unselected.get_acceptance_probability(unselected.aggregate([0])) == 1
     assert crossing.get_acceptance_probability(crossing.aggregate([0])) == 0
     check_against_state_vectors(table, [unselected, crossing], [(0,)])
+
+
+@pytest.mark.parametrize(
+    "num_qubits, num_errors, num_measured, use_product",
+    [
+        (65, 0, 129, False),
+        (65, 1024, 0, False),
+        (65, 1024, 8, False),
+        (257, 640, 129, False),  # the transpose would be too large
+        (65, 1024, 130, True),
+    ],
+)
+def test_error_measurements(
+    num_qubits: int, num_errors: int, num_measured: int, use_product: bool
+) -> None:
+    """Packed multiplication and pairwise commutation preserve bit order across words."""
+    middle = "_" * (num_qubits - 2)
+    first = stim.PauliString("X" + middle + "Z")
+    last = stim.PauliString("_" + middle + "Y")
+    errors = [first, last, first * last, stim.PauliString(num_qubits)]
+    measured = [first, -last, stim.PauliString("Z" + middle + "Y")]
+    batch = list(itertools.islice(itertools.cycle(errors), num_errors))
+    checks = list(itertools.islice(itertools.cycle(measured), num_measured))
+    error_words = packed.from_stim_strings(batch, num_qubits)[0]
+    measured_words = packed.from_stim_strings(checks, num_qubits)[0]
+    error_words.flags.writeable = False
+
+    expected = [get_anticommuting_bits(error, checks) for error in errors]
+    with mock.patch.object(
+        _fault_analysis, "multiply_packed", wraps=_fault_analysis.multiply_packed
+    ) as product:
+        actual = _fault_analysis._get_error_measurements(error_words, measured_words)
+    assert actual == tuple(itertools.islice(itertools.cycle(expected), num_errors))
+    assert product.called == use_product
 
 
 def test_more_than_64_measured_paulis() -> None:
