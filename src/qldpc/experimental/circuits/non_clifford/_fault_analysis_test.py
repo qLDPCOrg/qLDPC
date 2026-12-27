@@ -1334,25 +1334,80 @@ def test_phase_active_limit() -> None:
         assert general.call_count == 2
 
 
-def test_direct_rule_only_for_one_logical_qubit() -> None:
-    """The single-label test skips codes with 0 or 2 logical qubits, even where it would apply.
+def test_restoration_without_logical_qubits() -> None:
+    """A reset qubit has no logical qubits and uses the general test."""
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(stim.Circuit("R 0")), 0)
+    assert analyzer._get_restoring_class(analyzer._get_flip_set_entry(0), 0) is None
+    with mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general:
+        assert analyzer.analyze(analyzer.aggregate([])).sectors == (SyndromeSector(0, 0),)
+        assert general.called
 
-    A reset qubit has no logical qubits.  Two qubits, each with a T gate about X, have two logical
-    qubits.  On the zero branch of the empty flip set, the empty product of axes gives the class 0.
-    """
-    for circuit in (stim.Circuit("R 0"), stim.Circuit("SPP[T] X0\nSPP[T] X1")):
-        analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
-        assert analyzer.code.num_logical_qubits != 1
-        entry = analyzer._get_flip_set_entry(0)
-        assert analyzer._get_restoring_class(entry, 0) is None
-        with (
-            mock.patch(
-                f"{FaultAnalyzer.__module__}._SingleLabelMap", wraps=_SingleLabelMap
-            ) as build,
-            mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general,
-        ):
-            assert analyzer.analyze(analyzer.aggregate([])).sectors == (SyndromeSector(0, 0),)
-            assert general.called and not build.called
+
+@pytest.mark.parametrize("css_weight", [False, True])
+def test_multi_logical_restoration(css_weight: bool) -> None:
+    """When one inverse gate flips, the proxy outcome selects the identity or Z0 X1."""
+    table = get_circuit_error_propagation_table(
+        stim.Circuit(
+            "H 0\nS[T] 0\nZ_ERROR(0.1) 1\nSPP[T] X1\n"
+            "Z_ERROR(0.1) 2\nSPP[T] Z0*X1*X2\nZ_ERROR(0.1) 2\nSPP_DAG[T] Z0*X1*X2\n"
+            "X_ERROR(0.1) 2\nZ_ERROR(0.1) 0\nX_ERROR(0.1) 1\nM 2\nDETECTOR rec[-1]"
+        )
+    )
+    analyzer = FaultAnalyzer(table, 0, css_weight=css_weight)
+    assert analyzer.code.num_logical_qubits == 2
+    with (
+        mock.patch(f"{FaultAnalyzer.__module__}._SingleLabelMap", wraps=_SingleLabelMap) as build,
+        mock.patch.object(analyzer, "_test_phase", wraps=analyzer._test_phase) as phase,
+        mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general,
+    ):
+        # Error 2 flips the inverse gate.  With X2 (3), post-selecting physical record 0
+        # requires proxy outcome 1.  Restoring that branch takes both Z0 (4) and X1 (5).
+        faults = [(1,), (2,), (2, 3, 4), (2, 3, 5), (2, 3, 4, 5)]
+        assert check_against_state_vectors(table, [analyzer], faults) == {0, None}
+        assert not general.called and not build.called
+
+        # Error 0 flips the unmeasured X1 rotation as well as the cancelling pair.
+        # A relation in the kernel has a nonzero logical label.  Yet Z1 on the initial |0⟩
+        # changes nothing.
+        assert check_against_state_vectors(table, [analyzer], [(0,), (0, 4)]) == {0, None}
+        assert general.called and not phase.called
+
+    # Error 1 flips both gates, which still cancel.  The proxy outcome 1 required with X2
+    # lies in the measured span but has no signed support.  Without post-selection,
+    # flipping just the inverse gate gives two branches.
+    capped = FaultAnalyzer(table, 0, post_selection_detectors=(), max_branches=1)
+    with mock.patch.object(
+        FaultAnalyzer,
+        "_get_restoring_class",
+        autospec=True,
+        side_effect=FaultAnalyzer._get_restoring_class,
+    ) as solve:
+        assert analyzer.analyze(analyzer.aggregate([1, 3])).acceptance_probability == 0
+        with pytest.raises(TooManyBranchesError):
+            capped.analyze(capped.aggregate([2]))
+        assert not solve.called
+
+
+def test_wide_logical_restoration() -> None:
+    """Carry a logical label beyond the first 64 bits through a nonempty flip set."""
+    circuit = stim.Circuit(
+        "".join(f"SPP[T] X{q}\n" for q in range(40))
+        + "SPP[T] X39*X40\nZ_ERROR(0.1) 40\nSPP_DAG[T] X39*X40\n"
+        "X_ERROR(0.1) 40 39\nZ_ERROR(0.1) 39\nM 40\nDETECTOR rec[-1]"
+    )
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
+
+    # Z40 flips the inverse gate.  With X40, post-selection requires the term X39 X40,
+    # so X39 restores the data but Z39 does not.  Their labels agree in the low 64 bits.
+    matched = analyzer.aggregate([0, 1, 2])
+    mismatched = analyzer.aggregate([0, 1, 3])
+    assert matched.flip_set == mismatched.flip_set != 0
+    assert matched.logical_bits.bit_length() > 64
+    assert matched.logical_bits & ((1 << 64) - 1) == mismatched.logical_bits
+    with mock.patch.object(analyzer, "_test_general", wraps=analyzer._test_general) as general:
+        assert analyzer.analyze(matched).sectors == (SyndromeSector(0, 0),)
+        assert analyzer.analyze(mismatched).sectors == (SyndromeSector(0, None),)
+        assert not general.called
 
 
 def test_distance_only_for_a_positive_bound() -> None:
