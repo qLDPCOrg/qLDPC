@@ -292,6 +292,11 @@ For each current nonzero signature, choose a primitive fault with that projectio
 Add all flags flipped by these choices to `M` and repeat until nothing changes.
 Each nonfinal round adds at least one flag, and when the process stops the choices are clean lifts.
 
+To reuse work across rounds, group the distinct full flag patterns by sector syndrome `t` in order of first occurrence.
+If `p ∩ M` itself occurs in the group, it is contained in every pattern with that projection, so the lightest choice adds no flags.
+Include the empty pattern in the zero-syndrome group to skip the zero signature by the same test.
+This extra pattern is only for growing the mask, never for lifting a fault.
+
 Every added flag is necessary.
 Suppose a valid mask `N` contains the current `M`, and a choice flips `p`.
 Its projection onto `N` is still nonzero, so some primitive fault flips exactly `p ∩ N` with the same `t`.

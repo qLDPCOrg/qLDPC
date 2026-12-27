@@ -14,6 +14,7 @@ import contextlib
 import itertools
 import math
 import threading
+from collections import defaultdict
 from collections.abc import Callable, Collection, Generator, Iterator, Sequence
 from typing import NamedTuple
 
@@ -404,10 +405,8 @@ def _project_css_faults(
     seeds = []
     for rows in (z, x):
         mask = sum(1 << int(i) for i in np.flatnonzero(rows))
-        keep = _extend_css_mask(signatures, mask, 0)
-        seeds.append(keep)
-        while (extended := _extend_css_mask(signatures, mask, keep)) != keep:
-            keep = extended
+        seed, keep = _css_flag_masks(signatures, mask)
+        seeds.append(seed)
         sectors.append(_clean_sector(signatures, mask, keep))
     if sum(len(sector.signatures) for sector in sectors) < len(signatures):
         return sectors
@@ -447,19 +446,33 @@ def _project_css_faults(
     return None
 
 
-def _extend_css_mask(signatures: _Signatures, mask: int, keep: int) -> int:
-    """Include a lightest flag support for each current nonzero key, breaking ties in DEM order.
-
-    Every added flag is necessary (``fault_propagation.md#sec-sector-lift``).
-    """
-    lightest: dict[tuple[int, int], int] = {}
+def _css_flag_masks(signatures: _Signatures, mask: int) -> tuple[int, int]:
+    """Return the seed and the least valid flag mask (``fault_propagation.md#sec-sector-lift``)."""
+    # Reuse distinct flag patterns in first DEM order across rounds.
+    by_syndrome: dict[int, dict[int, None]] = defaultdict(dict)
+    by_syndrome[0][0] = None  # The zero key needs no lift.
     for flags, syndrome in signatures:
-        key = flags & keep, syndrome & mask
-        if any(key) and (key not in lightest or flags.bit_count() < lightest[key].bit_count()):
-            lightest[key] = flags
-    for flags in lightest.values():
-        keep |= flags
-    return keep
+        by_syndrome[syndrome & mask][flags] = None
+
+    def extend(keep: int) -> int:
+        """Add a lightest flag pattern for each nonzero key that lacks a clean lift."""
+        extended = keep
+        for patterns in by_syndrome.values():
+            lightest: dict[int, int] = {}
+            for flags in patterns:
+                retained = flags & keep
+                if retained in patterns:
+                    continue
+                if retained not in lightest or flags.bit_count() < lightest[retained].bit_count():
+                    lightest[retained] = flags
+            for flags in lightest.values():
+                extended |= flags
+        return extended
+
+    seed = keep = extend(0)
+    while (extended := extend(keep)) != keep:
+        keep = extended
+    return seed, keep
 
 
 def _clean_sector(signatures: _Signatures, mask: int, keep: int) -> _Sector:

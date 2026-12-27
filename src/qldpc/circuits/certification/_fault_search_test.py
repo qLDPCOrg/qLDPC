@@ -1790,6 +1790,33 @@ def test_css_listing_with_overlapping_sectors(monkeypatch: pytest.MonkeyPatch) -
     assert {tuple(sorted(v.fault_indices)) for v in listed} == {(0, 1), (2, 3)}
 
 
+def test_css_mask_seed() -> None:
+    """The seed breaks ties in DEM order even when the least mask is independent of order."""
+    # Syndrome 1 forces flag 1, but syndrome 2 still sees the empty mask in the first round.
+    # Masking repeats the first tied pattern and gives the last fault a zero projection.
+    for first, second in [(2, 1), (1, 2)]:
+        faults = [(1, 1), (3, 2), (first, 2), (second, 2), (first, 6), (4, 4)]
+        signatures = {fault: i for i, fault in enumerate(faults)}
+        assert _fault_search._css_flag_masks(signatures, 3) == (1 | first, 3)
+
+
+def test_css_seed_lifts() -> None:
+    """A dirty first occurrence neither supplies a lift nor makes the key an exception."""
+    # The seed keeps flag 1.  Fault 1 lifts the projection of fault 0, but fault 3 lacks a
+    # lift of (0, 1).  Keeping flag 2 would force the whole chain of flag-only partners.
+    faults = [(3, 1), (1, 1), (6, 0), (2, 1)] + [(6 << i, 0) for i in range(1, 16)]
+    signatures = {fault: i for i, fault in enumerate(faults)}
+    checks = _z_state(1)
+    assert _fault_search._project_css_faults(signatures, checks) is None
+    sectors = _fault_search._project_css_faults(signatures, checks, allow_exceptions=True)
+    assert sectors
+    clean, full, empty = sectors
+    assert clean.signatures == {(1, 1): 1}
+    assert full.anchors == {3}
+    assert list(full.signatures.items()) == [(fault, i) for i, fault in enumerate(faults)]
+    assert not empty.signatures
+
+
 def test_css_least_flag_mask(monkeypatch: pytest.MonkeyPatch) -> None:
     """A tied syndrome forces both flags, then flag-only signatures force two more."""
     checks = _z_state(5)
