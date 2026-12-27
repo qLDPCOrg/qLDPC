@@ -149,8 +149,10 @@ class FaultAnalyzer:
     ``aggregate`` maps a fault, a set of circuit errors, to the ``FaultAggregate`` that ``analyze``
     and ``get_acceptance_probability`` take.  The module docstring describes the method and its
     terms, such as branches.  If ``max_weight`` is positive and the code has ``k > 0`` logical
-    qubits, building the analyzer computes the code's distance, and the analyzer's memory and the
-    cost of each new syndrome grow as ``2^k``.
+    qubits, building the analyzer computes the code's distance.  The general correction search
+    stores ``2^k`` extensions and checks them for each new syndrome.  For CSS codes with ``k > 1``
+    and pure logical Z operators, it instead uses two complementary stabilizer bases for either
+    weight.  Building and querying the coset searches can still be expensive.
 
     Args:
         max_weight: The largest ``SyndromeSector.residual_weight`` that ``analyze`` reports.  If
@@ -956,50 +958,78 @@ class _Corrections:
         if not (num_data and max_weight):
             return
 
-        # Search the group of the stabilizers and the logical X operators.  For CSS weight, take
-        # the X parts of the latter, which still commute and stay independent, since the code is
-        # CSS and its logical Z operators are pure Z; the group is then CSS, which makes the
-        # search faster.
-        search_logicals = logical_ops[:num_logical].copy()
-        if css_weight:
-            search_logicals[:, num_data:] = 0
-        self._search = CosetLeaderSearch(
-            np.concatenate([stabilizers, search_logicals]), css_weight=css_weight, method=method
-        )
-
-        # the logical operators with swapped halves, whose AND with an error has the parity of
-        # their commutation
+        # Keep the original logical basis for the result, even when a search uses only X parts.
         swapped = np.concatenate([logical_ops[:, num_data:], logical_ops[:, :num_data]], axis=1)
         self._logical_duals = row_ints(swapped)
+        self._num_stabilizers = len(stabilizers)
 
-        # the 2^k syndromes that extend the syndrome 0, with bits for the logical X operators
+        # With pure checks and pure logical Z operators, an X witness fixes all the logical Z
+        # bits at once.  Physical weight also admits frames without pure logical Z operators.
+        logical_zs = logical_ops[num_logical:]
+        complementary = (
+            num_logical > 1 and isinstance(code, CSSCode) and not logical_zs[:, :num_data].any()
+        )
+        logical_xs = logical_ops[:num_logical].copy()
+        if css_weight or complementary:
+            logical_xs[:, num_data:] = 0
+        self._x_search = None
+        if complementary:
+            self._z_checks = sum(
+                1 << i for i, row in enumerate(stabilizers) if row[num_data:].any()
+            )
+            self._z_duals = self._logical_duals[num_logical:]
+            self._x_search = CosetLeaderSearch(
+                np.concatenate([stabilizers, logical_xs]), css_weight=True, method=method
+            )
+            self._search = CosetLeaderSearch(
+                np.concatenate([stabilizers, logical_zs]), css_weight=css_weight, method=method
+            )
+            return
+
+        # Otherwise try every extension by the logical X operators in one batch.
+        self._search = CosetLeaderSearch(
+            np.concatenate([stabilizers, logical_xs]), css_weight=css_weight, method=method
+        )
         extension_bits = np.zeros((1 << num_logical, num_data), dtype=np.uint8)
         extension_bits[:, len(stabilizers) :] = (
             np.arange(1 << num_logical)[:, None] >> np.arange(num_logical)
         ) & 1
         self._extensions = self._search.pack_syndromes(extension_bits)
-        self._num_stabilizers = len(stabilizers)
 
     def get_correction(self, syndrome: int) -> tuple[int, int] | None:
         """The logical class and least weight of the light Pauli strings with a syndrome, if any."""
         if self._search is None:
             return (0, 0) if syndrome == 0 else None
 
-        # the extension of the syndrome with an error of weight at most max_weight, which is unique
-        batch = self._extensions ^ int_to_words(syndrome, self._extensions.shape[1])
+        # Only the X part of the witness contributes to its commutations with pure Z operators.
+        if self._x_search is not None:
+            witness = self._x_search.get_min_weight_bound(
+                syndrome & self._z_checks, self.max_weight
+            )
+            if not witness.within_max_weight:
+                return None
+            z_bits = self._commutations(witness.representative, self._z_duals)
+            extended = syndrome | z_bits << self._num_stabilizers
+            batch = int_to_words(extended, get_num_words(self._search.num_qubits))[None]
+        else:
+            batch = self._extensions ^ int_to_words(syndrome, self._extensions.shape[1])
+
+        # Minimize over whole errors in the requested metric, not just the witness's X part.
         weights = self._search.get_min_weights(batch, self.max_weight)
         (light,) = np.nonzero(weights <= self.max_weight)
         if not len(light):
             return None
         assert len(light) == 1
-        extended = syndrome | int(light[0]) << self._num_stabilizers
-        bound = self._search.get_min_weight_bound(extended, self.max_weight)
+        extended = words_to_int(batch[light[0]])
+        weight = int(weights[light[0]])
+        bound = self._search.get_min_weight_bound(extended, weight)
         assert bound.within_max_weight
-        logical_class = sum(
-            ((bound.representative & dual).bit_count() & 1) << index
-            for index, dual in enumerate(self._logical_duals)
-        )
-        return logical_class, int(weights[light[0]])
+        return self._commutations(bound.representative, self._logical_duals), weight
+
+    @staticmethod
+    def _commutations(pauli: int, duals: tuple[int, ...]) -> int:
+        """Commutation bits with operators whose swapped halves are packed in ``duals``."""
+        return sum(((pauli & dual).bit_count() & 1) << i for i, dual in enumerate(duals))
 
 
 def _affine_skeleton_words(bits: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint64]:

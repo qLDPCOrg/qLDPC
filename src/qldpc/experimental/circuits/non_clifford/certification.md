@@ -275,7 +275,7 @@ Projecting onto the outside Z outcomes gives the pure data components whose span
 Thus membership in $V_r$ can be tested on each accepted branch separately, including its syndrome projection.
 
 Let the code defined by the **full** Pauli stabilizer group of $|\psi\rangle$ have $k$ logical qubits.
-For $k\gt 0$ the certifier computes its distance $d$ and requires $2w_{\max}\lt d$.
+For $k\gt 0$ the certifier computes the code distance $d$ and requires $2w_{\max}\lt d$.
 For $k=0$ there is no distance check, even if the circuit was designed to prepare a logical stabilizer state in another code.
 
 Two Paulis of weight at most $w_{\max}$ with the same syndrome differ by a stabilizer up to phase.
@@ -285,10 +285,28 @@ For $k=0$ every zero-syndrome Pauli is already a stabilizer up to phase.
 
 Hence the intersection of $V_{w_{\max}}$ with each syndrome subspace is zero- or one-dimensional.
 A **light correction** for $z_h$ is a Pauli of that syndrome with weight at most $w_{\max}$.
-The search for a light correction extends the stabilizers by $k$ independent commuting logical X operators and checks the $2^k$ extensions of $z_h$.
-Together they partition all Pauli errors of that syndrome.
-At most one extension has a light correction, by the same stabilizer argument.
-For CSS weight the pure-X parts of the logical X operators suffice: they still commute with the checks and retain their pairings with the pure-Z logical Z operators.
+Adding $k$ independent commuting logical operators to the checks gives a complete stabilizer basis, so a coset search can minimize the weight for any specified extension of $z_h$.
+The $2^k$ extensions partition the errors of syndrome $z_h$, and at most one contains a light correction.
+The general search tries all extensions by the logical X operators.
+
+For a CSS code with pure X and Z checks and pure logical Z operators, the X parts of the logical X operators also complete the checks.
+They commute with the checks and retain their pairings with the logical Z operators.
+The search uses these pure X parts for CSS weight.
+For $k\gt 1$ under these same hypotheses, two completions suffice for **either** weight:
+
+1. Complete the checks with the pure X parts.
+   Keep the bits of $z_h$ for Z checks and set all other bits, including the extension, to zero.
+   Find any Pauli of CSS weight at most $w_{\max}$ with this syndrome and keep its X part $x$.
+   If none exists, there is no light correction: the X part of any light correction would qualify.
+2. Complete the checks with the logical Z operators.
+   Extend the **full** $z_h$ by the commutations of $x$ with those operators.
+   For any light correction $E$, the product of $x$ and the X part of $E$ has zero syndrome and weight at most $2w_{\max}\lt d$.
+   It is therefore a stabilizer up to phase, so $E$ has exactly these extension bits.
+   Find the minimum weight in the requested metric, if it is at most $w_{\max}$.
+
+The second search includes every light correction and imposes the original syndrome.
+For physical weight it minimizes the size of the union of the X and Z supports, without fixing the X support to that of $x$.
+The correction's logical bits are its commutations with the original logical operators, including any Z support of the logical X operators.
 
 If a light correction exists, let $m$ be its minimum possible weight and $E$ any such light correction.
 The sector has residual weight $m$ if every branch in it lies on the ray of $E|\psi\rangle$, and otherwise its residual weight exceeds $w_{\max}$.
