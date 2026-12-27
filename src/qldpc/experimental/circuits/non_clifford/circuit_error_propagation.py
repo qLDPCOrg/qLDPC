@@ -631,24 +631,21 @@ def _get_measured_qubits(
     detectors: list[list[int]] = []
     observables: dict[int, list[int]] = {}
 
-    def get_record_qubits(instruction: stim.CircuitInstruction) -> list[int]:
-        return [
-            record_qubits[len(record_qubits) + target.value]
-            for target in instruction.targets_copy()
-        ]
+    def get_record_qubits(targets: Sequence[stim.GateTarget]) -> list[int]:
+        return [record_qubits[len(record_qubits) + target.value] for target in targets]
 
     for instruction in circuit:
         name = instruction.name
-        targets = instruction.targets_copy()
         if name == "M":
-            record_qubits.extend(target.value for target in targets)
+            record_qubits.extend(target.value for target in instruction.targets_copy())
         elif name == "DETECTOR":
-            detectors.append(get_record_qubits(instruction))
+            detectors.append(get_record_qubits(instruction.targets_copy()))
         elif name == "OBSERVABLE_INCLUDE":
+            targets = instruction.targets_copy()
             if not all(target.is_measurement_record_target for target in targets):
                 raise ValueError(f"Observables with qubit targets are not supported: {instruction}")
             observables.setdefault(int(instruction.gate_args_copy()[0]), []).extend(
-                get_record_qubits(instruction)
+                get_record_qubits(targets)
             )
     num_observables = max(observables, default=-1) + 1
     return (
