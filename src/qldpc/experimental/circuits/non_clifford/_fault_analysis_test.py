@@ -25,6 +25,7 @@ from qldpc.codes import (
     QuantumHammingCode,
     QuditCode,
     SteaneCode,
+    ToricCode,
 )
 from qldpc.codes.distance import CosetLeaderSearch, CosetMethod
 from qldpc.experimental.circuits.non_clifford import (
@@ -48,6 +49,7 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import (
     SyndromeSector,
     TooManyBranchesError,
     _affine_skeleton_words,
+    _Corrections,
     _get_affine_space,
     _PhaseTest,
     _restores_output,
@@ -520,6 +522,106 @@ def test_corrections_against_brute_force(
     )
     with pytest.raises(MaxWeightTooLargeError, match="not below the distance"):
         FaultAnalyzer(table, max_weight + 1, css_weight=css_weight)
+
+
+@pytest.mark.parametrize(("css_weight", "swap"), [(True, False), (False, False), (False, True)])
+def test_coupled_correction_frame(css_weight: bool, swap: bool) -> None:
+    """Check corrections in a logical frame with Z support on the logical X operators."""
+    circuit = get_magic_state_preparation(QuantumHammingCode(4))
+    output = get_output_code(get_circuit_error_propagation_table(circuit))
+
+    # Pin one logical Z so some syndromes on Z checks have no light X part.  Put it first,
+    # before the X checks, and couple two remaining logical qubits by a logical CZ.
+    stabilizers = [output.logical_zs[-1], *output.stabilizers]
+    xs, zs = list(output.logical_xs[:-1]), list(output.logical_zs[:-1])
+    xs[0] = xs[0] * zs[1]
+    xs[1] = xs[1] * zs[0]
+    if swap:
+        # Physical weight also accepts a logical Z with X support.  Projecting the matching
+        # logical X onto its X part would now give the identity.
+        xs[0], zs[0] = zs[0], xs[0]
+    logicals = xs + zs
+
+    def bits(rows: Sequence[stim.PauliString]) -> npt.NDArray[np.uint8]:
+        return np.array([np.concatenate(row.to_numpy()) for row in rows], dtype=np.uint8)
+
+    corrections = _Corrections(bits(stabilizers), bits(logicals), 1, css_weight, "auto")
+    expected = {
+        get_anticommuting_bits(pauli, stabilizers): (
+            get_anticommuting_bits(pauli, logicals),
+            int(pauli.weight != 0),
+        )
+        for pauli in get_light_paulis(len(output.data_qubits), 1, css_weight)
+    }
+    # Count the extensions searched for one nonzero, correctable syndrome.
+    # Only the swapped frame needs the general search over all extensions.
+    sample = next(s for s in expected if s)
+    with mock.patch.object(
+        CosetLeaderSearch,
+        "get_min_weights",
+        autospec=True,
+        side_effect=CosetLeaderSearch.get_min_weights,
+    ) as queries:
+        assert corrections.get_correction(sample) == expected[sample]
+    num_extensions = sum(len(call.args[1]) for call in queries.call_args_list)
+    assert num_extensions == (1 << len(xs) if swap else 1)
+
+    # Check every syndrome for both metrics.  For the swapped frame it suffices to check the
+    # labels of light errors, since the general search already has exhaustive tests.
+    for syndrome in expected if swap else range(1 << len(stabilizers)):
+        assert corrections.get_correction(syndrome) == expected.get(syndrome)
+
+
+@pytest.mark.parametrize("css_weight", [False, True])
+def test_corrections_at_bound_two(css_weight: bool) -> None:
+    """Distinguish the minimum weight from the bound on a code with two logical qubits."""
+    circuit = get_magic_state_preparation(ToricCode(6))
+    table = get_circuit_error_propagation_table(circuit)
+    # Both complementary searches must use the requested method.
+    with mock.patch.object(
+        CosetLeaderSearch, "__init__", autospec=True, side_effect=CosetLeaderSearch.__init__
+    ) as init:
+        analyzer = FaultAnalyzer(table, 2, css_weight=css_weight, method="connected_cluster")
+    methods = collections.Counter(call.kwargs["method"] for call in init.call_args_list)
+    assert methods == {"connected_cluster": 2}
+    output = analyzer.code
+    num_data = len(output.data_qubits)
+
+    # Each example has weight at most two.  Enumerating through weight one therefore settles
+    # the minimum, including for disjoint X and Z supports, which cost one only for CSS weight.
+    light = {
+        get_anticommuting_bits(pauli, output.stabilizers)
+        for pauli in get_light_paulis(num_data, 1, css_weight)
+    }
+    for letters in ("Y", "XX", "XZ"):
+        pauli = stim.PauliString(letters) * stim.PauliString(num_data)
+        syndrome = get_anticommuting_bits(pauli, output.stabilizers)
+        assert syndrome != 0
+        weight = 1 if syndrome in light else 2
+        label = get_anticommuting_bits(pauli, (*output.logical_xs, *output.logical_zs))
+        assert analyzer._corrections.get_correction(syndrome) == (label, weight)
+
+
+@pytest.mark.parametrize("css_weight", [False, True])
+def test_corrections_many_logical_qubits(css_weight: bool) -> None:
+    """Two Y errors agree on the Z checks but require different X supports at physical weight one.
+
+    At CSS weight one, ``X0 Z31`` also has the syndrome of ``Y31``.
+    """
+    circuit = get_magic_state_preparation(QuantumHammingCode(5))
+    # Add an X0 X31 stabilizer.  X0 and X31 are equivalent, but Z0 and Z31 are not.
+    circuit.append("H", [31])
+    circuit.append("CX", [31, 0])
+    table = get_circuit_error_propagation_table(circuit)
+    analyzer = FaultAnalyzer(table, 1, css_weight=css_weight, method="connected_cluster")
+    output = analyzer.code
+    assert output.num_logical_qubits == 21
+    for qubit in (0, 31):
+        pauli = stim.PauliString(32)
+        pauli[qubit] = "Y"
+        syndrome = get_anticommuting_bits(pauli, output.stabilizers)
+        label = get_anticommuting_bits(pauli, (*output.logical_xs, *output.logical_zs))
+        assert analyzer._corrections.get_correction(syndrome) == (label, 1)
 
 
 def test_automatic_weight_follows_the_stabilizer_group() -> None:
