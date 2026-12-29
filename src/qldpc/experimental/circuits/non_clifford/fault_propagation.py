@@ -21,7 +21,8 @@ from qldpc.codes.distance import CosetMethod
 from qldpc.codes.distance._method_names import validate_method
 
 from ._fault_analysis import FaultAnalyzer
-from ._fault_violations import _get_positive_integer, find_violations
+from ._fault_violations import FaultViolations, _get_positive_integer, find_violations
+from ._positive_search import proves_bound
 from .circuit_error_propagation import (
     CircuitErrorPropagationTable,
     _get_measured_qubits,
@@ -89,9 +90,9 @@ def certify_bounded_fault_propagation(
     **Counterexamples.**  A violation is an accepted fault whose residual weight exceeds its fault
     weight.  ``CircuitErrorPropagationTable.get_merged_circuit_errors`` groups interchangeable
     circuit errors into classes.  Two faults are equivalent if they contain the same number of
-    errors from each class.  The search checks fault weights in increasing order from 1 to
-    ``max_weight``.  At the first weight with a violation, the search reports only one example
-    from each group of equivalent violations it finds.  It stops as soon as it has found
+    errors from each class.  Unless a sufficient test proves the full bound, the search checks
+    weights in increasing order from 1 to ``max_weight``.  At the first failing weight it reports
+    only one example from each group of equivalent violations it finds.  It stops once it has found
     ``max_counterexamples`` inequivalent violations or has finished checking that weight.
 
     **Requirements.**  The circuit must meet these requirements:
@@ -107,7 +108,7 @@ def certify_bounded_fault_propagation(
 
     The search time can grow exponentially with ``max_weight``.  The certifier raises an error
     rather than returning a partial result if an accepted fault that it analyzes has more than
-    ``2**10`` branches or if listing candidates at a given weight would take too much memory.
+    ``2**10`` branches or if it needs a candidate listing that would take too much memory.
 
     Args:
         state_prep_circuit: Noisy Stim Clifford+T circuit starting in Stim's all-zero state.
@@ -166,7 +167,7 @@ def certify_bounded_fault_propagation(
         FaultAnalysisError: If the acceptance probability of an accepted fault that the search
             analyzes is too small for a float.  It is also the base class of the three errors
             above.
-        FaultEnumerationLimitError: If an intermediate table for listing faults of a given
+        FaultEnumerationLimitError: If a required intermediate table for listing faults of a given
             weight would exceed its storage limit.  From weight four on, the search raises this
             error only if an alternative listing also exceeds a limit on storage, matching work,
             or the number of matches.  Above weight four, the alternative also requires that
@@ -226,7 +227,10 @@ def certify_bounded_fault_propagation(
         ) from None
 
     # Search for violations, and report each with the largest residual weight of its sectors.
-    found = find_violations(analyzer, max_weight, max_count=max_counterexamples)
+    if proves_bound(analyzer):
+        found = FaultViolations((), max_weight, complete=True)
+    else:
+        found = find_violations(analyzer, max_weight, max_count=max_counterexamples)
     counterexamples = tuple(
         BoundedFaultPropagationCounterexample(
             fault_indices=violation.circuit_errors,

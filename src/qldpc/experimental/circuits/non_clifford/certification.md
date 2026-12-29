@@ -739,10 +739,62 @@ A cached pass also requires agreement in all three representative fields.
 The surviving candidates retain their order, so the search reports the same violations up to any cap.
 Filling a chunk can require looking farther into the current weight, but the search does not analyze past the cap or change the limits on joining bins.
 
+<a name="sec-positive-search"></a>
+## Proving the bound without listing physical faults
+
+When many classes share the same extended flags, the certifier can check a whole group for acceptance before it considers any choices of classes.
+The sufficient test in `_positive_search` need not find a physical realization: it checks **more** products than the channels may allow.
+It can establish the full bound but cannot report a violation.
+On any inconclusive result, including a work or storage limit of this test, the ordered search starts at weight one.
+
+Group the [retained classes](#sec-classes) by the extended flags of their [representatives](#sec-representatives).
+The [zero-subset argument](#sec-zero-subsets) applies to these flags too, since replacement preserves the state of every subset up to phase.
+Check singletons including zero flags, then pairs of distinct classes with identical nonzero flags.
+All other lightest violations must use distinct, nonzero flag values: a repeated value would give a proper zero pair.
+Within each selected value keep every class, even when two classes have the same syndrome and logical bits.
+The test never infers that a choice has distinct channels.
+If a product fails the residual test, even when it has no physical realization, the shortcut declines and the ordered search checks the original classes.
+
+For distinct values, sort by decreasing [remainder](#sec-remainders).
+Traverse increasing index sequences at each weight, requiring the final remainder to equal the sum so far.
+If the highest outstanding bit exceeds the highest bit of the next remainder, no suffix starting there or later can cancel it.
+Likewise a leading value whose highest bit occurs nowhere else cannot participate, and this removal can be repeated.
+The ordering also covers repeated remainders, zero remainders, and products with zero total extended flags.
+The shortcut limits the number of circuit errors, the combined width of the flip set and measured bits, the requested weight, and the number of search visits.
+These limits do not change the ordered search or its own limits.
+
+<a name="sec-joint-response"></a>
+### Signed joint support
+
+The shortcut in `_signed_response` requires at most one logical qubit.
+It reduces the full measured columns using selected detector pivots, retaining the outside records and stabilizer outcomes.
+If any column reduces to a nonzero vector with no detector bits, the test declines.
+Otherwise projection to the selected detectors is injective on the measured span.
+Each accepted fault then has one measured branch, since its [branch directions](#sec-branches) belong to this span.
+The rank of the span bounds every detector rank, so checking that the corresponding inverse power of two is representable suffices for all acceptance probabilities.
+
+Use the joint columns, signed counts, and polar matrix $H$ of the [phase recurrence](#sec-phase), without projecting away any measured bits.
+For a stabilizer state the same argument holds with no logical bits: an axis product with zero measured bits is a stabilizer up to phase.
+Each kernel vector $v$ of $H$ forces $u\cdot v=s(v)/2\bmod 2$ at every supported joint point $u$.
+These equations suffice: a point exists by normalization, and the recurrence preserves nonzero amplitude under every shift in $\operatorname{im}H=(\ker H)^\perp$.
+During elimination, a dependent row gives a kernel vector containing its own coordinate and only earlier ones besides.
+Set that coordinate of the offset to satisfy the equation, leaving the earlier equations intact.
+Untouched coordinates have zero rows and zero signed counts, so they stay zero.
+
+With detector bits first, each pivot direction either changes the selected outcomes or changes only the logical bits.
+There is at most one independent direction of the second kind, by the [invisible-label argument](#sec-phase).
+XOR the sum of the representatives’ selected detector bits with the detector bits of the offset and reduce this difference against the first kind of direction.
+A nonzero remainder rejects the product; otherwise adding the directions used in the reduction to the offset gives a supported joint point.
+If the invisible direction exists, its preimage from elimination gives the phase ratio by the recurrence.
+Use the same two-ratio calibration as in the phase test.
+Otherwise the point already gives the unique restoring label.
+Combine this label and the branch syndrome with each class product and check the [residual weight](#sec-residual) in the analyzer's original metric.
+An obstruction or a residual weight above the fault weight ends the shortcut without making any claim about physical faults.
+
 <a name="sec-certificate"></a>
 ## What the certificate establishes
 
-The search checks increasing fault weights up to $w_{\max}$, stopping at the first weight with a violation.
+Unless the [sufficient test](#sec-positive-search) proves the full bound, the search checks increasing fault weights up to $w_{\max}$, stopping at the first weight with a violation.
 It need not list weights above the number of available channels or above one plus the rank of all extended flag columns, by the [kernel argument](#sec-zero-subsets).
 Every lightest violation is a candidate and every reported violation has a realization, so the first failing weight is exact.
 
