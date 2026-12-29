@@ -6,6 +6,8 @@
 or Clifford+T circuit passes post-selection.
 ``evaluate_steane_swap`` computes or bounds the probability of a decoded memory error in a
 five-step Steane-swap window given that the circuit supplying logical zero passes post-selection.
+``evaluate_t_injection`` scores the accepted physical resource in a data-controlled T injection
+with an encoded Bell input.
 
 ``estimate_residual_weight_histogram`` estimates, over the shots of a noisy state-preparation
 circuit that pass post-selection, the probability distribution of the residual weight of the fault
@@ -27,6 +29,7 @@ from .consumer_profiles import ConsumerProfile, estimate_downstream_fault_weight
 from .consumers import Consumer, ConsumerCalibration, get_steane_swap_consumer
 from .residual_weights import ResidualWeightHistogram, estimate_residual_weight_histogram
 from .steane_swap import evaluate_steane_swap
+from .t_injection import evaluate_t_injection
 
 __all__ = [
     "Consumer",
@@ -37,5 +40,6 @@ __all__ = [
     "estimate_residual_weight_histogram",
     "evaluate_preparation",
     "evaluate_steane_swap",
+    "evaluate_t_injection",
     "get_steane_swap_consumer",
 ]
