@@ -765,6 +765,30 @@ The ordering also covers repeated remainders, zero remainders, and products with
 The shortcut limits the number of circuit errors, the combined width of the flip set and measured bits, the requested weight, and the number of search visits.
 These limits do not change the ordered search or its own limits.
 
+<a name="sec-wide-scalar"></a>
+### Wide scalar searches
+
+Above $2^{16}$ circuit errors or $2^{12}$ rotation and measured bits combined, the shortcut checks two workspace estimates.
+One covers merging circuit errors into classes, and the other covers grouping representatives, assuming up to one class per circuit error.
+The larger estimate must fit in 2 GiB, excluding the existing analyzer.
+This is not a process memory limit.
+The large route also limits circuit errors to $2^{18}$, rotations to 1024, and qubits, propagation columns, and measured bits to $2^{14}$ each.
+The response cache holds fewer entries as the rows widen.
+The same signed test, requested weight limit, and search budget apply in both regimes.
+
+For bounds above one, `_fault_domain` tries the [pair shortening argument](#sec-search-rank) on the large route.
+Use complete representative labels, including outside outcomes and both logical bits.
+Check every shared channel using all circuit errors of each retained class, not just its first member.
+If closure fails, search without pair exclusions.
+Otherwise, after all smaller weights pass, skip a sequence if it contains a pair of extended flags for which every class pairing shortens.
+Pair each class of the first flag with every class of the second, even when the flags are equal.
+A pairing shortens if its labels sum to zero or to a retained label.
+The resulting shorter product has a physical realization or is empty by the common-channel argument.
+The search budget pays for scanning circuit errors and representatives, comparing labels on shared channels, and testing these pairings.
+Before testing two flags with $a$ and $b$ classes, reserve $ab$ visits even if the first comparison rules out shortening through that pair.
+Another pair in the same sequence can still justify skipping it.
+Exhaustion declines the entire proof, so the ordered search still starts at weight one.
+
 <a name="sec-joint-response"></a>
 ### Signed joint support
 
