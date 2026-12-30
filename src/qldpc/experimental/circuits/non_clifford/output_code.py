@@ -48,6 +48,7 @@ the ``Z`` operators of the qubits outside the data qubits must belong to this gr
 from __future__ import annotations
 
 import dataclasses
+import math
 import operator
 from collections.abc import Sequence
 
@@ -202,19 +203,30 @@ def get_output_code(
     generators, generator_phases = _get_output_stabilizers(skeleton_stabilizers, axes, num_qubits)
     output_group = _PauliGroup(generators, generator_phases, num_qubits)
 
-    # the detectors and Z of the qubits outside the data qubits, which must be deterministic
+    # When every record qubit is outside the data and has a definite Z value, the signs
+    # of a detector's records multiply to its sign (certification.md#sec-stabilizer-signs).
+    other_words = _get_z_products([[qubit] for qubit in others], num_qubits)
+    other_signs = output_group.get_signs(other_words, np.zeros(len(others), dtype=np.int64))
     detector_words = _get_z_products(detector_qubits, num_qubits)
-    detector_signs = output_group.get_signs(
-        detector_words, np.zeros(len(detector_words), dtype=np.int64)
-    )
+    if not detector_qubits:
+        detector_signs = np.empty(0, dtype=np.int64)
+    elif measured.isdisjoint(data_set) and other_signs.all():
+        signs = dict(zip(others, other_signs.tolist()))
+        detector_signs = np.fromiter(
+            (math.prod(signs[q] for q in qubits) for qubits in detector_qubits), dtype=np.int64
+        )
+    else:
+        # A parity can be deterministic even when individual records are not.  Check the
+        # detectors directly before reporting any nondeterministic outside qubit.
+        detector_signs = output_group.get_signs(
+            detector_words, np.zeros(len(detector_words), dtype=np.int64)
+        )
     undetermined = np.flatnonzero(detector_signs == 0)
     if len(undetermined):
         raise NondeterministicDetectorError(
             f"Detector {undetermined[0]} is not deterministic in the noiseless circuit: neither it"
             " nor its negative stabilizes the output"
         )
-    other_words = _get_z_products([[qubit] for qubit in others], num_qubits)
-    other_signs = output_group.get_signs(other_words, np.zeros(len(others), dtype=np.int64))
     undetermined = np.flatnonzero(other_signs == 0)
     if len(undetermined):
         raise NondeterministicQubitError(
