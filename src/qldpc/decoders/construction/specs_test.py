@@ -36,8 +36,8 @@ def test_decoder_specs() -> None:
 
     # a spec displays the helper call that reproduces it, omitting default options
     assert repr(decoders.bp_osd()) == "decoders.bp_osd()"
-    assert repr(decoders.bp_lsd(max_iterations=30, check_update="MinSum")) == (
-        "decoders.bp_lsd(max_iterations=30, check_update='MinSum')"
+    assert repr(decoders.bp_lsd(max_iter=30, bp_method="ms")) == (
+        "decoders.bp_lsd(max_iter=30, bp_method='ms')"
     )
     assert repr(decoders.lookup(2)) == "decoders.lookup(max_weight=2)"
     # variadic keyword options are recorded and displayed like named options
@@ -212,8 +212,8 @@ def test_observable_decoder_specs() -> None:
 def test_decoder_spec_helpers_build_decoders() -> None:
     """Every helper builds a working error decoder for a parity check matrix and a DEM."""
     specs: list[decoders.DecoderSpec[decoders.ErrorDecoder]] = [
-        decoders.bp_osd(max_iterations=5, osd_method="OSD_CS", osd_order=2),
-        decoders.bp_lsd(max_iterations=5, lsd_method="LSD_CS", lsd_order=2),
+        decoders.bp_osd(max_iter=5, osd_method="OSD_CS", osd_order=2),
+        decoders.bp_lsd(max_iter=5, lsd_method="LSD_CS", lsd_order=2, always_run_lsd=True),
         decoders.mwpm(merge_strategy="independent"),
         decoders.relay_bp(gamma0=0.2),
         decoders.lookup(max_weight=1),
@@ -352,7 +352,7 @@ def test_decoder_spec_helper_annotations() -> None:
 
     # the runtime annotations name the decoder that the specifications build, as type checkers infer
     expected_decoder_types: list[tuple[Callable[..., object], object]] = [
-        (decoders.bp_osd, decoders.external.ldpc.LdpcDecoder),
+        (decoders.bp_osd, decoders.ErrorDecoder),
         (decoders.mwpm, decoders.BatchErrorDecoder),
         (decoders.relay_bp, decoders.external.RelayBPDecoder),
         (decoders.tesseract, decoders.external.TesseractDecoder),

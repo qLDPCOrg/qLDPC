@@ -89,7 +89,7 @@ def get_error_decoder(pcm_or_dem: PcmOrDem, *, decoder: ErrorDecoderInput = None
     from qldpc.decoders.construction.specs import DecoderSpec
 
     if isinstance(decoder, DecoderSpec):
-        replacement = f"{decoder!r}.build(pcm_or_dem)"
+        replacement = f"{_spec_expression(decoder)}.build(pcm_or_dem)"
     elif decoder is None:
         replacement = f"decoders.{_get_legacy_helper_name(pcm_or_dem, {})}().build(pcm_or_dem)"
     elif is_prebuilt_decoder(decoder):
@@ -263,6 +263,17 @@ def _get_deprecated_function_message(
     return f"{function_name} is deprecated; use {replacement} instead"
 
 
+def _spec_expression(decoder: DecoderInput) -> str:
+    """Refer to an existing belief-find spec without recommending a deprecated helper."""
+    from qldpc.decoders.construction.specs import DecoderSpec
+
+    return (
+        "decoder"
+        if isinstance(decoder, DecoderSpec) and decoder._helper_name == "bf"
+        else repr(decoder)
+    )
+
+
 def _get_observable_decoder_expression(decoder: DecoderInput) -> tuple[str | None, str]:
     """Return an expression that builds the observable decoder for an input to a deprecated API.
 
@@ -280,7 +291,7 @@ def _get_observable_decoder_expression(decoder: DecoderInput) -> tuple[str | Non
     from qldpc.decoders.protocols import ObservableDecoder
 
     if isinstance(decoder, DecoderSpec):
-        return f"{decoder!r}.build_observable_decoder(dem)", ""
+        return f"{_spec_expression(decoder)}.build_observable_decoder(dem)", ""
     if decoder is None:
         return "decoders.bp_osd().build_observable_decoder(dem)", ""
     if compiles_for_dem(decoder):
@@ -654,26 +665,26 @@ def prepare_ldpc_options(options: dict[str, object], explicit: frozenset[str]) -
         "bp_method": "check_update",
         "ms_scaling_factor": "min_sum_normalization",
         "omp_thread_count": "num_threads",
-        "serial_schedule_order": "layers",
     }
-    changes = []
-    # Store one spelling per setting so helper(**spec.options) is unambiguous.
-    for old, new in replacements.items():
-        if new in explicit and options[new] is not None:
-            if old in explicit:
-                raise ValueError(f"{old} and {new} cannot both be specified")
-            del options[old]
-            continue
-        del options[new]
-        if old in explicit:
-            if old == "ms_scaling_factor" and not 0 < cast(float, options[old]) <= 1:
-                changes.append(f"{old}={options[old]} has no equivalent in ldpc 3")
-            else:
-                changes.append(f"{old} -> {new}")
+    if not 0 < cast(float, options["ms_scaling_factor"]) <= 1:
+        replacements["ms_scaling_factor"] = "no equivalent"
+    changes = [f"{old} -> {new}" for old, new in replacements.items() if old in explicit]
 
     # Zero has a new meaning, and the schedules have new names.
     if "max_iter" in explicit and options["max_iter"] == 0:
         changes.append("for max_iter=0 pass the column count, not zero")
+    if "serial_schedule_order" in explicit:
+        if (
+            options["serial_schedule_order"] is not None
+            and options["schedule"] == "serial"
+            and not options.get("random_serial_schedule")
+        ):
+            changes.append(
+                "for a fixed serial_schedule_order use SerialVerticalBitwise"
+                " with layers=[[i] for i in order]"
+            )
+        else:
+            changes.append("omit serial_schedule_order")
     if "schedule" in explicit and options["schedule"] in ("parallel", "serial"):
         schedule = (
             "SingleScanFlooding" if options["schedule"] == "parallel" else "SerialVerticalBitwise"
@@ -701,11 +712,17 @@ def prepare_ldpc_options(options: dict[str, object], explicit: frozenset[str]) -
                 changes.append(f"backend_options[{name!r}] will no longer be supported")
     if changes:
         _deprecations.warn_deprecated(
-            "Deprecated ldpc options will be removed in a future release: " + "; ".join(changes),
+            "Keep the current ldpc options until qLDPC switches to ldpc 3 in a future release."
+            " Only then apply these changes: " + "; ".join(changes),
             stacklevel=get_external_caller_stacklevel(),
         )
 
-    # Some changes, including the checkwise schedule, cannot be selected with ldpc 2.
+    warn_ldpc_change()
+    return options
+
+
+def warn_ldpc_change() -> None:
+    """Announce the change both for specifications and direct adapter imports."""
     _deprecations.warn_future_change(
         "qLDPC will switch to ldpc 3 in a future release. BP+OSD and BP+LSD defaults will"
         " change to 30 iterations, MinSum, serial updates by check, float32, and minimum"
@@ -714,7 +731,6 @@ def prepare_ldpc_options(options: dict[str, object], explicit: frozenset[str]) -
         " See Future changes in the library map.",
         stacklevel=get_external_caller_stacklevel(),
     )
-    return options
 
 
 ####################################################################################################

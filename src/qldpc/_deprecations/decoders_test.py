@@ -525,7 +525,7 @@ def test_import_order() -> None:
 
 
 def test_deprecated_belief_find() -> None:
-    """The original entry point still builds the requested algorithm and survives pickling."""
+    """The deprecated helper still builds the requested algorithm after pickling."""
     import ldpc
 
     bf = vars(decoders)["__getattr__"]("bf")
@@ -535,6 +535,11 @@ def test_deprecated_belief_find() -> None:
     restored = pickle.loads(pickle.dumps(spec))  # noqa: S301 - trusted in-memory round trip
     matrix = np.array([[1, 1, 0], [0, 1, 1]])
     decoder = restored.build(matrix)
+    with pytest.warns(DeprecationWarning, match=r"use decoder\.build"):
+        deprecated_decoders.get_error_decoder(matrix, decoder=restored)
+    dem = stim.DetectorErrorModel("error(0.1) D0 L0\nerror(0.2) D1")
+    with pytest.warns(DeprecationWarning, match=r"use decoder\.build_observable_decoder\(dem\)"):
+        deprecated_decoders.get_observable_decoder(dem, decoder=restored)
     assert decoder.uf_method == "inversion" and decoder.max_iter == 5
     syndrome = np.array([1, 0])
     assert np.array_equal(matrix @ decoder.decode(syndrome) % 2, syndrome)
@@ -553,102 +558,89 @@ def test_deprecated_belief_find() -> None:
         assert getattr(default, name) == getattr(native, name)
 
 
-def test_deprecated_ldpc_options(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Old settings retain their meanings, including zero as the column count."""
-    from qldpc.decoders.external import ldpc
+def test_future_change_ldpc_defaults() -> None:
+    """Warn at configuration, not on each build or decode, including for implicit BP+OSD."""
+    with pytest.warns(FutureWarning, match="ldpc 3.*30 iterations.*MinSum") as implicit:
+        build_error_decoder(np.eye(2, dtype=int))
+    assert implicit[0].filename == __file__
+    for helper in (decoders.bp_osd, decoders.bp_lsd):
+        with pytest.warns(FutureWarning, match="ldpc 3") as caught:
+            spec = helper()
+        assert len(caught) == 1 and caught[0].filename == __file__
+        assert spec.options["max_iter"] == 0 and spec.options["schedule"] == "parallel"
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            decoder: Any = spec.build(np.eye(2, dtype=int))
+            assert decoder.max_iter == 2 and decoder.bp_method == "product_sum"
+            assert np.array_equal(decoder.decode_errors(np.array([1, 0])), [1, 0])
 
-    # The native decoder does not expose whether forced repair was enabled.
-    build = ldpc._build_ldpc_decoder
-    forwarded: dict[str, object] = {}
 
-    def record(
-        name: str, pcm: Any, channel: list[float], args: dict[str, object]
-    ) -> ldpc.LdpcDecoder:
-        forwarded.update(args)
-        return build(name, pcm, channel, args)
-
-    monkeypatch.setattr(ldpc, "_build_ldpc_decoder", record)
-    with pytest.warns(DeprecationWarning, match="max_iter=0.*parallel.*always_run_lsd") as caught:
-        spec = decoders.bp_lsd(max_iter=0, schedule="parallel", always_run_lsd=True)
+def test_deprecated_ldpc_options() -> None:
+    """Announce new names without translating or accepting them on ldpc 2."""
+    with pytest.warns(
+        DeprecationWarning, match="Only then.*max_iterations.*max_iter=0.*SingleScanFlooding"
+    ) as caught:
+        spec = decoders.bp_osd(max_iter=0, schedule="parallel")
     assert caught[0].filename == __file__
-    decoder: Any = spec.build(np.eye(3, dtype=int))
-    assert decoder.max_iter == 3 and decoder.schedule == "parallel"
-    assert forwarded["always_run_lsd"] is True
-    with pytest.warns(DeprecationWarning, match="bp_method.*SerialVerticalBitwise"):
-        serial = decoders.bp_osd(bp_method="ms", schedule="serial")
-    decoder = serial.build(np.eye(2, dtype=int))
-    assert decoder.bp_method == "minimum_sum" and decoder.schedule == "serial"
+    options: dict[str, Any] = spec.options
+    with warnings.catch_warnings(record=True) as notices:
+        warnings.simplefilter("always")
+        decoders.bp_osd(
+            ms_scaling_factor=0.5,
+            omp_thread_count=1,
+            schedule="serial",
+            serial_schedule_order=[1, 0],
+        )
+    assert {notice.category for notice in notices} == {DeprecationWarning, FutureWarning}
+    advice = next(str(w.message) for w in notices if w.category is DeprecationWarning)
+    for fragment in ("min_sum_normalization", "num_threads", "SerialVerticalBitwise", "layers"):
+        assert fragment in advice
+    with pytest.warns(DeprecationWarning, match="omit serial_schedule_order") as replay:
+        restored = decoders.bp_osd(**options)
+    assert any("random_schedule_seed" in str(w.message) for w in replay)
+    assert all("layers" not in str(w.message) for w in replay)
+    assert restored.options == spec.options
+    with pytest.raises(TypeError, match="max_iterations"):
+        decoders.bp_osd(**cast(Any, {"max_iterations": 3}))
+    with pytest.warns(
+        DeprecationWarning,
+        match="check_update.*no equivalent.*SerialVerticalBitwise.*always_run_lsd",
+    ):
+        lsd = decoders.bp_lsd(
+            bp_method="ms", ms_scaling_factor=0, schedule="serial", always_run_lsd=True
+        )
+    assert lsd.options["always_run_lsd"] and lsd.options["ms_scaling_factor"] == 0
     with pytest.warns(DeprecationWarning, match="input_vector_type"):
         decoders.bp_lsd(backend_options={"input_vector_type": "syndrome"})
-    with pytest.raises(ValueError, match="max_iter and max_iterations"):
-        decoders.bp_osd(max_iter=0, max_iterations=5)
-    with pytest.warns(DeprecationWarning, match="no equivalent"):
-        adaptive = decoders.bp_lsd(ms_scaling_factor=0.0)
-    assert adaptive.build(np.eye(2, dtype=int)).backend.ms_scaling_factor == 0
-    with pytest.warns(
-        DeprecationWarning, match="min_sum_normalization.*num_threads.*layers.*random_schedule_seed"
-    ):
-        old = decoders.bp_osd(
-            ms_scaling_factor=0.6,
-            omp_thread_count=2,
-            serial_schedule_order=[1, 0],
-            schedule="serial",
-            random_schedule_seed=7,
-        )
-    decoder = old.build(np.eye(2, dtype=int))
-    assert decoder.ms_scaling_factor == 0.6
-    assert np.array_equal(decoder.serial_schedule_order, [1, 0])
-    assert decoder.random_schedule_seed == 7 and decoder.omp_thread_count == 2
     for step in (-1, 0):
         with pytest.warns(DeprecationWarning, match="positive bits_per_step"):
             decoders.bp_lsd(bits_per_step=step)
 
 
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"schedule": "parallel", "serial_schedule_order": [1, 0]},
+        {"schedule": "serial", "serial_schedule_order": None},
+        {"schedule": "serial", "serial_schedule_order": [1, 0], "random_serial_schedule": True},
+    ],
+)
+def test_deprecated_nonfixed_order(settings: dict[str, Any]) -> None:
+    """Recommend layers only for a fixed order in a serial schedule."""
+    with pytest.warns(DeprecationWarning, match="omit serial_schedule_order") as caught:
+        decoders.bp_lsd(**settings)
+    assert all("layers" not in str(w.message) for w in caught)
+
+
 @pytest.mark.parametrize(("helper", "solver"), [(decoders.bp_osd, "osd"), (decoders.bp_lsd, "lsd")])
 def test_deprecated_exhaustive_orders(helper: Callable[..., Any], solver: str) -> None:
-    """Check both sides of the exhaustive-order limit without running a large search."""
+    """Check both sides of the new limit without running an exhaustive search."""
     method = {f"{solver}_method": f"{solver.upper()}_E"}
     with warnings.catch_warnings():
         warnings.simplefilter("error", DeprecationWarning)
         helper(**method, **{f"{solver}_order": 20})
     with pytest.warns(DeprecationWarning, match=f"exhaustive {solver.upper()}"):
         helper(**method, **{f"{solver}_order": 21})
-
-
-@pytest.mark.parametrize("helper", [decoders.bp_osd, decoders.bp_lsd])
-def test_future_change_ldpc_round_trip(helper: Callable[..., Any]) -> None:
-    """A saved specification never supplies a deprecated setting alongside its replacement."""
-    with pytest.warns(FutureWarning, match="ldpc 3") as caught:
-        spec = helper(max_iterations=3, check_update="MinSum")
-    assert caught[0].filename == __file__
-    with pytest.warns(DeprecationWarning, match="random_schedule_seed"):
-        restored = helper(**spec.options)
-    assert restored.options == spec.options
-    defaults = helper().options
-    assert defaults["max_iter"] == 0 and defaults["schedule"] == "parallel"
-    if helper is decoders.bp_lsd:
-        assert defaults["random_serial_schedule"] is False and defaults["always_run_lsd"] is False
-    defaults["max_iter"] = 5
-    with pytest.warns(DeprecationWarning, match="max_iter"):
-        edited = helper(**defaults)
-    assert edited.build(np.eye(2, dtype=int)).backend.max_iter == 5
-    with pytest.warns(DeprecationWarning, match="channel_probs"):
-        helper(backend_options={"channel_probs": [0.1]})
-
-
-def test_future_change_ldpc_defaults() -> None:
-    """Warn the caller once per specification, not on every build or decode."""
-    with pytest.warns(FutureWarning, match="ldpc 3.*30 iterations.*MinSum") as caught:
-        spec = decoders.bp_osd()
-    assert len(caught) == 1 and caught[0].filename == __file__
-    with pytest.warns(FutureWarning, match="ldpc 3") as implicit:
-        build_error_decoder(np.eye(2, dtype=int))
-    assert implicit[0].filename == __file__
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        decoder: Any = spec.build(np.eye(2, dtype=int))
-        assert decoder.max_iter == 2 and decoder.bp_method == "product_sum"
-        assert np.array_equal(decoder.decode_errors(np.array([1, 0])), [1, 0])
 
 
 def test_deprecate_error_rate_option() -> None:

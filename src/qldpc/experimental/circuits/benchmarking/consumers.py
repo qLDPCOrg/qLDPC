@@ -1071,7 +1071,7 @@ def get_steane_swap_consumer(
             observables are the logical operators of the same type.  A matching specification, such
             as ``decoders.mwpm()``, therefore needs each qubit in at most two independent checks of
             each type, as in surface and toric codes.  Other specifications, such as
-            ``decoders.bp_osd(max_iterations=50, check_update="MinSum", osd_method="OSD_E",
+            ``decoders.bp_osd(max_iter=50, bp_method="minimum_sum", osd_method="OSD_E",
             osd_order=4)``, can suit a code beyond the limits of the default decoder, and the
             single-error check (see Raises) tells whether one corrects every single-qubit error.
             For ``decoding="window"``, the consumer builds one decoder from the detector error
@@ -1176,7 +1176,7 @@ def get_steane_swap_consumer(
                 " guarantees need a per-step decoder that corrects every such error.  Try another"
                 " decoder specification, which this check tests in turn, such as BP-OSD with more"
                 " iterations, minimum-sum BP, or exhaustive OSD of a higher order, as in"
-                ' decoders.bp_osd(max_iterations=50, check_update="MinSum", osd_method="OSD_E",'
+                ' decoders.bp_osd(max_iter=50, bp_method="minimum_sum", osd_method="OSD_E",'
                 " osd_order=4), or pass correctable_weight=0"
             )
 

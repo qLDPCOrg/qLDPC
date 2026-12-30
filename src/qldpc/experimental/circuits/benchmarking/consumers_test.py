@@ -492,9 +492,7 @@ def test_steane_swap_single_error_check() -> None:
         get_steane_swap_consumer(_CODE, model, decoder=decoders.bp_osd())
     get_steane_swap_consumer(_CODE, model, decoder=decoders.bp_osd(), correctable_weight=0)
     get_steane_swap_consumer(_CODE, model, decoder=decoders.bp_osd(), decoding="window")
-    tuned = decoders.bp_osd(
-        max_iterations=50, check_update="MinSum", osd_method="OSD_E", osd_order=4
-    )
+    tuned = decoders.bp_osd(max_iter=50, bp_method="minimum_sum", osd_method="OSD_E", osd_order=4)
     _assert_decodes_single_faults(get_steane_swap_consumer(_CODE, model, decoder=tuned))
 
     def build_flipping(dem: stim.DetectorErrorModel) -> decoders.ObservableDecoder:

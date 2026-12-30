@@ -80,18 +80,22 @@ In a future release, qLDPC will switch BP+OSD and BP+LSD to `ldpc 3 <https://git
 This affects calls that select BP+OSD implicitly, including binary decoding with no decoder specified.
 Record both package versions and the decoder settings to reproduce an experiment.
 Even with explicit settings, the new implementations can choose different corrections.
-For example, higher-order LSD will rank solutions by their error probabilities rather than just counting faults.
+For example, higher-order LSD will weight faults by their probabilities rather than just counting them.
 
-* The iteration limit will change from the number of matrix columns to 30.
-  Set ``max_iterations`` to a positive integer to fix the limit.
-  Only ldpc 3 will support ``max_iterations=0`` to skip belief propagation.
-* The update rule will change from ``ProductSum`` to ``MinSum``, and the schedule from parallel updates to serial updates by check.
-  Use ``check_update="ProductSum", schedule="SingleScanFlooding"`` to retain the current rule and schedule.
-  For a fixed serial order of columns, use ``schedule="SerialVerticalBitwise", layers=[[i] for i in order]``.
-* Messages will use single rather than double precision.
-  Repair will use each fault's minimum log-likelihood ratio across iterations rather than its final value.
-  These new defaults cannot all be selected with ldpc 2.
+Keep the current option names until the upgrade.
+The new defaults will be 30 iterations of minimum-sum BP, serial updates by check, and single precision.
+Repair will use each fault's minimum log-likelihood ratio across iterations rather than its final value.
 
-Use ``decode_errors`` for an inferred error and ``build_observable_decoder`` for observable predictions.
-The error decoder will wrap the native decoder rather than subclass it.
-Use its ``backend`` property for native operations.
+After the upgrade:
+
+* Replace ``max_iter`` with ``max_iterations``.
+  To retain the current default of one iteration per column at most, pass the column count explicitly.
+  Zero will skip BP.
+* Replace ``bp_method`` with ``check_update``.
+  Use ``check_update="ProductSum", schedule="SingleScanFlooding"`` for the current default rule and schedule.
+  For a fixed serial order, use ``schedule="SerialVerticalBitwise", layers=[[i] for i in order]``.
+* Replace ``ms_scaling_factor`` with ``min_sum_normalization`` for values in (0, 1].
+  Replace ``omp_thread_count`` with ``num_threads`` in qLDPC specifications.
+  Native ldpc 3 decoders take ``num_threads`` at decode time, not at construction.
+  Adaptive scaling, repeated random shuffling, forced higher-order LSD, and belief-find decoding have no direct replacement.
+* Use ``decode_errors`` rather than relying on the decoder being a native subclass.
