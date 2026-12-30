@@ -50,6 +50,11 @@ class PairPartitionCode(CSSCode):
     ``matrix_x`` and block row ``j`` of ``matrix_z``, is called a pair-partition array.
     PairPartitionCode.from_pair_partition_array builds codes from a pair-partition array.
 
+    An exponent of None stands for a zero block, so that the base matrix need not be all-ones.  Such
+    a code can be irregular: its checks can have different weights, and its qubits can be addressed
+    by different numbers of checks.  The paired-difference equations then apply to the block columns
+    in which block row ``i`` of ``matrix_x`` and block row ``j`` of ``matrix_z`` are both nonzero.
+
     Two properties of the exponents are heuristics for better belief-propagation decoding:
 
     - the absence of 4-cycles in the Tanner graphs of ``matrix_x`` and ``matrix_z`` (see
@@ -91,8 +96,9 @@ class PairPartitionCode(CSSCode):
     - https://github.com/kasaikenta/pair-partition-cpm-css-codes (instances of arXiv:2607.14091)
 
     Args:
-        exponents_x: A ``J x L`` array of integer exponents ``e_{il}`` for the X-type checks.
-        exponents_z: A ``J x L`` array of integer exponents ``d_{jl}`` for the Z-type checks.
+        exponents_x: A ``J x L`` array of integer exponents ``e_{il}`` for the X-type checks, with
+            None for each zero block.  The attribute with this name masks the zero blocks, if any.
+        exponents_z: A ``J x L`` array of exponents ``d_{jl}`` for the Z-type checks, likewise.
         lift_size: The size ``P`` of the circulant permutation matrices, a positive integer.
             Exponents are stored modulo ``P``.
 
@@ -110,8 +116,8 @@ class PairPartitionCode(CSSCode):
 
     def __init__(
         self,
-        exponents_x: npt.NDArray[np.int_] | Sequence[Sequence[int]],
-        exponents_z: npt.NDArray[np.int_] | Sequence[Sequence[int]],
+        exponents_x: npt.NDArray[np.int_] | Sequence[Sequence[int | None]],
+        exponents_z: npt.NDArray[np.int_] | Sequence[Sequence[int | None]],
         lift_size: int,
         *,
         promise_equal_distance_xz: bool = False,
@@ -168,8 +174,8 @@ class PairPartitionCode(CSSCode):
         """
         for exponents in [self.exponents_x, self.exponents_z]:
             for row_a, row_b in itertools.combinations(exponents, 2):
-                diffs = (row_a - row_b) % self.lift_size
-                if np.bincount(diffs).max() > 1:
+                diffs = np.ma.compressed(row_a - row_b) % self.lift_size
+                if np.bincount(diffs, minlength=1).max() > 1:
                     return True
         return False
 
@@ -186,8 +192,8 @@ class PairPartitionCode(CSSCode):
         """
         for row_x in self.exponents_x:
             for row_z in self.exponents_z:
-                diffs = (row_z - row_x) % self.lift_size
-                if np.bincount(diffs).max() > 2:
+                diffs = np.ma.compressed(row_z - row_x) % self.lift_size
+                if np.bincount(diffs, minlength=1).max() > 2:
                     return False
         return True
 
@@ -327,22 +333,29 @@ class PairPartitionCode(CSSCode):
 
     @staticmethod
     def _validate_exponents(
-        exponents: npt.NDArray[np.int_] | Sequence[Sequence[int]], pauli: str
+        exponents: npt.NDArray[np.int_] | Sequence[Sequence[int | None]], pauli: str
     ) -> npt.NDArray[np.int_]:
-        """Check that an exponent array is a nonempty 2D array of integers, and return it."""
-        array = np.asarray(exponents)
+        """Check that an exponent array is a nonempty 2D array of integers, and return it.
+
+        If any exponents are None, return an array that masks them.
+        """
+        array = np.asanyarray(exponents)
+        if array.dtype == object:
+            is_zero = np.array([exp is None for exp in array.flat]).reshape(array.shape)
+            array = np.ma.masked_array(np.where(is_zero, 0, array).tolist(), mask=is_zero)
         if array.ndim != 2 or array.size == 0 or not np.issubdtype(array.dtype, np.integer):
             raise ValueError(
                 f"The {pauli}-type exponent array of a PairPartitionCode must be a nonempty"
-                f" two-dimensional array of integers (got shape {array.shape} and dtype"
+                f" two-dimensional array of integers or None (got shape {array.shape} and dtype"
                 f" {array.dtype})"
             )
         return array.astype(int)
 
     def _get_ring_array(self, exponents: npt.NDArray[np.int_]) -> abstract.RingArray:
-        """Build the array of monomials x**e in F_2[Z_P] for an array of exponents e."""
+        """Build the array of monomials x**e in F_2[Z_P], or 0 if e is masked, for exponents e."""
         ring = abstract.GroupRing(abstract.CyclicGroup(self.lift_size))
         generator = ring.group.generators[0]
         return abstract.RingArray.build(
-            [[generator ** int(exp) for exp in row] for row in exponents], ring
+            [[0 if exp is None else generator**exp for exp in row] for row in exponents.tolist()],
+            ring,
         )
