@@ -72,3 +72,26 @@ To read more:
 * The `logical-error-rate examples <examples/index.rst#examples-logical-error-rates>`__ show code-capacity and circuit-level workflows.
 * The other `examples <examples/index.rst>`__ cover noise models, transversal gates, lattice surgery, and more.
 * The `qldpc` API reference documents each class and function, with its conventions, limitations, and literature.
+
+Future changes
+--------------
+
+In a future release, qLDPC will switch BP+OSD and BP+LSD to `ldpc 3 <https://github.com/qec-codes/ldpc/blob/v3.0.0/docs/from_v2.md>`__.
+This affects calls that select BP+OSD implicitly, including binary decoding with no decoder specified.
+Record both package versions and the decoder settings to reproduce an experiment.
+Even with explicit settings, the new implementations can choose different corrections.
+For example, higher-order LSD will rank solutions by their error probabilities rather than just counting faults.
+
+* The iteration limit will change from the number of matrix columns to 30.
+  Set ``max_iterations`` to a positive integer to fix the limit.
+  Only ldpc 3 will support ``max_iterations=0`` to skip belief propagation.
+* The update rule will change from ``ProductSum`` to ``MinSum``, and the schedule from parallel updates to serial updates by check.
+  Use ``check_update="ProductSum", schedule="SingleScanFlooding"`` to retain the current rule and schedule.
+  For a fixed serial order of columns, use ``schedule="SerialVerticalBitwise", layers=[[i] for i in order]``.
+* Messages will use single rather than double precision.
+  Repair will use each fault's minimum log-likelihood ratio across iterations rather than its final value.
+  These new defaults cannot all be selected with ldpc 2.
+
+Use ``decode_errors`` for an inferred error and ``build_observable_decoder`` for observable predictions.
+The error decoder will wrap the native decoder rather than subclass it.
+Use its ``backend`` property for native operations.

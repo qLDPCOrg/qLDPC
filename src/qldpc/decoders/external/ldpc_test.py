@@ -9,7 +9,6 @@ import inspect
 import pickle
 import sys
 import threading
-import warnings
 from collections.abc import Callable
 from typing import Any
 
@@ -73,7 +72,6 @@ def test_ldpc_builder_error_rate_is_last() -> None:
     [
         (_get_decoder_bp_osd, decoders.bp_osd),
         (_get_decoder_bp_lsd, decoders.bp_lsd),
-        (_get_decoder_bf, decoders.bf),
     ],
 )
 def test_ldpc_backend_options(
@@ -83,7 +81,7 @@ def test_ldpc_backend_options(
     """Named options and backend_options reach the underlying ldpc constructor."""
     matrix = np.eye(2, dtype=int)
     decoder: Any
-    for decoder in [builder(matrix, max_iter=4), helper(max_iter=4).build(matrix)]:
+    for decoder in [builder(matrix, max_iterations=4), helper(max_iterations=4).build(matrix)]:
         assert decoder.max_iter == 4  # the default for this matrix is 2
 
     # the backend rejects unsupported names when the decoder is built, except that BP+LSD silently
@@ -93,17 +91,80 @@ def test_ldpc_backend_options(
         with pytest.warns(UserWarning, match=r"\['unsupported_backend_option'\]") as caught:
             spec.build(matrix)
         assert caught[0].filename == __file__
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
+        with pytest.warns(DeprecationWarning, match="input_vector_type"):
             helper(backend_options={"input_vector_type": "syndrome"}).build(matrix)
-            # osd_method and osd_order are aliases that BP+LSD honors
+        with pytest.warns(DeprecationWarning, match="osd_method.*osd_order"):
             aliased: Any = helper(backend_options={"osd_order": 2, "osd_method": "LSD_E"}).build(
                 matrix
             )
-            assert (aliased.lsd_order, aliased.lsd_method) == (2, "LSD_E")
+        assert (aliased.lsd_order, aliased.lsd_method) == (2, "LSD_E")
     else:
         with pytest.raises((TypeError, ValueError), match="unsupported_backend_option"):
             spec.build(matrix)
+
+
+@pytest.mark.parametrize("helper", [decoders.bp_osd, decoders.bp_lsd])
+def test_ldpc_shared_settings(helper: Callable[..., Any]) -> None:
+    """Portable settings configure the actual v2 decoder, including the bit order."""
+    matrix = np.array([[1, 1, 0], [0, 1, 1]])
+    decoder = helper(
+        max_iterations=7,
+        check_update="MinSum",
+        min_sum_normalization=0.625,
+        schedule="SerialVerticalBitwise",
+        layers=[[2], [0], [1]],
+        num_threads=1,
+    ).build(matrix)
+    assert decoder.backend is decoder
+    assert decoder.max_iter == 7 and decoder.bp_method == "minimum_sum"
+    assert decoder.ms_scaling_factor == 0.625 and decoder.omp_thread_count == 1
+    assert decoder.schedule == "serial"
+    assert np.array_equal(decoder.serial_schedule_order, [2, 0, 1])
+    syndrome = np.array([1, 0])
+    assert np.array_equal(matrix @ decoder.decode_errors(syndrome) % 2, syndrome)
+    assert helper(check_update="ProductSum").build(matrix).bp_method == "product_sum"
+    assert helper(schedule="SingleScanFlooding").build(matrix).schedule == "parallel"
+    threaded = helper(num_threads=2).build(matrix)
+    assert threaded.omp_thread_count == 2
+    with pytest.raises(ValueError, match="positive"):
+        helper(max_iterations=0).build(matrix)
+    for value in (0.0, 1.1, np.nan):
+        with pytest.raises(ValueError, match="min_sum_normalization"):
+            helper(min_sum_normalization=value).build(matrix)
+    with pytest.raises(ValueError, match="check_update"):
+        helper(check_update="typo").build(matrix)
+    with pytest.raises(ValueError, match="one column"):
+        helper(layers=[[0, 1], [2]], schedule="SerialVerticalBitwise").build(matrix)
+    with pytest.raises(ValueError, match="permutation"):
+        helper(layers=[[0], [1], [1]], schedule="SerialVerticalBitwise").build(matrix)
+    with pytest.raises(ValueError, match="SerialVerticalBitwise"):
+        helper(layers=[[0], [1], [2]]).build(matrix)
+
+
+def test_deprecated_ldpc_backend_priors() -> None:
+    """The backend alias may set matrix priors but must not override a DEM."""
+    dem = stim.DetectorErrorModel("error(0.1) D0 L0\nerror(0.2) D1")
+    for helper in (decoders.bp_osd, decoders.bp_lsd):
+        with pytest.warns(DeprecationWarning, match="channel_probs"):
+            spec = helper(backend_options={"channel_probs": [0.3, 0.4]})
+        with pytest.raises(ValueError, match="supplies its own"):
+            spec.build(dem)
+        assert np.array_equal(spec.build(np.eye(2, dtype=int)).backend.error_channel, [0.3, 0.4])
+
+
+def test_deprecated_belief_find_adapter() -> None:
+    """Qualified belief-find paths still resolve, including when pickled."""
+    with pytest.warns(DeprecationWarning, match="belief-find"):
+        cls = ldpc_integration.__getattr__("BeliefFindDecoder")
+    with pytest.warns(DeprecationWarning, match="belief-find"):
+        spec = ldpc_integration.__getattr__("bf")()
+    decoder = spec.build(np.eye(2, dtype=int))
+    assert isinstance(decoder, cls) and isinstance(decoder, ldpc_package.BeliefFindDecoder)
+    with pytest.warns(DeprecationWarning, match="belief-find"):
+        pickled = pickle.dumps(cls)
+    with pytest.warns(DeprecationWarning, match="belief-find"):
+        restored = pickle.loads(pickled)  # noqa: S301 - trusted in-memory round trip
+    assert restored is cls
 
 
 def test_ldpc_protocol_adapters() -> None:
@@ -127,18 +188,13 @@ def test_ldpc_protocol_adapters() -> None:
             ldpc_integration.BpLsdDecoder,
             bplsd_decoder.BpLsdDecoder,
         ),
-        (
-            _get_decoder_bf(matrix),
-            ldpc_integration.BeliefFindDecoder,
-            ldpc_package.BeliefFindDecoder,
-        ),
     ]
-    for decoder, adapter_type, backend_type in adapted_decoders:
-        assert isinstance(decoder, adapter_type)
-        assert isinstance(decoder, backend_type)
-        assert isinstance(decoder, decoders.DetailedErrorDecoder)
-        detailed = decoder.decode_errors_detailed(np.array([1, 0], dtype=int))
-        assert np.array_equal(detailed.error, decoder.decode(np.array([1, 0], dtype=int)))
+    for adapted, adapter_type, backend_type in adapted_decoders:
+        assert type(adapted) is adapter_type
+        assert isinstance(adapted, backend_type)
+        assert isinstance(adapted, decoders.DetailedErrorDecoder)
+        detailed = adapted.decode_errors_detailed(np.array([1, 0], dtype=int))
+        assert np.array_equal(detailed.error, adapted.decode(np.array([1, 0], dtype=int)))
         pickled = pickle.dumps(adapter_type)
         assert pickle.loads(pickled) is adapter_type  # noqa: S301 - trusted in-memory round trip
 
@@ -178,7 +234,7 @@ def test_ldpc_protocol_adapter_declarations() -> None:
     """AutoAPI documents each adapter class from its declaration, with its runtime docstring."""
     assert get_type_checking_class_docstrings(ldpc_integration) == {
         name: inspect.getdoc(getattr(ldpc_integration, name))
-        for name in ldpc_integration._BACKEND_CLASS_NAMES
+        for name in ldpc_integration._BACKEND_CLASS_NAMES - {"BeliefFindDecoder"}
     }
 
 
@@ -197,7 +253,7 @@ def test_ldpc_protocol_adapters_are_created_once(monkeypatch: pytest.MonkeyPatch
     try:
         for _ in range(5):
             monkeypatch.setattr(ldpc_integration, "_BACKEND_CLASSES", None)
-            for name in ("BeliefFindDecoder", "BpLsdDecoder", "BpOsdDecoder"):
+            for name in ("BpLsdDecoder", "BpOsdDecoder"):
                 monkeypatch.delattr(ldpc_integration, name)
             barriers = [threading.Barrier(num_threads)] * num_threads
             with concurrent.futures.ThreadPoolExecutor(num_threads) as executor:
@@ -247,10 +303,13 @@ def test_ldpc_error_channel_compatibility(
             builder(dem, **kwargs)
 
 
-def test_bp_lsd_random_serial_schedule() -> None:
+def test_deprecated_bp_lsd_random_serial_schedule() -> None:
     """The immediate and deferred BP+LSD builders expose the backend schedule option."""
     matrix = np.eye(2, dtype=int)
     immediate_decoder: Any = _get_decoder_bp_lsd(matrix, random_serial_schedule=True)
-    deferred_decoder: Any = decoders.bp_lsd(random_serial_schedule=True).build(matrix)
+    with pytest.warns(DeprecationWarning, match="random_serial_schedule"):
+        deferred_decoder: Any = decoders.bp_lsd(random_serial_schedule=True).build(matrix)
     assert immediate_decoder.random_serial_schedule
     assert deferred_decoder.random_serial_schedule
+    with pytest.raises(ValueError, match="random_serial_schedule"):
+        _get_decoder_bp_lsd(matrix, random_serial_schedule=True, layers=[[0], [1]])

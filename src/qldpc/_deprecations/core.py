@@ -247,6 +247,7 @@ SILENT_ALIASES: dict[str, dict[str, str]] = {
         "get_distance_quantum": "qldpc._deprecations.core:get_distance_quantum",
     },
     "qldpc.decoders": {
+        "bf": "qldpc.decoders.external.ldpc:bf",
         "decode": "qldpc._deprecations.decoders:decode",
         "decode_observables": "qldpc._deprecations.decoders:decode_observables",
         "get_decoder": "qldpc._deprecations.decoders:get_decoder",

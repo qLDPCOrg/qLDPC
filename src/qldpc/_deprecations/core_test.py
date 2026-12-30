@@ -129,7 +129,7 @@ def test_deprecated_methods(tmp_path: pathlib.Path) -> None:
     for code, method_name, args, expected, class_name in cases:
         with pytest.warns(DeprecationWarning, match="DEPRECATED") as caught:
             result = getattr(code, method_name)(*args)
-        assert len(caught) == 1
+        assert sum(w.category is DeprecationWarning for w in caught) == 1
         assert caught[0].filename == __file__
         assert str(caught[0].message).startswith(f"{class_name}.{method_name} is DEPRECATED")
         assert result == expected

@@ -153,7 +153,9 @@ def test_dem_error_probabilities_through_public_paths() -> None:
     with pytest.raises(ValueError, match=match):
         decoders.bp_osd(error_channel=0.1).build(dem)
     with pytest.raises(ValueError, match=match):
-        decoders.SinterDecoder(decoder=decoders.bf(error_channel=0.1)).compile_decoder_for_dem(dem)
+        decoders.SinterDecoder(decoder=decoders.bp_lsd(error_channel=0.1)).compile_decoder_for_dem(
+            dem
+        )
     with pytest.warns(DeprecationWarning, match="free-form decoder options"):
         legacy_sinter_decoder = decoders.SinterDecoder(error_rate=0.1)
     with pytest.raises(ValueError, match=match):

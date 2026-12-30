@@ -44,7 +44,7 @@ from .custom.ilp import ilp
 from .custom.lookup import lookup
 from .dems import DetectorErrorModelArrays
 from .external.frontier import frontier
-from .external.ldpc import bf, bp_lsd, bp_osd
+from .external.ldpc import bp_lsd, bp_osd
 from .external.pymatching import mwpm
 from .external.relay_bp import min_sum_bp, relay_bp
 from .external.tesseract import tesseract, tesseract_preset
@@ -100,7 +100,6 @@ __all__ = [
     "SubgraphDecoder",
     "SupportsDecode",
     "TrivialDecoder",
-    "bf",
     "bp_lsd",
     "bp_osd",
     "from_dem",

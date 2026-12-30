@@ -7,7 +7,7 @@ This page shows how to choose a decoder, build it, and pass it to code-capacity 
 Choosing and building a decoder
 -------------------------------
 
-A decoder specification, a `qldpc.decoders.DecoderSpec`, chooses a decoding algorithm and its options, as in ``decoders.bp_osd(max_iter=30)``.
+A decoder specification, a `qldpc.decoders.DecoderSpec`, chooses a decoding algorithm and its options, as in ``decoders.bp_osd(max_iterations=30)``.
 The `decoder reference <reference.rst>`__ lists the specifications, and `Additional decoders <../installation.rst#installation-decoders>`__ explains how to install the optional ones.
 Over fields other than GF(2), use `qldpc.decoders.guf` or `qldpc.decoders.lookup`, or, over a prime field, `qldpc.decoders.ilp`.
 The other decoders support only binary matrices, and raise an error for a field array over another field.
@@ -21,7 +21,7 @@ The other decoders support only binary matrices, and raise an error for a field 
    from qldpc import codes, decoders
 
    code = codes.RepetitionCode(5)
-   error_decoder = decoders.bp_osd(max_iter=30).build(code.matrix)
+   error_decoder = decoders.bp_osd(max_iterations=30).build(code.matrix)
    correction = error_decoder.decode_errors(np.array([1, 0, 0, 0]))
 
 ``spec.build_observable_decoder(dem)`` builds an observable decoder, a `qldpc.decoders.ObservableDecoder`, whose ``decode_observables`` predicts which observables of a detector error model flip:
@@ -64,7 +64,7 @@ Pass a specification to a `qldpc.decoders.SinterDecoder`, or to a `qldpc.decoder
 
    sinter_decoder = decoders.SinterDecoder(decoder=decoders.mwpm())
    sliding_decoder = decoders.SlidingWindowDecoder(
-       window_size=5, stride=2, decoder=decoders.bp_osd(max_iter=30)
+       window_size=5, stride=2, decoder=decoders.bp_osd(max_iterations=30)
    )
 
 Then pass the decoder to Sinter under the name that the task uses; the `quantum-memory notebook <../examples/logical_error_rates/2_quantum_memory_x_or_z.ipynb>`__ has a complete example:

@@ -181,7 +181,7 @@ def get_decoder_bp_lsd(pcm_or_dem: PcmOrDem, **decoder_args: Any) -> ErrorDecode
 
 def get_decoder_bf(pcm_or_dem: PcmOrDem, **decoder_args: Any) -> ErrorDecoder:
     """Build a belief-find decoder."""
-    _warn_deprecated_builder("get_decoder_bf", "bf")
+    warn_belief_find()
     return _get_decoder_constructors()["BF"](pcm_or_dem, **decoder_args)
 
 
@@ -253,6 +253,8 @@ def _get_deprecated_function_message(
         replacement = "static_decoder"
     elif decoder_args:
         helper_name = _get_legacy_helper_name(pcm_or_dem, decoder_args)
+        if helper_name == "bf":
+            return f"{function_name} is deprecated; {_BF_RETIREMENT}"
         replacement = f"decoders.{helper_name}(...).build(pcm_or_dem)"
     else:
         replacement = f"decoders.{_get_legacy_helper_name(pcm_or_dem, {})}().build(pcm_or_dem)"
@@ -454,6 +456,8 @@ def get_legacy_decoder_migration_message(
         )
         return f"predict_observable_flips=True is deprecated; {advice}"
     selected = [name for name in _LEGACY_HELPER_NAMES if decoder_args.get(f"with_{name}", False)]
+    if selected == ["BF"]:
+        return f"The with_BF keyword for {argument_name}= is deprecated; {_BF_RETIREMENT}"
     if len(selected) == 1:
         return (
             f"The with_{selected[0]} keyword and free-form decoder options are deprecated; use"
@@ -617,6 +621,100 @@ def _get_legacy_helper_name(pcm_or_dem: PcmOrDem | None, decoder_args: Mapping[s
     if isinstance(pcm_or_dem, galois.FieldArray) and type(pcm_or_dem).order != 2:
         return "guf"
     return "bp_osd"
+
+
+####################################################################################################
+# ldpc transition
+
+_BF_RETIREMENT = (
+    "belief-find decoding (decoders.bf) will be removed in a future release."
+    " ldpc 3 has no equivalent.  To reproduce a run, retain the current qLDPC and ldpc versions."
+)
+
+
+def warn_belief_find() -> None:
+    """Warn without suggesting that another decoder implements belief-find."""
+    _deprecations.warn_deprecated(
+        f"Belief-find is deprecated; {_BF_RETIREMENT}",
+        stacklevel=get_external_caller_stacklevel(),
+    )
+
+
+def deprecate_bf(options: dict[str, object], explicit: frozenset[str]) -> dict[str, object]:
+    """Keep the original belief-find specification until the backend is retired."""
+    warn_belief_find()
+    return deprecate_error_rate_option(options, explicit)
+
+
+def prepare_ldpc_options(options: dict[str, object], explicit: frozenset[str]) -> dict[str, object]:
+    """Warn at specification time, before a decoder is sent to a worker or built repeatedly."""
+    options = deprecate_error_rate_option(options, explicit)
+    replacements = {
+        "max_iter": "max_iterations",
+        "bp_method": "check_update",
+        "ms_scaling_factor": "min_sum_normalization",
+        "omp_thread_count": "num_threads",
+        "serial_schedule_order": "layers",
+    }
+    changes = []
+    # Store one spelling per setting so helper(**spec.options) is unambiguous.
+    for old, new in replacements.items():
+        if new in explicit and options[new] is not None:
+            if old in explicit:
+                raise ValueError(f"{old} and {new} cannot both be specified")
+            del options[old]
+            continue
+        del options[new]
+        if old in explicit:
+            if old == "ms_scaling_factor" and not 0 < cast(float, options[old]) <= 1:
+                changes.append(f"{old}={options[old]} has no equivalent in ldpc 3")
+            else:
+                changes.append(f"{old} -> {new}")
+
+    # Zero has a new meaning, and the schedules have new names.
+    if "max_iter" in explicit and options["max_iter"] == 0:
+        changes.append("for max_iter=0 pass the column count, not zero")
+    if "schedule" in explicit and options["schedule"] in ("parallel", "serial"):
+        schedule = (
+            "SingleScanFlooding" if options["schedule"] == "parallel" else "SerialVerticalBitwise"
+        )
+        changes.append(f"schedule={options['schedule']!r} -> schedule={schedule!r}")
+    for name in ("random_schedule_seed", "random_serial_schedule", "always_run_lsd"):
+        if name in explicit:
+            changes.append(f"{name} has no direct replacement")
+
+    # Keep accepting values outside the new repair solvers' ranges until the switch.
+    if cast(int, options.get("bits_per_step", 1)) <= 0:
+        changes.append("ldpc 3 requires positive bits_per_step")
+    for method in ("osd", "lsd"):
+        if (
+            options.get(f"{method}_method") == f"{method.upper()}_E"
+            and cast(int, options[f"{method}_order"]) > 20
+        ):
+            changes.append(f"ldpc 3 limits exhaustive {method.upper()} to order 20")
+
+    # Some v2-only options can reach the backend through the untyped mapping.
+    backend = options["backend_options"]
+    if isinstance(backend, Mapping):
+        for name in ("input_vector_type", "channel_probs", "osd_method", "osd_order"):
+            if name in backend:
+                changes.append(f"backend_options[{name!r}] will no longer be supported")
+    if changes:
+        _deprecations.warn_deprecated(
+            "Deprecated ldpc options will be removed in a future release: " + "; ".join(changes),
+            stacklevel=get_external_caller_stacklevel(),
+        )
+
+    # Some changes, including the checkwise schedule, cannot be selected with ldpc 2.
+    _deprecations.warn_future_change(
+        "qLDPC will switch to ldpc 3 in a future release. BP+OSD and BP+LSD defaults will"
+        " change to 30 iterations, MinSum, serial updates by check, float32, and minimum"
+        " log-likelihood ratios across iterations. Corrections can change even with explicit"
+        " options. Use the qLDPC decoder methods instead of relying on native subclasses."
+        " See Future changes in the library map.",
+        stacklevel=get_external_caller_stacklevel(),
+    )
+    return options
 
 
 ####################################################################################################

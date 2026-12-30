@@ -159,6 +159,8 @@ ini_options.filterwarnings = [
   "error::FutureWarning",                                                     # tests opt in to future changes
   "ignore:(?s).*The problem is either infeasible or unbounded.*:UserWarning", # from cvxpy
   "ignore::DeprecationWarning:nbmake",                                        # deprecated asyncio calls of nbmake on Windows
+  # The ldpc 3 defaults cannot all be selected on ldpc 2, including in implicit binary decoding.
+  "once:^qLDPC will switch to ldpc 3 in a future release\\.:FutureWarning",
 ]
 
 [tool.coverage]
