@@ -123,6 +123,15 @@ class _Budget:
             raise _Exhausted
         self.remaining -= count
 
+    def visit_empty(self, count: int, earlier: int) -> None:
+        """Charge each prefix, then charge all its earlier matches together."""
+        cost = count * (1 + earlier)
+        if self.remaining < cost:
+            # After the last affordable group, spend one more prefix visit if possible.
+            self.remaining = max(0, self.remaining % (1 + earlier) - 1)
+            raise _Exhausted
+        self.remaining -= cost
+
 
 def _words(values: list[_Value], weight: int, budget: _Budget) -> Iterator[tuple[_Value, ...]]:
     """Cover zero-remainder words in increasing weight, up to proper zero subsets."""
@@ -164,25 +173,37 @@ def _words(values: list[_Value], weight: int, budget: _Budget) -> Iterator[tuple
     def extend(
         prefix: tuple[_Value, ...], start: int, missing: int, left: int
     ) -> Iterator[tuple[_Value, ...]]:
-        if left == 1:
-            bounds = closing.get(missing)
-            if bounds is None:
-                return
-            first, stop = bounds
-            # Charge skipped indices together.  Charge each eligible completion separately
-            # so the caller can spend visits on its tails before requesting the next one.
-            if first < start:
-                budget.visit(min(start, stop) - first)
-            for end in range(max(first, start), stop):
-                budget.visit()
-                yield (*prefix, ordered[end])
-            return
-        for index in range(start, len(ordered) - left + 1):
+        index = start
+        limit = len(ordered) - left + 1
+        while index < limit:
             budget.visit()
             item = ordered[index]
+            index += 1
             if item.remainder.bit_length() < missing.bit_length():
                 break
-            yield from extend((*prefix, item), index + 1, missing ^ item.remainder, left - 1)
+            needed = missing ^ item.remainder
+            if left > 2:
+                yield from extend((*prefix, item), index, needed, left - 1)
+                continue
+
+            # Only indices from index onward can close the word.  If none can, the same
+            # holds for every remaining penultimate choice with this remainder.
+            first, stop = closing.get(needed, (0, 0))
+            if stop <= index:
+                if stop:
+                    budget.visit(stop - first)
+                if index < limit and ordered[index].remainder == item.remainder:
+                    past = min(limit, closing[item.remainder][1])
+                    budget.visit_empty(past - index, stop - first)
+                    index = past
+                continue
+
+            # Charge earlier matches together, but let the caller spend visits between yields.
+            if first < index:
+                budget.visit(index - first)
+            for end in range(max(first, index), stop):
+                budget.visit()
+                yield (*prefix, item, ordered[end])
 
     for size in range(2, min(weight, len(ordered) - start) + 1):
         yield from extend((), start, 0, size)
