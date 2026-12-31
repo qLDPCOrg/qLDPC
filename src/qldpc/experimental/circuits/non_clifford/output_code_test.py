@@ -318,6 +318,27 @@ def test_order_of_detectors_and_other_qubits(monkeypatch: pytest.MonkeyPatch) ->
     assert code.other_qubits == (0, 1) and code.other_signs == (-1, 1)
 
 
+def test_detector_products_across_words() -> None:
+    """Measuring qubits 63 and 64 in the ``Z`` basis gives opposite signs.
+
+    Including either record twice in a detector cancels that qubit's ``Z`` factor.
+    """
+    circuit = stim.Circuit("""
+        X 64
+        M 63 64
+        DETECTOR rec[-2] rec[-1]
+        DETECTOR rec[-2] rec[-1] rec[-2]
+        DETECTOR rec[-1] rec[-2] rec[-1]
+    """)
+    code = get_output_code(get_circuit_error_propagation_table(circuit))
+    assert code.other_qubits == (63, 64) and code.other_signs == (1, -1)
+    assert code.detectors == (
+        stim.PauliString("-" + "_" * 63 + "ZZ"),
+        stim.PauliString("-" + "_" * 63 + "_Z"),
+        stim.PauliString("_" * 63 + "Z_"),
+    )
+
+
 def test_correlated_records() -> None:
     """Two random records have odd parity.  Report a detector error before a qubit error."""
     circuit = stim.Circuit("""

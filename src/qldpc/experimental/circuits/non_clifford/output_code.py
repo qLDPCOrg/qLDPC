@@ -59,6 +59,7 @@ import stim
 from qldpc._binary import (
     get_independent_rows,
     get_kernel,
+    get_num_words,
     multiply_binary,
     row_reduce_binary,
 )
@@ -66,11 +67,7 @@ from qldpc._compilation import always_compiled
 from qldpc.codes import QuditCode
 from qldpc.experimental.objects import _packed_paulis as packed
 
-from .circuit_error_propagation import (
-    CircuitErrorPropagationTable,
-    _get_measured_qubits,
-    _get_z_supports,
-)
+from .circuit_error_propagation import CircuitErrorPropagationTable, _get_measured_qubits
 
 ####################################################################################################
 # the code of the output
@@ -288,8 +285,12 @@ def _get_z_products(
     qubit_lists: Sequence[Sequence[int]], num_qubits: int
 ) -> npt.NDArray[np.uint64]:
     """The words of the products of ``Z`` on lists of qubits, in which a repeated qubit cancels."""
-    zs = _get_z_supports(qubit_lists, num_qubits)
-    return packed.pack(np.zeros_like(zs), zs)
+    num_words = get_num_words(num_qubits)
+    words = np.zeros((len(qubit_lists), 2 * num_words), dtype=np.uint64)
+    for row, qubits in enumerate(qubit_lists):
+        for qubit in qubits:
+            words[row, num_words + qubit // 64] ^= np.uint64(1) << np.uint64(qubit % 64)
+    return words
 
 
 def _unpack(words: npt.NDArray[np.uint64], num_qubits: int) -> npt.NDArray[np.uint8]:
