@@ -1037,6 +1037,9 @@ def _plan_three_bins(
     """
     n, words = rhos.shape
     bits = 64 * words
+    # Budget half the ordinary pair count to require a clear estimated saving from indexing.
+    # Charge one unit per bin and per packed word on each of three passes (plan, count, fill),
+    # plus one per bit position to compute offsets and one to copy them into cursors.
     work = n * (n + 1) // 4 - 3 * n * (words + 1) - 2 * bits
 
     # Count 64-bit entries: singleton table, batch, plan, multiplicities, bit frequencies,
