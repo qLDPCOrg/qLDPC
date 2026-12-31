@@ -44,6 +44,36 @@ def test_signed_support() -> None:
                 assert frame.restoration(flips, response, point) == 0
 
 
+def test_detector_remainder() -> None:
+    """Check every coset for every ordered basis of the even flips on detector bits 0, 2, and 3."""
+    readout = stim.Circuit("""
+        M 1 2 3 4
+        DETECTOR rec[-4]
+        DETECTOR rec[-3]
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    frame = SignedFrame.build(FaultAnalyzer(get_circuit_error_propagation_table(readout), 1))
+    assert frame is not None
+    assert frame.remainder(0b1111) == 0b1111
+
+    # Each axis also flips the corresponding outside Z outcomes.  With X1*X3 first,
+    # clearing bit 0 sets bit 2 in 0b0001 and clears it in 0b0101.
+    for first, second in itertools.permutations(("X1*X3", "X3*X4", "X1*X4"), 2):
+        circuit = stim.Circuit(f"""
+            SPP[T] {first} {second}
+            SPP_DAG[T] {first} {second}
+        """)
+        table = get_circuit_error_propagation_table(circuit + readout)
+        frame = SignedFrame.build(FaultAnalyzer(table, 1))
+        assert frame is not None
+
+        # Bit 1 is unchanged.  Bit 3 carries the original parity of bits 0, 2, and 3.
+        for remainder in (0, 0b0010, 0b1000, 0b1010):
+            for change in (0, 0b0101, 0b1100, 0b1001):
+                assert frame.remainder(remainder ^ change) == remainder
+
+
 def test_signed_offset() -> None:
     """Two equal quarter turns flip the record, while opposite quarter turns cancel."""
     circuit = stim.Circuit("""
