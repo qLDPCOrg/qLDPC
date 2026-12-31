@@ -601,6 +601,17 @@ def test_corrections_at_bound_two(css_weight: bool) -> None:
         label = get_anticommuting_bits(pauli, (*output.logical_xs, *output.logical_zs))
         assert analyzer._corrections.get_correction(syndrome) == (label, weight)
 
+    # Choose an X that anticommutes with the last logical Z.  With no flips, the correction
+    # must cancel the fault's logical label, not just its syndrome.
+    pauli = stim.PauliString(num_data)
+    pauli[output.logical_zs[-1].pauli_indices("Z")[0]] = "X"
+    syndrome = get_anticommuting_bits(pauli, output.stabilizers)
+    label = get_anticommuting_bits(pauli, (*output.logical_xs, *output.logical_zs))
+    matched = FaultAggregate(0, syndrome, label)
+    mismatched = FaultAggregate(0, syndrome, 0)
+    assert analyzer.analyze(matched).sectors == (SyndromeSector(syndrome, 1),)
+    assert analyzer.analyze(mismatched).sectors == (SyndromeSector(syndrome, None),)
+
 
 @pytest.mark.parametrize("css_weight", [False, True])
 def test_corrections_many_logical_qubits(css_weight: bool) -> None:
