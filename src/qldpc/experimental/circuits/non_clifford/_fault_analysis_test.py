@@ -524,6 +524,21 @@ def test_corrections_against_brute_force(
         FaultAnalyzer(table, max_weight + 1, css_weight=css_weight)
 
 
+@pytest.mark.parametrize("method", ["brouwer_zimmermann", "connected_cluster"])
+@pytest.mark.parametrize(("css_weight", "weight"), [(False, 2), (True, 1)])
+def test_stabilizer_state_correction(method: CosetMethod, css_weight: bool, weight: int) -> None:
+    """Check bounds equal to and one below the minimum weight for flipping Z0 and X1."""
+    table = get_circuit_error_propagation_table(stim.Circuit("H 1"))
+    analyzer = FaultAnalyzer(table, weight, css_weight=css_weight, method=method)
+
+    # Flipping Z0 and X1 requires X support on qubit 0 and Z support on qubit 1.
+    # X0 Z1 attains both minima: two qubits in all, one in each support.
+    syndrome = get_anticommuting_bits(stim.PauliString("XZ"), analyzer.code.stabilizers)
+    assert analyzer._corrections.get_correction(syndrome) == (0, weight)
+    below = FaultAnalyzer(table, weight - 1, css_weight=css_weight, method=method)
+    assert below._corrections.get_correction(syndrome) is None
+
+
 @pytest.mark.parametrize(("css_weight", "swap"), [(True, False), (False, False), (False, True)])
 def test_coupled_correction_frame(css_weight: bool, swap: bool) -> None:
     """Check corrections in a logical frame with Z support on the logical X operators."""
