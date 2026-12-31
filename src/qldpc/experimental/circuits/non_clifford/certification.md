@@ -762,6 +762,14 @@ Traverse increasing index sequences at each weight, requiring the final remainde
 If the highest outstanding bit exceeds the highest bit of the next remainder, no suffix starting there or later can cancel it.
 Likewise a leading value whose highest bit occurs nowhere else cannot participate, and this removal can be repeated.
 The ordering also covers repeated remainders, zero remainders, and products with zero total extended flags.
+
+For a fixed prefix, every choice in a run of equal penultimate remainders requires the same final remainder.
+Count one visit per penultimate choice that leaves room for a final index, stopping after the first choice that is too narrow.
+For each choice that passes this width test, count every index with the required remainder, but emit an index sequence only for a strictly later index.
+If there is no such later index, advancing within the run can only shrink the available suffix.
+The search can therefore charge the rest of the run together, including all earlier matches each time.
+Otherwise it yields one index sequence at a time so that work on that sequence precedes the next visit.
+
 The shortcut limits the number of circuit errors, the combined width of the flip set and measured bits, the requested weight, and the number of search visits.
 These limits do not change the ordered search or its own limits.
 

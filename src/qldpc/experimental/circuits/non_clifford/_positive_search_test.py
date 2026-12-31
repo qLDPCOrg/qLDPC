@@ -135,6 +135,85 @@ def test_earlier_closing_range() -> None:
         next(short)
 
 
+@pytest.mark.parametrize("rows", [(7, 7, 6, 5, 4, 4, 4, 1), (3, 3, 3, 3, 1, 1, 1, 1)])
+def test_closing_runs(rows: tuple[int, ...]) -> None:
+    """Compare every cut with a literal scan of the final indices, including caller work."""
+    # The prefix (6, 5) followed by any 4 needs an earlier 7.  In the second case the
+    # 1s can trigger a width break, close a pair, or need an absent 0 at the list end.
+    values = [_Value(r, i, r, (0, 1) if i == 0 else (0,)) for i, r in enumerate(rows)]
+    expected: list[tuple[int, tuple[_Value, ...]]] = []
+    balances: list[int] = []
+
+    def charge(count: int = 1) -> None:
+        # Each budget that stops inside this indivisible charge retains its unspent part.
+        balances.extend(range(count))
+
+    def emit(word: tuple[_Value, ...]) -> None:
+        charge()
+        expected.append((len(balances), word))
+        charge()  # caller work before resuming the traversal
+
+    def scan(prefix: tuple[_Value, ...], start: int, left: int) -> None:
+        missing = reduce(operator.xor, (v.remainder for v in prefix), 0)
+        if left == 1:
+            charge(rows[:start].count(missing))
+            for value in values[start:]:
+                if value.remainder == missing:
+                    emit((*prefix, value))
+            return
+        for i in range(start, len(rows) - left + 1):
+            charge()
+            if rows[i].bit_length() < missing.bit_length():
+                break
+            scan((*prefix, values[i]), i + 1, left - 1)
+
+    # No singleton closes, and only the first value has a repeated flag.
+    for _ in rows:
+        charge()
+    emit((values[0], values[0]))
+    for size in range(2, 5):
+        scan((), 0, size)
+
+    # Check the visit at each yield as well as the balance after refusal or completion.
+    for work, remaining in enumerate([*balances, 0, 1]):
+        budget = _Budget(work)
+        actual = []
+        try:
+            for word in _words(values, 4, budget):
+                actual.append((work - budget.remaining, word))
+                budget.visit()
+        except _Exhausted:
+            assert work < len(balances)
+        else:
+            assert work >= len(balances)
+        assert actual == [(visit, word) for visit, word in expected if visit <= work]
+        assert budget.remaining == remaining
+
+
+def test_empty_runs_in_circuit() -> None:
+    """Only the quadruple with both pairs of equal remainders passes the detectors."""
+    circuit = stim.Circuit("""
+        SPP[T] X4
+        SPP_DAG[T] X4
+        E(0.1) X1 X2 X3
+        E(0.1) X1 X2 X3 X4
+        E(0.1) X2 X3
+        E(0.1) X2 X3 X4
+        E(0.1) X2
+        M 1 2 3 4
+        DETECTOR rec[-4]
+        DETECTOR rec[-3]
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 4)
+    # The rotations cancel but span the fourth detector.  Each 7 prefix therefore has
+    # two penultimate 6s needing the absent 1.  The pairs each flip the fourth detector.
+    # Traversal costs 5, 12, 9, and 17 visits by weight, plus one residual test.
+    assert not proves_bound(analyzer, work=43)
+    assert proves_bound(analyzer, work=44)
+
+
 def test_exact_budget() -> None:
     """One singleton and one tail must both fit, with no reuse after a decline."""
     table = get_circuit_error_propagation_table(stim.Circuit("X_ERROR(0.01) 0"))
