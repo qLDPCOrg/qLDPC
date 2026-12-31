@@ -212,6 +212,14 @@ def test_clifford_circuit_against_stim_simulation() -> None:
     np.testing.assert_array_equal(table.error_bits, _simulate_errors(table))
 
 
+def test_paulis_at_word_boundary() -> None:
+    """On either side of a word boundary, Hadamards swap X and Z errors and stabilizers."""
+    circuit = stim.Circuit("X_ERROR(0.1) 63 64\nZ_ERROR(0.1) 63 64\nH 63 64")
+    table = get_circuit_error_propagation_table(circuit)
+    assert table.num_circuit_errors == 4
+    _check_against_propagation(table)
+
+
 def test_random_clifford_t_circuits(rng: np.random.Generator) -> None:
     """On random circuits, the table agrees with independent propagation and with stim.
 
