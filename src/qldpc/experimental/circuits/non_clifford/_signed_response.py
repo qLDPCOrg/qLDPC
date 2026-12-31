@@ -48,6 +48,8 @@ class SignedFrame:
         self._analyzer = analyzer
         self._columns = columns
         self._basis = basis
+        # Skip nonpivot bits in every flag without scanning the basis again.
+        self._pivot_mask = sum(basis)
         self._templates: dict[int, int] = {}
 
     @staticmethod
@@ -82,16 +84,11 @@ class SignedFrame:
 
     def remainder(self, flags: int) -> int:
         """Canonical remainder modulo the selected detector span."""
-        remaining = flags
-        result = 0
-        while remaining:
-            pivot = remaining & -remaining
-            if pivot in self._basis:
-                remaining ^= self._basis[pivot] & self._analyzer._detector_mask
-            else:
-                result |= pivot
-                remaining ^= pivot
-        return result
+        # Clearing the lowest active pivot can set or cancel higher pivots.
+        while active := flags & self._pivot_mask:
+            pivot = active & -active
+            flags ^= self._basis[pivot] & self._analyzer._detector_mask
+        return flags
 
     def compile(self, flips: int) -> Response:
         """Eliminate the joint polar matrix, carrying its signed kernel equations."""
