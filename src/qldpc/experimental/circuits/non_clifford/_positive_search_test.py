@@ -13,9 +13,17 @@ import stim
 
 from qldpc.circuits import get_encoding_circuit
 from qldpc.codes import SteaneCode
-from qldpc.experimental.circuits.non_clifford import get_circuit_error_propagation_table
+from qldpc.experimental.circuits.non_clifford import _positive_search as search
+from qldpc.experimental.circuits.non_clifford import (
+    certify_bounded_fault_propagation,
+    fault_propagation,
+    get_circuit_error_propagation_table,
+)
 from qldpc.experimental.circuits.non_clifford._fault_analysis import FaultAnalyzer
-from qldpc.experimental.circuits.non_clifford._fault_violations import find_violations
+from qldpc.experimental.circuits.non_clifford._fault_violations import (
+    FaultViolations,
+    find_violations,
+)
 from qldpc.experimental.circuits.non_clifford._positive_search import (
     _Budget,
     _tails,
@@ -23,6 +31,7 @@ from qldpc.experimental.circuits.non_clifford._positive_search import (
     _words,
     proves_bound,
 )
+from qldpc.experimental.circuits.non_clifford._signed_response import SignedFrame
 
 
 def test_literal_products() -> None:
@@ -191,3 +200,151 @@ def test_signed_obstruction() -> None:
     assert violation.acceptance_probability == 0.5
     (sector,) = violation.sectors
     assert sector.syndrome == 0 and sector.residual_weight is None
+
+
+@pytest.mark.parametrize("error", ["Z", "Y"])
+@pytest.mark.parametrize("css", [False, True])
+def test_wide_signed_search(error: str, css: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two quarter turns flip the record; Y2 hides that change and Z2 does not."""
+    circuit = stim.Circuit(f"""
+        SPP[T] X2 X2
+        E(0.1) X0 X1 {error}2
+        E(0.1) X1 X3 {error}2
+        SPP_DAG[T] X2 X2
+        M 2
+    """)
+    # A high selected coordinate takes the measured width past 4096 without a large state.
+    circuit += stim.Circuit("DETECTOR\n" * 4096 + "DETECTOR rec[-1]")
+
+    # Observe the actual ordered search: its absence distinguishes a proof from an empty listing.
+    searches: list[FaultViolations] = []
+
+    def observe(
+        analyzer: FaultAnalyzer, max_fault_weight: int, *, max_count: int | None = 1
+    ) -> FaultViolations:
+        found = find_violations(analyzer, max_fault_weight, max_count=max_count)
+        searches.append(found)
+        return found
+
+    monkeypatch.setattr(fault_propagation, "find_violations", observe)
+    report = certify_bounded_fault_propagation(
+        circuit, max_weight=1, css_weight=css, post_select=True, max_counterexamples=None
+    )
+    assert len(report.post_selection_detectors) > 4096
+    assert report.css_weight == css and report.complete and report.checked_weight == 1
+    if error == "Z":
+        assert report.certified and not searches
+        return
+
+    # Each fault containing Y2 hides the record change and leaves two data flips.
+    (ordered,) = searches
+    assert not report.certified and ordered.complete and ordered.checked_weight == 1
+    assert {v.circuit_errors for v in ordered.violations} == {(0,), (1,)}
+    for failure, violation in zip(report.counterexamples, ordered.violations, strict=True):
+        assert failure.fault_indices == violation.circuit_errors
+        assert failure.acceptance_probability == violation.acceptance_probability == 1
+        assert failure.sectors == violation.sectors
+        assert failure.residual_weight_lower_bound == 2
+
+
+def test_workspace_decline() -> None:
+    """Exceed the measured width with empty detectors on a two-qubit state."""
+    detectors = stim.Circuit("DETECTOR\n" * (2**14 + 1))
+    light = stim.Circuit("I 1\nX_ERROR(0.1) 0") + detectors
+    table = get_circuit_error_propagation_table(light)
+    analyzer = FaultAnalyzer(table, 1)
+    assert not proves_bound(analyzer)
+    assert not find_violations(analyzer, 1).violations
+
+    # The ordered search must still report a damaging fault beyond the same limit.
+    harmful = stim.Circuit("E(0.1) X0 X1") + detectors
+    report = certify_bounded_fault_propagation(harmful, max_weight=1, post_select=True)
+    assert not report.certified and report.checked_weight == 1
+    (failure,) = report.counterexamples
+    assert failure.fault_indices == (0,) and failure.acceptance_probability == 1
+    assert failure.residual_weight_lower_bound == 2
+
+
+@pytest.mark.parametrize("css", [False, True])
+def test_wide_distinct_flags(css: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The accepted pair leaves X0 X1 Z2 on |00+>, of physical weight three and CSS weight two."""
+    circuit = stim.Circuit("""
+        H 2
+        SPP[T] X4
+        E(0.1) X0 X3 Z4
+        SPP_DAG[T] X4
+        E(0.1) X1 Z2 X3
+        M 3 4
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    circuit += stim.Circuit("DETECTOR\n" * 4096)
+
+    decisions: list[tuple[FaultAnalyzer, bool]] = []
+
+    def observe(analyzer: FaultAnalyzer) -> bool:
+        decision = proves_bound(analyzer)
+        decisions.append((analyzer, decision))
+        return decision
+
+    monkeypatch.setattr(fault_propagation, "proves_bound", observe)
+    report = certify_bounded_fault_propagation(
+        circuit, max_weight=2, css_weight=css, post_select=True, max_counterexamples=None
+    )
+    # Both faults flip the readout of qubit 3, but only the first flips a rotation.
+    # Comparing either singleton group with itself would wrongly exclude the pair.
+    ((analyzer, decision),) = decisions
+    frame = SignedFrame.build(analyzer)
+    assert frame is not None
+    a, b = analyzer._get_representatives([0, 1])
+    assert a[0] and not b[0]
+    assert frame.remainder(a[1] & analyzer._detector_mask) == 1
+    assert frame.remainder(b[1] & analyzer._detector_mask) == 1
+    for i in (0, 1):
+        assert analyzer.get_acceptance_probability(analyzer.aggregate([i])) == 0
+    assert analyzer.get_acceptance_probability(analyzer.aggregate([0, 1])) == 0.5
+    assert decision == css
+    assert report.certified == css and report.complete and report.checked_weight == 2
+    if not css:
+        (failure,) = report.counterexamples
+        assert failure.fault_indices == (0, 1) and failure.acceptance_probability == 0.5
+        assert failure.residual_weight_lower_bound == 3
+
+
+def test_event_count_without_channel_closure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three circuit errors select the large route even though only two classes remain."""
+    circuit = stim.Circuit("""
+        X_ERROR(0.1) 0
+        PAULI_CHANNEL_2(0.1,0,0,0.1,0,0,0,0,0,0,0,0,0,0,0) 0 1
+    """)
+    table = get_circuit_error_propagation_table(circuit)
+    analyzer = FaultAnalyzer(table, 2)
+    # Both classes have zero extended flags.  The small route needs one visit to the
+    # shared value and one to each tail.
+    assert proves_bound(analyzer, work=3)
+    monkeypatch.setattr(search, "_SMALL_MAX_ERRORS", 2)
+
+    # The large route also scans three errors and two classes and checks the two classes
+    # sharing a channel.  X0 X1 is absent, so the search must continue without exclusions.
+    assert not proves_bound(analyzer, work=8)
+    assert proves_bound(analyzer, work=9)
+
+    # Without pair exclusions, the search must still reject the circuit when X0 spreads
+    # to two sites.
+    circuit += stim.Circuit("CX 0 2")
+    harmful = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 2)
+    assert not proves_bound(harmful, work=9)
+    (failure,) = find_violations(harmful, 2, max_count=None).violations
+    assert failure.circuit_errors == (0,)
+
+
+def test_wide_pair_budget() -> None:
+    """Exhaustion of the universal check cannot be credited as a pass."""
+    circuit = stim.Circuit("E(0.1) X0 X1\nX_ERROR(0.1) 1 0\nM 1\nDETECTOR rec[-1]")
+    circuit += stim.Circuit("DETECTOR\n" * 4096)
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 2)
+    # Three events, three classes, two values, one singleton tail, one repeated value,
+    # and four class pairs.  The flagged pair reduces to X0.
+    assert proves_bound(analyzer, work=14)
+    assert not proves_bound(analyzer, work=13)
+    assert not find_violations(analyzer, 2).violations
