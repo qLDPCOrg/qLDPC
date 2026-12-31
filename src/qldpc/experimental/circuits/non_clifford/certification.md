@@ -789,11 +789,13 @@ Use complete representative labels, including outside outcomes and both logical 
 Check every shared channel using all circuit errors of each retained class, not just its first member.
 If closure fails, search without pair exclusions.
 Otherwise, after all smaller weights pass, skip a sequence if it contains a pair of extended flags for which every class pairing shortens.
-Pair each class of the first flag with every class of the second, even when the flags are equal.
 A pairing shortens if its labels sum to zero or to a retained label.
 The resulting shorter product has a physical realization or is empty by the common-channel argument.
+
+For distinct flags, pair each class of the first flag with every class of the second.
+For equal flags, it suffices to check each unordered pair of distinct classes once: a label sums with itself to zero, and reversing a pair preserves its sum.
 The search budget pays for scanning circuit errors and representatives, comparing labels on shared channels, and testing these pairings.
-Before testing two flags with $a$ and $b$ classes, reserve $ab$ visits even if the first comparison rules out shortening through that pair.
+Before testing two flags with $a$ and $b$ classes, reserve $ab$ visits even if the flags are equal or the first comparison rules out shortening through that pair.
 Another pair in the same sequence can still justify skipping it.
 Exhaustion declines the entire proof, so the ordered search still starts at weight one.
 
