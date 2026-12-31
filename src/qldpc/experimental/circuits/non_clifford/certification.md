@@ -801,6 +801,13 @@ The rank of the span bounds every detector rank, so checking that the correspond
 
 Use the joint columns, signed counts, and polar matrix $H$ of the [phase recurrence](#sec-phase), without projecting away any measured bits.
 For a stabilizer state the same argument holds with no logical bits: an axis product with zero measured bits is a stabilizer up to phase.
+
+Within one flip set, sum the auxiliary signs $\chi_\ell$ of occurrences with identical measured and logical bits.
+Since each $\chi_\ell$ is odd, a column $b$ contributes $bb^\mathsf{T}$ to $H$ exactly when its sum is odd.
+The phase exponent $s(v)$ instead needs the sum modulo four: when $b\cdot v=1$, two equal signs contribute two, whereas opposite signs cancel.
+Grouping costs a dictionary lookup and update per flipped occurrence, even when all columns are distinct.
+It lets us form each distinct outer product at most once and omit zero coefficients from the phase sums.
+
 Each kernel vector $v$ of $H$ forces $u\cdot v=s(v)/2\bmod 2$ at every supported joint point $u$.
 These equations suffice: a point exists by normalization, and the recurrence preserves nonzero amplitude under every shift in $\operatorname{im}H=(\ker H)^\perp$.
 During elimination, a dependent row gives a kernel vector containing its own coordinate and only earlier ones besides.
