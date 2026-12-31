@@ -2,13 +2,16 @@
 
 This guide proves that `qldpc.experimental.circuits.non_clifford.certify_bounded_fault_propagation` gives an exact answer whenever it returns.
 The certifier checks whether every accepted fault up to the requested weight leaves a residual error no heavier than the fault itself.
-If so, it certifies the circuit.
-If not, it reports a violation of minimum fault weight.
+The [certificate](#sec-certificate) either confirms this bound or reports a violation of minimum fault weight.
 
-The proof has two parts.
+A [sufficient test](#sec-positive-search) can prove the full bound but cannot report a violation.
+If the test is inconclusive, the certifier [lists candidates](#sec-listing) in order of increasing fault weight, starting at one.
+
+The proof of exactness has two parts.
 For [one fault](#sec-analysis), the certifier uses the [noiseless output code](#sec-output-code) to test the residual weight on every accepted branch.
-For [the search](#sec-lightest), it suffices to show that the rules for selecting candidates retain **every lightest violation**.
+For [the search](#sec-lightest), we show that the rules for selecting candidates retain **every lightest violation** and that each reported counterexample is a violation [realized on distinct channels](#sec-closing).
 The search need not visit every accepted fault.
+A report cap can stop it before it reports all inequivalent lightest violations.
 
 <a name="sec-bound"></a>
 ## The bound on the prepared state
