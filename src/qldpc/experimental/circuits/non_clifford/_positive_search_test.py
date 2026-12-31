@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import itertools
 import operator
-from functools import reduce
+from collections.abc import Callable
+from functools import lru_cache, reduce
 
 import pytest
 import stim
@@ -26,6 +27,7 @@ from qldpc.experimental.circuits.non_clifford._fault_violations import (
 )
 from qldpc.experimental.circuits.non_clifford._positive_search import (
     _Budget,
+    _check_tails,
     _Exhausted,
     _tails,
     _Value,
@@ -55,8 +57,9 @@ def test_literal_products() -> None:
         _Value(*key, tuple(1 << j for j, other in enumerate(classes) if key == other))
         for key in dict.fromkeys(classes)
     ]
+    budget = _Budget(10000)
     actual = [
-        (len(word), tail) for word in _words(values, 5, _Budget(10000)) for tail in _tails(word)
+        (len(word), tail) for word in _words(values, 5, budget) for tail in _tails(word, budget)
     ]
     expected = []
     for size in range(1, 6):
@@ -68,6 +71,46 @@ def test_literal_products() -> None:
                 expected.append((size, sum(1 << j for j in subset)))
     assert sorted(actual) == sorted(expected)
     assert [size for size, _ in actual] == sorted(size for size, _ in expected)
+
+
+def test_tail_blocks() -> None:
+    """Compare every budget cut with first occurrences in the literal product prefix."""
+    domains = ((0, 16, 0, 32), (0, 8), (0, 4, 0, 1, 2))
+    word = tuple(_Value(i, 0, i, tails) for i, tails in zip((3, 2, 1), domains, strict=True))
+    products = list(itertools.product(*domains))
+    for work in range(len(products) + 1):
+        budget = _Budget(work)
+        tails = _tails(word, budget)
+        for choice in dict.fromkeys(products[:work]):
+            assert next(tails) == reduce(operator.xor, choice)
+        if work < len(products):
+            with pytest.raises(_Exhausted):
+                next(tails)
+        else:
+            assert not list(tails)
+        # Even when the cut falls inside a skipped block, no unit visit remains.
+        with pytest.raises(_Exhausted):
+            budget.visit()
+
+    # Repeating a value means choosing two different classes, even for equal tails.
+    value = word[0]
+    pairs = [a ^ b for a, b in itertools.combinations(value.tails, 2)]
+    assert list(_tails((value, value), _Budget(len(pairs)))) == pairs
+
+
+@pytest.mark.parametrize("logical", [1, 2])
+def test_logical_mismatch_budget(logical: int) -> None:
+    """A new logical label must fail on its own visit, even at a cached syndrome."""
+    table = get_circuit_error_propagation_table(stim.Circuit("X_ERROR(0.1) 0 1"))
+    analyzer = FaultAnalyzer(table, 2)
+    correction = lru_cache()(analyzer._corrections.get_correction)
+    # All four syndromes of |00> have corrections of weight at most two and label zero.
+    # Put the mismatch after a duplicate block, then before one that must not be prepaid.
+    for choices, visit in [((0, 8, 0, logical), 7), ((0, logical, 8, 0), 3)]:
+        word = (_Value(1, 0, 1, choices), _Value(1, 1, 1, (0, 4)))
+        with pytest.raises(_Exhausted):
+            _check_tails(word, 0, correction, _Budget(visit - 1))
+        assert not _check_tails(word, 0, correction, _Budget(visit))
 
 
 @pytest.mark.parametrize("css", [False, True])
@@ -173,6 +216,73 @@ def test_repeated_value() -> None:
     analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 2)
     assert not proves_bound(analyzer)
     assert not find_violations(analyzer, 2).violations
+
+
+@pytest.mark.parametrize("css", [False, True])
+@pytest.mark.parametrize("extra", ["", "X3"])
+def test_duplicate_residuals(css: bool, extra: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The unselected record distinguishes two classes but does not change their residuals."""
+    circuit = stim.Circuit(f"""
+        E(0.1) X0 X4 X5
+        E(0.1) X0 X4 X5 X6 {extra}
+        E(0.1) X1 X5
+        E(0.1) X2 X4
+        M 4 5 6
+        DETECTOR rec[-3]
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+
+    # Observe lookups at the residual test, including hits on the correction cache.
+    lookups: list[tuple[int, int] | None] = []
+    decisions: list[tuple[FaultAnalyzer, bool]] = []
+
+    def observe_checks(
+        word: tuple[_Value, ...],
+        shift: int,
+        correction: Callable[[int], tuple[int, int] | None],
+        budget: _Budget,
+    ) -> bool:
+        def lookup(syndrome: int) -> tuple[int, int] | None:
+            result = correction(syndrome)
+            lookups.append(result)
+            return result
+
+        return _check_tails(word, shift, lookup, budget)
+
+    def observe_proof(analyzer: FaultAnalyzer) -> bool:
+        decision = proves_bound(analyzer)
+        decisions.append((analyzer, decision))
+        return decision
+
+    monkeypatch.setattr(search, "_check_tails", observe_checks)
+    monkeypatch.setattr(fault_propagation, "proves_bound", observe_proof)
+    report = certify_bounded_fault_propagation(
+        circuit,
+        max_weight=3,
+        output_qubits=(0, 1, 2, 3),
+        post_select=(0, 1),
+        css_weight=css,
+        max_counterexamples=None,
+    )
+    ((analyzer, decision),) = decisions
+    assert report.complete and report.checked_weight == 3 and report.css_weight == css
+
+    # Only the pair (0, 1) and the triples (0, 2, 3) and (1, 2, 3) pass the selected flags.
+    # Adding X3 keeps the pair safe but takes the last triple above the correction bound.
+    if extra:
+        assert not decision and not report.certified
+        assert lookups == [(0, 1), (0, 3), None]
+        (failure,) = report.counterexamples
+        assert failure.fault_indices == (1, 2, 3) and failure.acceptance_probability == 1
+        assert failure.residual_weight_lower_bound == 4
+    else:
+        assert decision and report.certified
+        assert lookups == [(0, 0), (0, 3)]
+        # Three singletons, two visits for the repeated pair, four for distinct pairs,
+        # three to form the triple, and both triple products, including the skipped one.
+        assert proves_bound(analyzer, work=14)
+        assert not proves_bound(analyzer, work=13)
 
 
 def test_signed_rejection() -> None:

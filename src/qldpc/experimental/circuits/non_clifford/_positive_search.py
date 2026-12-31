@@ -7,7 +7,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import itertools
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from ._fault_analysis import FaultAnalyzer
 from ._fault_domain import Shortening, fits_workspace
@@ -89,12 +89,8 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int = 2**22) -> bool:
             # source syndrome and the restoring label shifts both logical commutation bits.
             measured = point & ((1 << analyzer._num_measured) - 1)
             shift = ((measured >> analyzer._syndrome_shift) << 2) | label
-            for tail in _tails(word):
-                budget.visit()
-                target = tail ^ shift
-                result = correction(target >> 2)
-                if result is None or result[0] != target & 3 or result[1] > len(word):
-                    return False
+            if not _check_tails(word, shift, correction, budget):
+                return False
     except _Exhausted:
         return False
     return True
@@ -108,6 +104,14 @@ class _Value:
     flips: int
     flags: int
     tails: tuple[int, ...]
+
+    @functools.cached_property
+    def marked_tails(self) -> tuple[int | None, ...] | None:
+        """Mark later copies with None, storing no extra sequence for unique tails."""
+        unseen = {tail: tail for tail in self.tails}
+        if len(unseen) == len(self.tails):
+            return None
+        return tuple(unseen.pop(tail, None) for tail in self.tails)
 
 
 class _Exhausted(Exception):
@@ -188,14 +192,63 @@ def _words(values: list[_Value], weight: int, budget: _Budget) -> Iterator[tuple
         yield from extend((), start, 0, size)
 
 
-def _tails(word: tuple[_Value, ...]) -> Iterator[int]:
-    """All distinct-class choices, without imposing channel constraints on a positive proof."""
+def _check_tails(
+    word: tuple[_Value, ...],
+    shift: int,
+    correction: Callable[[int], tuple[int, int] | None],
+    budget: _Budget,
+) -> bool:
+    """Test the shifted residuals without imposing channel constraints."""
+    for tail in _tails(word, budget):
+        target = tail ^ shift
+        result = correction(target >> 2)
+        if result is None or result[0] != target & 3 or result[1] > len(word):
+            return False
+    return True
+
+
+def _tails(word: tuple[_Value, ...], budget: _Budget) -> Iterator[int]:
+    """Charge every class product, yielding only the tails that need a residual test."""
     if len(word) == 2 and word[0] is word[1]:
         for first, second in itertools.combinations(word[0].tails, 2):
+            budget.visit()
             yield first ^ second
         return
-    for product in itertools.product(*(value.tails for value in word)):
+
+    # Keep the direct product loop when every value has distinct tails.
+    pools = []
+    for value in word:
+        if len(value.tails) > 1 and value.marked_tails is not None:
+            suffixes = [1] * len(word)
+            for i in range(len(word) - 2, -1, -1):
+                suffixes[i] = len(word[i + 1].tails) * suffixes[i + 1]
+            yield from _tail_blocks(word, suffixes, budget, 0, 0)
+            return
+        pools.append(value.tails)
+    for product in itertools.product(*pools):
+        budget.visit()
         tail = 0
         for part in product:
             tail ^= part
         yield tail
+
+
+def _tail_blocks(
+    word: tuple[_Value, ...], suffixes: list[int], budget: _Budget, index: int, prefix: int
+) -> Iterator[int]:
+    """Skip a duplicate block after the first block with the same tail has passed."""
+    value = word[index]
+    for tail in value.marked_tails or value.tails:
+        if tail is None:
+            # Even a partial block spends every remaining unit visit before exhaustion.
+            count = suffixes[index]
+            if count > budget.remaining:
+                budget.visit(budget.remaining)
+                budget.visit()
+            else:
+                budget.visit(count)
+        elif index + 1 == len(word):
+            budget.visit()
+            yield prefix ^ tail
+        else:
+            yield from _tail_blocks(word, suffixes, budget, index + 1, prefix ^ tail)

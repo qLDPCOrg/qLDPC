@@ -745,7 +745,7 @@ Filling a chunk can require looking farther into the current weight, but the sea
 ## Proving the bound without listing physical faults
 
 When many classes share the same extended flags, the certifier can check a whole group for acceptance before it considers any choices of classes.
-The sufficient test in `_positive_search` need not find a physical realization: it checks **more** products than the channels may allow.
+The sufficient test in `_positive_search` need not find a physical realization: it covers **more** products than the channels may allow.
 It can establish the full bound but cannot report a violation.
 On any inconclusive result, including a work or storage limit of this test, the ordered search starts at weight one.
 
@@ -764,6 +764,24 @@ Likewise a leading value whose highest bit occurs nowhere else cannot participat
 The ordering also covers repeated remainders, zero remainders, and products with zero total extended flags.
 The shortcut limits the number of circuit errors, the combined width of the flip set and measured bits, the requested weight, and the number of search visits.
 These limits do not change the ordered search or its own limits.
+
+When a sequence of distinct flag values reaches the residual test, the [signed response](#sec-joint-response) fixes the data-stabilizer bits of the proxy outcome and the restoring label.
+Each class contributes a **tail**: the data syndrome and both logical bits of its [representative](#sec-representatives), with absent bits set to zero.
+XOR the proxy's data-stabilizer bits with the syndromes in the chosen tails to obtain the syndrome for the correction search.
+XOR the restoring label with the logical bits in those tails to obtain the label that the correction must match.
+Outside outcomes do not enter this test, though [pair shortening](#sec-wide-scalar) still needs them.
+
+Visit class choices in their original order, varying the last choice fastest.
+For a fixed prefix of classes, each choice of the next class starts a **block** containing every combination of the remaining classes.
+If two choices at that position have the same tail, their blocks give identical residual tests for every choice of the suffix.
+Reaching the second class means that the entire first block passed, even if other classes intervened.
+Skip the second block but charge its visits only when it is reached.
+The charge is the product of the original class counts to its right, or one for an empty suffix.
+If only part fits, spend the remaining visits and decline.
+For two copies of a single flag value, test every unordered pair of distinct classes instead.
+
+Skipping a block saves residual tests, not necessarily correction searches: a repeated syndrome may already have a cached correction.
+Even on a cache hit, a new tail can change the logical bits that the correction must match.
 
 <a name="sec-wide-scalar"></a>
 ### Wide scalar searches
@@ -814,7 +832,8 @@ A nonzero remainder rejects the product; otherwise adding the directions used in
 If the invisible direction exists, its preimage from elimination gives the phase ratio by the recurrence.
 Use the same two-ratio calibration as in the phase test.
 Otherwise the point already gives the unique restoring label.
-Combine this label and the branch syndrome with each class product and check the [residual weight](#sec-residual) in the analyzer's original metric.
+For each class product, XOR the [representative tails](#sec-positive-search) with the data-stabilizer bits of the proxy outcome and the restoring label.
+Check the [residual weight](#sec-residual) in the analyzer's original metric.
 An obstruction or a residual weight above the fault weight ends the shortcut without making any claim about physical faults.
 
 <a name="sec-certificate"></a>
