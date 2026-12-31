@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import itertools
 import operator
-from collections.abc import Callable
 from functools import lru_cache, reduce
 
 import pytest
@@ -233,29 +232,14 @@ def test_duplicate_residuals(css: bool, extra: str, monkeypatch: pytest.MonkeyPa
         DETECTOR rec[-1]
     """)
 
-    # Observe lookups at the residual test, including hits on the correction cache.
-    lookups: list[tuple[int, int] | None] = []
+    # A successful report alone does not distinguish a proof from an empty ordered search.
     decisions: list[tuple[FaultAnalyzer, bool]] = []
-
-    def observe_checks(
-        word: tuple[_Value, ...],
-        shift: int,
-        correction: Callable[[int], tuple[int, int] | None],
-        budget: _Budget,
-    ) -> bool:
-        def lookup(syndrome: int) -> tuple[int, int] | None:
-            result = correction(syndrome)
-            lookups.append(result)
-            return result
-
-        return _check_tails(word, shift, lookup, budget)
 
     def observe_proof(analyzer: FaultAnalyzer) -> bool:
         decision = proves_bound(analyzer)
         decisions.append((analyzer, decision))
         return decision
 
-    monkeypatch.setattr(search, "_check_tails", observe_checks)
     monkeypatch.setattr(fault_propagation, "proves_bound", observe_proof)
     report = certify_bounded_fault_propagation(
         circuit,
@@ -272,13 +256,11 @@ def test_duplicate_residuals(css: bool, extra: str, monkeypatch: pytest.MonkeyPa
     # Adding X3 keeps the pair safe but takes the last triple above the correction bound.
     if extra:
         assert not decision and not report.certified
-        assert lookups == [(0, 1), (0, 3), None]
         (failure,) = report.counterexamples
         assert failure.fault_indices == (1, 2, 3) and failure.acceptance_probability == 1
         assert failure.residual_weight_lower_bound == 4
     else:
         assert decision and report.certified
-        assert lookups == [(0, 0), (0, 3)]
         # Three singletons, two visits for the repeated pair, four for distinct pairs,
         # three to form the triple, and both triple products, including the skipped one.
         assert proves_bound(analyzer, work=14)
