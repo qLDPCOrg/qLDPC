@@ -27,7 +27,13 @@ import operator
 
 from qldpc.circuits._post_selection import is_integer
 
-from ._fault_analysis import FaultAggregate, FaultAnalyzer, SyndromeSector, _add_error_bits
+from ._fault_analysis import (
+    FaultAggregate,
+    FaultAnalysis,
+    FaultAnalyzer,
+    SyndromeSector,
+    _add_error_bits,
+)
 from ._fault_enumeration import FaultEnumerator
 
 ####################################################################################################
@@ -121,15 +127,16 @@ def find_violations(
     last_weight = min(max_fault_weight, enumerator.max_fault_weight)
     enumerator._use_representatives(representatives, for_search=last_weight > 1)
 
-    # Bound the aggregate bits by 8 MiB and the overhead of Python objects and set slots by
-    # limiting the number of keys to at most 2**16, even for narrow aggregates.
+    # Bound the aggregate bits by 8 MiB and keep at most 2**16 entries, even for narrow
+    # aggregates.  Cached violations share the sector tuples already held by their reports.
     key_bits = (
         analyzer.table.num_t_gates + analyzer._num_measured + 2 * analyzer.code.num_logical_qubits
     )
-    max_passes = min(analyzer.cache.max_entries, 2**26 // max(1024, key_bits))
-    passed: set[FaultAggregate] = set()
+    max_results = min(analyzer.cache.max_entries, 2**26 // max(1024, key_bits))
+    results: dict[FaultAggregate, FaultAnalysis | None] = {}
 
-    # A pass still holds at any higher fault weight (certification.md#sec-representatives).
+    # None denotes a pass, valid at all later weights.  A violation can recur only at this
+    # weight because the search stops here (certification.md#sec-representatives).
     for fault_weight in range(1, last_weight + 1):
         if fault_weight == 2:
             enumerator._exclude_shortenable_pairs(representatives)
@@ -137,26 +144,32 @@ def find_violations(
         for chunk in enumerator.list_faults(fault_weight):
             for classes in chunk:
                 aggregate = _add_error_bits(representatives, classes)
-                if aggregate in passed:
-                    continue
-                analysis = analyzer.analyze(aggregate)
-                if any(
-                    sector.residual_weight is None or sector.residual_weight > fault_weight
-                    for sector in analysis.sectors
-                ):
-                    violations.append(
-                        Violation(
-                            enumerator.get_circuit_errors(classes),
-                            analysis.acceptance_probability,
-                            analysis.sectors,
-                        )
+                if aggregate in results:
+                    analysis = results[aggregate]
+                else:
+                    result = analyzer.analyze(aggregate)
+                    violates = any(
+                        sector.residual_weight is None or sector.residual_weight > fault_weight
+                        for sector in result.sectors
                     )
-                    if len(violations) == max_count:
-                        return FaultViolations(tuple(violations), fault_weight, False)
-                elif max_passes:
-                    if len(passed) == max_passes:
-                        passed.clear()
-                    passed.add(aggregate)
+                    analysis = result if violates else None
+                    if max_results:
+                        if len(results) == max_results:
+                            results.clear()
+                        results[aggregate] = analysis
+                if analysis is None:
+                    continue
+
+                # The aggregate determines the analysis but not the physical realization.
+                violations.append(
+                    Violation(
+                        enumerator.get_circuit_errors(classes),
+                        analysis.acceptance_probability,
+                        analysis.sectors,
+                    )
+                )
+                if len(violations) == max_count:
+                    return FaultViolations(tuple(violations), fault_weight, False)
         if violations:
             return FaultViolations(tuple(violations), fault_weight, True)
     return FaultViolations((), max_fault_weight, True)

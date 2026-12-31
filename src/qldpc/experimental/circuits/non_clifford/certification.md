@@ -504,7 +504,9 @@ A fault passes the residual weight test if it is rejected or if every sector it 
 After checking that the classes admit distinct channels, the search can reuse a pass if the sums of the representatives agree in all three fields: flip set, measured bits, and logical bits.
 Within one search these sums determine acceptance and every sector's residual weight.
 Since the search checks weights in increasing order, a residual weight at most $w$ is also at most any later fault weight.
-The search keeps a bounded set of passing sums and analyzes each violation separately to report its own realization.
+The search caches passes and the analyses of violating faults in a bounded table.
+At the first weight with a violation, other class sets with the same representative sum can reuse its analysis.
+The search reports each such class set in listing order with its own realization on distinct channels and counts it separately toward the report limit.
 
 <a name="sec-lightest"></a>
 ## Restrictions on a lightest violation
