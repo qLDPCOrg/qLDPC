@@ -46,6 +46,23 @@ def test_universal_pair() -> None:
         assert charges[-1] == (9 if extra else 4)
 
 
+def test_last_pair_missing() -> None:
+    """Only the last pair fails, both within one flag and across two distinct flags."""
+    # Above the two logical bits, bit 2 records a detector and bit 3 a rotation flip.
+    groups = {(0, 0): [1, 2], (0, 1): [4, 5, 6], (1, 0): [8, 9], (1, 1): [12]}
+    shortening = Shortening(groups, {0, 1, 2, 4, 5, 6, 8, 9, 12})
+    charges: list[int] = []
+
+    # 4 XOR 5 and 4 XOR 6 give retained labels 1 and 2, but 5 XOR 6 gives the missing label 3.
+    assert not shortening.excludes((0, 1), (0, 1), charges.append)
+    # Against 4, 5, and 6, label 12 gives 8, 9, and the missing 10.  Against 8 and 9 it gives
+    # the retained labels 4 and 5.
+    assert not shortening.excludes((1, 1), (0, 1), charges.append)
+    assert not shortening.excludes((0, 1), (1, 1), charges.append)
+    assert shortening.excludes((1, 1), (1, 0), charges.append)
+    assert charges == [9, 3, 3, 2]
+
+
 def test_complete_shortening_labels() -> None:
     """No single circuit error has the complete label of the flagged pair's sum X1."""
     circuit = stim.Circuit("""

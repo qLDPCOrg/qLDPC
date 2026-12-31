@@ -59,6 +59,8 @@ class Shortening:
         """A universal exclusion, usable only after every smaller weight has passed."""
         a, b = self.groups[left], self.groups[right]
         charge(len(a) * len(b))
+        if left == right:
+            return all(x ^ y in self.targets for x, y in itertools.combinations(a, 2))
         return all(x ^ y in self.targets for x in a for y in b)
 
 
