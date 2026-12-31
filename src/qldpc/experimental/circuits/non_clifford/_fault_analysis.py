@@ -1020,8 +1020,12 @@ class _Corrections:
         if not len(light):
             return None
         assert len(light) == 1
-        extended = words_to_int(batch[light[0]])
         weight = int(weights[light[0]])
+        if not self._logical_duals:
+            return 0, weight
+
+        # Recover a Pauli to compute its commutations with the original logical operators.
+        extended = words_to_int(batch[light[0]])
         bound = self._search.get_min_weight_bound(extended, weight)
         assert bound.within_max_weight
         return self._commutations(bound.representative, self._logical_duals), weight
