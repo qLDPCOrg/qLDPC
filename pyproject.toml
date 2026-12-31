@@ -32,7 +32,7 @@ classifiers = [
 dependencies = [
   "diskcache>=5",
   "galois>=0.4.11",
-  "ldpc>=2.4.1",
+  "ldpc>=2.4.1,<3",  # ldpc 3 does not export BeliefFindDecoder
   "networkx>=2.7",
   "numba>=0.61.2",   # floor tested with Python 3.11 and NumPy 2.1
   "numpy>=2.1",
@@ -155,10 +155,14 @@ show_error_codes = true
 [tool.pytest]
 ini_options.addopts = "--disable-socket --strict-markers"  # forbid network calls and unknown markers
 ini_options.filterwarnings = [
-  "error::DeprecationWarning",                                                # tests use the modern API
-  "error::FutureWarning",                                                     # tests opt in to future changes
-  "ignore:(?s).*The problem is either infeasible or unbounded.*:UserWarning", # from cvxpy
-  "ignore::DeprecationWarning:nbmake",                                        # deprecated asyncio calls of nbmake on Windows
+  "error::DeprecationWarning",                                                             # tests use the modern API
+  "error::FutureWarning",                                                                  # tests opt in to future changes
+  "ignore:(?s).*The problem is either infeasible or unbounded.*:UserWarning",              # from cvxpy
+  "ignore::DeprecationWarning:nbmake",                                                     # deprecated asyncio calls of nbmake on Windows
+  # TEMPORARY: Remove both filters when qLDPC switches to ldpc 3 (see qldpc._deprecations).
+  # Neither the replacement options nor the new defaults are available on ldpc 2.
+  "once:^Keep the current ldpc options until qLDPC switches to ldpc 3:DeprecationWarning",
+  "once:^qLDPC will switch to ldpc 3 in a future release\\.:FutureWarning",
 ]
 
 [tool.coverage]

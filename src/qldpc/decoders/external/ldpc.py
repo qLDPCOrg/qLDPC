@@ -19,7 +19,12 @@ import numpy as np
 import numpy.typing as npt
 import stim
 
-from qldpc._deprecations.decoders import deprecate_error_rate_option
+from qldpc._deprecations.decoders import (
+    deprecate_bf,
+    prepare_ldpc_options,
+    warn_belief_find,
+    warn_ldpc_change,
+)
 from qldpc._utils import get_external_caller_stacklevel
 from qldpc.math import IntegerArray
 
@@ -52,12 +57,6 @@ if TYPE_CHECKING:
         """An ldpc.bplsd_decoder.BpLsdDecoder with qLDPC error-decoding protocols."""
 
 
-if TYPE_CHECKING:
-
-    class BeliefFindDecoder(ldpc.BeliefFindDecoder, ErrorDecoder):
-        """An ldpc.BeliefFindDecoder with qLDPC error-decoding protocols."""
-
-
 ####################################################################################################
 # decoder specifications
 
@@ -67,6 +66,7 @@ def _get_decoder_bp_osd(
     pcm_or_dem: _PcmOrDem,
     *,
     error_channel: float | npt.NDArray[np.floating] | Sequence[float] | None = None,
+    # FUTURE CHANGE: see qldpc._deprecations
     max_iter: int = 0,
     bp_method: Literal["product_sum", "minimum_sum", "ps", "ms"] = "product_sum",
     ms_scaling_factor: float = 1.0,
@@ -82,7 +82,7 @@ def _get_decoder_bp_osd(
     """Build a BP+OSD decoder; see ``decoders.bp_osd`` for its options."""
     _reject_nonbinary_matrix(pcm_or_dem, "BP_OSD")
     # DEPRECATED: see qldpc._deprecations
-    pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate)
+    pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate, backend_options)
     return _build_ldpc_decoder(
         "BpOsdDecoder",
         pcm,
@@ -107,6 +107,7 @@ def _get_decoder_bp_lsd(
     pcm_or_dem: _PcmOrDem,
     *,
     error_channel: float | npt.NDArray[np.floating] | Sequence[float] | None = None,
+    # FUTURE CHANGE: see qldpc._deprecations
     max_iter: int = 0,
     bp_method: Literal["product_sum", "minimum_sum", "ps", "ms"] = "product_sum",
     ms_scaling_factor: float = 1.0,
@@ -118,14 +119,14 @@ def _get_decoder_bp_lsd(
     bits_per_step: int = 1,
     lsd_method: Literal["LSD_0", "LSD_E", "LSD_CS"] = "LSD_0",
     lsd_order: int = 0,
-    always_run_lsd: bool = False,
+    always_run_lsd: bool = False,  # DEPRECATED: see qldpc._deprecations
     backend_options: Mapping[str, object] | None = None,
     error_rate: float | None = None,  # DEPRECATED: see qldpc._deprecations
 ) -> ErrorDecoder:
     """Build a BP+LSD decoder; see ``decoders.bp_lsd`` for its options."""
     _reject_nonbinary_matrix(pcm_or_dem, "BP_LSD")
     # DEPRECATED: see qldpc._deprecations
-    pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate)
+    pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate, backend_options)
     _warn_unknown_bp_lsd_options(backend_options or {})
     return _build_ldpc_decoder(
         "BpLsdDecoder",
@@ -169,7 +170,7 @@ def _get_decoder_bf(
     """Build a belief-find decoder; see ``decoders.bf`` for its options."""
     _reject_nonbinary_matrix(pcm_or_dem, "BF")
     # DEPRECATED: see qldpc._deprecations
-    pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate)
+    pcm, error_channel = _to_ldpc_inputs(pcm_or_dem, error_channel, error_rate, backend_options)
     return _build_ldpc_decoder(
         "BeliefFindDecoder",
         pcm,
@@ -192,7 +193,7 @@ def _get_decoder_bf(
 bp_osd = decoder_spec(
     "bp_osd",
     _get_decoder_bp_osd,
-    option_transform=deprecate_error_rate_option,
+    option_transform=prepare_ldpc_options,  # FUTURE CHANGE: see qldpc._deprecations
     doc=f"""Configure belief propagation with ordered-statistics decoding.
 
 See the `ldpc BP+OSD documentation
@@ -228,7 +229,7 @@ Returns:
 bp_lsd = decoder_spec(
     "bp_lsd",
     _get_decoder_bp_lsd,
-    option_transform=deprecate_error_rate_option,
+    option_transform=prepare_ldpc_options,  # FUTURE CHANGE: see qldpc._deprecations
     doc=f"""Configure belief propagation with localized-statistics decoding.
 
 See the `ldpc BP+LSD documentation
@@ -266,10 +267,10 @@ Returns:
 """,
 )
 
-bf = decoder_spec(
+_bf = decoder_spec(
     "bf",
     _get_decoder_bf,
-    option_transform=deprecate_error_rate_option,
+    option_transform=deprecate_bf,  # DEPRECATED: see qldpc._deprecations
     doc=f"""Configure belief-find decoding.
 
 See the `ldpc belief-find documentation
@@ -330,11 +331,14 @@ def _to_ldpc_inputs(
     pcm_or_dem: _PcmOrDem,
     error_channel: float | npt.NDArray[np.floating] | Sequence[float] | None,
     error_rate: float | None,  # DEPRECATED: see qldpc._deprecations
+    backend_options: Mapping[str, object] | None,
 ) -> tuple[IntegerArray, list[float]]:
     """Convert backend input to the matrix and probabilities expected by ldpc."""
     # DEPRECATED: see qldpc._deprecations
     matrix_error_channel = _get_matrix_error_channel(pcm_or_dem, error_channel, error_rate)
     if isinstance(pcm_or_dem, stim.DetectorErrorModel):
+        if backend_options and "channel_probs" in backend_options:
+            raise ValueError("A DEM supplies its own error probabilities; omit channel_probs")
         dem_arrays = DetectorErrorModelArrays(pcm_or_dem)
         pcm = dem_arrays.detector_flip_matrix
         normalized_error_channel = dem_arrays.error_probs
@@ -350,9 +354,8 @@ def _to_ldpc_inputs(
 # lazy backend classes
 #
 # These classes cannot be declared at module scope without importing ldpc during every qldpc import.
-# Create them together on first use, then cache them as ordinary module globals so introspection,
-# isinstance checks, copying, and pickling behave like normal module-level classes.  They are
-# created under a lock so that concurrent first uses share one set of classes, which pickling needs.
+# Cache them under a lock so concurrent first uses share one set of classes, which pickling needs.
+# Keep public lookups going through __getattr__ so direct imports get the transition warnings too.
 
 _BACKEND_CLASS_NAMES = frozenset({"BeliefFindDecoder", "BpLsdDecoder", "BpOsdDecoder"})
 _BACKEND_CLASSES: dict[str, type[Any]] | None = None
@@ -415,7 +418,6 @@ def _get_backend_class(name: str) -> type[Any]:
             for decoder_type in classes:
                 decoder_type.__module__ = __name__
                 decoder_type.__qualname__ = decoder_type.__name__
-                globals()[decoder_type.__name__] = decoder_type
             _BACKEND_CLASSES = {decoder_type.__name__: decoder_type for decoder_type in classes}
         return _BACKEND_CLASSES[name]
 
@@ -425,6 +427,13 @@ if not TYPE_CHECKING:
 
     def __getattr__(name: str) -> Any:
         """Load a protocol-compatible ldpc subclass only when requested."""
+        # DEPRECATED: see qldpc._deprecations
+        if name == "bf":
+            return _bf
         if name not in _BACKEND_CLASS_NAMES:
             raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        if name == "BeliefFindDecoder":
+            warn_belief_find()
+        else:
+            warn_ldpc_change()  # FUTURE CHANGE: see qldpc._deprecations
         return _get_backend_class(name)

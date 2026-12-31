@@ -21,6 +21,7 @@ import stim
 from qldpc import decoders
 from qldpc._deprecations import decoders as deprecated_decoders
 from qldpc.conftest import run_python
+from qldpc.decoders._resolution import build_error_decoder
 from qldpc.decoders.custom.guf import GUFDecoder
 from qldpc.decoders.custom.ilp import ILPDecoder
 from qldpc.decoders.custom.lookup import ErrorLookupDecoder, LookupDecoder, ObservableLookupDecoder
@@ -32,7 +33,7 @@ def test_decoder_selection() -> None:
     syndrome = np.array([1, 1, 0], dtype=int)
 
     # a falsy request is consumed rather than passed on to the requested decoder
-    with pytest.warns(DeprecationWarning, match=r"decoders\.bf\(\.\.\.\)\.build"):
+    with pytest.warns(DeprecationWarning, match="belief-find.*no equivalent"):
         decoded_error = deprecated_decoders.decode(matrix, syndrome, with_BF=True, with_MWPM=False)
     assert np.array_equal([1, 1], decoded_error)
 
@@ -207,7 +208,6 @@ def test_deprecated_builders() -> None:
     builders: list[tuple[Callable[..., Any], str, dict[str, object]]] = [
         (deprecated_decoders.get_decoder_bp_osd, "decoders.bp_osd(...).build(pcm_or_dem)", {}),
         (deprecated_decoders.get_decoder_bp_lsd, "decoders.bp_lsd(...).build(pcm_or_dem)", {}),
-        (deprecated_decoders.get_decoder_bf, "decoders.bf(...).build(pcm_or_dem)", {}),
         (deprecated_decoders.get_decoder_guf, "decoders.guf(...).build(pcm_or_dem)", {}),
         (
             deprecated_decoders.get_decoder_lookup,
@@ -233,6 +233,10 @@ def test_deprecated_builders() -> None:
         ]
         assert caught[0].filename == __file__
         assert np.array_equal(decoder.decode(syndrome), [1, 0, 0])
+
+    with pytest.warns(DeprecationWarning, match="belief-find.*no equivalent"):
+        bf = deprecated_decoders.get_decoder_bf(matrix)
+    assert np.array_equal(matrix @ bf.decode(syndrome) % 2, syndrome)
 
     with pytest.warns(DeprecationWarning, match=r"decoders\.ilp\(\.\.\.\)\.build"):
         decoder = deprecated_decoders.get_decoder_ilp(matrix)
@@ -297,7 +301,8 @@ def test_deprecated_resolution_functions() -> None:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             result = function(*args, **kwargs)
-        assert len(caught) == 1 and caught[0].filename == __file__
+        assert sum(w.category is DeprecationWarning for w in caught) == 1
+        assert caught[0].filename == __file__
         name = function.__name__
         assert str(caught[0].message).startswith(f"decoders.{name} is deprecated; use ")
         if name == "get_error_decoder":
@@ -309,7 +314,7 @@ def test_deprecated_resolution_functions() -> None:
         return str(caught[0].message).split("; use ", maxsplit=1)[1]
 
     error_cases: list[tuple[decoders.ErrorDecoderInput, str]] = [
-        (decoders.bf(max_iter=2), "decoders.bf(max_iter=2).build(pcm_or_dem)"),
+        (decoders.lookup(1), "decoders.lookup(max_weight=1).build(pcm_or_dem)"),
         (None, "decoders.bp_osd().build(pcm_or_dem)"),
         (build_lookup(matrix), "the prebuilt decoder directly"),
         (build_lookup, "build_lookup(pcm_or_dem)"),
@@ -404,7 +409,7 @@ def test_legacy_decoder_migration_messages() -> None:
             {"with_lookup": True, "predict_observable_flips": True},
             r"ObservableLookupDecoder\(matrix, .*observable_flip_matrix=",
         ),
-        ({"with_BF": True}, r"with_BF keyword .* use decoder=decoders\.bf\(\.\.\.\)"),
+        ({"with_BF": True}, "with_BF keyword .*belief-find.*no equivalent"),
         ({"with_BF": True, "with_MWPM": True}, "pass exactly one"),
         ({"max_iter": 5}, r"move them into decoder=decoders\.bp_osd\(\.\.\.\)"),
     ]
@@ -434,7 +439,7 @@ def test_legacy_decoder_migration_messages() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         deprecated_decoders.resolve_decoder(matrix, None, {"with_BF": True}, warn_deprecated=False)
-        deprecated_decoders.resolve_decoder(matrix, decoders.bf(), {})
+        deprecated_decoders.resolve_decoder(matrix, decoders.lookup(1), {})
 
     # deprecated arguments build an observable decoder with error-decoder semantics
     dem = stim.DetectorErrorModel("error(0.1) D0 L0\nerror(0.2) D0 D1\nerror(0.1) D1")
@@ -519,6 +524,125 @@ def test_import_order() -> None:
     run_python(code)
 
 
+def test_deprecated_belief_find() -> None:
+    """The deprecated helper still builds the requested algorithm after pickling."""
+    import ldpc
+
+    bf = vars(decoders)["__getattr__"]("bf")
+    with pytest.warns(DeprecationWarning, match="belief-find.*no equivalent") as caught:
+        spec = bf(max_iter=5, uf_method="inversion")
+    assert caught[0].filename == __file__
+    restored = pickle.loads(pickle.dumps(spec))  # noqa: S301 - trusted in-memory round trip
+    matrix = np.array([[1, 1, 0], [0, 1, 1]])
+    decoder = restored.build(matrix)
+    with pytest.warns(DeprecationWarning, match=r"use decoder\.build"):
+        deprecated_decoders.get_error_decoder(matrix, decoder=restored)
+    dem = stim.DetectorErrorModel("error(0.1) D0 L0\nerror(0.2) D1")
+    with pytest.warns(DeprecationWarning, match=r"use decoder\.build_observable_decoder\(dem\)"):
+        deprecated_decoders.get_observable_decoder(dem, decoder=restored)
+    assert decoder.uf_method == "inversion" and decoder.max_iter == 5
+    syndrome = np.array([1, 0])
+    assert np.array_equal(matrix @ decoder.decode(syndrome) % 2, syndrome)
+    with pytest.warns(DeprecationWarning, match="belief-find"):
+        default = bf(error_channel=0.1).build(matrix)
+    native = ldpc.BeliefFindDecoder(matrix, error_channel=[0.1] * 3)
+    for name in (
+        "max_iter",
+        "bp_method",
+        "ms_scaling_factor",
+        "schedule",
+        "omp_thread_count",
+        "random_schedule_seed",
+        "uf_method",
+    ):
+        assert getattr(default, name) == getattr(native, name)
+
+
+def test_future_change_ldpc_defaults() -> None:
+    """Warn at configuration, not on each build or decode, including for implicit BP+OSD."""
+    with pytest.warns(FutureWarning, match="ldpc 3.*30 iterations.*MinSum") as implicit:
+        build_error_decoder(np.eye(2, dtype=int))
+    assert implicit[0].filename == __file__
+    for helper in (decoders.bp_osd, decoders.bp_lsd):
+        with pytest.warns(FutureWarning, match="ldpc 3") as caught:
+            spec = helper()
+        assert len(caught) == 1 and caught[0].filename == __file__
+        assert spec.options["max_iter"] == 0 and spec.options["schedule"] == "parallel"
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            decoder: Any = spec.build(np.eye(2, dtype=int))
+            assert decoder.max_iter == 2 and decoder.bp_method == "product_sum"
+            assert np.array_equal(decoder.decode_errors(np.array([1, 0])), [1, 0])
+
+
+def test_deprecated_ldpc_options() -> None:
+    """Announce new names without translating or accepting them on ldpc 2."""
+    with pytest.warns(
+        DeprecationWarning, match="Only then.*max_iterations.*max_iter=0.*SingleScanFlooding"
+    ) as caught:
+        spec = decoders.bp_osd(max_iter=0, schedule="parallel")
+    assert caught[0].filename == __file__
+    options: dict[str, Any] = spec.options
+    with warnings.catch_warnings(record=True) as notices:
+        warnings.simplefilter("always")
+        decoders.bp_osd(
+            ms_scaling_factor=0.5,
+            omp_thread_count=1,
+            schedule="serial",
+            serial_schedule_order=[1, 0],
+        )
+    assert {notice.category for notice in notices} == {DeprecationWarning, FutureWarning}
+    advice = next(str(w.message) for w in notices if w.category is DeprecationWarning)
+    for fragment in ("min_sum_normalization", "num_threads", "SerialVerticalBitwise", "layers"):
+        assert fragment in advice
+    with pytest.warns(DeprecationWarning, match="omit serial_schedule_order") as replay:
+        restored = decoders.bp_osd(**options)
+    assert any("random_schedule_seed" in str(w.message) for w in replay)
+    assert all("layers" not in str(w.message) for w in replay)
+    assert restored.options == spec.options
+    with pytest.raises(TypeError, match="max_iterations"):
+        decoders.bp_osd(**cast(Any, {"max_iterations": 3}))
+    with pytest.warns(
+        DeprecationWarning,
+        match="check_update.*no equivalent.*SerialVerticalBitwise.*always_run_lsd",
+    ):
+        lsd = decoders.bp_lsd(
+            bp_method="ms", ms_scaling_factor=0, schedule="serial", always_run_lsd=True
+        )
+    assert lsd.options["always_run_lsd"] and lsd.options["ms_scaling_factor"] == 0
+    with pytest.warns(DeprecationWarning, match="input_vector_type"):
+        decoders.bp_lsd(backend_options={"input_vector_type": "syndrome"})
+    for step in (-1, 0):
+        with pytest.warns(DeprecationWarning, match="positive bits_per_step"):
+            decoders.bp_lsd(bits_per_step=step)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"schedule": "parallel", "serial_schedule_order": [1, 0]},
+        {"schedule": "serial", "serial_schedule_order": None},
+        {"schedule": "serial", "serial_schedule_order": [1, 0], "random_serial_schedule": True},
+    ],
+)
+def test_deprecated_nonfixed_order(settings: dict[str, Any]) -> None:
+    """Recommend layers only for a fixed order in a serial schedule."""
+    with pytest.warns(DeprecationWarning, match="omit serial_schedule_order") as caught:
+        decoders.bp_lsd(**settings)
+    assert all("layers" not in str(w.message) for w in caught)
+
+
+@pytest.mark.parametrize(("helper", "solver"), [(decoders.bp_osd, "osd"), (decoders.bp_lsd, "lsd")])
+def test_deprecated_exhaustive_orders(helper: Callable[..., Any], solver: str) -> None:
+    """Check both sides of the new limit without running an exhaustive search."""
+    method = {f"{solver}_method": f"{solver.upper()}_E"}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        helper(**method, **{f"{solver}_order": 20})
+    with pytest.warns(DeprecationWarning, match=f"exhaustive {solver.upper()}"):
+        helper(**method, **{f"{solver}_order": 21})
+
+
 def test_deprecate_error_rate_option() -> None:
     """Deferred options translate explicit error_rate values and reject ambiguity."""
     options: dict[str, object] = {"error_channel": None, "error_rate": None}
@@ -542,7 +666,7 @@ def test_deprecate_error_rate_option() -> None:
 
     # an explicit error_rate=None is equivalent to omitting it
     with warnings.catch_warnings():
-        warnings.simplefilter("error")
+        warnings.simplefilter("error", DeprecationWarning)
         translated = deprecated_decoders.deprecate_error_rate_option(
             {"error_channel": 0.1, "error_rate": None},
             frozenset({"error_channel", "error_rate"}),
