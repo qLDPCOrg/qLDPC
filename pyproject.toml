@@ -159,6 +159,7 @@ ini_options.filterwarnings = [
   "error::FutureWarning",                                                                  # tests opt in to future changes
   "ignore:(?s).*The problem is either infeasible or unbounded.*:UserWarning",              # from cvxpy
   "ignore::DeprecationWarning:nbmake",                                                     # deprecated asyncio calls of nbmake on Windows
+  # TEMPORARY: Remove both filters when qLDPC switches to ldpc 3 (see qldpc._deprecations).
   # Neither the replacement options nor the new defaults are available on ldpc 2.
   "once:^Keep the current ldpc options until qLDPC switches to ldpc 3:DeprecationWarning",
   "once:^qLDPC will switch to ldpc 3 in a future release\\.:FutureWarning",
