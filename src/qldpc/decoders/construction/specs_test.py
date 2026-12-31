@@ -43,7 +43,7 @@ def test_decoder_specs() -> None:
     # variadic keyword options are recorded and displayed like named options
     assert repr(decoders.ilp(verbose=False)) == "decoders.ilp(verbose=False)"
     channel = np.array([0.1, 0.2])
-    assert "error_channel=array" in repr(decoders.bf(error_channel=channel))
+    assert "error_channel=array" in repr(decoders.bp_osd(error_channel=channel))
 
     # a spec exposes a copy of its options, which cannot modify the spec
     spec = decoders.lookup(max_weight=2)
@@ -92,7 +92,6 @@ def test_decoder_specs_pickle() -> None:
     specs = [
         decoders.bp_osd(),
         decoders.bp_lsd(),
-        decoders.bf(),
         decoders.mwpm(),
         decoders.frontier(),
         decoders.relay_bp(),
@@ -215,7 +214,6 @@ def test_decoder_spec_helpers_build_decoders() -> None:
     specs: list[decoders.DecoderSpec[decoders.ErrorDecoder]] = [
         decoders.bp_osd(max_iter=5, osd_method="OSD_CS", osd_order=2),
         decoders.bp_lsd(max_iter=5, lsd_method="LSD_CS", lsd_order=2, always_run_lsd=True),
-        decoders.bf(max_iter=5, uf_method="inversion"),
         decoders.mwpm(merge_strategy="independent"),
         decoders.relay_bp(gamma0=0.2),
         decoders.lookup(max_weight=1),
@@ -242,11 +240,9 @@ def test_decoder_spec_helpers_build_decoders() -> None:
     matrix = _get_graphlike_inputs()[0]
     bp_osd_decoder: Any = decoders.bp_osd(osd_method="OSD_CS", osd_order=2).build(matrix)
     bp_lsd_decoder: Any = decoders.bp_lsd(lsd_method="LSD_CS", lsd_order=3).build(matrix)
-    bf_decoder: Any = decoders.bf(uf_method="inversion").build(matrix)
     guf_decoder: Any = decoders.guf(max_weight=2).build(matrix)
     assert bp_osd_decoder.osd_order == 2
     assert bp_lsd_decoder.lsd_order == 3
-    assert bf_decoder.uf_method == "inversion"
     assert guf_decoder.default_max_weight == 2
 
 
@@ -328,7 +324,6 @@ def test_decoder_spec_helper_defaults() -> None:
     ] = [
         (decoders.bp_osd, ldpc.BpOsdDecoder, ["osd_method", "osd_order"]),
         (decoders.bp_lsd, ldpc.bplsd_decoder.BpLsdDecoder, ["lsd_method", "lsd_order"]),
-        (decoders.bf, ldpc.BeliefFindDecoder, ["uf_method"]),
     ]
     for helper, constructor, attributes in ldpc_decoders:
         helper_decoder = helper().build(matrix)
@@ -428,7 +423,6 @@ def test_deprecated_error_rate_option_is_last_and_warns() -> None:
     entry_points = (
         decoders.bp_osd,
         decoders.bp_lsd,
-        decoders.bf,
         decoders.tesseract,
         decoders.tesseract_preset,
         decoders.external.TesseractDecoder,

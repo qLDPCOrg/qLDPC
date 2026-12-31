@@ -72,3 +72,30 @@ To read more:
 * The `logical-error-rate examples <examples/index.rst#examples-logical-error-rates>`__ show code-capacity and circuit-level workflows.
 * The other `examples <examples/index.rst>`__ cover noise models, transversal gates, lattice surgery, and more.
 * The `qldpc` API reference documents each class and function, with its conventions, limitations, and literature.
+
+Future changes
+--------------
+
+In a future release, qLDPC will switch BP+OSD and BP+LSD to `ldpc 3 <https://github.com/qec-codes/ldpc/blob/v3.0.0/docs/from_v2.md>`__.
+This affects calls that select BP+OSD implicitly, including binary decoding with no decoder specified.
+Record both package versions and the decoder settings to reproduce an experiment.
+Even with explicit settings, the new implementations can choose different corrections.
+For example, higher-order LSD will weight faults by their probabilities rather than just counting them.
+
+Keep the current option names until the upgrade.
+The new defaults will be 30 iterations of minimum-sum BP, serial updates by check, and single precision.
+Repair will use each fault's minimum log-likelihood ratio across iterations rather than its final value.
+
+After the upgrade:
+
+* Replace ``max_iter`` with ``max_iterations``.
+  To retain the current default of one iteration per column at most, pass the column count explicitly.
+  Zero will skip BP.
+* Replace ``bp_method`` with ``check_update``.
+  Use ``check_update="ProductSum", schedule="SingleScanFlooding"`` for the current default rule and schedule.
+  For a fixed serial order, use ``schedule="SerialVerticalBitwise", layers=[[i] for i in order]``.
+* Replace ``ms_scaling_factor`` with ``min_sum_normalization`` for values in (0, 1].
+  Replace ``omp_thread_count`` with ``num_threads`` in qLDPC specifications.
+  Native ldpc 3 decoders take ``num_threads`` at decode time, not at construction.
+  Adaptive scaling, repeated random shuffling, forced higher-order LSD, and belief-find decoding have no direct replacement.
+* Use ``decode_errors`` rather than relying on the decoder being a native subclass.

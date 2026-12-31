@@ -6,7 +6,6 @@ Each one returns a `qldpc.decoders.DecoderSpec`, and its docstring lists its opt
 
 * `qldpc.decoders.bp_osd`: belief propagation with ordered-statistics decoding
 * `qldpc.decoders.bp_lsd`: belief propagation with localized-statistics decoding
-* `qldpc.decoders.bf`: belief-find decoding
 * `qldpc.decoders.mwpm`: minimum-weight perfect matching
 * `qldpc.decoders.frontier`: approximate maximum-likelihood observable decoding
 * `qldpc.decoders.relay_bp`: Relay-BP decoding
@@ -21,7 +20,6 @@ Each one returns a `qldpc.decoders.DecoderSpec`, and its docstring lists its opt
 
 .. autofunction:: qldpc.decoders.bp_osd
 .. autofunction:: qldpc.decoders.bp_lsd
-.. autofunction:: qldpc.decoders.bf
 .. autofunction:: qldpc.decoders.mwpm
 .. autofunction:: qldpc.decoders.frontier
 .. autofunction:: qldpc.decoders.relay_bp

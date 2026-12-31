@@ -78,6 +78,19 @@ def get_sectors(
     return tuple(sorted(sectors, key=lambda sector: sector.syndrome))
 
 
+def observe_analyses(monkeypatch: pytest.MonkeyPatch) -> list[FaultAggregate]:
+    """Record the aggregates reaching the analyzer in search order."""
+    analyze = FaultAnalyzer.analyze
+    analyzed: list[FaultAggregate] = []
+
+    def record(analyzer: FaultAnalyzer, aggregate: FaultAggregate) -> FaultAnalysis:
+        analyzed.append(aggregate)
+        return analyze(analyzer, aggregate)
+
+    monkeypatch.setattr(FaultAnalyzer, "analyze", record)
+    return analyzed
+
+
 def observe_probes(monkeypatch: pytest.MonkeyPatch, weight: int) -> list[list[int]]:
     """Record the bin sequences reaching acceptance probes at the given weight."""
     probe = FaultEnumerator._get_probe_data
@@ -369,15 +382,7 @@ def test_probability_limit_after_reducing_flags(monkeypatch: pytest.MonkeyPatch)
     assert triple.flip_set != 0
     assert analyzer.get_acceptance_probability(triple) == 1
 
-    # Record the fault that reaches the analyzer, without replacing the probability check.
-    analyze = FaultAnalyzer.analyze
-    analyzed: list[FaultAggregate] = []
-
-    def record(analyzer: FaultAnalyzer, aggregate: FaultAggregate) -> FaultAnalysis:
-        analyzed.append(aggregate)
-        return analyze(analyzer, aggregate)
-
-    monkeypatch.setattr(FaultAnalyzer, "analyze", record)
+    analyzed = observe_analyses(monkeypatch)
 
     # Set the cached probability as for 1074 or 1075 random detectors without building them.
     entries = analyzer.cache._flip_sets
@@ -507,16 +512,21 @@ def test_representatives(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_signed_probes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The search probes one coset for two violations but reports the original errors.
+    """The search probes two cosets and analyzes two aggregates but reports three errors.
 
     Flipping both rotations gives a nonzero offset on detector 0.  The first error needs
-    that offset to be accepted, so clearing its flips alone would lose the first violation.
+    that offset to be accepted.  Its Z0 stabilizes the input, so like the last error it
+    leaves the record zero.  For the middle error, T X T equals X up to phase, leaving
+    |+> before S_DAG.  The final H then gives either record with probability one half.
+    The middle error also flips one more data qubit, changing both the syndrome and the
+    residual weight.
     """
     analyzer = get_analyzer(
         """
         E(0.1) Z0 X1 X2
         H 0
         S[T] 0
+        E(0.1) X0 X1 X2 X3
         S[T] 0
         S_DAG 0
         H 0
@@ -526,6 +536,7 @@ def test_signed_probes(monkeypatch: pytest.MonkeyPatch) -> None:
         """,
         2,
     )
+    monkeypatch.setattr(enumeration, "_CHUNK_ROWS", 1)
     original = FaultEnumerator._get_accepted_coset
     masks = []
 
@@ -534,10 +545,22 @@ def test_signed_probes(monkeypatch: pytest.MonkeyPatch) -> None:
         return original(self, flip_set)
 
     monkeypatch.setattr(FaultEnumerator, "_get_accepted_coset", observe)
-    sectors = get_sectors(analyzer, ("XX", 2))
-    violations = tuple(Violation((i,), 1.0, sectors) for i in (0, 1))
-    assert find_violations(analyzer, 1, max_count=None) == FaultViolations(violations, 1, True)
-    assert set(masks) == {0}
+    analyzed = observe_analyses(monkeypatch)
+    outer = get_sectors(analyzer, ("XX_", 2))
+    middle = get_sectors(analyzer, ("XXX", None))
+    assert outer[0].syndrome != middle[0].syndrome
+    violations = (
+        Violation((0,), 1.0, outer),
+        Violation((1,), 0.5, middle),
+        Violation((2,), 1.0, outer),
+    )
+    for cap in (None, 3, 2):
+        analyzed.clear()
+        masks.clear()
+        result = find_violations(analyzer, 1, max_count=cap)
+        assert result == FaultViolations(violations[:cap], 1, cap is None)
+        assert len(analyzed) == len(set(analyzed)) == 2
+        assert sorted(mask.bit_count() for mask in masks) == [0, 1]
     assert find_violations(analyzer, 1, max_count=1) == FaultViolations(violations[:1], 1, False)
 
 
@@ -559,14 +582,7 @@ def test_reuse_passes(monkeypatch: pytest.MonkeyPatch) -> None:
         M 3
         DETECTOR rec[-1]
     """
-    analyze = FaultAnalyzer.analyze
-    analyzed: list[FaultAggregate] = []
-
-    def record(analyzer: FaultAnalyzer, aggregate: FaultAggregate) -> FaultAnalysis:
-        analyzed.append(aggregate)
-        return analyze(analyzer, aggregate)
-
-    monkeypatch.setattr(FaultAnalyzer, "analyze", record)
+    analyzed = observe_analyses(monkeypatch)
     analyzer = get_analyzer(circuit, 2)
     for _ in range(2):
         analyzed.clear()

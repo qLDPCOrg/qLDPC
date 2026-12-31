@@ -23,6 +23,7 @@ from qldpc.experimental.circuits.non_clifford import (
     get_output_code,
 )
 from qldpc.experimental.circuits.non_clifford.conftest import embed, get_random_commuting_circuit
+from qldpc.experimental.circuits.non_clifford.output_code import _PauliGroup
 from qldpc.experimental.conftest import get_circuit_state
 from qldpc.experimental.objects.conftest import get_pauli_matrix
 
@@ -273,7 +274,7 @@ def test_qubits_outside_the_data() -> None:
     assert code.other_signs == (-1,) and code.output_stabilizers == (stim.PauliString("-Z"),)
 
 
-def test_order_of_detectors_and_other_qubits() -> None:
+def test_order_of_detectors_and_other_qubits(monkeypatch: pytest.MonkeyPatch) -> None:
     """Detectors are in circuit order, and ``other_signs`` follow ``other_qubits``.
 
     Each detector is the product of ``Z`` over its records, and a record included twice cancels.
@@ -283,19 +284,59 @@ def test_order_of_detectors_and_other_qubits() -> None:
         H 2
         S[T] 2
         M 0 1
+    """)
+    # Adding detectors on known records must not add any Pauli membership queries.
+    queries: list[int] = []
+    get_signs = _PauliGroup.get_signs
+
+    def observe(
+        self: _PauliGroup, words: npt.NDArray[np.uint64], phases: npt.ArrayLike
+    ) -> npt.NDArray[np.int64]:
+        queries.append(len(words))
+        return get_signs(self, words, phases)
+
+    monkeypatch.setattr(_PauliGroup, "get_signs", observe)
+    get_output_code(get_circuit_error_propagation_table(circuit))
+    baseline = sum(queries)
+    queries.clear()
+    circuit += stim.Circuit("""
         DETECTOR rec[-2]
         DETECTOR rec[-1]
         DETECTOR rec[-2] rec[-1]
         DETECTOR rec[-2] rec[-1] rec[-2]
+        DETECTOR
     """)
     code = get_output_code(get_circuit_error_propagation_table(circuit))
+    assert sum(queries) == baseline
     assert code.detectors == (
         stim.PauliString("-Z__"),
         stim.PauliString("_Z_"),
         stim.PauliString("-ZZ_"),
         stim.PauliString("_Z_"),
+        stim.PauliString("___"),
     )
     assert code.other_qubits == (0, 1) and code.other_signs == (-1, 1)
+
+
+def test_correlated_records() -> None:
+    """Two random records have odd parity.  Report a detector error before a qubit error."""
+    circuit = stim.Circuit("""
+        H 0
+        CX 0 1
+        X 1
+        X 2
+        M 0 1
+        DETECTOR rec[-2] rec[-1]
+    """)
+    table = get_circuit_error_propagation_table(circuit)
+    code = get_output_code(table, data_qubits=[0, 1])
+    assert code.other_qubits == (2,) and code.other_signs == (-1,)
+    assert code.detectors == (stim.PauliString("-ZZ_"),)
+    with pytest.raises(NondeterministicQubitError, match="Qubit 0"):
+        get_output_code(table)
+    circuit.append("DETECTOR", [stim.target_rec(-1)])
+    with pytest.raises(NondeterministicDetectorError, match="Detector 1"):
+        get_output_code(get_circuit_error_propagation_table(circuit))
 
 
 def test_errors() -> None:
