@@ -18,6 +18,7 @@ from qldpc.experimental.circuits.non_clifford._fault_analysis import FaultAnalyz
 from qldpc.experimental.circuits.non_clifford._fault_violations import find_violations
 from qldpc.experimental.circuits.non_clifford._positive_search import (
     _Budget,
+    _Exhausted,
     _tails,
     _Value,
     _words,
@@ -83,6 +84,46 @@ def test_same_syndrome_different_logical_class() -> None:
     assert not proves_bound(analyzer)
     (violation,) = find_violations(analyzer, 1, max_count=None).violations
     assert violation.circuit_errors == (1,)
+
+
+def test_closing_budget() -> None:
+    """Earlier indices cost visits, but only later indices yield a pair."""
+    group = [_Value(1, i, 1, (0,)) for i in range(4)]
+    values = [_Value(2, 0, 2, (0,)), *group]
+    pairs = list(itertools.combinations(group, 2))
+    # The unique high bit puts the group at index one.  After five singleton checks,
+    # each first index costs one prefix visit and four closing visits.  The caller
+    # spends one more visit per pair on its single tail.
+    for work in range(27):
+        budget = _Budget(work)
+        words = _words(values, 2, budget)
+        for pair, visit in zip(pairs, (8, 10, 12, 17, 19, 25), strict=True):
+            if work < visit:
+                with pytest.raises(_Exhausted):
+                    next(words)
+                break
+            assert next(words) == pair
+            if work == visit:
+                with pytest.raises(_Exhausted):
+                    budget.visit()
+                break
+            budget.visit()
+        else:
+            assert not list(words)
+
+
+def test_earlier_closing_range() -> None:
+    """A closing range entirely before the suffix still costs its own length."""
+    a, b, c, d, e = values = [_Value(r, 0, r, (0,)) for r in (7, 6, 5, 4, 1)]
+    expected = [(a, b, e), (c, d, e), (a, b, c, d)]
+    # After five singleton checks, the prefix and closing visits total 4+4 for pairs,
+    # 9+2 for triples, and 9+4 for quadruples.  The final prefix (6, 5, 4) needs 7,
+    # which lies before the remaining suffix (1,).
+    assert list(_words(values, 4, _Budget(37))) == expected
+    short = _words(values, 4, _Budget(36))
+    assert list(itertools.islice(short, len(expected))) == expected
+    with pytest.raises(_Exhausted):
+        next(short)
 
 
 def test_exact_budget() -> None:

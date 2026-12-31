@@ -98,10 +98,10 @@ class _Exhausted(Exception):
 class _Budget:
     remaining: int
 
-    def visit(self) -> None:
-        if self.remaining <= 0:
+    def visit(self, count: int = 1) -> None:
+        if self.remaining < count:
             raise _Exhausted
-        self.remaining -= 1
+        self.remaining -= count
 
 
 def _words(values: list[_Value], weight: int, budget: _Budget) -> Iterator[tuple[_Value, ...]]:
@@ -119,9 +119,13 @@ def _words(values: list[_Value], weight: int, budget: _Budget) -> Iterator[tuple
         key=lambda value: value.remainder,
         reverse=True,
     )
-    closing: dict[int, list[int]] = {}
-    for index, value in enumerate(ordered):
-        closing.setdefault(value.remainder, []).append(index)
+    # Equal remainders occupy one contiguous range in the sorted list.
+    closing: dict[int, tuple[int, int]] = {}
+    first = 0
+    for stop, value in enumerate(ordered, 1):
+        if stop == len(ordered) or ordered[stop].remainder != value.remainder:
+            closing[value.remainder] = first, stop
+            first = stop
         if len(value.tails) > 1:
             budget.visit()
             yield value, value
@@ -141,10 +145,17 @@ def _words(values: list[_Value], weight: int, budget: _Budget) -> Iterator[tuple
         prefix: tuple[_Value, ...], start: int, missing: int, left: int
     ) -> Iterator[tuple[_Value, ...]]:
         if left == 1:
-            for end in closing.get(missing, ()):
+            bounds = closing.get(missing)
+            if bounds is None:
+                return
+            first, stop = bounds
+            # Charge skipped indices together.  Charge each eligible completion separately
+            # so the caller can spend visits on its tails before requesting the next one.
+            if first < start:
+                budget.visit(min(start, stop) - first)
+            for end in range(max(first, start), stop):
                 budget.visit()
-                if end >= start:
-                    yield (*prefix, ordered[end])
+                yield (*prefix, ordered[end])
             return
         for index in range(start, len(ordered) - left + 1):
             budget.visit()
