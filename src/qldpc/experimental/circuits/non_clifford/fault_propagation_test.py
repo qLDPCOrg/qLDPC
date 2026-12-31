@@ -15,12 +15,15 @@ from qldpc.codes import SteaneCode
 from qldpc.codes.distance import CosetLeaderSearch
 from qldpc.experimental.circuits.non_clifford import (
     CircuitErrorPropagationTable,
+    FaultEnumerationLimitError,
     NonCssCodeError,
     NondeterministicQubitError,
     SyndromeSector,
     certify_bounded_fault_propagation,
+    get_circuit_error_propagation_table,
 )
 from qldpc.experimental.circuits.non_clifford import _fault_enumeration as enumeration
+from qldpc.experimental.circuits.non_clifford._fault_analysis import FaultAnalyzer
 
 # Data wires 0 to 2 and a check wire 3.  The π/4 rotations about X0*X1*X2 cancel without noise, so
 # the data wires end in |000>.  A Z error on wire 0 or 1 between them leaves |000> or |111>, with
@@ -39,6 +42,55 @@ _FOUR_WIRES = """
     MR(0.02) 3
     DETECTOR rec[-1]
 """
+
+
+def test_independent_readouts() -> None:
+    """A full proof can succeed even when the half table exceeds its storage limit."""
+    # For a fault of weight 253, the weight plus four detector words exceeds the sparse
+    # listing's path limit.  No nonempty subset of these readout errors clears the detectors.
+    circuit = stim.Circuit("I 0")
+    circuit.append("M", range(1, 254), 0.01)
+    for rec in range(-253, 0):
+        circuit.append("DETECTOR", [stim.target_rec(rec)])
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 253)
+    enumerator = enumeration.FaultEnumerator(analyzer)
+    with pytest.raises(FaultEnumerationLimitError):
+        enumerator.list_faults(253)
+    report = certify_bounded_fault_propagation(circuit, max_weight=253, post_select=True)
+    assert report.certified and report.complete and report.checked_weight == 253
+    assert report.post_selection_detectors == tuple(range(253))
+    assert report.output_qubits == (0,)
+
+
+def test_decline_preserves_the_report_cap() -> None:
+    """Only the pair clears the detector, and its three data flips exceed the bound."""
+    circuit = stim.Circuit("""
+        E(0.1) X0 X1 X3
+        E(0.1) X2 X3
+        M 3
+        DETECTOR rec[-1]
+    """)
+    limited = certify_bounded_fault_propagation(circuit, max_weight=2, post_select=True)
+    complete = certify_bounded_fault_propagation(
+        circuit, max_weight=2, post_select=True, max_counterexamples=None
+    )
+    assert limited.checked_weight == complete.checked_weight == 2
+    assert not limited.complete and complete.complete
+    assert limited.counterexamples == complete.counterexamples
+    (failure,) = limited.counterexamples
+    assert failure.fault_indices == (0, 1)
+    assert failure.acceptance_probability == 1
+    assert failure.residual_weight_lower_bound == 3
+
+
+def test_decline_propagates_listing_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A damaging singleton forces the ordered search, which propagates the listing error."""
+    circuit = stim.Circuit("E(0.1) X0 X1")
+    assert not certify_bounded_fault_propagation(circuit, max_weight=1).certified
+    # One bin index and one padded remainder word need 16 bytes.
+    monkeypatch.setattr(enumeration, "_MAX_HALF_BYTES", 8)
+    with pytest.raises(FaultEnumerationLimitError):
+        certify_bounded_fault_propagation(circuit, max_weight=1)
 
 
 def test_weight_four_reports(monkeypatch: pytest.MonkeyPatch) -> None:
