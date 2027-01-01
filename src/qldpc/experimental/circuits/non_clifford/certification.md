@@ -600,6 +600,37 @@ If the half table would not fit, the matcher may sort matches in several blocks,
 If matching cannot finish within its limits, the search discards any partial matches and uses the half table if it fits.
 Otherwise it raises `FaultEnumerationLimitError` before returning any rows of that weight.
 
+<a name="sec-three-bins"></a>
+### Joining three bins by a shared bit
+
+At weight three the ordinary join looks up a third bin for every nondecreasing pair of bins.
+When the remainders are sparse, an index of the bins containing each bit can avoid many of these lookups.
+Both routes use the same table of single bins, sorted by remainder and then by bin index.
+
+Fix the smallest bin index $i$ and consider the suffix of indices starting at $i$, including $i$ itself.
+If $\rho_i$ is nonzero, choose a set bit of $\rho_i$ that occurs in as few remainders in the suffix as possible.
+Exactly one of the other two remainders must contain that bit for the three to sum to zero.
+For each such bin $j$, look up all bins $k \ge i$ of remainder $\rho_i \oplus \rho_j$.
+Requiring $k \ge j$ would miss triples where $j$ comes last.
+The chosen bit distinguishes the two partners, so each triple occurs once, even when $i$ repeats.
+Sort each pair of partners and then the pairs for this $i$ to recover lexicographic order.
+
+A reverse scan counts the occurrences of each bit in the suffix.
+If the chosen bit occurs $d$ times, the last $d$ entries in its index list are exactly the eligible bins because that list is increasing.
+For a suffix of size $s$ with largest remainder multiplicity $m$, each lookup returns at most $\min(s-d,m)$ partners: they lack the chosen bit and have one specified remainder.
+Thus $d\min(s-d,m)$ pairs suffice for this first bin.
+
+If $\rho_i=0$, pair each bin in the suffix with itself and every later bin with the same remainder.
+A key occurring $c$ times contributes exactly $c(c+1)/2$ pairs.
+In the reverse scan, adding a bin increases this total by one plus its number of equal-key successors.
+The sorted table supplies those counts and the links to the next equal key.
+
+The ordinary half-table limit applies before choosing a route.
+Before emitting triples, the search checks space for the table, batch, index and construction arrays, and the largest pair buffer with sorting scratch.
+It estimates work from the scans of the packed words and set bits, the index size, the lookups or equal-key traversals, and the pair bounds.
+If the extra storage does not fit or the estimate exceeds half the ordinary pair count, the search falls back to the ordinary join rather than raising an error.
+This estimate is a heuristic, not a bound on running time.
+
 <a name="sec-four-bins"></a>
 ### A second route at weight four
 
