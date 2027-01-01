@@ -335,14 +335,14 @@ These preserve the noiseless output ray, so the test depends only on $L$, $y$, a
 <a name="sec-single-label"></a>
 ### When the branch determines a single logical label
 
-For a code with one logical qubit ($k=1$), the certifier first tries to decide [whether the correction restores the branch](#sec-restoration) using only commutation bits.
+For a code with $k>0$ logical qubits, the certifier first tries to decide [whether the correction restores the branch](#sec-restoration) using only commutation bits.
 The [signed acceptance test](#sec-branches) must first establish that the branch has nonzero probability.
 The **single-label test** runs only after the certifier has checked the number of branches against `max_branches` and found a light correction.
 
+The **logical label** of a Pauli string consists of its $2k$ commutation bits with the $k$ logical X operators followed by the $k$ logical Z operators.
 Form two binary matrices with one column for each occurrence $\ell$ in the flip set $L$.
 Column $\ell$ of $G$ is $g_\ell$, the commutations of $a_\ell$ with all measured Paulis, including Z on every outside qubit.
-Column $\ell$ of $Q$ records its commutations with the logical X and Z operators.
-The logical label of a Pauli string is this pair of commutation bits.
+Column $\ell$ of $Q$ is the logical label of $a_\ell$.
 
 Expand $\sigma_L=R_L^\dagger|s\rangle$ using $R_{\pi/2}(a)^\dagger=(I+\mathrm{i}a)/\sqrt{2}$.
 Each term is proportional to $a_t|s\rangle$ for a subset $t$ of $L$, identified with its indicator vector.
@@ -353,7 +353,7 @@ The converse fails because signed terms can cancel, so solving $Gt=y$ cannot rep
 
 Suppose $\ker G\subseteq\ker Q$.
 Then all solutions have the same label $Qt$, since their differences lie in $\ker G$.
-For two solutions $t,t'$, the product $a_t a_{t'}$ therefore commutes with every measured Pauli and both logical operators.
+For two solutions $t,t'$, the product $a_t a_{t'}$ therefore commutes with every measured Pauli and every logical operator.
 It acts by I or Z outside the data and by a stabilizer up to phase on the data.
 Thus it preserves the noiseless output ray, and since it commutes with $W$, it also preserves the ray of $|s\rangle$.
 All surviving terms are proportional to $a_t|s\rangle$, so their nonzero sum is too.
@@ -364,7 +364,13 @@ Both $R$ and $a_t$ have the commutations specified by $y$ with the outside Z ope
 Their product restores the state exactly when the logical label of $R$ equals $Qt$.
 A nontrivial logical Pauli cannot stabilize the data ray because the $h_i$ generate its full Pauli stabilizer group.
 
-To reuse work across flip sets, the certifier can build one linear map $T$ from measured bits to logical labels.
+To find the label, the certifier reduces the columns of $G$ while carrying those of $Q$.
+Each dependent column gives a kernel relation involving that column and earlier independent ones.
+These relations form a basis of $\ker G$, so any nonzero label among them signals an ambiguity.
+If every relation has zero label, reducing $y$ with the same columns gives the unique label $Qt$.
+For $k>1$, the certifier uses the [general test](#sec-restoration) on ambiguity.
+
+For $k=1$, the certifier can first try a linear map $T$ shared across flip sets, from measured bits to logical labels.
 In circuit order, take the first linearly independent measured columns among **all** axis occurrences and assign each its logical label.
 To extend this assignment linearly, represent each output bit as a parity mask on the measured bits.
 Set the free coefficients of each mask to zero.
@@ -374,16 +380,12 @@ On a supported branch, every solution of $Gt=y$ therefore gives $Qt=T(y)$.
 The map does not determine whether the branch has nonzero probability.
 
 The certifier limits the number and width of the columns used to build this map.
-If the dimensions exceed these limits or the flip set contains a marked occurrence, the certifier reduces the columns of $G$ while carrying those of $Q$.
-Each dependent column gives a kernel relation involving that column and earlier independent ones.
-These relations form a basis of $\ker G$, so any nonzero label among them signals an ambiguity.
-If every relation has zero label, reducing $y$ with the same columns gives the unique label $Qt$.
-The code also falls back to the general test if the reduction cannot express $y$, though this cannot happen for an accepted branch.
+If the dimensions exceed these limits or the flip set contains a marked occurrence, the certifier reduces the columns for that flip set as above.
 
 <a name="sec-phase"></a>
 ### Resolving two logical labels
 
-When the commutation bits alone do not determine a unique logical label, the certifier checks which labels survive cancellation and, if both survive, their relative phase.
+For $k=1$, when the commutation bits alone do not determine a unique logical label, the certifier checks which labels survive cancellation and, if both survive, their relative phase.
 As in the single-label test, the full set of outcomes on the branch must have nonzero probability, and a light correction must exist.
 The certifier limits the work of setting up common coordinates and solving for the phase on each flip set.
 If either limit rules out the phase test, it uses the [general test](#sec-restoration) instead.
