@@ -834,7 +834,10 @@ A nonzero remainder rejects the product; otherwise adding the directions used in
 If the invisible direction exists, its preimage from elimination gives the phase ratio by the recurrence.
 Use the same two-ratio calibration as in the phase test.
 Otherwise the point already gives the unique restoring label.
-Combine this label and the branch syndrome with each class product and check the [residual weight](#sec-residual) in the analyzer's original metric.
+
+For each class product, XOR the data-stabilizer bits of the proxy outcome with those of the chosen [representatives](#sec-representatives) to obtain the syndrome for the correction search.
+XOR the restoring label with the representatives’ logical bits to obtain the label the correction must match.
+Check the [residual weight](#sec-residual) in the analyzer's original metric.
 An obstruction or a residual weight above the fault weight ends the shortcut without making any claim about physical faults.
 
 <a name="sec-certificate"></a>
