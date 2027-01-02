@@ -188,6 +188,18 @@ def test_limits() -> None:
         == words
     )
     short = supported_words(values, 4, frame.compile, 15, _Budget(needed - 1), max_entries=13)
+    with pytest.raises(_Exhausted):
+        for i, word in enumerate(short):
+            assert word == words[i]
+
+    # Only the zero flag matches.  The other three flags are distinct and have nonzero XOR,
+    # so the last visit must miss regardless of the order within each weight.
+    single = [_Value(0, 0, 0, (0,)), *values[:3]]
+    budget = _Budget(1000)
+    words = list(supported_words(single, 4, frame.compile, 15, budget, max_entries=13))
+    assert [ids for ids, _, _, _ in words] == [(0,)]
+    needed = 1000 - budget.remaining
+    short = supported_words(single, 4, frame.compile, 15, _Budget(needed - 1), max_entries=13)
     assert next(short) == words[0]
     with pytest.raises(_Exhausted):
         next(short)

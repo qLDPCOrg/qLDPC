@@ -474,7 +474,7 @@ def test_wide_pair_budget() -> None:
     assert not find_violations(analyzer, 2).violations
 
 
-def test_mandatory_quartets() -> None:
+def test_index_threshold() -> None:
     """Count distinct nonzero values, not classes, zero flags, or nonzero remainders."""
     values = [_Value(0, 0, i, (1, 1)) for i in range(102)]
     values.append(_Value(1, 0, 128, (2,)))

@@ -835,7 +835,7 @@ For the last bin, look up the full required remainder and consider every bin wit
 Take the earliest selected value in each odd bin, then pair the remaining values consecutively within their bins.
 There are at most two pairs.
 Order the pairs by their first indices and require both endpoints to follow all earlier choices in their own bin.
-At weight five with two pairs, the one unpaired value need precede only the pairs in its own bin.
+The unpaired value must precede pairs in its own bin, but not pairs in other bins.
 This recovers exactly the decomposition above, even if the indices from different bins interleave.
 
 Reserve the last pair for closing, or one value in the largest bin when there are no pairs.
@@ -861,8 +861,8 @@ Their product has the required label and acts on at most as many sites as the wo
 This proves an [upper bound](#sec-residual), not a minimum or a physical fault realization.
 If the proxy contributes a nonzero data syndrome, the calibrated restoring label is nonzero, or any alternative lacks a match, check the whole word by individual corrections.
 
-The search shares the correction cache's space with these labels, allowing one slot per Pauli before removing duplicates.
-It skips this setup unless the slots fit and there is at most one data site per budgeted singleton visit.
+The search shares the correction cache's space with the single-site Pauli labels, allowing one slot per Pauli before removing duplicates.
+For this setup, the slots must fit and the number of data sites must not exceed either the number of distinct extended flag values or the number of remaining visits.
 It charges one budget for building indexes, visiting candidates, and checking class products.
 One product visit allows up to five label comparisons, charged against the individual checks if the group test fails.
 For distinct values, the sum of their class counts is at most five times their product.
