@@ -58,6 +58,24 @@ EXPONENTS_Z_276 = [
 ]
 
 
+EXPONENTS_X_240 = [
+    [None, None, None, None, 9, 0, 4, 3, 0, 9, 7, 0],
+    [None, None, 7, 5, None, None, 0, 18, 5, 7, 13, 0],
+    [8, 15, None, None, None, None, 13, 13, 15, 8, 4, 0],
+    [11, 2, 2, 13, 13, 11, None, None, None, None, 0, 0],
+    [6, 6, 7, 7, 13, 13, None, None, 0, 0, None, None],
+]
+
+
+EXPONENTS_Z_240 = [
+    [None, None, None, None, 0, 11, 13, 12, 18, 7, 7, 0],
+    [None, None, 15, 13, None, None, 4, 2, 6, 8, 13, 0],
+    [15, 2, None, None, None, None, 0, 0, 16, 9, 4, 0],
+    [4, 15, 14, 5, 2, 0, None, None, None, None, 0, 0],
+    [0, 0, 0, 0, 0, 0, None, None, 0, 0, None, None],
+]
+
+
 def assert_pair_partition_cycle_properties(code: codes.PairPartitionCode) -> None:
     """Check PairPartitionCode.has_4_cycles and .is_mixed_distinct against their binary matrices."""
     matrix_x = code.matrix_x.view(np.ndarray).astype(int)
@@ -124,11 +142,56 @@ def test_pair_partition_codes() -> None:
         assert_pair_partition_cycle_properties(code)
 
 
+def test_pair_partition_zero_blocks() -> None:
+    """Exponents of None stand for zero blocks of the parity check matrices."""
+    code = codes.PairPartitionCode([[1, None, 2]], [[0, 1, 1]], lift_size=3)
+    assert np.array_equal(
+        code.matrix_x,
+        [[0, 0, 1, 0, 0, 0, 0, 1, 0], [1, 0, 0, 0, 0, 0, 0, 0, 1], [0, 1, 0, 0, 0, 0, 1, 0, 0]],
+    )
+    assert code.exponents_x.tolist() == [[1, None, 2]]
+    assert code.exponents_z.dtype == int
+    assert "[[1, None, 2]]" in str(code)
+
+    # the arrays that a code stores can be used to build the code again
+    assert code == codes.PairPartitionCode(code.exponents_x, code.exponents_z, lift_size=3)
+
+    # block rows that share no nonzero block column have no 4-cycles, and overlap on no qubits
+    code = codes.PairPartitionCode([[0, 0, None, None]], [[None, None, 0, 0]], lift_size=3)
+    assert not code.has_4_cycles()
+    assert code.is_mixed_distinct()
+    assert_pair_partition_cycle_properties(code)
+
+    # 4-cycles are found next to zero blocks, and zero blocks are not read as exponents of zero
+    exponents_with_cycle: list[list[int | None]] = [[0, 1, None, 0], [0, 1, 0, 1]]
+    exponents_without_cycle: list[list[int | None]] = [[0, None, 1, None], [0, 0, 2, None]]
+    for exponents_x, exponents_z, has_4_cycles in [
+        (exponents_with_cycle, exponents_without_cycle, True),
+        (exponents_without_cycle, exponents_with_cycle, True),
+        (exponents_without_cycle, exponents_without_cycle, False),
+    ]:
+        code = codes.PairPartitionCode(exponents_x, exponents_z, lift_size=3, skip_validation=True)
+        assert code.has_4_cycles() == has_4_cycles
+        assert_pair_partition_cycle_properties(code)
+
+    # a zero block can remove one member of a pair, which violates CSS orthogonality
+    with pytest.raises(ValueError, match="CSS orthogonality"):
+        codes.PairPartitionCode([[0, None]], [[0, 0]], lift_size=3)
+
+    # a [[240, 40]] code with distance at most 16, from
+    # https://github.com/unitaryfoundation/qldpc-challenge/blob/main/codes/240-40-16.json
+    code = codes.PairPartitionCode(EXPONENTS_X_240, EXPONENTS_Z_240, lift_size=20)
+    assert (code.num_qubits, code.dimension) == (240, 40)
+    assert set(np.sum(code.matrix.view(np.ndarray), axis=1)) == {8}
+    assert not code.has_4_cycles()
+    assert_pair_partition_cycle_properties(code)
+
+
 def test_pair_partition_code_validation() -> None:
     """Invalid inputs to the PairPartitionCode constructor are rejected."""
     with pytest.raises(ValueError, match="must be positive"):
         codes.PairPartitionCode([[0, 0]], [[0, 0]], lift_size=0)
-    for exponents in [[0, 0], np.zeros((0, 2), dtype=int), [[0, 0.5]]]:
+    for exponents in [[0, 0], np.zeros((0, 2), dtype=int), [[0, 0.5]], [[None, 0.5]]]:
         with pytest.raises(ValueError, match="nonempty two-dimensional array of integers"):
             codes.PairPartitionCode(exponents, [[0, 0]], lift_size=3)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="same shape"):
@@ -164,6 +227,10 @@ def test_pair_partition_from_array(pytestconfig: pytest.Config) -> None:
     lift_size = 5
     basis = codes.PairPartitionCode.solve_pair_partition_array(matchings, lift_size)
     assert np.all(is_solution(np.array(basis, dtype=int), lift_size))
+
+    # a solution can be passed directly to the constructor
+    code = codes.PairPartitionCode(basis[0, 0], basis[0, 1], lift_size)
+    assert np.array_equal(code.exponents_x, np.array(basis[0, 0], dtype=int))
 
     # members of the family are chosen by their coefficients in the basis, or at random
     coefficients = list(range(len(basis)))

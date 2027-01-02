@@ -7,6 +7,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Sequence
+from typing import Any
 
 import galois
 import numpy as np
@@ -26,29 +27,32 @@ class PairPartitionCode(CSSCode):
     """Pair-partition code: a quasi-cyclic CSS code built from circulant permutation matrices.
 
     A pair-partition code is a binary CSS code whose X-type and Z-type parity check matrices are
-    ``J x L`` arrays of ``P x P`` circulant permutation matrices (CPMs),
+    ``J x L`` arrays of ``P x P`` blocks,
 
     - ``matrix_x = [[C(e_{il})]]``, and
     - ``matrix_z = [[C(d_{jl})]]``.
 
-    Here ``e_{il}`` and ``d_{jl}`` are the entries of the integer arrays ``exponents_x`` and
-    ``exponents_z``, and ``P`` is ``lift_size``.  The CPM ``C(s)`` has the nonzero entry of its row
-    ``r`` in column ``r - s`` (mod ``P``).  It is therefore the lift of ``x**s`` in the group
-    algebra ``F_2[Z_P]``, where ``x`` generates the cyclic group ``Z_P``.  The code has ``L * P``
-    qubits and ``J * P`` parity checks of each type.  Every parity check has weight ``L``, and every
-    qubit is addressed by ``J`` parity checks of each type.  Qubit ``l * P + r`` is qubit ``r`` of
-    block column ``l``.  The repositories in the references below interleave block columns instead,
-    which permutes qubits.
+    Here ``e_{il}`` and ``d_{jl}`` are the entries of the arrays ``exponents_x`` and
+    ``exponents_z``, and ``P`` is ``lift_size``.  For an integer ``s``, the block ``C(s)`` is a
+    circulant permutation matrix (CPM), and ``C(None)`` is the zero matrix.  The CPM ``C(s)`` has
+    the nonzero entry of its row ``r`` in column ``r - s`` (mod ``P``).  It is therefore the lift of
+    ``x**s`` in the group algebra ``F_2[Z_P]``, where ``x`` generates the cyclic group ``Z_P``.  The
+    code has ``L * P`` qubits and ``J * P`` parity checks of each type.  If no block is zero, every
+    parity check has weight ``L``, and every qubit is addressed by ``J`` parity checks of each type.
+    Qubit ``l * P + r`` is qubit ``r`` of block column ``l``.  The repositories in the references
+    below interleave block columns instead, which permutes qubits.
 
-    The parity check matrices are CPM lifts of the all-ones ``J x L`` base matrix, as in the
-    standard construction of quasi-cyclic LDPC codes.  The block of ``matrix_x @ matrix_z.T`` in
-    block row ``i`` and block column ``j`` is ``sum_l C(e_{il} - d_{jl})``.  Distinct CPMs have
-    disjoint supports, so this block vanishes over ``F_2`` if and only if the ``L`` block columns
-    of the parity check matrices split into pairs ``{u, v}`` that satisfy the paired-difference
-    equation ``d_{ju} - e_{iu} = d_{jv} - e_{iv}`` (mod ``P``).  The two CPMs of each pair then
-    coincide and cancel.  A ``J x J`` array of such pair partitions, one for each block row ``i`` of
-    ``matrix_x`` and block row ``j`` of ``matrix_z``, is called a pair-partition array.
-    PairPartitionCode.from_pair_partition_array builds codes from a pair-partition array.
+    The parity check matrices are CPM lifts of ``J x L`` base matrices, as in the standard
+    construction of quasi-cyclic LDPC codes.  A base matrix is zero at the zero blocks, and one
+    elsewhere.  The block of ``matrix_x @ matrix_z.T`` in block row ``i`` and block column ``j`` is
+    ``sum_l C(e_{il} - d_{jl})``, where ``l`` runs over the block columns in which neither
+    ``e_{il}`` nor ``d_{jl}`` is None.  Distinct CPMs have disjoint supports, so this block vanishes
+    over ``F_2`` if and only if these block columns split into pairs ``{u, v}`` that satisfy the
+    paired-difference equation ``d_{ju} - e_{iu} = d_{jv} - e_{iv}`` (mod ``P``).  The two CPMs of
+    each pair then coincide and cancel.  A ``J x J`` array of such pair partitions, one for each
+    block row ``i`` of ``matrix_x`` and block row ``j`` of ``matrix_z``, is called a pair-partition
+    array.  PairPartitionCode.from_pair_partition_array builds codes without zero blocks from a
+    pair-partition array.
 
     Two properties of the exponents are heuristics for better belief-propagation decoding:
 
@@ -91,10 +95,11 @@ class PairPartitionCode(CSSCode):
     - https://github.com/kasaikenta/pair-partition-cpm-css-codes (instances of arXiv:2607.14091)
 
     Args:
-        exponents_x: A ``J x L`` array of integer exponents ``e_{il}`` for the X-type checks.
-        exponents_z: A ``J x L`` array of integer exponents ``d_{jl}`` for the Z-type checks.
+        exponents_x: A ``J x L`` array of exponents ``e_{il}`` for the X-type checks.  Each exponent
+            is an integer, or None for a zero block.
+        exponents_z: A ``J x L`` array of exponents ``d_{jl}`` for the Z-type checks, likewise.
         lift_size: The size ``P`` of the circulant permutation matrices, a positive integer.
-            Exponents are stored modulo ``P``.
+            Integer exponents are stored modulo ``P``.
 
     Keyword args:
         promise_equal_distance_xz: Passed to CSSCode: a promise, which is not verified, that the
@@ -104,14 +109,14 @@ class PairPartitionCode(CSSCode):
             input validation is performed regardless.  Default: False.
     """
 
-    exponents_x: npt.NDArray[np.int_]
-    exponents_z: npt.NDArray[np.int_]
+    exponents_x: npt.NDArray[np.int_ | np.object_]
+    exponents_z: npt.NDArray[np.int_ | np.object_]
     lift_size: int
 
     def __init__(
         self,
-        exponents_x: npt.NDArray[np.int_] | Sequence[Sequence[int]],
-        exponents_z: npt.NDArray[np.int_] | Sequence[Sequence[int]],
+        exponents_x: npt.NDArray[np.int_ | np.object_] | Sequence[Sequence[int | None]],
+        exponents_z: npt.NDArray[np.int_ | np.object_] | Sequence[Sequence[int | None]],
         lift_size: int,
         *,
         promise_equal_distance_xz: bool = False,
@@ -121,8 +126,8 @@ class PairPartitionCode(CSSCode):
         if lift_size < 1:
             raise ValueError(f"The lift size must be positive (got {lift_size})")
         self.lift_size = lift_size
-        self.exponents_x = _mark_read_only(self._validate_exponents(exponents_x, "X") % lift_size)
-        self.exponents_z = _mark_read_only(self._validate_exponents(exponents_z, "Z") % lift_size)
+        self.exponents_x = _mark_read_only(self._get_exponents(exponents_x, lift_size, "X"))
+        self.exponents_z = _mark_read_only(self._get_exponents(exponents_z, lift_size, "Z"))
         if self.exponents_x.shape != self.exponents_z.shape:
             raise ValueError(
                 "The X-type and Z-type exponent arrays of a PairPartitionCode must have the same"
@@ -150,12 +155,12 @@ class PairPartitionCode(CSSCode):
 
     @property
     def ring_array_x(self) -> abstract.RingArray:
-        """The X-type parity check matrix as an array of monomials in F_2[Z_P]."""
+        """The X-type parity check matrix as an array of monomials and zeros in F_2[Z_P]."""
         return self._get_ring_array(self.exponents_x)
 
     @property
     def ring_array_z(self) -> abstract.RingArray:
-        """The Z-type parity check matrix as an array of monomials in F_2[Z_P]."""
+        """The Z-type parity check matrix as an array of monomials and zeros in F_2[Z_P]."""
         return self._get_ring_array(self.exponents_z)
 
     def has_4_cycles(self) -> bool:
@@ -163,13 +168,13 @@ class PairPartitionCode(CSSCode):
 
         The Tanner graph of ``matrix_x`` has a 4-cycle if and only if, for some two block rows
         ``i != i'``, the differences ``e_{il} - e_{i'l}`` (mod ``P``) take the same value at two
-        block columns ``l != l'``.  The same holds for ``matrix_z``.  See
-        https://doi.org/10.1109/TIT.2004.831841.
+        block columns ``l != l'`` in which both block rows are nonzero.  The same holds for
+        ``matrix_z``.  See https://doi.org/10.1109/TIT.2004.831841.
         """
         for exponents in [self.exponents_x, self.exponents_z]:
             for row_a, row_b in itertools.combinations(exponents, 2):
-                diffs = (row_a - row_b) % self.lift_size
-                if np.bincount(diffs).max() > 1:
+                diffs = self._get_exponent_differences(row_a, row_b)
+                if np.bincount(diffs, minlength=1).max() > 1:
                     return True
         return False
 
@@ -177,17 +182,17 @@ class PairPartitionCode(CSSCode):
         """Does every X-type check overlap every Z-type check on at most two qubits?
 
         The X-type check in row ``r`` of block row ``i`` and the Z-type check in row ``r'`` of block
-        row ``j`` overlap in block column ``l`` exactly when ``d_{jl} - e_{il} = r' - r`` (mod
-        ``P``).  If the code is CSS-orthogonal, every such overlap has an even size, so this method
-        is equivalent to the mixed-distinctness condition of arXiv:2609.30069: distinct pairs
-        ``{u, v}`` in each pair partition of a pair-partition array have distinct differences
-        ``d_{ju} - e_{iu}``.  Mixed-distinctness reduces the number of 4-cycles that alternate
-        between X-type and Z-type checks.
+        row ``j`` overlap in block column ``l`` exactly when neither exponent is None and
+        ``d_{jl} - e_{il} = r' - r`` (mod ``P``).  If the code is CSS-orthogonal, every such overlap
+        has an even size, so this method is equivalent to the mixed-distinctness condition of
+        arXiv:2609.30069: distinct pairs ``{u, v}`` in each pair partition of a pair-partition array
+        have distinct differences ``d_{ju} - e_{iu}``.  Mixed-distinctness reduces the number of
+        4-cycles that alternate between X-type and Z-type checks.
         """
         for row_x in self.exponents_x:
             for row_z in self.exponents_z:
-                diffs = (row_z - row_x) % self.lift_size
-                if np.bincount(diffs).max() > 2:
+                diffs = self._get_exponent_differences(row_z, row_x)
+                if np.bincount(diffs, minlength=1).max() > 2:
                     return False
         return True
 
@@ -200,11 +205,12 @@ class PairPartitionCode(CSSCode):
     ) -> galois.FieldArray:
         """Solve the paired-difference equations of a pair-partition array.
 
-        A pair-partition array is a ``J x J`` array whose entry ``matchings[i][j]`` is a perfect
-        matching of ``range(L)``: a sequence of ``L / 2`` disjoint pairs ``(u, v)`` that together
-        cover ``0, 1, ..., L - 1``.  Each pair imposes the linear equation
-        ``d_{ju} - e_{iu} = d_{jv} - e_{iv}`` over ``F_P`` on the exponents of a PairPartitionCode,
-        and every solution defines a valid CSS code (see help(qldpc.codes.PairPartitionCode)).
+        For a code without zero blocks, a pair-partition array is a ``J x J`` array whose entry
+        ``matchings[i][j]`` is a perfect matching of ``range(L)``: a sequence of ``L / 2`` disjoint
+        pairs ``(u, v)`` that together cover ``0, 1, ..., L - 1``.  Each pair imposes the linear
+        equation ``d_{ju} - e_{iu} = d_{jv} - e_{iv}`` over ``F_P`` on the exponents of a
+        PairPartitionCode, and every solution defines a valid CSS code (see
+        help(qldpc.codes.PairPartitionCode)).
 
         As in arXiv:2609.30069, this method requires a prime lift size ``P``, so that it can solve
         the equations over the field ``F_P``.  Codes with a composite lift size can be constructed
@@ -318,31 +324,59 @@ class PairPartitionCode(CSSCode):
         """Translations of every block column of qubits by the generator of the cyclic group Z_P.
 
         The X-type check in row ``r`` of block row ``i`` addresses qubit ``r - e_{il}`` of each
-        block column ``l``.  Translating every qubit ``t`` of every block column to ``t + 1``
-        therefore maps this check to the X-type check in row ``r + 1`` of the same block row, so it
-        maps the rows of ``matrix_x`` onto themselves.  The same argument applies to ``matrix_z``.
+        block column ``l`` in which ``e_{il}`` is not None.  Translating every qubit ``t`` of every
+        block column to ``t + 1`` therefore maps this check to the X-type check in row ``r + 1`` of
+        the same block row, so it maps the rows of ``matrix_x`` onto themselves.  The same argument
+        applies to ``matrix_z``.
         """
         num_blocks = self.exponents_x.shape[1]
         return _get_block_translations(abstract.CyclicGroup(self.lift_size), num_blocks)
 
     @staticmethod
-    def _validate_exponents(
-        exponents: npt.NDArray[np.int_] | Sequence[Sequence[int]], pauli: str
-    ) -> npt.NDArray[np.int_]:
-        """Check that an exponent array is a nonempty 2D array of integers, and return it."""
+    def _get_exponents(
+        exponents: npt.NDArray[np.int_ | np.object_] | Sequence[Sequence[int | None]],
+        lift_size: int,
+        pauli: str,
+    ) -> npt.NDArray[np.int_ | np.object_]:
+        """Check an array of exponents, and return it with its integers reduced modulo lift_size.
+
+        The array returned has dtype object if any exponent is None, and an integer dtype otherwise.
+        """
         array = np.asarray(exponents)
-        if array.ndim != 2 or array.size == 0 or not np.issubdtype(array.dtype, np.integer):
+        is_none = _is_none(array)
+        integers = np.where(is_none, 0, array)
+        if array.dtype == object:
+            integers = np.array(integers.tolist())  # infer the dtype of the other exponents
+        if array.ndim != 2 or array.size == 0 or not np.issubdtype(integers.dtype, np.integer):
             raise ValueError(
                 f"The {pauli}-type exponent array of a PairPartitionCode must be a nonempty"
-                f" two-dimensional array of integers (got shape {array.shape} and dtype"
-                f" {array.dtype})"
+                f" two-dimensional array of integers or None (got shape {array.shape} and dtype"
+                f" {integers.dtype})"
             )
-        return array.astype(int)
+        integers = integers.astype(int) % lift_size
+        if not np.any(is_none):
+            return integers
+        with_none = integers.astype(object)
+        with_none[is_none] = None
+        return with_none
 
-    def _get_ring_array(self, exponents: npt.NDArray[np.int_]) -> abstract.RingArray:
-        """Build the array of monomials x**e in F_2[Z_P] for an array of exponents e."""
+    def _get_exponent_differences(
+        self, row_a: npt.NDArray[np.int_ | np.object_], row_b: npt.NDArray[np.int_ | np.object_]
+    ) -> npt.NDArray[np.int_]:
+        """Get row_a - row_b (mod P) at the block columns in which neither exponent is None."""
+        is_nonzero = ~(_is_none(row_a) | _is_none(row_b))
+        return (row_a[is_nonzero].astype(int) - row_b[is_nonzero].astype(int)) % self.lift_size
+
+    def _get_ring_array(self, exponents: npt.NDArray[np.int_ | np.object_]) -> abstract.RingArray:
+        """Build the array with entries x**e in F_2[Z_P], or 0 if e is None, for exponents e."""
         ring = abstract.GroupRing(abstract.CyclicGroup(self.lift_size))
         generator = ring.group.generators[0]
         return abstract.RingArray.build(
-            [[generator ** int(exp) for exp in row] for row in exponents], ring
+            [[0 if exp is None else generator ** int(exp) for exp in row] for row in exponents],
+            ring,
         )
+
+
+def _is_none(array: npt.NDArray[Any]) -> npt.NDArray[np.bool_]:
+    """Which entries of an array are None?"""
+    return np.array([entry is None for entry in array.flat], dtype=bool).reshape(array.shape)
