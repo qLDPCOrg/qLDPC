@@ -793,7 +793,7 @@ Within each selected value keep every class, even when two classes have the same
 The test never infers that a choice has distinct channels.
 If a product fails the residual test, even when it has no physical realization, the shortcut declines and the ordered search checks the original classes.
 
-For distinct values, sort by decreasing [remainder](#sec-remainders).
+The scalar search sorts distinct values by decreasing [remainder](#sec-remainders).
 Traverse increasing index sequences at each weight, requiring the final remainder to equal the sum so far.
 If the highest outstanding bit exceeds the highest bit of the next remainder, no suffix starting there or later can cancel it.
 Likewise a leading value whose highest bit occurs nowhere else cannot participate, and this removal can be repeated.
@@ -809,18 +809,62 @@ Otherwise it yields one index sequence at a time so that work on that sequence p
 The shortcut limits the number of circuit errors, the combined width of the flip set and measured bits, the requested weight, and the number of search visits.
 These limits do not change the ordered search or its own limits.
 
-<a name="sec-wide-scalar"></a>
-### Wide scalar searches
+<a name="sec-indexed-words"></a>
+### Indexed extended-flag choices through four faults
 
-Above $2^{16}$ circuit errors or $2^{12}$ rotation and measured bits combined, the shortcut checks two workspace estimates.
+For a bound of four, count the distinct nonzero extended flags with zero remainder.
+The scalar search visits every quartet of these values before testing whether any pair shortens it.
+If the number of such quartets exceeds the scalar visit limit, the shortcut uses `_positive_join` instead.
+This rule preserves every case in which the scalar proof could finish.
+
+The generator finds supported choices of extended flags, not certificates or physical witnesses.
+It handles singletons and repeated values as [above](#sec-positive-search).
+For distinct nonzero values, group them into bins by both [detector remainder](#sec-remainders) and rotation flips.
+Distinct values in one bin cancel each other's remainders and flips but have different selected detector bits, so their pair alone cannot pass selection.
+Only choices of three or more values need the within-bin pair index.
+
+Choose the bins that occur an odd number of times.
+Their remainders must sum to zero, and their flips determine one [signed response](#sec-joint-response) for all choices in these bins and all added pairs.
+To find the bins, keep the sum of the remainders chosen so far.
+If the sum is nonzero, the remaining bins must include one carrying its lowest set bit.
+Try each such bin, or every unused bin at a zero sum.
+After choosing a bin, exclude earlier alternatives from that step, not all earlier bins.
+Each completion then has just one path: at each step it must take its earliest eligible member.
+For the last bin, look up the full required remainder and consider every bin with that key.
+
+Take the earliest selected value in each odd bin, then pair the remaining values consecutively within their bins.
+There are at most two pairs.
+Order the pairs by their first indices and require both endpoints to follow all earlier choices in their own bin.
+This recovers exactly the decomposition above, even if the indices from different bins interleave.
+
+Reserve one pair for closing, or one value in the largest bin when there are no pairs.
+The other choices form the opening.
+Index every possible closing choice by the sum of its selected detector bits, keeping all ties.
+Either scan those keys and test the combined bits against the signed response, or enumerate the response's detector outcomes from its offset and directions and look up the required keys.
+The two searches solve the same equation: the opening bits plus the closing bits must equal a supported outcome.
+The lifted point still needs a restoring logical label and a correction check for every class product.
+Unlike the wide scalar search, the indexed search does not exclude shortenable pairs.
+It charges one budget for building indexes, visiting candidates, and checking class products.
+Visits count search work, not the operations inside a signed response or correction.
+
+In addition to the workspace for forming the representatives, the indexed search estimates up to 4 GiB for its indexes, caches, and scratch space.
+It allows for compiling a response and calibrating the signed frame while the indexes are live.
+The remaining space limits the total number of values, bin keys, bit postings, and pairs indexed, allowing for a full detector key and Python containers per entry.
+This estimate is not a process memory limit.
+If either budget runs out or any check fails, the ordered search starts at weight one.
+
+<a name="sec-wide-scalar"></a>
+### Workspace checks and wide scalar searches
+
+Above $2^{16}$ circuit errors or $2^{12}$ rotation and measured bits combined, the scalar and indexed searches first check two workspace estimates.
 One covers merging circuit errors into classes, and the other covers grouping representatives, assuming up to one class per circuit error.
 The larger estimate must fit in 2 GiB, excluding the existing analyzer.
 This is not a process memory limit.
 The large route also limits circuit errors to $2^{18}$, rotations to 1024, and qubits, propagation columns, and measured bits to $2^{14}$ each.
 The response cache holds fewer entries as the rows widen.
-The same signed test, requested weight limit, and search budget apply in both regimes.
+The scalar search uses the same signed test, requested weight limit, and search budget in both regimes.
 
-For bounds above one, `_fault_domain` tries the [pair shortening argument](#sec-search-rank) on the large route.
+For bounds above one, `_fault_domain` tries the [pair shortening argument](#sec-search-rank) on the large scalar route.
 Use complete representative labels, including outside outcomes and both logical bits.
 Check every shared channel using all circuit errors of each retained class, not just its first member.
 If closure fails, search without pair exclusions.
@@ -852,13 +896,25 @@ Within one flip set, sum the auxiliary signs $\chi_\ell$ of occurrences with ide
 Since each $\chi_\ell$ is odd, a column $b$ contributes $bb^\mathsf{T}$ to $H$ exactly when its sum is odd.
 The phase exponent $s(v)$ instead needs the sum modulo four: when $b\cdot v=1$, two equal signs contribute two, whereas opposite signs cancel.
 Grouping costs a dictionary lookup and update per flipped occurrence, even when all columns are distinct.
-It lets us form each distinct outer product at most once and omit zero coefficients from the phase sums.
+Discard zero columns and columns whose counts vanish modulo four: their rotations contribute only a common phase.
+Keep columns with count two even though they contribute nothing to $H$.
 
 Each kernel vector $v$ of $H$ forces $u\cdot v=s(v)/2\bmod 2$ at every supported joint point $u$.
 These equations suffice: a point exists by normalization, and the recurrence preserves nonzero amplitude under every shift in $\operatorname{im}H=(\ker H)^\perp$.
-During elimination, a dependent row gives a kernel vector containing its own coordinate and only earlier ones besides.
-Set that coordinate of the offset to satisfy the equation, leaving the earlier equations intact.
-Untouched coordinates have zero rows and zero signed counts, so they stay zero.
+
+Every supported point lies in the span of the retained columns, since each term of the rotation product adds a subset of them.
+Build a triangular basis of this span, taking the lowest set bit of each reduced column as its pivot.
+Projection onto these pivot coordinates is injective on the span.
+It also preserves the rank of $H$, whose columns all lie in the span.
+Thus the rows of $H$ at the pivots span its row space.
+
+Start with zero offset.
+Process the pivot rows in increasing pivot order.
+Each dependent row gives a kernel vector supported on its own pivot and earlier pivots.
+If the offset fails the corresponding equation, add the full basis vector at that pivot.
+This toggles the required bit without changing earlier ones and keeps the offset in the span.
+For a span of dimension $r$, this gives $r-\operatorname{rank} H$ independent equations there.
+Their solutions are exactly the supported coset: they include it and have the same dimension.
 
 With detector bits first, each pivot direction either changes the selected outcomes or changes only the logical bits.
 There is at most one independent direction of the second kind, by the [invisible-label argument](#sec-phase).
