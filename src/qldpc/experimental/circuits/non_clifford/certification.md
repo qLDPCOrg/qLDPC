@@ -2,13 +2,16 @@
 
 This guide proves that `qldpc.experimental.circuits.non_clifford.certify_bounded_fault_propagation` gives an exact answer whenever it returns.
 The certifier checks whether every accepted fault up to the requested weight leaves a residual error no heavier than the fault itself.
-If so, it certifies the circuit.
-If not, it reports a violation of minimum fault weight.
+The [certificate](#sec-certificate) either confirms this bound or reports a violation of minimum fault weight.
 
-The proof has two parts.
+A [sufficient test](#sec-positive-search) can prove the full bound but cannot report a violation.
+If the test is inconclusive, the certifier [lists candidates](#sec-listing) in order of increasing fault weight, starting at one.
+
+The proof of exactness has two parts.
 For [one fault](#sec-analysis), the certifier uses the [noiseless output code](#sec-output-code) to test the residual weight on every accepted branch.
-For [the search](#sec-lightest), it suffices to show that the rules for selecting candidates retain **every lightest violation**.
+For [the search](#sec-lightest), we show that the rules for selecting candidates retain **every lightest violation** and that each reported counterexample is a violation [realized on distinct channels](#sec-closing).
 The search need not visit every accepted fault.
+A report cap can stop it before it reports all inequivalent lightest violations.
 
 <a name="sec-bound"></a>
 ## The bound on the prepared state
@@ -335,14 +338,14 @@ These preserve the noiseless output ray, so the test depends only on $L$, $y$, a
 <a name="sec-single-label"></a>
 ### When the branch determines a single logical label
 
-For a code with one logical qubit ($k=1$), the certifier first tries to decide [whether the correction restores the branch](#sec-restoration) using only commutation bits.
+For a code with $k>0$ logical qubits, the certifier first tries to decide [whether the correction restores the branch](#sec-restoration) using only commutation bits.
 The [signed acceptance test](#sec-branches) must first establish that the branch has nonzero probability.
 The **single-label test** runs only after the certifier has checked the number of branches against `max_branches` and found a light correction.
 
+The **logical label** of a Pauli string consists of its $2k$ commutation bits with the $k$ logical X operators followed by the $k$ logical Z operators.
 Form two binary matrices with one column for each occurrence $\ell$ in the flip set $L$.
 Column $\ell$ of $G$ is $g_\ell$, the commutations of $a_\ell$ with all measured Paulis, including Z on every outside qubit.
-Column $\ell$ of $Q$ records its commutations with the logical X and Z operators.
-The logical label of a Pauli string is this pair of commutation bits.
+Column $\ell$ of $Q$ is the logical label of $a_\ell$.
 
 Expand $\sigma_L=R_L^\dagger|s\rangle$ using $R_{\pi/2}(a)^\dagger=(I+\mathrm{i}a)/\sqrt{2}$.
 Each term is proportional to $a_t|s\rangle$ for a subset $t$ of $L$, identified with its indicator vector.
@@ -353,7 +356,7 @@ The converse fails because signed terms can cancel, so solving $Gt=y$ cannot rep
 
 Suppose $\ker G\subseteq\ker Q$.
 Then all solutions have the same label $Qt$, since their differences lie in $\ker G$.
-For two solutions $t,t'$, the product $a_t a_{t'}$ therefore commutes with every measured Pauli and both logical operators.
+For two solutions $t,t'$, the product $a_t a_{t'}$ therefore commutes with every measured Pauli and every logical operator.
 It acts by I or Z outside the data and by a stabilizer up to phase on the data.
 Thus it preserves the noiseless output ray, and since it commutes with $W$, it also preserves the ray of $|s\rangle$.
 All surviving terms are proportional to $a_t|s\rangle$, so their nonzero sum is too.
@@ -364,7 +367,13 @@ Both $R$ and $a_t$ have the commutations specified by $y$ with the outside Z ope
 Their product restores the state exactly when the logical label of $R$ equals $Qt$.
 A nontrivial logical Pauli cannot stabilize the data ray because the $h_i$ generate its full Pauli stabilizer group.
 
-To reuse work across flip sets, the certifier can build one linear map $T$ from measured bits to logical labels.
+To find the label, the certifier reduces the columns of $G$ while carrying those of $Q$.
+Each dependent column gives a kernel relation involving that column and earlier independent ones.
+These relations form a basis of $\ker G$, so any nonzero label among them signals an ambiguity.
+If every relation has zero label, reducing $y$ with the same columns gives the unique label $Qt$.
+For $k>1$, the certifier uses the [general test](#sec-restoration) on ambiguity.
+
+For $k=1$, the certifier can first try a linear map $T$ shared across flip sets, from measured bits to logical labels.
 In circuit order, take the first linearly independent measured columns among **all** axis occurrences and assign each its logical label.
 To extend this assignment linearly, represent each output bit as a parity mask on the measured bits.
 Set the free coefficients of each mask to zero.
@@ -374,16 +383,12 @@ On a supported branch, every solution of $Gt=y$ therefore gives $Qt=T(y)$.
 The map does not determine whether the branch has nonzero probability.
 
 The certifier limits the number and width of the columns used to build this map.
-If the dimensions exceed these limits or the flip set contains a marked occurrence, the certifier reduces the columns of $G$ while carrying those of $Q$.
-Each dependent column gives a kernel relation involving that column and earlier independent ones.
-These relations form a basis of $\ker G$, so any nonzero label among them signals an ambiguity.
-If every relation has zero label, reducing $y$ with the same columns gives the unique label $Qt$.
-The code also falls back to the general test if the reduction cannot express $y$, though this cannot happen for an accepted branch.
+If the dimensions exceed these limits or the flip set contains a marked occurrence, the certifier reduces the columns for that flip set as above.
 
 <a name="sec-phase"></a>
 ### Resolving two logical labels
 
-When the commutation bits alone do not determine a unique logical label, the certifier checks which labels survive cancellation and, if both survive, their relative phase.
+For $k=1$, when the commutation bits alone do not determine a unique logical label, the certifier checks which labels survive cancellation and, if both survive, their relative phase.
 As in the single-label test, the full set of outcomes on the branch must have nonzero probability, and a light correction must exist.
 The certifier limits the work of setting up common coordinates and solving for the phase on each flip set.
 If either limit rules out the phase test, it uses the [general test](#sec-restoration) instead.
@@ -598,6 +603,37 @@ If the half table would not fit, the matcher may sort matches in several blocks,
 If matching cannot finish within its limits, the search discards any partial matches and uses the half table if it fits.
 Otherwise it raises `FaultEnumerationLimitError` before returning any rows of that weight.
 
+<a name="sec-three-bins"></a>
+### Joining three bins by a shared bit
+
+At weight three the ordinary join looks up a third bin for every nondecreasing pair of bins.
+When the remainders are sparse, an index of the bins containing each bit can avoid many of these lookups.
+Both routes use the same table of single bins, sorted by remainder and then by bin index.
+
+Fix the smallest bin index $i$ and consider the suffix of indices starting at $i$, including $i$ itself.
+If $\rho_i$ is nonzero, choose a set bit of $\rho_i$ that occurs in as few remainders in the suffix as possible.
+Exactly one of the other two remainders must contain that bit for the three to sum to zero.
+For each such bin $j$, look up all bins $k \ge i$ of remainder $\rho_i \oplus \rho_j$.
+Requiring $k \ge j$ would miss triples where $j$ comes last.
+The chosen bit distinguishes the two partners, so each triple occurs once, even when $i$ repeats.
+Sort each pair of partners and then the pairs for this $i$ to recover lexicographic order.
+
+A reverse scan counts the occurrences of each bit in the suffix.
+If the chosen bit occurs $d$ times, the last $d$ entries in its index list are exactly the eligible bins because that list is increasing.
+For a suffix of size $s$ with largest remainder multiplicity $m$, each lookup returns at most $\min(s-d,m)$ partners: they lack the chosen bit and have one specified remainder.
+Thus $d\min(s-d,m)$ pairs suffice for this first bin.
+
+If $\rho_i=0$, pair each bin in the suffix with itself and every later bin with the same remainder.
+A key occurring $c$ times contributes exactly $c(c+1)/2$ pairs.
+In the reverse scan, adding a bin increases this total by one plus its number of equal-key successors.
+The sorted table supplies those counts and the links to the next equal key.
+
+The ordinary half-table limit applies before choosing a route.
+Before emitting triples, the search checks space for the table, batch, index and construction arrays, and the largest pair buffer with sorting scratch.
+It estimates work from the scans of the packed words and set bits, the index size, the lookups or equal-key traversals, and the pair bounds.
+If the extra storage does not fit or the estimate exceeds half the ordinary pair count, the search falls back to the ordinary join rather than raising an error.
+This estimate is a heuristic, not a bound on running time.
+
 <a name="sec-four-bins"></a>
 ### A second route at weight four
 
@@ -762,8 +798,42 @@ Traverse increasing index sequences at each weight, requiring the final remainde
 If the highest outstanding bit exceeds the highest bit of the next remainder, no suffix starting there or later can cancel it.
 Likewise a leading value whose highest bit occurs nowhere else cannot participate, and this removal can be repeated.
 The ordering also covers repeated remainders, zero remainders, and products with zero total extended flags.
+
+For a fixed prefix, every choice in a run of equal penultimate remainders requires the same final remainder.
+Count one visit per penultimate choice that leaves room for a final index, stopping after the first choice that is too narrow.
+For each choice that passes this width test, count every index with the required remainder, but emit an index sequence only for a strictly later index.
+If there is no such later index, advancing within the run can only shrink the available suffix.
+The search can therefore charge the rest of the run together, including all earlier matches each time.
+Otherwise it yields one index sequence at a time so that work on that sequence precedes the next visit.
+
 The shortcut limits the number of circuit errors, the combined width of the flip set and measured bits, the requested weight, and the number of search visits.
 These limits do not change the ordered search or its own limits.
+
+<a name="sec-wide-scalar"></a>
+### Wide scalar searches
+
+Above $2^{16}$ circuit errors or $2^{12}$ rotation and measured bits combined, the shortcut checks two workspace estimates.
+One covers merging circuit errors into classes, and the other covers grouping representatives, assuming up to one class per circuit error.
+The larger estimate must fit in 2 GiB, excluding the existing analyzer.
+This is not a process memory limit.
+The large route also limits circuit errors to $2^{18}$, rotations to 1024, and qubits, propagation columns, and measured bits to $2^{14}$ each.
+The response cache holds fewer entries as the rows widen.
+The same signed test, requested weight limit, and search budget apply in both regimes.
+
+For bounds above one, `_fault_domain` tries the [pair shortening argument](#sec-search-rank) on the large route.
+Use complete representative labels, including outside outcomes and both logical bits.
+Check every shared channel using all circuit errors of each retained class, not just its first member.
+If closure fails, search without pair exclusions.
+Otherwise, after all smaller weights pass, skip a sequence if it contains a pair of extended flags for which every class pairing shortens.
+A pairing shortens if its labels sum to zero or to a retained label.
+The resulting shorter product has a physical realization or is empty by the common-channel argument.
+
+For distinct flags, pair each class of the first flag with every class of the second.
+For equal flags, it suffices to check each unordered pair of distinct classes once: a label sums with itself to zero, and reversing a pair preserves its sum.
+The search budget pays for scanning circuit errors and representatives, comparing labels on shared channels, and testing these pairings.
+Before testing two flags with $a$ and $b$ classes, reserve $ab$ visits even if the flags are equal or the first comparison rules out shortening through that pair.
+Another pair in the same sequence can still justify skipping it.
+Exhaustion declines the entire proof, so the ordered search still starts at weight one.
 
 <a name="sec-joint-response"></a>
 ### Signed joint support
@@ -777,6 +847,13 @@ The rank of the span bounds every detector rank, so checking that the correspond
 
 Use the joint columns, signed counts, and polar matrix $H$ of the [phase recurrence](#sec-phase), without projecting away any measured bits.
 For a stabilizer state the same argument holds with no logical bits: an axis product with zero measured bits is a stabilizer up to phase.
+
+Within one flip set, sum the auxiliary signs $\chi_\ell$ of occurrences with identical measured and logical bits.
+Since each $\chi_\ell$ is odd, a column $b$ contributes $bb^\mathsf{T}$ to $H$ exactly when its sum is odd.
+The phase exponent $s(v)$ instead needs the sum modulo four: when $b\cdot v=1$, two equal signs contribute two, whereas opposite signs cancel.
+Grouping costs a dictionary lookup and update per flipped occurrence, even when all columns are distinct.
+It lets us form each distinct outer product at most once and omit zero coefficients from the phase sums.
+
 Each kernel vector $v$ of $H$ forces $u\cdot v=s(v)/2\bmod 2$ at every supported joint point $u$.
 These equations suffice: a point exists by normalization, and the recurrence preserves nonzero amplitude under every shift in $\operatorname{im}H=(\ker H)^\perp$.
 During elimination, a dependent row gives a kernel vector containing its own coordinate and only earlier ones besides.
@@ -790,7 +867,10 @@ A nonzero remainder rejects the product; otherwise adding the directions used in
 If the invisible direction exists, its preimage from elimination gives the phase ratio by the recurrence.
 Use the same two-ratio calibration as in the phase test.
 Otherwise the point already gives the unique restoring label.
-Combine this label and the branch syndrome with each class product and check the [residual weight](#sec-residual) in the analyzer's original metric.
+
+For each class product, XOR the data-stabilizer bits of the proxy outcome with those of the chosen [representatives](#sec-representatives) to obtain the syndrome for the correction search.
+XOR the restoring label with the representatives’ logical bits to obtain the label the correction must match.
+Check the [residual weight](#sec-residual) in the analyzer's original metric.
 An obstruction or a residual weight above the fault weight ends the shortcut without making any claim about physical faults.
 
 <a name="sec-certificate"></a>

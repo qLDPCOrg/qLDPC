@@ -10,26 +10,34 @@ import itertools
 from collections.abc import Iterator
 
 from ._fault_analysis import FaultAnalyzer
+from ._fault_domain import Shortening, fits_workspace
 from ._signed_response import SignedFrame
 
 # Bound the number and width of labels before building representatives.  The search streams
 # products, retaining at most one path, 128 signed responses, and 2**14 correction results.
-_MAX_ERRORS = 2**16
-_MAX_WIDTH = 2**12
+_SMALL_MAX_ERRORS = 2**16
+_SMALL_MAX_WIDTH = 2**12
 _MAX_WEIGHT = 256
 
 
 def proves_bound(analyzer: FaultAnalyzer, *, work: int = 2**22) -> bool:
     """Prove the analyzer's full bound, or return False to request the ordered search.
 
-    ``work`` limits visits to prefixes, completions, and tail products.  False makes no
-    assertion about the existence, weight, or physical realizability of a violation.
+    ``work`` limits visits to prefixes, completions, tail products, and the extra class and
+    channel checks for large inputs.  False makes no assertion about a violation.
     """
     table = analyzer.table
-    if (
-        analyzer.max_weight > _MAX_WEIGHT
-        or table.num_circuit_errors > _MAX_ERRORS
-        or table.num_t_gates + analyzer._num_measured > _MAX_WIDTH
+    if analyzer.max_weight > _MAX_WEIGHT:
+        return False
+    width = table.num_t_gates + analyzer._num_measured
+    large = table.num_circuit_errors > _SMALL_MAX_ERRORS or width > _SMALL_MAX_WIDTH
+    if large and not fits_workspace(
+        table.num_circuit_errors,
+        table.num_columns,
+        table.num_t_gates,
+        analyzer._num_measured,
+        analyzer.code.num_qubits,
+        2**31,
     ):
         return False
     frame = SignedFrame.build(analyzer)
@@ -37,8 +45,9 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int = 2**22) -> bool:
         return False
 
     # Retain one tail per class, including multiplicities within each extended flag.
-    first, _ = table.get_merged_circuit_errors()
-    representatives = analyzer._get_representatives(first[table._nonzero_outputs(first)])
+    first, classes = table.get_merged_circuit_errors()
+    kept = table._nonzero_outputs(first)
+    representatives = analyzer._get_representatives(first[kept])
     groups: dict[tuple[int, int], list[int]] = {}
     for flips, measured, logical in representatives:
         key = flips, measured & analyzer._detector_mask
@@ -47,12 +56,23 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int = 2**22) -> bool:
         _Value(frame.remainder(flags), flips, flags, tuple(tails))
         for (flips, flags), tails in groups.items()
     ]
-    # Both caches belong to this proof alone.  Use the original correction basis and metric.
-    compile_response = functools.lru_cache(128)(frame.compile)
+
+    # Scale down the number of live responses for wider rows.  Use the original basis and metric.
+    capacity = 128 * _SMALL_MAX_WIDTH // max(width, _SMALL_MAX_WIDTH)
+    compile_response = functools.lru_cache(capacity)(frame.compile)
     correction = functools.lru_cache(2**14)(analyzer._corrections.get_correction)
     budget = _Budget(work)
     try:
+        # Only the large route spends visits on shortening (certification.md#sec-wide-scalar).
+        shortening = None
+        if large and analyzer.max_weight > 1:
+            shortening = Shortening.build(analyzer, representatives, kept, classes, budget.visit)
         for word in _words(values, analyzer.max_weight, budget):
+            if shortening is not None and any(
+                shortening.excludes((a.flips, a.flags), (b.flips, b.flags), budget.visit)
+                for a, b in itertools.combinations(word, 2)
+            ):
+                continue
             flips = flags = 0
             for value in word:
                 flips ^= value.flips
@@ -98,10 +118,19 @@ class _Exhausted(Exception):
 class _Budget:
     remaining: int
 
-    def visit(self) -> None:
-        if self.remaining <= 0:
+    def visit(self, count: int = 1) -> None:
+        if self.remaining < count:
             raise _Exhausted
-        self.remaining -= 1
+        self.remaining -= count
+
+    def visit_empty(self, count: int, earlier: int) -> None:
+        """Charge each prefix, then charge all its earlier matches together."""
+        cost = count * (1 + earlier)
+        if self.remaining < cost:
+            # After the last affordable group, spend one more prefix visit if possible.
+            self.remaining = max(0, self.remaining % (1 + earlier) - 1)
+            raise _Exhausted
+        self.remaining -= cost
 
 
 def _words(values: list[_Value], weight: int, budget: _Budget) -> Iterator[tuple[_Value, ...]]:
@@ -119,9 +148,13 @@ def _words(values: list[_Value], weight: int, budget: _Budget) -> Iterator[tuple
         key=lambda value: value.remainder,
         reverse=True,
     )
-    closing: dict[int, list[int]] = {}
-    for index, value in enumerate(ordered):
-        closing.setdefault(value.remainder, []).append(index)
+    # Equal remainders occupy one contiguous range in the sorted list.
+    closing: dict[int, tuple[int, int]] = {}
+    first = 0
+    for stop, value in enumerate(ordered, 1):
+        if stop == len(ordered) or ordered[stop].remainder != value.remainder:
+            closing[value.remainder] = first, stop
+            first = stop
         if len(value.tails) > 1:
             budget.visit()
             yield value, value
@@ -140,18 +173,37 @@ def _words(values: list[_Value], weight: int, budget: _Budget) -> Iterator[tuple
     def extend(
         prefix: tuple[_Value, ...], start: int, missing: int, left: int
     ) -> Iterator[tuple[_Value, ...]]:
-        if left == 1:
-            for end in closing.get(missing, ()):
-                budget.visit()
-                if end >= start:
-                    yield (*prefix, ordered[end])
-            return
-        for index in range(start, len(ordered) - left + 1):
+        index = start
+        limit = len(ordered) - left + 1
+        while index < limit:
             budget.visit()
             item = ordered[index]
+            index += 1
             if item.remainder.bit_length() < missing.bit_length():
                 break
-            yield from extend((*prefix, item), index + 1, missing ^ item.remainder, left - 1)
+            needed = missing ^ item.remainder
+            if left > 2:
+                yield from extend((*prefix, item), index, needed, left - 1)
+                continue
+
+            # Only indices from index onward can close the word.  If none can, the same
+            # holds for every remaining penultimate choice with this remainder.
+            first, stop = closing.get(needed, (0, 0))
+            if stop <= index:
+                if stop:
+                    budget.visit(stop - first)
+                if index < limit and ordered[index].remainder == item.remainder:
+                    past = min(limit, closing[item.remainder][1])
+                    budget.visit_empty(past - index, stop - first)
+                    index = past
+                continue
+
+            # Charge earlier matches together, but let the caller spend visits between yields.
+            if first < index:
+                budget.visit(index - first)
+            for end in range(max(first, index), stop):
+                budget.visit()
+                yield (*prefix, item, ordered[end])
 
     for size in range(2, min(weight, len(ordered) - start) + 1):
         yield from extend((), start, 0, size)

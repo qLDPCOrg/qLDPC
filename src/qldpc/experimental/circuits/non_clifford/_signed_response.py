@@ -48,6 +48,8 @@ class SignedFrame:
         self._analyzer = analyzer
         self._columns = columns
         self._basis = basis
+        # Skip nonpivot bits in every flag without scanning the basis again.
+        self._pivot_mask = sum(basis)
         self._templates: dict[int, int] = {}
 
     @staticmethod
@@ -82,31 +84,34 @@ class SignedFrame:
 
     def remainder(self, flags: int) -> int:
         """Canonical remainder modulo the selected detector span."""
-        remaining = flags
-        result = 0
-        while remaining:
-            pivot = remaining & -remaining
-            if pivot in self._basis:
-                remaining ^= self._basis[pivot] & self._analyzer._detector_mask
-            else:
-                result |= pivot
-                remaining ^= pivot
-        return result
+        # Clearing the lowest active pivot can set or cancel higher pivots.
+        while active := flags & self._pivot_mask:
+            pivot = active & -active
+            flags ^= self._basis[pivot] & self._analyzer._detector_mask
+        return flags
 
     def compile(self, flips: int) -> Response:
         """Eliminate the joint polar matrix, carrying its signed kernel equations."""
-        # Form H by adding outer products only at the touched coordinates.
-        active = []
-        rows: dict[int, int] = {}
+        # Group only the flipped occurrences, in order of first appearance.
+        counts: dict[int, int] = {}
         while flips:
             bit = flips & -flips
             flips ^= bit
             column, sign = self._columns[bit.bit_length() - 1]
-            active.append((column, sign))
+            counts[column] = (counts.get(column, 0) + sign) % 4
+
+        # Even canceled columns mark the first visit to a row.  Only odd counts contribute
+        # to H, but a count of two still contributes to the phase.
+        rows: dict[int, int] = {}
+        active = []
+        for column, count in counts.items():
+            if count and column:
+                active.append((column, count))
+            contribution = column if count & 1 else 0
             bits = column
             while bits:
                 pivot = bits & -bits
-                rows[pivot] = rows.get(pivot, 0) ^ column
+                rows[pivot] = rows.get(pivot, 0) ^ contribution
                 bits ^= pivot
 
         # Each dependent row supplies an equation with one new variable, namely its own bit.
@@ -166,5 +171,5 @@ class SignedFrame:
 
 
 def _signed_count(active: list[tuple[int, int]], witness: int) -> int:
-    """The signed parity sum modulo four, counting occurrences rather than distinct axes."""
-    return sum(sign for column, sign in active if (column & witness).bit_count() & 1) % 4
+    """The signed parity sum modulo four, weighted by the signed count of each column."""
+    return sum(count for column, count in active if (column & witness).bit_count() & 1) % 4

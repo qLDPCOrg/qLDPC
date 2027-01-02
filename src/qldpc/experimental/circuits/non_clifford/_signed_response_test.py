@@ -9,8 +9,12 @@ import itertools
 import numpy as np
 import stim
 
-from qldpc.experimental.circuits.non_clifford import get_circuit_error_propagation_table
+from qldpc.experimental.circuits.non_clifford import (
+    certify_bounded_fault_propagation,
+    get_circuit_error_propagation_table,
+)
 from qldpc.experimental.circuits.non_clifford._fault_analysis import FaultAnalyzer
+from qldpc.experimental.circuits.non_clifford._positive_search import proves_bound
 from qldpc.experimental.circuits.non_clifford._signed_response import SignedFrame
 
 
@@ -44,6 +48,36 @@ def test_signed_support() -> None:
                 assert frame.restoration(flips, response, point) == 0
 
 
+def test_detector_remainder() -> None:
+    """Check every coset for every ordered basis of the even flips on detector bits 0, 2, and 3."""
+    readout = stim.Circuit("""
+        M 1 2 3 4
+        DETECTOR rec[-4]
+        DETECTOR rec[-3]
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    frame = SignedFrame.build(FaultAnalyzer(get_circuit_error_propagation_table(readout), 1))
+    assert frame is not None
+    assert frame.remainder(0b1111) == 0b1111
+
+    # Each axis also flips the corresponding outside Z outcomes.  With X1*X3 first,
+    # clearing bit 0 sets bit 2 in 0b0001 and clears it in 0b0101.
+    for first, second in itertools.permutations(("X1*X3", "X3*X4", "X1*X4"), 2):
+        circuit = stim.Circuit(f"""
+            SPP[T] {first} {second}
+            SPP_DAG[T] {first} {second}
+        """)
+        table = get_circuit_error_propagation_table(circuit + readout)
+        frame = SignedFrame.build(FaultAnalyzer(table, 1))
+        assert frame is not None
+
+        # Bit 1 is unchanged.  Bit 3 carries the original parity of bits 0, 2, and 3.
+        for remainder in (0, 0b0010, 0b1000, 0b1010):
+            for change in (0, 0b0101, 0b1100, 0b1001):
+                assert frame.remainder(remainder ^ change) == remainder
+
+
 def test_signed_offset() -> None:
     """Two equal quarter turns flip the record, while opposite quarter turns cancel."""
     circuit = stim.Circuit("""
@@ -59,6 +93,74 @@ def test_signed_offset() -> None:
     opposite = frame.compile(0b0101)
     assert equal.lift(0, 1) is None and equal.lift(1, 1) is not None
     assert opposite.lift(0, 1) == 0 and opposite.lift(1, 1) is None
+
+
+def test_repeated_turn_fault() -> None:
+    """A single fault flips both data qubits, so the bound holds only if it is rejected."""
+    forward = "SPP[T] X2\n"
+    backward = "SPP_DAG[T] X2\n"
+    readout = "M 2\nDETECTOR rec[-1]\nDETECTOR rec[-1]"
+    # The two halves cancel without noise.  Z reverses one half, so each unmatched
+    # eighth turn in that half becomes a quarter turn about X.
+    for before, after, probability in (
+        (forward + backward, forward + backward, 1.0),
+        (forward * 2, backward * 2, 0.0),
+        (forward * 3, backward * 3, 0.5),
+        (forward * 4, backward * 4, 1.0),
+    ):
+        circuit = stim.Circuit(before + "E(0.1) X0 X1 Z2\n" + after + readout)
+        table = get_circuit_error_propagation_table(circuit)
+        analyzer = FaultAnalyzer(table, 1, data_qubits=[0, 1])
+        direct = analyzer.analyze(analyzer.aggregate([0]))
+        assert direct.acceptance_probability == probability
+
+        # Either half represents the fault.  The two detectors and the outside record
+        # must agree, even when the representative's repeated turns cancel.
+        frame = SignedFrame.build(analyzer)
+        assert frame is not None
+        ((flips, measured, _),) = analyzer._get_representatives([0])
+        assert 2 * flips.bit_count() == table.num_t_gates
+        response = frame.compile(flips)
+        assert measured & 3 == 0
+        assert response.lift(0, 3) == (0 if probability else None)
+        assert response.lift(3, 3) == (7 if probability < 1 else None)
+        assert response.lift(1, 3) is None
+
+        # A false proof would suppress the public counterexample.
+        assert proves_bound(analyzer) == (probability == 0)
+        report = certify_bounded_fault_propagation(circuit, max_weight=1, post_select=True)
+        assert report.certified == (probability == 0)
+        if probability:
+            (example,) = report.counterexamples
+            assert example.fault_indices == (0,)
+            assert example.acceptance_probability == probability
+            assert example.residual_weight_lower_bound == 2
+
+
+def test_signed_orientation() -> None:
+    """Resolve both directions of a logical quarter turn on T|+⟩ in the same frame."""
+    circuit = stim.Circuit("H 0\nS[T] 0 0 0 0\nS_DAG[T] 0 0 0")
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0)
+    frame = SignedFrame.build(analyzer)
+    assert frame is not None
+    logicals = (*analyzer.code.logical_xs, *analyzer.code.logical_zs)
+
+    # A flipped T changes the azimuth from π/4 to -π/4 (X), and a flipped inverse T
+    # changes it to 3π/4 (Y).  Three equal turns act like one in the opposite direction.
+    for flips, correction in (
+        (0b0000001, "X"),
+        (0b0010000, "Y"),
+        (0b0000111, "Y"),
+        (0b1110000, "X"),
+        (0b0110000, "Z"),
+        (0b0010001, "I"),
+    ):
+        pauli = stim.PauliString(correction)
+        label = sum((not pauli.commutes(op)) << i for i, op in enumerate(logicals))
+        response = frame.compile(flips)
+        point = response.lift(0, 0)
+        assert point is not None
+        assert frame.restoration(flips, response, point) == label
 
 
 def test_probability_boundary() -> None:

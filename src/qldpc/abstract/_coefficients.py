@@ -218,7 +218,7 @@ def _to_coefficients(array: npt.NDArray[np.generic], ring: GroupRing) -> galois.
         # interpret integers exactly as RingMember arithmetic does
         values, inverse = np.unique(array, return_inverse=True)
         values_in_field = ring.field([ring._eval_int(int(value)) for value in values])
-        scalars = values_in_field[inverse].reshape(array.shape)
+        scalars = values_in_field[inverse].reshape(array.shape).view(ring.field)
     coefficients = ring.field.Zeros((*array.shape, ring.group.order))
     coefficients[..., ring.group.index(ring.group.identity)] = scalars
     return coefficients

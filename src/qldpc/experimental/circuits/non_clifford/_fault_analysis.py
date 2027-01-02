@@ -258,7 +258,7 @@ class FaultAnalyzer:
             axis_words, axis_phases, axis_stabilizer_bits, skeleton
         )
 
-        # The measured and logical commutation bits for the one-logical-qubit tests.
+        # The measured bits and all 2k logical bits for the single-label test.
         self._axis_bits = (
             tuple(
                 zip(
@@ -266,7 +266,7 @@ class FaultAnalyzer:
                     row_ints(_get_anticommutation(axis_words, logical_words)),
                 )
             )
-            if code.num_logical_qubits == 1
+            if code.num_logical_qubits
             else None
         )
 
@@ -444,8 +444,11 @@ class FaultAnalyzer:
 
     def _get_mapped_class(self, entry: _FlipSetEntry, flip_set: int, branch: int) -> int | None:
         """The restoring class from the shared map, or None to solve for this flip set."""
+        if self._code.num_logical_qubits != 1:
+            return None
         axes = self._axis_bits
-        if axes is None or len(axes) > _MAX_LABEL_AXES or self._num_measured > _MAX_LABEL_MEASURED:
+        assert axes is not None
+        if len(axes) > _MAX_LABEL_AXES or self._num_measured > _MAX_LABEL_MEASURED:
             return None
         cache = self._cache
         if cache._flip_sets.get(flip_set) is not entry or not entry.contains(branch):
@@ -493,7 +496,7 @@ class FaultAnalyzer:
         restoring_class = self._get_restoring_class(entry, branch)
         if restoring_class is not None:
             return restoring_class == logical_class
-        if self._axis_bits is not None:
+        if self._code.num_logical_qubits == 1:
             verdict = self._test_phase(entry, branch, logical_class)
             if verdict is not None:
                 return verdict
@@ -526,8 +529,8 @@ class FaultAnalyzer:
     def _get_restoring_class(self, entry: _FlipSetEntry, branch: int) -> int | None:
         """The logical class that restores the branch, or None if the single-label test declines.
 
-        For one logical qubit, try to determine the class from the proxy outcomes ``branch``
-        and the axes of the flip set (see ``certification.md#sec-single-label``).
+        For a supported branch, carry all logical bits through the reduction of the measured
+        columns (see ``certification.md#sec-single-label``).
         """
         axis_bits = self._axis_bits
         if axis_bits is None:
@@ -1020,8 +1023,12 @@ class _Corrections:
         if not len(light):
             return None
         assert len(light) == 1
-        extended = words_to_int(batch[light[0]])
         weight = int(weights[light[0]])
+        if not self._logical_duals:
+            return 0, weight
+
+        # Recover a Pauli to compute its commutations with the original logical operators.
+        extended = words_to_int(batch[light[0]])
         bound = self._search.get_min_weight_bound(extended, weight)
         assert bound.within_max_weight
         return self._commutations(bound.representative, self._logical_duals), weight

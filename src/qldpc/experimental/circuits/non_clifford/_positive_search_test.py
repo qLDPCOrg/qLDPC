@@ -13,16 +13,26 @@ import stim
 
 from qldpc.circuits import get_encoding_circuit
 from qldpc.codes import SteaneCode
-from qldpc.experimental.circuits.non_clifford import get_circuit_error_propagation_table
+from qldpc.experimental.circuits.non_clifford import _positive_search as search
+from qldpc.experimental.circuits.non_clifford import (
+    certify_bounded_fault_propagation,
+    fault_propagation,
+    get_circuit_error_propagation_table,
+)
 from qldpc.experimental.circuits.non_clifford._fault_analysis import FaultAnalyzer
-from qldpc.experimental.circuits.non_clifford._fault_violations import find_violations
+from qldpc.experimental.circuits.non_clifford._fault_violations import (
+    FaultViolations,
+    find_violations,
+)
 from qldpc.experimental.circuits.non_clifford._positive_search import (
     _Budget,
+    _Exhausted,
     _tails,
     _Value,
     _words,
     proves_bound,
 )
+from qldpc.experimental.circuits.non_clifford._signed_response import SignedFrame
 
 
 def test_literal_products() -> None:
@@ -83,6 +93,125 @@ def test_same_syndrome_different_logical_class() -> None:
     assert not proves_bound(analyzer)
     (violation,) = find_violations(analyzer, 1, max_count=None).violations
     assert violation.circuit_errors == (1,)
+
+
+def test_closing_budget() -> None:
+    """Earlier indices cost visits, but only later indices yield a pair."""
+    group = [_Value(1, i, 1, (0,)) for i in range(4)]
+    values = [_Value(2, 0, 2, (0,)), *group]
+    pairs = list(itertools.combinations(group, 2))
+    # The unique high bit puts the group at index one.  After five singleton checks,
+    # each first index costs one prefix visit and four closing visits.  The caller
+    # spends one more visit per pair on its single tail.
+    for work in range(27):
+        budget = _Budget(work)
+        words = _words(values, 2, budget)
+        for pair, visit in zip(pairs, (8, 10, 12, 17, 19, 25), strict=True):
+            if work < visit:
+                with pytest.raises(_Exhausted):
+                    next(words)
+                break
+            assert next(words) == pair
+            if work == visit:
+                with pytest.raises(_Exhausted):
+                    budget.visit()
+                break
+            budget.visit()
+        else:
+            assert not list(words)
+
+
+def test_earlier_closing_range() -> None:
+    """A closing range entirely before the suffix still costs its own length."""
+    a, b, c, d, e = values = [_Value(r, 0, r, (0,)) for r in (7, 6, 5, 4, 1)]
+    expected = [(a, b, e), (c, d, e), (a, b, c, d)]
+    # After five singleton checks, the prefix and closing visits total 4+4 for pairs,
+    # 9+2 for triples, and 9+4 for quadruples.  The final prefix (6, 5, 4) needs 7,
+    # which lies before the remaining suffix (1,).
+    assert list(_words(values, 4, _Budget(37))) == expected
+    short = _words(values, 4, _Budget(36))
+    assert list(itertools.islice(short, len(expected))) == expected
+    with pytest.raises(_Exhausted):
+        next(short)
+
+
+@pytest.mark.parametrize("rows", [(7, 7, 6, 5, 4, 4, 4, 1), (3, 3, 3, 3, 1, 1, 1, 1)])
+def test_closing_runs(rows: tuple[int, ...]) -> None:
+    """Compare every cut with a literal scan of the final indices, including caller work."""
+    # The prefix (6, 5) followed by any 4 needs an earlier 7.  In the second case the
+    # 1s can trigger a width break, close a pair, or need an absent 0 at the list end.
+    values = [_Value(r, i, r, (0, 1) if i == 0 else (0,)) for i, r in enumerate(rows)]
+    expected: list[tuple[int, tuple[_Value, ...]]] = []
+    balances: list[int] = []
+
+    def charge(count: int = 1) -> None:
+        # Each budget that stops inside this indivisible charge retains its unspent part.
+        balances.extend(range(count))
+
+    def emit(word: tuple[_Value, ...]) -> None:
+        charge()
+        expected.append((len(balances), word))
+        charge()  # caller work before resuming the traversal
+
+    def scan(prefix: tuple[_Value, ...], start: int, left: int) -> None:
+        missing = reduce(operator.xor, (v.remainder for v in prefix), 0)
+        if left == 1:
+            charge(rows[:start].count(missing))
+            for value in values[start:]:
+                if value.remainder == missing:
+                    emit((*prefix, value))
+            return
+        for i in range(start, len(rows) - left + 1):
+            charge()
+            if rows[i].bit_length() < missing.bit_length():
+                break
+            scan((*prefix, values[i]), i + 1, left - 1)
+
+    # No singleton closes, and only the first value has a repeated flag.
+    for _ in rows:
+        charge()
+    emit((values[0], values[0]))
+    for size in range(2, 5):
+        scan((), 0, size)
+
+    # Check the visit at each yield as well as the balance after refusal or completion.
+    for work, remaining in enumerate([*balances, 0, 1]):
+        budget = _Budget(work)
+        actual = []
+        try:
+            for word in _words(values, 4, budget):
+                actual.append((work - budget.remaining, word))
+                budget.visit()
+        except _Exhausted:
+            assert work < len(balances)
+        else:
+            assert work >= len(balances)
+        assert actual == [(visit, word) for visit, word in expected if visit <= work]
+        assert budget.remaining == remaining
+
+
+def test_empty_runs_in_circuit() -> None:
+    """Only the quadruple with both pairs of equal remainders passes the detectors."""
+    circuit = stim.Circuit("""
+        SPP[T] X4
+        SPP_DAG[T] X4
+        E(0.1) X1 X2 X3
+        E(0.1) X1 X2 X3 X4
+        E(0.1) X2 X3
+        E(0.1) X2 X3 X4
+        E(0.1) X2
+        M 1 2 3 4
+        DETECTOR rec[-4]
+        DETECTOR rec[-3]
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 4)
+    # The rotations cancel but span the fourth detector.  Each 7 prefix therefore has
+    # two penultimate 6s needing the absent 1.  The pairs each flip the fourth detector.
+    # Traversal costs 5, 12, 9, and 17 visits by weight, plus one residual test.
+    assert not proves_bound(analyzer, work=43)
+    assert proves_bound(analyzer, work=44)
 
 
 def test_exact_budget() -> None:
@@ -191,3 +320,151 @@ def test_signed_obstruction() -> None:
     assert violation.acceptance_probability == 0.5
     (sector,) = violation.sectors
     assert sector.syndrome == 0 and sector.residual_weight is None
+
+
+@pytest.mark.parametrize("error", ["Z", "Y"])
+@pytest.mark.parametrize("css", [False, True])
+def test_wide_signed_search(error: str, css: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two quarter turns flip the record; Y2 hides that change and Z2 does not."""
+    circuit = stim.Circuit(f"""
+        SPP[T] X2 X2
+        E(0.1) X0 X1 {error}2
+        E(0.1) X1 X3 {error}2
+        SPP_DAG[T] X2 X2
+        M 2
+    """)
+    # A high selected coordinate takes the measured width past 4096 without a large state.
+    circuit += stim.Circuit("DETECTOR\n" * 4096 + "DETECTOR rec[-1]")
+
+    # Observe the actual ordered search: its absence distinguishes a proof from an empty listing.
+    searches: list[FaultViolations] = []
+
+    def observe(
+        analyzer: FaultAnalyzer, max_fault_weight: int, *, max_count: int | None = 1
+    ) -> FaultViolations:
+        found = find_violations(analyzer, max_fault_weight, max_count=max_count)
+        searches.append(found)
+        return found
+
+    monkeypatch.setattr(fault_propagation, "find_violations", observe)
+    report = certify_bounded_fault_propagation(
+        circuit, max_weight=1, css_weight=css, post_select=True, max_counterexamples=None
+    )
+    assert len(report.post_selection_detectors) > 4096
+    assert report.css_weight == css and report.complete and report.checked_weight == 1
+    if error == "Z":
+        assert report.certified and not searches
+        return
+
+    # Each fault containing Y2 hides the record change and leaves two data flips.
+    (ordered,) = searches
+    assert not report.certified and ordered.complete and ordered.checked_weight == 1
+    assert {v.circuit_errors for v in ordered.violations} == {(0,), (1,)}
+    for failure, violation in zip(report.counterexamples, ordered.violations, strict=True):
+        assert failure.fault_indices == violation.circuit_errors
+        assert failure.acceptance_probability == violation.acceptance_probability == 1
+        assert failure.sectors == violation.sectors
+        assert failure.residual_weight_lower_bound == 2
+
+
+def test_workspace_decline() -> None:
+    """Exceed the measured width with empty detectors on a two-qubit state."""
+    detectors = stim.Circuit("DETECTOR\n" * (2**14 + 1))
+    light = stim.Circuit("I 1\nX_ERROR(0.1) 0") + detectors
+    table = get_circuit_error_propagation_table(light)
+    analyzer = FaultAnalyzer(table, 1)
+    assert not proves_bound(analyzer)
+    assert not find_violations(analyzer, 1).violations
+
+    # The ordered search must still report a damaging fault beyond the same limit.
+    harmful = stim.Circuit("E(0.1) X0 X1") + detectors
+    report = certify_bounded_fault_propagation(harmful, max_weight=1, post_select=True)
+    assert not report.certified and report.checked_weight == 1
+    (failure,) = report.counterexamples
+    assert failure.fault_indices == (0,) and failure.acceptance_probability == 1
+    assert failure.residual_weight_lower_bound == 2
+
+
+@pytest.mark.parametrize("css", [False, True])
+def test_wide_distinct_flags(css: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The accepted pair leaves X0 X1 Z2 on |00+>, of physical weight three and CSS weight two."""
+    circuit = stim.Circuit("""
+        H 2
+        SPP[T] X4
+        E(0.1) X0 X3 Z4
+        SPP_DAG[T] X4
+        E(0.1) X1 Z2 X3
+        M 3 4
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    circuit += stim.Circuit("DETECTOR\n" * 4096)
+
+    decisions: list[tuple[FaultAnalyzer, bool]] = []
+
+    def observe(analyzer: FaultAnalyzer) -> bool:
+        decision = proves_bound(analyzer)
+        decisions.append((analyzer, decision))
+        return decision
+
+    monkeypatch.setattr(fault_propagation, "proves_bound", observe)
+    report = certify_bounded_fault_propagation(
+        circuit, max_weight=2, css_weight=css, post_select=True, max_counterexamples=None
+    )
+    # Both faults flip the readout of qubit 3, but only the first flips a rotation.
+    # Comparing either singleton group with itself would wrongly exclude the pair.
+    ((analyzer, decision),) = decisions
+    frame = SignedFrame.build(analyzer)
+    assert frame is not None
+    a, b = analyzer._get_representatives([0, 1])
+    assert a[0] and not b[0]
+    assert frame.remainder(a[1] & analyzer._detector_mask) == 1
+    assert frame.remainder(b[1] & analyzer._detector_mask) == 1
+    for i in (0, 1):
+        assert analyzer.get_acceptance_probability(analyzer.aggregate([i])) == 0
+    assert analyzer.get_acceptance_probability(analyzer.aggregate([0, 1])) == 0.5
+    assert decision == css
+    assert report.certified == css and report.complete and report.checked_weight == 2
+    if not css:
+        (failure,) = report.counterexamples
+        assert failure.fault_indices == (0, 1) and failure.acceptance_probability == 0.5
+        assert failure.residual_weight_lower_bound == 3
+
+
+def test_event_count_without_channel_closure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three circuit errors select the large route even though only two classes remain."""
+    circuit = stim.Circuit("""
+        X_ERROR(0.1) 0
+        PAULI_CHANNEL_2(0.1,0,0,0.1,0,0,0,0,0,0,0,0,0,0,0) 0 1
+    """)
+    table = get_circuit_error_propagation_table(circuit)
+    analyzer = FaultAnalyzer(table, 2)
+    # Both classes have zero extended flags.  The small route needs one visit to the
+    # shared value and one to each tail.
+    assert proves_bound(analyzer, work=3)
+    monkeypatch.setattr(search, "_SMALL_MAX_ERRORS", 2)
+
+    # The large route also scans three errors and two classes and checks the two classes
+    # sharing a channel.  X0 X1 is absent, so the search must continue without exclusions.
+    assert not proves_bound(analyzer, work=8)
+    assert proves_bound(analyzer, work=9)
+
+    # Without pair exclusions, the search must still reject the circuit when X0 spreads
+    # to two sites.
+    circuit += stim.Circuit("CX 0 2")
+    harmful = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 2)
+    assert not proves_bound(harmful, work=9)
+    (failure,) = find_violations(harmful, 2, max_count=None).violations
+    assert failure.circuit_errors == (0,)
+
+
+def test_wide_pair_budget() -> None:
+    """Exhaustion of the universal check cannot be credited as a pass."""
+    circuit = stim.Circuit("E(0.1) X0 X1\nX_ERROR(0.1) 1 0\nM 1\nDETECTOR rec[-1]")
+    circuit += stim.Circuit("DETECTOR\n" * 4096)
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 2)
+    # Three events, three classes, two values, one singleton tail, one repeated value,
+    # and four class pairs.  The flagged pair reduces to X0.
+    assert proves_bound(analyzer, work=14)
+    assert not proves_bound(analyzer, work=13)
+    assert not find_violations(analyzer, 2).violations

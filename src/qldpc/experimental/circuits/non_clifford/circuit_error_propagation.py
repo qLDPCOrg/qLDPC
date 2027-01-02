@@ -480,10 +480,11 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     # A stim tableau of the skeleton would give the stabilizers, but the end-frame axes would need a
     # tableau of the rest of the skeleton, or a stim propagation from Python, for each T gate.
     num_qubit_words = get_num_words(num_qubits)
-    diagonal = np.eye(num_qubits, dtype=bool)
-    no_letters = np.zeros_like(diagonal)
+    qubits = np.arange(num_qubits)
+    qubit_words = qubits // 64
+    qubit_masks = np.uint64(1) << (qubits % 64).astype(np.uint64)
     paulis = np.zeros((num_qubits + num_t_gates, 2 * num_qubit_words), np.uint64)
-    paulis[:num_qubits] = packed.pack(no_letters, diagonal)  # Z_q
+    paulis[qubits, num_qubit_words + qubit_words] = qubit_masks  # Z_q
     phases = np.zeros(num_qubits + num_t_gates, dtype=np.int64)
     _propagate_forward(
         paulis,
@@ -526,8 +527,8 @@ def get_circuit_error_propagation_table(circuit: stim.Circuit) -> CircuitErrorPr
     qubit_rows = np.zeros((num_qubits, 2, num_row_words), dtype=np.uint64)
     qubit_rows[:, 0, :num_column_words] = pack_bits(np.ascontiguousarray(column_zs.T, np.uint8))
     qubit_rows[:, 1, :num_column_words] = pack_bits(np.ascontiguousarray(column_xs.T, np.uint8))
-    qubit_rows[:, 0, num_column_words:] = packed.pack(diagonal, no_letters)  # X_q
-    qubit_rows[:, 1, num_column_words:] = packed.pack(no_letters, diagonal)  # Z_q
+    qubit_rows[qubits, 0, num_column_words + qubit_words] = qubit_masks  # X_q
+    qubit_rows[qubits, 1, num_column_words + num_qubit_words + qubit_words] = qubit_masks  # Z_q
 
     # enumerate the circuit errors, then sweep back through the skeleton, reading off the bits of
     # their Pauli strings at their locations and of the end-frame axes of the T gates at the end
@@ -631,24 +632,21 @@ def _get_measured_qubits(
     detectors: list[list[int]] = []
     observables: dict[int, list[int]] = {}
 
-    def get_record_qubits(instruction: stim.CircuitInstruction) -> list[int]:
-        return [
-            record_qubits[len(record_qubits) + target.value]
-            for target in instruction.targets_copy()
-        ]
+    def get_record_qubits(targets: Sequence[stim.GateTarget]) -> list[int]:
+        return [record_qubits[len(record_qubits) + target.value] for target in targets]
 
     for instruction in circuit:
         name = instruction.name
-        targets = instruction.targets_copy()
         if name == "M":
-            record_qubits.extend(target.value for target in targets)
+            record_qubits.extend(target.value for target in instruction.targets_copy())
         elif name == "DETECTOR":
-            detectors.append(get_record_qubits(instruction))
+            detectors.append(get_record_qubits(instruction.targets_copy()))
         elif name == "OBSERVABLE_INCLUDE":
+            targets = instruction.targets_copy()
             if not all(target.is_measurement_record_target for target in targets):
                 raise ValueError(f"Observables with qubit targets are not supported: {instruction}")
             observables.setdefault(int(instruction.gate_args_copy()[0]), []).extend(
-                get_record_qubits(instruction)
+                get_record_qubits(targets)
             )
     num_observables = max(observables, default=-1) + 1
     return (

@@ -311,7 +311,7 @@ class WedderburnArtinComponentTransformer:
         coefficients = self.decomposition_coefficient_extractor @ element.to_vector()
         embedded_coefficients = self.embedded_scalars[coefficients.view(np.ndarray)]
         matrix_values = embedded_coefficients.reshape(-1, self.degree) @ self.embedded_power_basis
-        return matrix_values.reshape(self.size, self.size)
+        return matrix_values.reshape(self.size, self.size).view(self.extended_field)
 
     def project_array(self, array: RingArray, *, merge_blocks: bool = False) -> galois.FieldArray:
         """Project a RingArray element-wise into a simple component S ≅ GF(q^d)^{n × n}.
@@ -338,11 +338,11 @@ class WedderburnArtinComponentTransformer:
         vectors = array.to_field_array().reshape(array.size, self.ring.group.order)
         coefficients = vectors @ self.decomposition_coefficient_extractor.T
         embedded_coefficients = self.embedded_scalars[coefficients.view(np.ndarray)]
-        matrix_values = (
+        flat_values = (
             embedded_coefficients.reshape(array.size * self.size**2, self.degree)
             @ self.embedded_power_basis
         )
-        matrix_values = matrix_values.reshape(*array.shape, self.size, self.size)
+        matrix_values = flat_values.reshape(*array.shape, self.size, self.size)
         if merge_blocks:
             repeat = array.size // (array.shape[-2] * array.shape[-1]) if array.size else 0
             old_shape = (repeat, array.shape[-2], array.shape[-1], self.size, self.size)
@@ -780,7 +780,7 @@ class WedderburnArtinComponentTransformer:
             gcd, _factor_coeff, quotient_coeff = galois.egcd(factor, quotient)  # type:ignore[assignment,arg-type]
             idempotent_poly = quotient_coeff * quotient // gcd  # <- G_j(x)
             new_idempotent = idempotent_poly.coeffs[::-1] @ powers[: len(idempotent_poly)]  # <- e_j
-            new_idempotents.append(new_idempotent)
+            new_idempotents.append(new_idempotent.view(self.field))
 
         # The orthogonal idempotents G_j sum to e_start exactly: each G_j is reduced (degree
         # < deg m) and they sum to 1 modulo m(x), hence to the polynomial 1, which evaluates to
@@ -841,8 +841,8 @@ class WedderburnArtinComponentTransformer:
         #     m(α) = α^r + sum_{j=0}^{r-1} m_j α^j = 0,
         # which follow from solving a linear system of equations.
         linear_system = np.column_stack([powers, -extra]).view(self.field)
-        poly_coeffs = linear_system.row_reduce()[:rank, -1]
-        poly_coeffs = np.append(poly_coeffs, self.field(1))
+        lower_coeffs = linear_system.row_reduce()[:rank, -1]
+        poly_coeffs = np.append(lower_coeffs, self.field(1))
 
         return galois.Poly(poly_coeffs[::-1], field=self.field), powers.T
 

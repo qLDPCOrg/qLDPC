@@ -336,6 +336,7 @@ def test_galois_modes_are_kept(ring_cyclic3_gf2: abstract.GroupRing) -> None:
     """Building a transformer keeps the ufunc mode of the extension field, unless told otherwise."""
     field = galois.GF(4)
     original_mode = field.ufunc_mode
+    assert original_mode is not None
     pci = next(cc.pci for cc in ring_cyclic3_gf2.get_transformer().transformers if cc.degree == 2)
     try:
         field.compile("python-calculate")
