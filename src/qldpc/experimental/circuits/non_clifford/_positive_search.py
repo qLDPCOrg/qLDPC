@@ -4,27 +4,32 @@
 
 from __future__ import annotations
 
-import dataclasses
 import functools
 import itertools
-from collections.abc import Iterator
+import math
+from collections.abc import Callable, Iterator
 
 from ._fault_analysis import FaultAnalyzer
 from ._fault_domain import Shortening, fits_workspace
-from ._signed_response import SignedFrame
+from ._positive_join import _Budget as _VisitBudget
+from ._positive_join import _Exhausted, _Value, supported_words
+from ._signed_response import Response, SignedFrame
 
-# Bound the number and width of labels before building representatives.  The search streams
-# products, retaining at most one path, 128 signed responses, and 2**14 correction results.
+# Bound the number and width of labels before building representatives.
 _SMALL_MAX_ERRORS = 2**16
 _SMALL_MAX_WIDTH = 2**12
 _MAX_WEIGHT = 256
+_SCALAR_WORK = 2**22
+_INDEXED_WORK = 2**30
+_INDEXED_BYTES = 4 * 2**30
+_Supported = tuple[tuple[_Value, ...], int, Response, int]
 
 
-def proves_bound(analyzer: FaultAnalyzer, *, work: int = 2**22) -> bool:
+def proves_bound(analyzer: FaultAnalyzer, *, work: int | None = None) -> bool:
     """Prove the analyzer's full bound, or return False to request the ordered search.
 
-    ``work`` limits visits to prefixes, completions, tail products, and the extra class and
-    channel checks for large inputs.  False makes no assertion about a violation.
+    ``work`` overrides the visit limit of either search, including index construction or
+    scalar shortening and all tail products.  False makes no assertion about a violation.
     """
     table = analyzer.table
     if analyzer.max_weight > _MAX_WEIGHT:
@@ -61,26 +66,23 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int = 2**22) -> bool:
     capacity = 128 * _SMALL_MAX_WIDTH // max(width, _SMALL_MAX_WIDTH)
     compile_response = functools.lru_cache(capacity)(frame.compile)
     correction = functools.lru_cache(2**14)(analyzer._corrections.get_correction)
-    budget = _Budget(work)
+    scalar_work = _SCALAR_WORK if work is None else work
+    indexed = analyzer.max_weight == 4 and _needs_index(values, scalar_work)
+    budget = _Budget(_INDEXED_WORK if indexed and work is None else scalar_work)
     try:
-        # Only the large route spends visits on shortening (certification.md#sec-wide-scalar).
-        shortening = None
-        if large and analyzer.max_weight > 1:
-            shortening = Shortening.build(analyzer, representatives, kept, classes, budget.visit)
-        for word in _words(values, analyzer.max_weight, budget):
-            if shortening is not None and any(
-                shortening.excludes((a.flips, a.flags), (b.flips, b.flags), budget.visit)
-                for a, b in itertools.combinations(word, 2)
-            ):
-                continue
-            flips = flags = 0
-            for value in word:
-                flips ^= value.flips
-                flags ^= value.flags
-            response = compile_response(flips)
-            point = response.lift(flags, analyzer._detector_mask)
-            if point is None:
-                continue
+        # Only the scalar route uses pair shortening (certification.md#sec-wide-scalar).
+        if indexed:
+            words = _indexed_words(analyzer, values, compile_response, budget, capacity)
+        else:
+            shortening = None
+            if large and analyzer.max_weight > 1:
+                shortening = Shortening.build(
+                    analyzer, representatives, kept, classes, budget.visit
+                )
+            words = _scalar_words(analyzer, values, compile_response, budget, shortening)
+
+        # Both routes lift the representatives' detector flags and retain one tail per class.
+        for word, flips, response, point in words:
             label = frame.restoration(flips, response, point)
             if label is None:
                 return False
@@ -100,29 +102,71 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int = 2**22) -> bool:
     return True
 
 
-@dataclasses.dataclass(frozen=True)
-class _Value:
-    """One extended flag, its detector remainder, and its classes' syndrome and logical bits."""
-
-    remainder: int
-    flips: int
-    flags: int
-    tails: tuple[int, ...]
+def _needs_index(values: list[_Value], work: int) -> bool:
+    """Return whether mandatory quartet visits exceed the scalar budget."""
+    count = sum(1 for v in values if not v.remainder and (v.flags or v.flips))
+    return math.comb(count, 4) > work
 
 
-class _Exhausted(Exception):
-    """The positive proof reached its own work limit."""
+def _indexed_words(
+    analyzer: FaultAnalyzer,
+    values: list[_Value],
+    compile_response: Callable[[int], Response],
+    budget: _Budget,
+    capacity: int,
+) -> Iterator[_Supported]:
+    """Resolve indexed choices to their original classes (certification.md#sec-indexed-words)."""
+    # Allow for Python integer digits, cache keys and values, and the live compiler rows.
+    width = analyzer._num_measured + analyzer.table.num_t_gates + 2
+    integer = 32 + 4 * ((width + 29) // 30)
+    rank = min(analyzer.table.num_t_gates, analyzer._num_measured)
+    responses = (capacity + 1) * (rank + 4) * (256 + 2 * integer)
+    corrections = 2**14 * (512 + integer)
+    qubits = analyzer.code.num_qubits
+    scratch = width * (1024 + 8 * integer) + 32 * len(values) + 8 * qubits * (width + qubits)
+
+    # Each entry can own a full detector key.  Reserve space for hash-table growth, list
+    # storage, endpoint tuples, and iteration pools even when all the keys are distinct.
+    key = 32 + 4 * ((analyzer._detector_mask.bit_length() + 29) // 30)
+    entries = (_INDEXED_BYTES - responses - corrections - scratch) // (768 + key)
+    if entries < 0:
+        raise _Exhausted
+    for ids, flips, response, point in supported_words(
+        values,
+        analyzer.max_weight,
+        compile_response,
+        analyzer._detector_mask,
+        budget,
+        max_entries=entries,
+    ):
+        yield tuple(values[i] for i in ids), flips, response, point
 
 
-@dataclasses.dataclass
-class _Budget:
-    remaining: int
+def _scalar_words(
+    analyzer: FaultAnalyzer,
+    values: list[_Value],
+    compile_response: Callable[[int], Response],
+    budget: _Budget,
+    shortening: Shortening | None,
+) -> Iterator[_Supported]:
+    """Apply scalar exclusions before compiling the signed response."""
+    for word in _words(values, analyzer.max_weight, budget):
+        if shortening is not None and any(
+            shortening.excludes((a.flips, a.flags), (b.flips, b.flags), budget.visit)
+            for a, b in itertools.combinations(word, 2)
+        ):
+            continue
+        flips = flags = 0
+        for value in word:
+            flips ^= value.flips
+            flags ^= value.flags
+        response = compile_response(flips)
+        point = response.lift(flags, analyzer._detector_mask)
+        if point is not None:
+            yield word, flips, response, point
 
-    def visit(self, count: int = 1) -> None:
-        if self.remaining < count:
-            raise _Exhausted
-        self.remaining -= count
 
+class _Budget(_VisitBudget):
     def visit_empty(self, count: int, earlier: int) -> None:
         """Charge each prefix, then charge all its earlier matches together."""
         cost = count * (1 + earlier)

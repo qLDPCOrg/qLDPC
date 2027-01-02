@@ -6,8 +6,12 @@ from __future__ import annotations
 
 import itertools
 import operator
+from collections.abc import Iterator
 from functools import reduce
+from typing import Any
 
+import numpy as np
+import numpy.typing as npt
 import pytest
 import stim
 
@@ -20,15 +24,15 @@ from qldpc.experimental.circuits.non_clifford import (
     get_circuit_error_propagation_table,
 )
 from qldpc.experimental.circuits.non_clifford._fault_analysis import FaultAnalyzer
+from qldpc.experimental.circuits.non_clifford._fault_enumeration import FaultEnumerator
 from qldpc.experimental.circuits.non_clifford._fault_violations import (
     FaultViolations,
     find_violations,
 )
+from qldpc.experimental.circuits.non_clifford._positive_join import _Exhausted, _Value
 from qldpc.experimental.circuits.non_clifford._positive_search import (
     _Budget,
-    _Exhausted,
     _tails,
-    _Value,
     _words,
     proves_bound,
 )
@@ -468,3 +472,112 @@ def test_wide_pair_budget() -> None:
     assert proves_bound(analyzer, work=14)
     assert not proves_bound(analyzer, work=13)
     assert not find_violations(analyzer, 2).violations
+
+
+def test_mandatory_quartets() -> None:
+    """Count distinct nonzero values, not classes, zero flags, or nonzero remainders."""
+    values = [_Value(0, 0, i, (1, 1)) for i in range(102)]
+    values.append(_Value(1, 0, 128, (2,)))
+    assert not search._needs_index(values, 2**22)
+    values.append(_Value(0, 1, 0, (3,)))
+    assert search._needs_index(values, 2**22)
+    assert not search._needs_index(values, 4249575)
+
+
+@pytest.mark.parametrize("css", [False, True])
+def test_indexed_restart(css: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pair costs three physically but two in CSS weight.  Only CSS reaches the quartet."""
+    circuit = _echo_circuit(127, "X0 X1 Z2", "X0 X1 X3 X4")
+    priced: list[int] = []
+    listed: list[int] = []
+
+    indexed = search._indexed_words
+
+    def observe_words(*args: Any) -> Iterator[search._Supported]:
+        for item in indexed(*args):
+            priced.append(len(item[0]))
+            yield item
+
+    listing = FaultEnumerator.list_faults
+
+    def observe_listing(
+        self: FaultEnumerator, fault_weight: int
+    ) -> Iterator[npt.NDArray[np.int64]]:
+        listed.append(fault_weight)
+        yield from listing(self, fault_weight)
+
+    monkeypatch.setattr(search, "_indexed_words", observe_words)
+    monkeypatch.setattr(FaultEnumerator, "list_faults", observe_listing)
+    report = certify_bounded_fault_propagation(
+        circuit,
+        max_weight=4,
+        output_qubits=range(5),
+        post_select=True,
+        css_weight=css,
+        max_counterexamples=None,
+    )
+    assert report.complete and report.certified == css
+    if css:
+        assert priced == [1, 2, 4] and not listed
+        assert report.checked_weight == 4
+    else:
+        assert priced == [1, 2] and listed == [1, 2]
+        (failure,) = report.counterexamples
+        assert failure.fault_indices == (0, 129) and failure.acceptance_probability == 1
+        assert failure.residual_weight_lower_bound == 3
+
+
+def test_indexed_syndrome_shift() -> None:
+    """Only the lifted branch flips data site 1, making the singleton too expensive."""
+    circuit = stim.Circuit("""
+        SPP[T] X1*X2
+        E(0.01) X0 Y2
+        SPP_DAG[T] X1*X2
+        M 2
+        DETECTOR rec[-1]
+    """)
+    # The error anticommutes with the rotation.  Of its two equally likely terms, only
+    # the one multiplied by X1 X2 cancels the readout flip.  It leaves X0 X1 on the data.
+    # Independent vetoed readout errors put the scalar quartet count above the budget.
+    sites = range(3, 35)
+    circuit.append("SPP", [stim.target_x(site) for site in sites], tag="T")
+    circuit.append("SPP_DAG", [stim.target_x(site) for site in sites], tag="T")
+    circuit.append("X_ERROR", sites, 0.01)
+    circuit.append("M", sites)
+    for index in range(-len(sites), 0):
+        circuit.append("DETECTOR", [stim.target_rec(index)])
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 4)
+    assert not proves_bound(analyzer, work=10000)
+    (failure,) = find_violations(analyzer, 4, max_count=None).violations
+    assert failure.circuit_errors == (0,) and failure.acceptance_probability == 0.5
+    assert failure.sectors[0].residual_weight == 2
+
+
+def test_indexed_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing correction or an unfinished proof is not a certificate."""
+    for extra in ("", " Z2"):
+        circuit = _echo_circuit(32, "X0 X1", "X0 X1 X3 X4" + extra)
+        table = get_circuit_error_propagation_table(circuit)
+        analyzer = FaultAnalyzer(table, 4, data_qubits=range(5), css_weight=False)
+        # The only supported quartet flips four or five data sites.  Its proper subsets
+        # fail selection, and the singleton and repeated-value pair both fit.
+        assert proves_bound(analyzer, work=10000) == (not extra)
+        assert not proves_bound(analyzer, work=100)
+        if not extra:
+            with monkeypatch.context() as limits:
+                limits.setattr(search, "_INDEXED_BYTES", 1)
+                assert not proves_bound(analyzer, work=10000)
+
+
+def _echo_circuit(records: int, pair: str, quartet: str) -> stim.Circuit:
+    """Span the record flags with cancelling turns before any faults."""
+    sites = range(5, 5 + records)
+    circuit = stim.Circuit("H 2")
+    circuit.append("SPP", [stim.target_x(site) for site in sites], tag="T")
+    circuit.append("SPP_DAG", [stim.target_x(site) for site in reversed(sites)], tag="T")
+    circuit.append("X_ERROR", sites, 0.01)
+    circuit += stim.Circuit(f"E(0.01) X6 X7 X8 {quartet}\nX_ERROR(0.01) 0\nE(0.01) X5 {pair}")
+    circuit.append("M", sites)
+    for index in range(-records, 0):
+        circuit.append("DETECTOR", [stim.target_rec(index)])
+    return circuit

@@ -4,11 +4,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 from collections.abc import Callable, Collection, Iterator, Sequence
 
-from ._positive_search import _Budget, _Exhausted, _Value
 from ._signed_response import Response
 
 _IDs = tuple[int, ...]
@@ -109,6 +109,30 @@ def supported_words(
                     yield ids, flips, response, point
 
 
+@dataclasses.dataclass(frozen=True)
+class _Value:
+    """One extended flag, its detector remainder, and its classes' syndrome and logical bits."""
+
+    remainder: int
+    flips: int
+    flags: int
+    tails: tuple[int, ...]
+
+
+class _Exhausted(Exception):
+    """The positive proof reached a work or workspace limit."""
+
+
+@dataclasses.dataclass
+class _Budget:
+    remaining: int
+
+    def visit(self, count: int = 1) -> None:
+        if self.remaining < count:
+            raise _Exhausted
+        self.remaining -= count
+
+
 def _complete(
     groups: list[_Bin],
     num_paired_values: int,
@@ -163,40 +187,48 @@ def _closed_bins(
     postings: dict[int, list[int]],
     count: int,
     budget: _Budget,
+    prefix: _IDs = (),
+    target: int = 0,
+    bits: _IDs = (),
 ) -> Iterator[_IDs]:
     """Choose distinct bins with zero total remainder, once per unordered set."""
     if count == 0:
         yield ()
         return
 
-    def extend(prefix: _IDs, target: int, bits: _IDs) -> Iterator[_IDs]:
-        # A nonzero target needs a carrier of its lowest bit.  At zero every bin is
-        # eligible.  The last bin must match the whole target, including its high bits.
-        bit = target & -target
+    # A nonzero target needs a carrier of its lowest bit.  At zero every bin is
+    # eligible.  The last bin must match the whole target, including its high bits.
+    bit = target & -target
+    budget.visit()
+    choices: Sequence[int]
+    if len(prefix) + 1 == count:
+        choices = by_key.get(target, [])
+    elif bit:
+        choices = postings.get(bit, [])
+    else:
+        choices = range(len(keys))
+    for i in choices:
         budget.visit()
-        choices: Sequence[int]
+        if i in prefix:
+            continue
+        # Only earlier eligible siblings are forbidden, not every earlier bin.
+        if any(
+            i < j and (not mask or keys[i][0] & mask) for j, mask in zip(prefix, bits, strict=True)
+        ):
+            continue
         if len(prefix) + 1 == count:
-            choices = by_key.get(target, [])
-        elif bit:
-            choices = postings.get(bit, [])
+            yield (*prefix, i)
         else:
-            choices = range(len(keys))
-        for i in choices:
-            budget.visit()
-            if i in prefix:
-                continue
-            # Only earlier eligible siblings are forbidden, not every earlier bin.
-            if any(
-                i < j and (not mask or keys[i][0] & mask)
-                for j, mask in zip(prefix, bits, strict=True)
-            ):
-                continue
-            if len(prefix) + 1 == count:
-                yield (*prefix, i)
-            else:
-                yield from extend((*prefix, i), target ^ keys[i][0], (*bits, bit))
-
-    yield from extend((), 0, ())
+            yield from _closed_bins(
+                keys,
+                by_key,
+                postings,
+                count,
+                budget,
+                (*prefix, i),
+                target ^ keys[i][0],
+                (*bits, bit),
+            )
 
 
 def _close(

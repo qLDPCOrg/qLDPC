@@ -13,8 +13,13 @@ import stim
 
 from qldpc.experimental.circuits.non_clifford import get_circuit_error_propagation_table
 from qldpc.experimental.circuits.non_clifford._fault_analysis import FaultAnalyzer
-from qldpc.experimental.circuits.non_clifford._positive_join import _close, supported_words
-from qldpc.experimental.circuits.non_clifford._positive_search import _Budget, _Exhausted, _Value
+from qldpc.experimental.circuits.non_clifford._positive_join import (
+    _Budget,
+    _close,
+    _Exhausted,
+    _Value,
+    supported_words,
+)
 from qldpc.experimental.circuits.non_clifford._signed_response import Response, SignedFrame
 
 
@@ -137,3 +142,16 @@ def test_limits() -> None:
     )
     with pytest.raises(_Exhausted):
         list(supported_words(values, 4, frame.compile, 15, _Budget(needed - 1), max_entries=13))
+
+
+def test_pair_construction_budget() -> None:
+    """Building the 120 pairs exceeds 100 visits, even though no triple is supported."""
+    circuit = stim.Circuit("SPP[T] X1 X2 X3 X4\nSPP_DAG[T] X4 X3 X2 X1\nM 1 2 3 4 5")
+    for index in range(-5, 0):
+        circuit.append("DETECTOR", [stim.target_rec(index)])
+    frame = SignedFrame.build(FaultAnalyzer(get_circuit_error_propagation_table(circuit), 3))
+    assert frame is not None
+    values = [_Value(16, 0, flags, (0,)) for flags in range(16, 32)]
+    with pytest.raises(_Exhausted):
+        list(supported_words(values, 3, frame.compile, 31, _Budget(100), max_entries=200))
+    assert not list(supported_words(values, 3, frame.compile, 31, _Budget(200), max_entries=200))
