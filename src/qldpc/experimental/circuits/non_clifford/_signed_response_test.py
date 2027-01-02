@@ -95,6 +95,29 @@ def test_signed_offset() -> None:
     assert opposite.lift(0, 1) == 0 and opposite.lift(1, 1) is None
 
 
+def test_dependent_outcomes() -> None:
+    """Check the entire measured shift when both record changes include the last record."""
+    circuit = stim.Circuit("""
+        SPP[T] X2*X3 X2*X3 X0*X1*X2*X3 X0*X1*X2*X3
+        SPP_DAG[T] X2*X3 X2*X3 X0*X1*X2*X3 X0*X1*X2*X3
+        M 1 2 3
+        DETECTOR rec[-3]
+        DETECTOR rec[-2]
+        DETECTOR rec[-1]
+    """)
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 0, data_qubits=[0])
+    frame = SignedFrame.build(analyzer)
+    assert frame is not None
+
+    # Two identical flipped turns apply the corresponding Pauli.  The second pair alone
+    # flips all three records and the data.  With both pairs, the last two flips cancel.
+    for flips, records in [(3, 6), (12, 7), (15, 1)]:
+        response = frame.compile(flips)
+        data = int(bool(flips & 12))
+        assert response.lift(records, 7) == records | records << 3 | data << 6
+        assert response.lift(records ^ 4, 7) is None
+
+
 def test_repeated_turn_fault() -> None:
     """A single fault flips both data qubits, so the bound holds only if it is rejected."""
     forward = "SPP[T] X2\n"

@@ -100,26 +100,29 @@ class SignedFrame:
             column, sign = self._columns[bit.bit_length() - 1]
             counts[column] = (counts.get(column, 0) + sign) % 4
 
-        # Even canceled columns mark the first visit to a row.  Only odd counts contribute
-        # to H, but a count of two still contributes to the phase.
-        rows: dict[int, int] = {}
-        active = []
-        for column, count in counts.items():
-            if count and column:
-                active.append((column, count))
-            contribution = column if count & 1 else 0
-            bits = column
-            while bits:
-                pivot = bits & -bits
-                rows[pivot] = rows.get(pivot, 0) ^ contribution
-                bits ^= pivot
+        # Keep a triangular basis of the possible shifts, including columns with count
+        # two.  Their polar contribution vanishes, but their phase can force an offset.
+        active = [(column, count) for column, count in counts.items() if column and count]
+        basis: dict[int, int] = {}
+        for column, _ in active:
+            while column:
+                bit = column & -column
+                if bit not in basis:
+                    basis[bit] = column
+                    break
+                column ^= basis[bit]
 
-        # Each dependent row supplies an equation with one new variable, namely its own bit.
+        # Only pivot coordinates are needed to distinguish points in this span.  Keep
+        # the full rows so that elimination also recovers the unselected outcomes.
         offset = 0
         directions: dict[int, int] = {}
         preimages: dict[int, int] = {}
         translation = witness = phase = 0
-        for bit, row in rows.items():
+        for bit in sorted(basis):
+            row = 0
+            for column, count in active:
+                if count & 1 and column & bit:
+                    row ^= column
             combination = bit
             while row:
                 pivot = row & -row
@@ -141,7 +144,7 @@ class SignedFrame:
                 exponent = _signed_count(active, combination)
                 assert not exponent & 1
                 if ((combination & offset).bit_count() ^ (exponent >> 1)) & 1:
-                    offset |= bit
+                    offset ^= basis[bit]
         return Response(offset, directions, translation, witness, phase)
 
     def restoration(self, flips: int, response: Response, point: int) -> int | None:

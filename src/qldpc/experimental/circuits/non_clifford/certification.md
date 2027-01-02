@@ -896,13 +896,25 @@ Within one flip set, sum the auxiliary signs $\chi_\ell$ of occurrences with ide
 Since each $\chi_\ell$ is odd, a column $b$ contributes $bb^\mathsf{T}$ to $H$ exactly when its sum is odd.
 The phase exponent $s(v)$ instead needs the sum modulo four: when $b\cdot v=1$, two equal signs contribute two, whereas opposite signs cancel.
 Grouping costs a dictionary lookup and update per flipped occurrence, even when all columns are distinct.
-It lets us form each distinct outer product at most once and omit zero coefficients from the phase sums.
+Discard zero columns and columns whose counts vanish modulo four: their rotations contribute only a common phase.
+Keep columns with count two even though they contribute nothing to $H$.
 
 Each kernel vector $v$ of $H$ forces $u\cdot v=s(v)/2\bmod 2$ at every supported joint point $u$.
 These equations suffice: a point exists by normalization, and the recurrence preserves nonzero amplitude under every shift in $\operatorname{im}H=(\ker H)^\perp$.
-During elimination, a dependent row gives a kernel vector containing its own coordinate and only earlier ones besides.
-Set that coordinate of the offset to satisfy the equation, leaving the earlier equations intact.
-Untouched coordinates have zero rows and zero signed counts, so they stay zero.
+
+Every supported point lies in the span of the retained columns, since each term of the rotation product adds a subset of them.
+Build a triangular basis of this span, taking the lowest set bit of each reduced column as its pivot.
+Projection onto these pivot coordinates is injective on the span.
+It also preserves the rank of $H$, whose columns all lie in the span.
+Thus the rows of $H$ at the pivots span its row space.
+
+Start with zero offset.
+Process the pivot rows in increasing pivot order.
+Each dependent row gives a kernel vector supported on its own pivot and earlier pivots.
+If the offset fails the corresponding equation, add the full basis vector at that pivot.
+This toggles the required bit without changing earlier ones and keeps the offset in the span.
+For a span of dimension $r$, this gives $r-\operatorname{rank} H$ independent equations there.
+Their solutions are exactly the supported coset: they include it and have the same dimension.
 
 With detector bits first, each pivot direction either changes the selected outcomes or changes only the logical bits.
 There is at most one independent direction of the second kind, by the [invisible-label argument](#sec-phase).
