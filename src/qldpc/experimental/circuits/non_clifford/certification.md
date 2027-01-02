@@ -810,11 +810,11 @@ The shortcut limits the number of circuit errors, the combined width of the flip
 These limits do not change the ordered search or its own limits.
 
 <a name="sec-indexed-words"></a>
-### Indexed extended-flag choices through four faults
+### Indexed extended-flag choices through five faults
 
-For a bound of four, count the distinct nonzero extended flags with zero remainder.
-The scalar search visits every quartet of these values before testing whether any pair shortens it.
-If the number of such quartets exceeds the scalar visit limit, the shortcut uses `_positive_join` instead.
+For a bound of four or five, count the distinct nonzero extended flags with zero remainder.
+Each subset of the requested size costs a scalar visit even if pair shortening later excludes it.
+If the number of such subsets exceeds the scalar visit limit, the shortcut uses `_positive_join` instead.
 This rule preserves every case in which the scalar proof could finish.
 
 The generator finds supported choices of extended flags, not certificates or physical witnesses.
@@ -835,9 +835,10 @@ For the last bin, look up the full required remainder and consider every bin wit
 Take the earliest selected value in each odd bin, then pair the remaining values consecutively within their bins.
 There are at most two pairs.
 Order the pairs by their first indices and require both endpoints to follow all earlier choices in their own bin.
+At weight five with two pairs, the one unpaired value need precede only the pairs in its own bin.
 This recovers exactly the decomposition above, even if the indices from different bins interleave.
 
-Reserve one pair for closing, or one value in the largest bin when there are no pairs.
+Reserve the last pair for closing, or one value in the largest bin when there are no pairs.
 The other choices form the opening.
 Index every possible closing choice by the sum of its selected detector bits, keeping all ties.
 Either scan those keys and test the combined bits against the signed response, or enumerate the response's detector outcomes from its offset and directions and look up the required keys.

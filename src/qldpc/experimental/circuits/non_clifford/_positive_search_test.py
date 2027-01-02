@@ -478,24 +478,26 @@ def test_mandatory_quartets() -> None:
     """Count distinct nonzero values, not classes, zero flags, or nonzero remainders."""
     values = [_Value(0, 0, i, (1, 1)) for i in range(102)]
     values.append(_Value(1, 0, 128, (2,)))
-    assert not search._needs_index(values, 2**22)
+    assert not search._needs_index(values, 4, 2**22)
+    assert search._needs_index(values, 5, 2**22)
+    assert not search._needs_index(values, 6, 2**22)
     values.append(_Value(0, 1, 0, (3,)))
-    assert search._needs_index(values, 2**22)
-    assert not search._needs_index(values, 4249575)
+    assert search._needs_index(values, 4, 2**22)
+    assert not search._needs_index(values, 4, 4249575)
 
 
 @pytest.mark.parametrize("css", [False, True])
 def test_indexed_restart(css: bool, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pair costs three physically but two in CSS weight.  Only CSS reaches the quartet."""
+    """The pair has physical weight three and CSS weight two.  Only CSS reaches the quartet."""
     circuit = _echo_circuit(127, "X0 X1 Z2", "X0 X1 X3 X4")
-    priced: list[int] = []
+    indexed_weights: list[int] = []
     listed: list[int] = []
 
     indexed = search._indexed_words
 
     def observe_words(*args: Any) -> Iterator[search._Supported]:
         for item in indexed(*args):
-            priced.append(len(item[0]))
+            indexed_weights.append(len(item[0]))
             yield item
 
     listing = FaultEnumerator.list_faults
@@ -518,10 +520,10 @@ def test_indexed_restart(css: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert report.complete and report.certified == css
     if css:
-        assert priced == [1, 2, 4] and not listed
+        assert indexed_weights == [1, 2, 4] and not listed
         assert report.checked_weight == 4
     else:
-        assert priced == [1, 2] and listed == [1, 2]
+        assert indexed_weights == [1, 2] and listed == [1, 2]
         (failure,) = report.counterexamples
         assert failure.fault_indices == (0, 129) and failure.acceptance_probability == 1
         assert failure.residual_weight_lower_bound == 3
@@ -567,6 +569,55 @@ def test_indexed_limits(monkeypatch: pytest.MonkeyPatch) -> None:
             with monkeypatch.context() as limits:
                 limits.setattr(search, "_INDEXED_BYTES", 1)
                 assert not proves_bound(analyzer, work=10000)
+
+
+@pytest.mark.parametrize("css,split", [(False, True), (True, True), (True, False)])
+def test_indexed_fifth_fault(css: bool, split: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Four readout errors hide six data flips.  Splitting off one Z lowers only CSS weight."""
+    sites = range(6, 66)
+    circuit = stim.Circuit("H 5" if split else "")
+    circuit.append("SPP", [stim.target_x(i) for i in sites], tag="T")
+    circuit.append("SPP_DAG", [stim.target_x(i) for i in reversed(sites)], tag="T")
+    circuit.append("X_ERROR", sites, 0.01)
+    errors = [stim.target_x(i) for i in range(10)]
+    if split:
+        errors[5] = stim.target_z(5)
+    circuit.append("E", errors, 0.01)
+    circuit.append("M", sites)
+    for index in range(-len(sites), 0):
+        circuit.append("DETECTOR", [stim.target_rec(index)])
+
+    # Observe the proof separately: listing alone would give the same witness.
+    indexed = search._indexed_words
+    weights = []
+    decisions = []
+
+    def observe(*args: Any) -> Iterator[search._Supported]:
+        for item in indexed(*args):
+            weights.append(len(item[0]))
+            yield item
+
+    def observe_proof(analyzer: FaultAnalyzer) -> bool:
+        result = proves_bound(analyzer)
+        decisions.append(result)
+        return result
+
+    monkeypatch.setattr(search, "_indexed_words", observe)
+    monkeypatch.setattr(fault_propagation, "proves_bound", observe_proof)
+    report = certify_bounded_fault_propagation(
+        circuit,
+        max_weight=5,
+        output_qubits=range(6),
+        post_select=True,
+        css_weight=css,
+        max_counterexamples=None,
+    )
+    assert weights == [5] and decisions == [css and split]
+    assert report.checked_weight == 5 and report.complete and report.certified == (css and split)
+    if not report.certified:
+        (failure,) = report.counterexamples
+        assert failure.fault_indices == (0, 1, 2, 3, 60)
+        assert failure.acceptance_probability == 1 and failure.residual_weight_lower_bound == 6
 
 
 def _echo_circuit(records: int, pair: str, quartet: str) -> stim.Circuit:

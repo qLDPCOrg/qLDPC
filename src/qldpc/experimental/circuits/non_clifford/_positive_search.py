@@ -67,7 +67,7 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int | None = None) -> bool:
     compile_response = functools.lru_cache(capacity)(frame.compile)
     correction = functools.lru_cache(2**14)(analyzer._corrections.get_correction)
     scalar_work = _SCALAR_WORK if work is None else work
-    indexed = analyzer.max_weight == 4 and _needs_index(values, scalar_work)
+    indexed = _needs_index(values, analyzer.max_weight, scalar_work)
     budget = _Budget(_INDEXED_WORK if indexed and work is None else scalar_work)
     try:
         # Only the scalar route uses pair shortening (certification.md#sec-wide-scalar).
@@ -102,10 +102,12 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int | None = None) -> bool:
     return True
 
 
-def _needs_index(values: list[_Value], work: int) -> bool:
-    """Return whether mandatory quartet visits exceed the scalar budget."""
+def _needs_index(values: list[_Value], weight: int, work: int) -> bool:
+    """Check whether zero-remainder subsets alone exhaust the scalar budget at four or five."""
+    if weight not in (4, 5):
+        return False
     count = sum(1 for v in values if not v.remainder and (v.flags or v.flips))
-    return math.comb(count, 4) > work
+    return math.comb(count, weight) > work
 
 
 def _indexed_words(
