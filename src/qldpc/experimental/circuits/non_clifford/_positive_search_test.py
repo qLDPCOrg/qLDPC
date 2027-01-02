@@ -474,28 +474,30 @@ def test_wide_pair_budget() -> None:
     assert not find_violations(analyzer, 2).violations
 
 
-def test_mandatory_quartets() -> None:
+def test_index_threshold() -> None:
     """Count distinct nonzero values, not classes, zero flags, or nonzero remainders."""
     values = [_Value(0, 0, i, (1, 1)) for i in range(102)]
     values.append(_Value(1, 0, 128, (2,)))
-    assert not search._needs_index(values, 2**22)
+    assert not search._needs_index(values, 4, 2**22)
+    assert search._needs_index(values, 5, 2**22)
+    assert not search._needs_index(values, 6, 2**22)
     values.append(_Value(0, 1, 0, (3,)))
-    assert search._needs_index(values, 2**22)
-    assert not search._needs_index(values, 4249575)
+    assert search._needs_index(values, 4, 2**22)
+    assert not search._needs_index(values, 4, 4249575)
 
 
 @pytest.mark.parametrize("css", [False, True])
 def test_indexed_restart(css: bool, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pair costs three physically but two in CSS weight.  Only CSS reaches the quartet."""
+    """The pair has physical weight three and CSS weight two.  Only CSS reaches the quartet."""
     circuit = _echo_circuit(127, "X0 X1 Z2", "X0 X1 X3 X4")
-    priced: list[int] = []
+    indexed_weights: list[int] = []
     listed: list[int] = []
 
     indexed = search._indexed_words
 
     def observe_words(*args: Any) -> Iterator[search._Supported]:
         for item in indexed(*args):
-            priced.append(len(item[0]))
+            indexed_weights.append(len(item[0]))
             yield item
 
     listing = FaultEnumerator.list_faults
@@ -518,16 +520,17 @@ def test_indexed_restart(css: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert report.complete and report.certified == css
     if css:
-        assert priced == [1, 2, 4] and not listed
+        assert indexed_weights == [1, 2, 4] and not listed
         assert report.checked_weight == 4
     else:
-        assert priced == [1, 2] and listed == [1, 2]
+        assert indexed_weights == [1, 2] and listed == [1, 2]
         (failure,) = report.counterexamples
         assert failure.fault_indices == (0, 129) and failure.acceptance_probability == 1
         assert failure.residual_weight_lower_bound == 3
 
 
-def test_indexed_syndrome_shift() -> None:
+@pytest.mark.parametrize("weight", [4, 5])
+def test_indexed_syndrome_shift(weight: int) -> None:
     """Only the lifted branch flips data site 1, making the singleton too expensive."""
     circuit = stim.Circuit("""
         SPP[T] X1*X2
@@ -538,7 +541,8 @@ def test_indexed_syndrome_shift() -> None:
     """)
     # The error anticommutes with the rotation.  Of its two equally likely terms, only
     # the one multiplied by X1 X2 cancels the readout flip.  It leaves X0 X1 on the data.
-    # Independent vetoed readout errors put the scalar quartet count above the budget.
+    # Independent vetoed readout errors put the scalar count above the budget.  Allow
+    # enough visits to finish the indexed proof if the syndrome shift is missed.
     sites = range(3, 35)
     circuit.append("SPP", [stim.target_x(site) for site in sites], tag="T")
     circuit.append("SPP_DAG", [stim.target_x(site) for site in sites], tag="T")
@@ -546,11 +550,144 @@ def test_indexed_syndrome_shift() -> None:
     circuit.append("M", sites)
     for index in range(-len(sites), 0):
         circuit.append("DETECTOR", [stim.target_rec(index)])
-    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 4)
-    assert not proves_bound(analyzer, work=10000)
-    (failure,) = find_violations(analyzer, 4, max_count=None).violations
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), weight)
+    assert not proves_bound(analyzer, work=10000 if weight == 4 else 100000)
+    (failure,) = find_violations(analyzer, weight, max_count=None).violations
     assert failure.circuit_errors == (0,) and failure.acceptance_probability == 0.5
     assert failure.sectors[0].residual_weight == 2
+
+
+@pytest.mark.parametrize("css", [False, True])
+def test_single_site_labels(css: bool) -> None:
+    """Compare every label with direct Pauli commutations, including both logical bits."""
+    circuit = stim.Circuit("H 0\nS[T] 0") + get_encoding_circuit(SteaneCode())
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 1, css_weight=css)
+    code = analyzer.code
+    operators = (*code.logical_xs, *code.logical_zs, *code.stabilizers)
+    expected = {0}
+    for site, axis in itertools.product(range(7), "XYZ"):
+        pauli = stim.PauliString(7)
+        pauli[site] = axis
+        expected.add(sum((not pauli.commutes(op)) << i for i, op in enumerate(operators)))
+    labels = search._single_site_labels(analyzer)
+    assert labels == expected
+
+    # A logical shift alone rules out the single-site proof, even with no syndrome shift.
+    word = (_Value(0, 0, 0, (0,)),)
+    for shift in (1, 2, 3):
+        assert not search._covered(word, shift, labels, _Budget(1))
+
+
+def test_all_alternatives() -> None:
+    """A late uncovered class requires individual checks, even after identical tails."""
+    labels = {0, 4, 8}
+    tied = _Value(0, 0, 1, (4, 4, 8))
+    budget = _Budget(2)
+    assert not search._covered((tied, _Value(0, 0, 2, (0, 0, 12))), 0, labels, budget)
+    assert search._covered((tied, tied), 0, labels, budget)
+    assert not search._covered((tied,), 0, labels, budget)
+
+
+def test_five_comparisons() -> None:
+    """Five positions with one alternative each must fit in one product visit."""
+    word = tuple(_Value(0, 0, flag, (4,)) for flag in (1, 2, 4, 8, 15))
+    budget = _Budget(1)
+    assert search._covered(word, 0, {0, 4}, budget)
+    assert not search._covered(word, 0, {0, 4}, budget)
+
+
+@pytest.mark.parametrize(
+    "extra, slots, work, build, complete",
+    [
+        ("", 16, 5000, True, True),
+        ("", 15, 5000, False, True),
+        ("I 34", 58, 5000, False, True),
+        ("", 16, 4, False, False),
+    ],
+)
+def test_label_setup_limits(
+    extra: str, slots: int, work: int, build: bool, complete: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Skip label construction if either storage or singleton visits fall short."""
+    # Five data sites need 16 slots.  Adding idle sites through qubit 34 gives 19 sites
+    # but only 18 distinct flags.  Put a supported singleton first so even four visits
+    # suffice to check it, though not to finish the search.
+    circuit = stim.Circuit("X_ERROR(0.01) 0") + _echo_circuit(16, "X1", "X3", extra)
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 5)
+    monkeypatch.setattr(search, "_CORRECTION_SLOTS", slots)
+
+    # Observe setup and individual checks without changing either route.
+    labels, tails = search._single_site_labels, search._tails
+    built = False
+    expanded: list[int] = []
+
+    def observe_labels(analyzer: FaultAnalyzer) -> set[int]:
+        nonlocal built
+        built = True
+        return labels(analyzer)
+
+    def observe_tails(word: tuple[_Value, ...]) -> Iterator[int]:
+        expanded.append(len(word))
+        yield from tails(word)
+
+    # Without setup, even the supported singleton needs an individual check.
+    monkeypatch.setattr(search, "_single_site_labels", observe_labels)
+    monkeypatch.setattr(search, "_tails", observe_tails)
+    assert proves_bound(analyzer, work=work) == complete
+    assert built == build
+    if build:
+        assert not expanded
+    else:
+        assert 1 in expanded
+
+
+@pytest.mark.parametrize("css", [False, True])
+def test_indexed_group_proof(css: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check every bypassed product on |00+00>, including pairs of distinct classes."""
+    alternatives = """
+        E(0.01) X5 Z2
+        E(0.01) X6 X7 X8 X9 X4
+        E(0.01) X6 X7 X8 X9 Z2
+    """
+    circuit = _echo_circuit(32, "X1", "X3", alternatives)
+    table = get_circuit_error_propagation_table(circuit)
+    analyzer = FaultAnalyzer(table, 5, data_qubits=range(5), css_weight=css)
+    indexed, tails = search._indexed_words, search._tails
+    products: list[int] = []
+    expanded: list[int] = []
+
+    def observe_words(*args: Any) -> Iterator[search._Supported]:
+        for item in indexed(*args):
+            word = item[0]
+            choices: Iterator[tuple[int, ...]]
+            if len(word) == 2 and word[0] is word[1]:
+                choices = itertools.combinations(word[0].tails, 2)
+            else:
+                choices = itertools.product(*(value.tails for value in word))
+            for choice in choices:
+                # Each check acts on a different site.  Flip a Z check with X or the X
+                # check with Z, so even physical weight is at most the number of set bits.
+                target = reduce(operator.xor, choice)
+                assert target & 3 == 0 and (target >> 2).bit_count() <= len(word)
+                products.append(len(word))
+            yield item
+
+    def observe_tails(word: tuple[_Value, ...]) -> Iterator[int]:
+        expanded.append(len(word))
+        yield from tails(word)
+
+    monkeypatch.setattr(search, "_indexed_words", observe_words)
+    monkeypatch.setattr(search, "_tails", observe_tails)
+    assert proves_bound(analyzer, work=100000)
+    assert sorted(products) == [1, 2, 2, 2, 2, 3, 3, 4, 5, 5]
+    assert not expanded
+
+    # The same singleton still takes the individual route at radius four and without the index.
+    assert proves_bound(FaultAnalyzer(table, 4, data_qubits=range(5), css_weight=css), work=10000)
+    assert 1 in expanded
+    expanded.clear()
+    assert proves_bound(analyzer)
+    assert 1 in expanded
 
 
 def test_indexed_limits(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -569,7 +706,56 @@ def test_indexed_limits(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert not proves_bound(analyzer, work=10000)
 
 
-def _echo_circuit(records: int, pair: str, quartet: str) -> stim.Circuit:
+@pytest.mark.parametrize("css,split", [(False, True), (True, True), (True, False)])
+def test_indexed_fifth_fault(css: bool, split: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Four readout errors hide six data flips.  Splitting off one Z lowers only CSS weight."""
+    sites = range(6, 66)
+    circuit = stim.Circuit("H 5" if split else "")
+    circuit.append("SPP", [stim.target_x(i) for i in sites], tag="T")
+    circuit.append("SPP_DAG", [stim.target_x(i) for i in reversed(sites)], tag="T")
+    circuit.append("X_ERROR", sites, 0.01)
+    errors = [stim.target_x(i) for i in range(10)]
+    if split:
+        errors[5] = stim.target_z(5)
+    circuit.append("E", errors, 0.01)
+    circuit.append("M", sites)
+    for index in range(-len(sites), 0):
+        circuit.append("DETECTOR", [stim.target_rec(index)])
+
+    # Observe the proof separately: listing alone would give the same witness.
+    indexed = search._indexed_words
+    weights = []
+    decisions = []
+
+    def observe(*args: Any) -> Iterator[search._Supported]:
+        for item in indexed(*args):
+            weights.append(len(item[0]))
+            yield item
+
+    def observe_proof(analyzer: FaultAnalyzer) -> bool:
+        result = proves_bound(analyzer)
+        decisions.append(result)
+        return result
+
+    monkeypatch.setattr(search, "_indexed_words", observe)
+    monkeypatch.setattr(fault_propagation, "proves_bound", observe_proof)
+    report = certify_bounded_fault_propagation(
+        circuit,
+        max_weight=5,
+        output_qubits=range(6),
+        post_select=True,
+        css_weight=css,
+        max_counterexamples=None,
+    )
+    assert weights == [5] and decisions == [css and split]
+    assert report.checked_weight == 5 and report.complete and report.certified == (css and split)
+    if not report.certified:
+        (failure,) = report.counterexamples
+        assert failure.fault_indices == (0, 1, 2, 3, 60)
+        assert failure.acceptance_probability == 1 and failure.residual_weight_lower_bound == 6
+
+
+def _echo_circuit(records: int, pair: str, quartet: str, extra: str = "") -> stim.Circuit:
     """Span the record flags with cancelling turns before any faults."""
     sites = range(5, 5 + records)
     circuit = stim.Circuit("H 2")
@@ -577,6 +763,7 @@ def _echo_circuit(records: int, pair: str, quartet: str) -> stim.Circuit:
     circuit.append("SPP_DAG", [stim.target_x(site) for site in reversed(sites)], tag="T")
     circuit.append("X_ERROR", sites, 0.01)
     circuit += stim.Circuit(f"E(0.01) X6 X7 X8 {quartet}\nX_ERROR(0.01) 0\nE(0.01) X5 {pair}")
+    circuit += stim.Circuit(extra)
     circuit.append("M", sites)
     for index in range(-records, 0):
         circuit.append("DETECTOR", [stim.target_rec(index)])

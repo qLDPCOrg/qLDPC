@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Index supported words through weight four (certification.md#sec-indexed-words)."""
+"""Index supported words through weight five (certification.md#sec-indexed-words)."""
 
 from __future__ import annotations
 
@@ -29,14 +29,15 @@ def supported_words(
 
     Supply one value per distinct representative flag and flip set, with remainders from the
     same signed frame.  A repeated index means two distinct classes at that value.  The caller
-    must check restoration and every class product, even for a word with zero total flags.
+    must check restoration and prove the bound for every class product, individually or
+    together, even for a word with zero total flags.
 
     ``budget`` limits work visits.  ``max_entries`` counts indexed values, bin keys, bit
     postings, and pairs, not bytes.
     Exceeding either limit raises ``_Exhausted``; a partial stream proves no bound.
     """
-    if not 1 <= weight <= 4:
-        raise ValueError("The indexed search covers weights one through four")
+    if not 1 <= weight <= 5:
+        raise ValueError("The indexed search covers weights one through five")
 
     # A zero extended flag can matter only at weight one.  A repeated nonzero value can
     # matter only at weight two, where the two classes cancel each other's flags and flips.
@@ -147,14 +148,10 @@ def _complete(
         groups.sort(key=len)
         last = groups.pop()
 
-    # Only a quartet with even bin multiplicities starts with a pair.
-    openings: Iterator[_IDs]
-    if num_paired_values == 4:
-        openings = itertools.chain.from_iterable(pairs.values())
-    else:
-        budget.visit(sum(map(len, groups)))
-        openings = itertools.product(*(group.values() for group in groups))
-    for opening in openings:
+    # With two pairs, the first follows zero or one unpaired values.
+    budget.visit(sum(map(len, groups)))
+    openings = itertools.product(*(group.values() for group in groups))
+    for opening in _openings(openings, num_paired_values, pairs, values, budget):
         budget.visit()
         flags = 0
         for j in opening:
@@ -169,16 +166,38 @@ def _complete(
         for key, point in _close(pairs, flags, response, mask, budget):
             for a, b in pairs[key]:
                 budget.visit()
-                if num_paired_values == 4 and opening[0] >= a:
+                if num_paired_values == 4 and opening[-2] >= a:
                     continue
-                if any(
-                    j >= a
-                    and values[j].remainder == values[a].remainder
-                    and values[j].flips == values[a].flips
-                    for j in opening
-                ):
+                if not _follows(opening, a, values):
                     continue
                 yield (*opening, a, b), point
+
+
+def _openings(
+    prefixes: Iterator[_IDs],
+    num_paired_values: int,
+    pairs: _Pairs,
+    values: list[_Value],
+    budget: _Budget,
+) -> Iterator[_IDs]:
+    """Stream the first pair instead of copying its entire index into a product pool."""
+    if num_paired_values != 4:
+        yield from prefixes
+        return
+    for prefix in prefixes:
+        for a, b in itertools.chain.from_iterable(pairs.values()):
+            if prefix and not _follows(prefix, a, values):
+                budget.visit()
+                continue
+            yield (*prefix, a, b)
+
+
+def _follows(prefix: _IDs, a: int, values: list[_Value]) -> bool:
+    """Whether the pair starting at a follows every earlier choice in its own bin."""
+    return not any(
+        j >= a and values[j].remainder == values[a].remainder and values[j].flips == values[a].flips
+        for j in prefix
+    )
 
 
 def _closed_bins(
