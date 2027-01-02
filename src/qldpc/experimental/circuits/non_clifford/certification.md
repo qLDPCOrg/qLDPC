@@ -809,6 +809,38 @@ Otherwise it yields one index sequence at a time so that work on that sequence p
 The shortcut limits the number of circuit errors, the combined width of the flip set and measured bits, the requested weight, and the number of search visits.
 These limits do not change the ordered search or its own limits.
 
+<a name="sec-indexed-words"></a>
+### Indexed extended-flag choices through four faults
+
+The separate generator in `_positive_join` finds supported choices of extended flags, not certificates or physical witnesses.
+It does not change which search the public certifier uses.
+It handles singletons and repeated values as [above](#sec-positive-search).
+For distinct nonzero values, group them into bins by both [detector remainder](#sec-remainders) and rotation flips.
+Distinct values in one bin cancel each other's remainders and flips but have different selected detector bits, so their pair alone cannot pass selection.
+Only words of length three or more need the within-bin pair index.
+
+Choose the bins that occur an odd number of times.
+Their remainders must sum to zero, and their flips determine one [signed response](#sec-joint-response) for all choices in these bins and all added pairs.
+To find the bins, keep the sum of the remainders chosen so far.
+If the sum is nonzero, the remaining bins must include one carrying its lowest set bit.
+Try each such bin, or every unused bin at a zero sum.
+After choosing a bin, exclude earlier alternatives from that step, not all earlier bins.
+Each completion then has just one path: at each step it must take its earliest eligible member.
+For the last bin, look up the full required remainder and consider every bin with that key.
+
+Take the earliest selected value in each odd bin, then pair the remaining values consecutively within their bins.
+There are at most two pairs.
+Order the pairs by their first indices and require both endpoints to follow all earlier choices in their own bin.
+This recovers exactly the decomposition above, even if the indices from different bins interleave.
+
+Reserve one pair for closing, or one value in the largest bin when there are no pairs.
+The other choices form the opening.
+Index every possible closing choice by the sum of its selected detector bits, keeping all ties.
+Either scan those keys and test the combined bits against the signed response, or enumerate the response's detector outcomes from its offset and directions and look up the required keys.
+The two searches solve the same equation: the opening bits plus the closing bits must equal a supported outcome.
+The lifted point still needs a restoring logical label and a correction check for every class product.
+An interrupted traversal or an index that exceeds its entry limit does not establish the bound.
+
 <a name="sec-wide-scalar"></a>
 ### Wide scalar searches
 

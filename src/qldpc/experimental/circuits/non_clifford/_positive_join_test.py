@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Check indexed words against literal subsets and rotation products."""
+
+from __future__ import annotations
+
+import itertools
+import operator
+from functools import reduce
+
+import pytest
+import stim
+
+from qldpc.experimental.circuits.non_clifford import get_circuit_error_propagation_table
+from qldpc.experimental.circuits.non_clifford._fault_analysis import FaultAnalyzer
+from qldpc.experimental.circuits.non_clifford._positive_join import _close, supported_words
+from qldpc.experimental.circuits.non_clifford._positive_search import _Budget, _Exhausted, _Value
+from qldpc.experimental.circuits.non_clifford._signed_response import Response, SignedFrame
+
+
+def test_literal_words() -> None:
+    """Compare every supported choice, including tied pairs and interleaved bin indices."""
+    # Start the active rotations in the second word of the flip mask.
+    circuit = stim.Circuit("SPP[T] X1\nSPP_DAG[T] X1\n" * 32)
+    circuit += stim.Circuit("""
+        SPP[T] X1 X2 X1 X2
+        SPP_DAG[T] X1 X2 X1 X2
+        M 1 2 3 4 5
+        DETECTOR rec[-5]
+        DETECTOR rec[-4]
+    """)
+    circuit += stim.Circuit("DETECTOR\n" * 62)
+    circuit += stim.Circuit("DETECTOR rec[-3]\nDETECTOR rec[-2]\nDETECTOR rec[-1]")
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 4, data_qubits=[0])
+    frame = SignedFrame.build(analyzer)
+    assert frame is not None
+
+    # The first two bits are in the rotation span.  The high bits give seven nonzero
+    # remainders.  Two bins each supply four distinct points.
+    high = 1 << 64
+    rows = [
+        (0, 0),
+        (3, 0),
+        (1, high),
+        (3, 1),
+        (1, high + 1),
+        (3, 2),
+        (1, high + 2),
+        (3, 3),
+        (1, high + 3),
+        (5, 1),
+        (5, 0),
+        (2, high),
+        (0, 2 * high),
+        (0, 3 * high),
+        (0, 4 * high),
+        (0, 5 * high),
+        (0, 6 * high),
+        (0, 7 * high),
+    ]
+    values = [_Value(flags & ~3, flips << 64, flags, (0,)) for flips, flags in rows]
+    values[0] = _Value(0, 0, 0, (0, 0))
+    values[2] = _Value(high, 1 << 64, high, (7, 7))
+    mask = (1 << 67) - 1
+
+    # Expand (I + iX) on each flipped forward occurrence, ignoring normalization.
+    # The same first two outcomes appear in the selected and outside coordinates.
+    expected: list[tuple[tuple[int, ...], int, int]] = [((2, 2), 0, 0)]
+    for size in range(1, 5):
+        for ids in itertools.combinations(range(int(size > 1), len(rows)), size):
+            flips = reduce(operator.xor, (rows[i][0] for i in ids))
+            flags = reduce(operator.xor, (rows[i][1] for i in ids))
+            amplitudes = [1 + 0j, 0j, 0j, 0j]
+            for bit, axis in enumerate((1, 2, 1, 2)):
+                if flips >> bit & 1:
+                    amplitudes = [x + 1j * amplitudes[j ^ axis] for j, x in enumerate(amplitudes)]
+            if flags < 4 and amplitudes[flags]:
+                expected.append((ids, flips << 64, flags | (flags << 67)))
+
+    # Check the entire prefix requested at each radius, without fixing order within a layer.
+    for weight in range(1, 5):
+        actual = []
+        for ids, flips, response, point in supported_words(
+            values, weight, frame.compile, mask, _Budget(100_000), max_entries=1000
+        ):
+            assert response == frame.compile(flips)
+            actual.append((tuple(sorted(ids)), flips, point))
+        prefix = [row for row in expected if len(row[0]) <= weight]
+        assert sorted(actual) == sorted(prefix)
+        assert [len(ids) for ids, _, _ in actual] == sorted(len(ids) for ids, _, _ in prefix)
+
+
+def test_closing_keys() -> None:
+    """Keep the affine offset and all high bits when scanning or enumerating the support."""
+    high = 1 << 128
+    response = Response(high, {2: 6, 1: 3}, 0, 0, 0)
+    keys = {high ^ 8 ^ x for x in (0, 3, 6, 5)}
+    expected = {(key, key ^ 8) for key in keys}
+    for rows in (keys, keys | {8, 9}):
+        assert set(_close(rows, 8, response, high | 15, _Budget(4))) == expected
+    wide = Response(0, {1 << i: 1 << i for i in range(70)}, 0, 0, 0)
+    assert list(_close({high, 1}, 0, wide, 2 * high - 1, _Budget(2))) == [(1, 1)]
+
+    # A direction indexed by the wrong pivot makes a target unreachable by the signed lift.
+    invalid = Response(0, {1: 2}, 0, 0, 0)
+    with pytest.raises(RuntimeError, match="lift"):
+        list(_close({0, 1, 2}, 0, invalid, 3, _Budget(2)))
+
+
+def test_limits() -> None:
+    """Check both limits, including work exhaustion after the last match."""
+    circuit = stim.Circuit("SPP[T] X1 X2\nSPP_DAG[T] X1 X2\nM 1 2 3 4")
+    circuit += stim.Circuit(
+        "DETECTOR rec[-4]\nDETECTOR rec[-3]\nDETECTOR rec[-2]\nDETECTOR rec[-1]"
+    )
+    frame = SignedFrame.build(FaultAnalyzer(get_circuit_error_propagation_table(circuit), 4))
+    assert frame is not None
+    values = [_Value(12, 0, x, (0,)) for x in range(12, 16)]
+    # Four points, one bin, two bit postings, and six pairs.
+    for entries in (0, 6, 12):
+        with pytest.raises(_Exhausted):
+            list(supported_words(values, 4, frame.compile, 15, _Budget(1000), max_entries=entries))
+    for invalid in (0, 5):
+        with pytest.raises(ValueError):
+            list(supported_words(values, invalid, frame.compile, 15, _Budget(1000), max_entries=13))
+    assert not list(supported_words(values, 1, frame.compile, 15, _Budget(4), max_entries=0))
+    assert not list(supported_words(values, 2, frame.compile, 15, _Budget(100), max_entries=7))
+    assert not list(supported_words(values[:1], 4, frame.compile, 15, _Budget(100), max_entries=4))
+
+    budget = _Budget(1000)
+    words = list(supported_words(values, 4, frame.compile, 15, budget, max_entries=13))
+    assert [ids for ids, _, _, _ in words] == [(0, 1, 2, 3)]
+    needed = 1000 - budget.remaining
+    assert (
+        list(supported_words(values, 4, frame.compile, 15, _Budget(needed), max_entries=13))
+        == words
+    )
+    with pytest.raises(_Exhausted):
+        list(supported_words(values, 4, frame.compile, 15, _Budget(needed - 1), max_entries=13))
