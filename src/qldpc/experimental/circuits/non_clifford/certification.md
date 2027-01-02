@@ -846,15 +846,20 @@ The two searches solve the same equation: the opening bits plus the closing bits
 The lifted point still needs a [restoring logical label](#sec-joint-response) and a proof of the residual bound for every class product.
 Unlike the wide scalar search, the indexed search does not exclude shortenable pairs.
 
-For a requested bound of five, the indexed search can prove all products of a supported word together.
-The proxy outcome must contribute zero data syndrome, and the **calibrated** restoring label must be zero.
-Then the required syndrome and logical commutations are just the XOR of those of the chosen representatives.
-Check every alternative at every position, including ties, against the labels of the identity and of $X$, $Z$, and $Y$ on each data qubit.
+Call a sequence of selected extended flag values a *word*.
+Each position offers one alternative per class with that value.
+For a requested bound of five, the indexed search can prove all class products of a supported word together.
+This proof requires both a zero data syndrome from the proxy outcome and a zero **calibrated** restoring logical label.
+
+The *comparison label* of a class consists of just the data syndrome and logical commutation bits of its representative.
+Unlike the [complete class label](#sec-search-rank), it omits the rotation flips, detector bits, and outside outcomes.
+With both shifts zero, XORing the comparison labels of the chosen classes gives the required syndrome and logical commutations.
+Check the comparison label of every alternative at every position, including ties, against the labels of the identity and of $X$, $Z$, and $Y$ on each data qubit.
 Use the original stabilizer and logical operators, so the label of $Y$ is the XOR of those of $X$ and $Z$ on the **same** qubit.
 If every alternative matches, multiply the matching Paulis for any choice of classes.
 Their product has the required label and acts on at most as many sites as the word has positions, which bounds both physical and CSS weight.
 This proves an [upper bound](#sec-residual), not a minimum or a physical fault realization.
-For a nonzero shift or any missing match, check the whole word by individual corrections.
+If the proxy contributes a nonzero data syndrome, the calibrated restoring label is nonzero, or any alternative lacks a match, check the whole word by individual corrections.
 
 The search shares the correction cache's space with these labels, allowing one slot per Pauli before removing duplicates.
 It skips this setup unless the slots fit and there is at most one data site per budgeted singleton visit.

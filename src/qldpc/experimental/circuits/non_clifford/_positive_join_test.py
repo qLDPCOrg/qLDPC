@@ -114,7 +114,7 @@ def test_closing_keys() -> None:
 
 
 def test_five_bin_multiplicities() -> None:
-    """Compare all seven partitions against the response of three independent X turns."""
+    """Use three independent X turns to check all seven bin multiplicities for five values."""
     circuit = stim.Circuit("""
         SPP[T] X4 X5 X6
         SPP_DAG[T] X4 X5 X6
@@ -131,6 +131,9 @@ def test_five_bin_multiplicities() -> None:
     flips = [7, 7, 7, 7, 1, 0, 7, 7, 7, 2, 1, 7, 7, 7, 7, 7]
     shift = [0, 0, 0, 1, 0, 4, 1, 0, 2, 0, 0, 2, 3, 0, 0, 4]
     values = [_Value(r, f, r | d << 3, (0,)) for r, f, d in zip(fixed, flips, shift, strict=True)]
+
+    # Enumerate all five-value subsets directly.  The fixed bits must cancel, and only
+    # flipped rotations can account for the remaining shifts.
     expected = []
     partitions = set()
     for ids in itertools.combinations(range(len(values)), 5):
@@ -142,7 +145,10 @@ def test_five_bin_multiplicities() -> None:
             expected.append(ids)
             counts = Counter((fixed[i], flips[i]) for i in ids)
             partitions.add(tuple(sorted(counts.values())))
+    # The bin counts partition five as 5, 4+1, 3+2, 3+1+1, 2+2+1, 2+1+1+1, or 1+1+1+1+1.
     assert len(partitions) == 7
+
+    # Compare the indexed choices with the supported subsets, ignoring index order.
     actual = [
         tuple(sorted(ids))
         for ids, _, _, _ in supported_words(

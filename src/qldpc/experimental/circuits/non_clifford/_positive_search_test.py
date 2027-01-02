@@ -572,7 +572,7 @@ def test_single_site_labels(css: bool) -> None:
     labels = search._single_site_labels(analyzer)
     assert labels == expected
 
-    # A logical shift alone invalidates the argument, even with no syndrome shift.
+    # A logical shift alone rules out the single-site proof, even with no syndrome shift.
     word = (_Value(0, 0, 0, (0,)),)
     for shift in (1, 2, 3):
         assert not search._covered(word, shift, labels, _Budget(1))
@@ -586,6 +586,59 @@ def test_all_alternatives() -> None:
     assert not search._covered((tied, _Value(0, 0, 2, (0, 0, 12))), 0, labels, budget)
     assert search._covered((tied, tied), 0, labels, budget)
     assert not search._covered((tied,), 0, labels, budget)
+
+
+def test_five_comparisons() -> None:
+    """Five positions with one alternative each must fit in one product visit."""
+    word = tuple(_Value(0, 0, flag, (4,)) for flag in (1, 2, 4, 8, 15))
+    budget = _Budget(1)
+    assert search._covered(word, 0, {0, 4}, budget)
+    assert not search._covered(word, 0, {0, 4}, budget)
+
+
+@pytest.mark.parametrize(
+    "extra, slots, work, build, complete",
+    [
+        ("", 16, 5000, True, True),
+        ("", 15, 5000, False, True),
+        ("I 34", 58, 5000, False, True),
+        ("", 16, 4, False, False),
+    ],
+)
+def test_label_setup_limits(
+    extra: str, slots: int, work: int, build: bool, complete: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Skip label construction if either storage or singleton visits fall short."""
+    # Five data sites need 16 slots.  Adding idle sites through qubit 34 gives 19 sites
+    # but only 18 distinct flags.  Put a supported singleton first so even four visits
+    # suffice to check it, though not to finish the search.
+    circuit = stim.Circuit("X_ERROR(0.01) 0") + _echo_circuit(16, "X1", "X3", extra)
+    analyzer = FaultAnalyzer(get_circuit_error_propagation_table(circuit), 5)
+    monkeypatch.setattr(search, "_CORRECTION_SLOTS", slots)
+
+    # Observe setup and individual checks without changing either route.
+    labels, tails = search._single_site_labels, search._tails
+    built = False
+    expanded: list[int] = []
+
+    def observe_labels(analyzer: FaultAnalyzer) -> set[int]:
+        nonlocal built
+        built = True
+        return labels(analyzer)
+
+    def observe_tails(word: tuple[_Value, ...]) -> Iterator[int]:
+        expanded.append(len(word))
+        yield from tails(word)
+
+    # Without setup, even the supported singleton needs an individual check.
+    monkeypatch.setattr(search, "_single_site_labels", observe_labels)
+    monkeypatch.setattr(search, "_tails", observe_tails)
+    assert proves_bound(analyzer, work=work) == complete
+    assert built == build
+    if build:
+        assert not expanded
+    else:
+        assert 1 in expanded
 
 
 @pytest.mark.parametrize("css", [False, True])

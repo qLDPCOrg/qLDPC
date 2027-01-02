@@ -151,7 +151,7 @@ def _covered(word: tuple[_Value, ...], shift: int, witnesses: set[int], budget: 
 
 
 def _needs_index(values: list[_Value], weight: int, work: int) -> bool:
-    """Check whether zero-remainder subsets alone exhaust the scalar budget at four or five."""
+    """Check whether zero-remainder subsets alone exceed the scalar visit limit at four or five."""
     if weight not in (4, 5):
         return False
     count = sum(1 for v in values if not v.remainder and (v.flags or v.flips))
