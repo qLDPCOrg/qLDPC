@@ -29,7 +29,8 @@ def supported_words(
 
     Supply one value per distinct representative flag and flip set, with remainders from the
     same signed frame.  A repeated index means two distinct classes at that value.  The caller
-    must check restoration and every class product, even for a word with zero total flags.
+    must check restoration and prove the bound for every class product, individually or
+    together, even for a word with zero total flags.
 
     ``budget`` limits work visits.  ``max_entries`` counts indexed values, bin keys, bit
     postings, and pairs, not bytes.

@@ -9,7 +9,9 @@ import itertools
 import math
 from collections.abc import Callable, Iterator
 
-from ._fault_analysis import FaultAnalyzer
+from qldpc._binary import row_ints
+
+from ._fault_analysis import FaultAnalyzer, _get_data_bits
 from ._fault_domain import Shortening, fits_workspace
 from ._positive_join import _Budget as _VisitBudget
 from ._positive_join import _Exhausted, _Value, supported_words
@@ -22,6 +24,7 @@ _MAX_WEIGHT = 256
 _SCALAR_WORK = 2**22
 _INDEXED_WORK = 2**30
 _INDEXED_BYTES = 4 * 2**30
+_CORRECTION_SLOTS = 2**14
 _Supported = tuple[tuple[_Value, ...], int, Response, int]
 
 
@@ -29,7 +32,8 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int | None = None) -> bool:
     """Prove the analyzer's full bound, or return False to request the ordered search.
 
     ``work`` overrides the visit limit of either search, including index construction or
-    scalar shortening and all tail products.  False makes no assertion about a violation.
+    scalar shortening and verification of all tail products.  False makes no assertion about a
+    violation.
     """
     table = analyzer.table
     if analyzer.max_weight > _MAX_WEIGHT:
@@ -65,10 +69,25 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int | None = None) -> bool:
     # Scale down the number of live responses for wider rows.  Use the original basis and metric.
     capacity = 128 * _SMALL_MAX_WIDTH // max(width, _SMALL_MAX_WIDTH)
     compile_response = functools.lru_cache(capacity)(frame.compile)
-    correction = functools.lru_cache(2**14)(analyzer._corrections.get_correction)
     scalar_work = _SCALAR_WORK if work is None else work
     indexed = _needs_index(values, analyzer.max_weight, scalar_work)
     budget = _Budget(_INDEXED_WORK if indexed and work is None else scalar_work)
+
+    # Share the correction cache's space with the single-site labels.  Bound setup by
+    # one data column pair per singleton visit of a complete indexed proof.
+    sites = len(analyzer.code.data_qubits)
+    slots = 3 * sites + 1
+    witnesses: set[int] = set()
+    if (
+        indexed
+        and analyzer.max_weight == 5
+        and sites <= min(len(values), budget.remaining)
+        and slots <= _CORRECTION_SLOTS
+    ):
+        witnesses = _single_site_labels(analyzer)
+    correction = functools.lru_cache(_CORRECTION_SLOTS - len(witnesses))(
+        analyzer._corrections.get_correction
+    )
     try:
         # Only the scalar route uses pair shortening (certification.md#sec-wide-scalar).
         if indexed:
@@ -91,6 +110,8 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int | None = None) -> bool:
             # source syndrome and the restoring label shifts both logical commutation bits.
             measured = point & ((1 << analyzer._num_measured) - 1)
             shift = ((measured >> analyzer._syndrome_shift) << 2) | label
+            if witnesses and _covered(word, shift, witnesses, budget):
+                continue
             for tail in _tails(word):
                 budget.visit()
                 target = tail ^ shift
@@ -99,6 +120,33 @@ def proves_bound(analyzer: FaultAnalyzer, *, work: int | None = None) -> bool:
                     return False
     except _Exhausted:
         return False
+    return True
+
+
+def _single_site_labels(analyzer: FaultAnalyzer) -> set[int]:
+    """Labels of I and every single-site Pauli in the representatives' original basis."""
+    checks, logicals = _get_data_bits(analyzer.code)
+    # Columns of [X|Z] give commutations with Z then X.  Reserve both low bits even for
+    # a stabilizer state, and combine columns only at the same site to obtain Y.
+    columns = [
+        (syndrome << 2) | logical
+        for syndrome, logical in zip(row_ints(checks.T), row_ints(logicals.T), strict=True)
+    ]
+    n = len(analyzer.code.data_qubits)
+    return {0, *columns, *(columns[i] ^ columns[n + i] for i in range(n))}
+
+
+def _covered(word: tuple[_Value, ...], shift: int, witnesses: set[int], budget: _Budget) -> bool:
+    """Prove every unshifted product at once (certification.md#sec-indexed-words)."""
+    if shift:
+        return False
+
+    # One product visit covers up to five membership checks.  On a miss the exact checks
+    # spend those visits instead, so the preliminary test cannot displace a complete proof.
+    visits = (sum(len(value.tails) for value in word) + 4) // 5
+    if visits > budget.remaining or not all(t in witnesses for value in word for t in value.tails):
+        return False
+    budget.visit(visits)
     return True
 
 
@@ -123,7 +171,7 @@ def _indexed_words(
     integer = 32 + 4 * ((width + 29) // 30)
     rank = min(analyzer.table.num_t_gates, analyzer._num_measured)
     responses = (capacity + 1) * (rank + 4) * (256 + 2 * integer)
-    corrections = 2**14 * (512 + integer)
+    corrections = _CORRECTION_SLOTS * (512 + integer)
     qubits = analyzer.code.num_qubits
     scratch = width * (1024 + 8 * integer) + 32 * len(values) + 8 * qubits * (width + qubits)
 
