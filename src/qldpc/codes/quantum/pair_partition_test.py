@@ -150,6 +150,7 @@ def test_pair_partition_zero_blocks() -> None:
         [[0, 0, 1, 0, 0, 0, 0, 1, 0], [1, 0, 0, 0, 0, 0, 0, 0, 1], [0, 1, 0, 0, 0, 0, 1, 0, 0]],
     )
     assert code.exponents_x.tolist() == [[1, None, 2]]
+    assert code.exponents_z.dtype == int
     assert "[[1, None, 2]]" in str(code)
 
     # the arrays that a code stores can be used to build the code again
@@ -160,6 +161,18 @@ def test_pair_partition_zero_blocks() -> None:
     assert not code.has_4_cycles()
     assert code.is_mixed_distinct()
     assert_pair_partition_cycle_properties(code)
+
+    # 4-cycles are found next to zero blocks, and zero blocks are not read as exponents of zero
+    exponents_with_cycle: list[list[int | None]] = [[0, 1, None, 0], [0, 1, 0, 1]]
+    exponents_without_cycle: list[list[int | None]] = [[0, None, 1, None], [0, 0, 2, None]]
+    for exponents_x, exponents_z, has_4_cycles in [
+        (exponents_with_cycle, exponents_without_cycle, True),
+        (exponents_without_cycle, exponents_with_cycle, True),
+        (exponents_without_cycle, exponents_without_cycle, False),
+    ]:
+        code = codes.PairPartitionCode(exponents_x, exponents_z, lift_size=3, skip_validation=True)
+        assert code.has_4_cycles() == has_4_cycles
+        assert_pair_partition_cycle_properties(code)
 
     # a zero block can remove one member of a pair, which violates CSS orthogonality
     with pytest.raises(ValueError, match="CSS orthogonality"):
@@ -214,6 +227,10 @@ def test_pair_partition_from_array(pytestconfig: pytest.Config) -> None:
     lift_size = 5
     basis = codes.PairPartitionCode.solve_pair_partition_array(matchings, lift_size)
     assert np.all(is_solution(np.array(basis, dtype=int), lift_size))
+
+    # a solution can be passed directly to the constructor
+    code = codes.PairPartitionCode(basis[0, 0], basis[0, 1], lift_size)
+    assert np.array_equal(code.exponents_x, np.array(basis[0, 0], dtype=int))
 
     # members of the family are chosen by their coefficients in the basis, or at random
     coefficients = list(range(len(basis)))
